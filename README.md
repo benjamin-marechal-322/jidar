@@ -19,3 +19,10 @@ JIDAR est un projet en cours de développement. Plusieurs objectifs :
 Les deux principaux cas d'usage :
 - Un MJ humain teste un scénario one shot avec des joueurs IA.
 - Un MJ IA conçoit un scénario, le teste avec des joueurs IA, le peaufine, puis le maîtrise devant un ou plusieurs joueurs humains.
+
+
+## Dépendances
+
+uv pour l'environnement virtuel et la gestion de package
+
+pytest
