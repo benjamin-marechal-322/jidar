@@ -1,4 +1,5 @@
 import unicodedata
+from dataclasses import dataclass
 from enum import Enum
 
 from .vowel_sounds import word_vowel_sound_onsets
@@ -7,6 +8,18 @@ from .vowel_sounds import word_vowel_sound_onsets
 class Family(Enum):
     FULL = "full"
     RESTRICTED = "restricted"
+
+
+@dataclass(frozen=True)
+class CutPoint:
+    """Point de coupure dans le texte.
+
+    Primaire (secondary=False) : appartient aux deux familles. Secondaire
+    (son voyelle) : famille complète uniquement.
+    """
+
+    position: int
+    secondary: bool = False
 
 
 # Ponctuation du critère 1 de la spec I.4 (point, virgule, point-virgule, deux-points,
@@ -44,33 +57,43 @@ def _space_before_word(text: str, i: int) -> bool:
     return c == "'" and i + 2 < len(text) and text[i + 2].isalpha()
 
 
-def cut_points(text: str, family: Family = Family.FULL) -> list[int]:
-    """Positions (0 < p < len(text)) des points de coupure de la famille demandée.
+def cut_points(text: str) -> list[CutPoint]:
+    """Une seule passe sur le texte : tous les points de coupure, triés par position.
 
-    Famille complète : (1) après une suite de ponctuation non suivie directement d'une
-    autre ponctuation, (2) à n'importe quel espace précédant un mot, (3) avant le début
-    de chaque son voyelle. Famille restreinte : critères 1 et 2 seulement.
+    Points primaires (critères 1 et 2 de I.4, valides pour les deux familles) :
+    après une suite de ponctuation non suivie directement d'une autre
+    ponctuation, et à n'importe quel espace précédant un mot. Points
+    secondaires (critère 3, famille complète uniquement) : avant le début de
+    chaque son voyelle. La famille restreinte est exactement l'ensemble des
+    points primaires. Une position marquée par les deux reste primaire.
     """
-    positions: set[int] = set()
+    primary: set[int] = set()
     for a, b in _runs(text, lambda c: c in PUNCTUATION):
         if b < len(text):
-            positions.add(b)
+            primary.add(b)
     for i, ch in enumerate(text):
         if ch == " " and _space_before_word(text, i):
-            positions.add(i)
-    if family is Family.FULL:
-        for start, end in _runs(text, _is_letter):
-            for offset in word_vowel_sound_onsets(text[start:end]):
-                p = start + offset
-                # l'apostrophe s'attache au mot qui suit : « J'aime » se coupe J|'aime
-                if p > 1 and text[p - 1] == "'":
-                    p -= 1
-                if 0 < p < len(text):
-                    positions.add(p)
-    return sorted(positions)
+            primary.add(i)
+    secondary: set[int] = set()
+    for start, end in _runs(text, _is_letter):
+        for offset in word_vowel_sound_onsets(text[start:end]):
+            p = start + offset
+            # l'apostrophe s'attache au mot qui suit : « J'aime » se coupe J|'aime
+            if p > 1 and text[p - 1] == "'":
+                p -= 1
+            if 0 < p < len(text):
+                secondary.add(p)
+    points = [CutPoint(p) for p in primary]
+    points.extend(CutPoint(p, True) for p in secondary - primary)
+    points.sort(key=lambda c: c.position)
+    return points
 
 
 def ticks(text: str, family: Family = Family.FULL) -> list[str]:
-    """Décomposition du texte en ticks (segments entre points de coupure consécutifs)."""
-    boundaries = [0, *cut_points(text, family), len(text)]
+    """Décomposition du texte en ticks (segments entre points de coupure
+    consécutifs de la famille demandée)."""
+    points = cut_points(text)
+    if family is Family.RESTRICTED:
+        points = [c for c in points if not c.secondary]
+    boundaries = [0, *(c.position for c in points), len(text)]
     return [text[a:b] for a, b in zip(boundaries, boundaries[1:]) if a != b]

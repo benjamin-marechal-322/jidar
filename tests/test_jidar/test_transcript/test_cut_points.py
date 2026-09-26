@@ -20,45 +20,49 @@ def test_restricted_family_of_spec_example():
 
 
 def test_full_family_contains_restricted_family():
+    # la famille restreinte est exactement l'ensemble des points primaires
     text = "Vraiment ?! Oui."
-    restricted = set(cut_points(text, Family.RESTRICTED))
-    full = set(cut_points(text, Family.FULL))
+    points = cut_points(text)
+    restricted = {c.position for c in points if not c.secondary}
+    full = {c.position for c in points}
     assert restricted <= full
 
 
 def test_punctuation_run_single_cut_after_last():
     # « ??? » : une seule coupure, après le dernier ? (critère 1 de la spec).
     text = "Vraiment??? Oui"
-    assert cut_points(text, Family.RESTRICTED) == [11]
+    assert [c.position for c in cut_points(text) if not c.secondary] == [11]
 
 
 def test_punctuation_combination():
     text = "Arrête?! Non."
-    restricted = cut_points(text, Family.RESTRICTED)
-    assert restricted == [8]  # après « ! » (fin de la suite), pas après « ? »
-    assert cut_points(text, Family.FULL) == [3, 8, 10]
+    points = cut_points(text)
+    # après « ! » (fin de la suite), pas après « ? » ; 3 et 10 sont secondaires
+    assert [c.position for c in points if not c.secondary] == [8]
+    assert [c.position for c in points] == [3, 8, 10]
 
 
 def test_punctuation_at_end_of_text_is_not_a_cut():
-    text = "Non."
-    assert cut_points(text, Family.RESTRICTED) == []
+    # un point final ne génère pas de point de coupure primaire : seul reste
+    # le son nasal « on » (secondaire)
+    assert [c for c in cut_points("Non.") if not c.secondary] == []
 
 
 def test_space_before_word():
-    text = "mot suiveur"
-    assert cut_points(text, Family.RESTRICTED) == [3]
+    assert [c.position for c in cut_points("mot suiveur") if not c.secondary] == [3]
 
 
 def test_space_before_punctuation_is_not_a_cut():
-    text = "mot, suiveur"
-    assert cut_points(text, Family.RESTRICTED) == [4]  # la coupure est APRÈS la virgule
+    # la coupure est APRÈS la virgule
+    assert [c.position for c in cut_points("mot, suiveur") if not c.secondary] == [4]
 
 
 def test_space_before_apostrophe_word():
-    text = "et j'aime"
-    assert cut_points(text, Family.RESTRICTED) == [2]
-    # famille complète : la coupure avant la voyelle sonique recule devant l'apostrophe
-    assert cut_points(text, Family.FULL) == [2, 4]
+    points = cut_points("et j'aime")
+    assert [c.position for c in points if not c.secondary] == [2]
+    # la coupure avant la voyelle sonique recule devant l'apostrophe, en secondaire
+    assert [c.position for c in points] == [2, 4]
+    assert [c for c in points if c.position == 4][0].secondary is True
 
 
 def test_word_initial_vowel_sound_is_cut_mid_text():

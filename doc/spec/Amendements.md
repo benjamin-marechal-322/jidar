@@ -56,6 +56,12 @@ e muet, e prononcé, u sonore/silencieux, nasales, diphthongues). Chaque mot
 qui coince en jeu s'ajoute au corpus — c'est le contrat d'extensibilité
 remplaçant un analyseur phonétique externe.
 
+Les points de coupure sont calculés en **une seule passe** sur le texte
+(`cut_points`) : des **points primaires** (ponctuation, espaces précédant
+un mot — valides pour les deux familles) et des **points secondaires**
+(sons voyelles — famille complète uniquement) ; la famille restreinte est
+exactement l'ensemble des points primaires.
+
 ## A.3 — La pensée n'est pas un événement du transcript (I.2, III.4)
 
 La section I.2 cite `thought` parmi les types d'annotations et la section III.4

@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from .cut_points import Family, cut_points
+from .cut_points import cut_points
 from .normalization import NumberConverter, normalize
 
 
@@ -172,7 +172,7 @@ class Transcript:
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
-        cuts = tuple(cut_points(text, Family.FULL))
+        cuts = tuple(c.position for c in cut_points(text))
         event = Event(
             type=EventType.LOCUTION,
             visibility=self._resolve_visibility(visibility),

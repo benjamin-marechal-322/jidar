@@ -1,4 +1,4 @@
-from .cut_points import Family, cut_points, ticks
+from .cut_points import CutPoint, Family, cut_points, ticks
 from .model import (
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
@@ -34,6 +34,7 @@ __all__ = [
     "Annotation",
     "AnnotationType",
     "DEFAULT_SYMBOL_MAP",
+    "CutPoint",
     "Document",
     "Event",
     "EventType",
