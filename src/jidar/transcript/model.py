@@ -80,6 +80,16 @@ class Marker:
 
 @dataclass
 class Event:
+    """Événement principal du transcript (I.2).
+
+    `start_tick` / `end_tick` sont des **ticks absolus** de la ligne de temps
+    du transcript (unité de diffusion, I.3) : où l'événement commence (et
+    finit, pour un silence refermé). Les offsets relatifs à l'intérieur d'un
+    événement sont ailleurs : `Annotation.position` et marqueurs de vue.
+    `payload` porte les données structurées propres au type d'événement
+    (apartés : participants, reveal_level, …).
+    """
+
     type: EventType
     visibility: frozenset[str]
     start_tick: int
@@ -153,6 +163,11 @@ class Transcript:
         visibility: frozenset[str] | None = None,
         payload: dict[str, Any] | None = None,
     ) -> Event:
+        """Ajoute un événement principal à données plates (silence, apartés).
+
+        Les locutions passent par `add_locution`, qui ajoute la validation du
+        locuteur, la normalisation et le calcul des points de coupure.
+        """
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
@@ -170,6 +185,8 @@ class Transcript:
         start_tick: int,
         visibility: frozenset[str] | None = None,
     ) -> Event:
+        """Ajoute une locution : normalise le texte et calcule les points de
+        coupure (famille complète) avant insertion."""
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)

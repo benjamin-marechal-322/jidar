@@ -177,11 +177,14 @@ Rappel de la définition I.3 du tick, précisée par type d'événement :
   l'événement porte le tick de début et le tick de fin, absent tant que le
   silence est ouvert, fixé à la clôture (I.5). Le temps écoulé d'un silence
   ouvert se calcule au tick courant et s'affiche en croissant.
-- **Locution** : un tick par point de coupure atteint ; la durée associée à
-  chaque tick est fournie par une **politique de pacing interchangeable**
-  (`PacingPolicy`, `src/jidar/transcript/ticks.py`) ; la politique par défaut
-  (`UniformPacing`) attribue 0,1 s par tick. Une politique dépendante de la
-  syllabe pourra être branchée plus tard sans modifier le transcript.
+- **Locution** : un tick par point de coupure atteint ; la durée de chaque
+  tick est fournie par une **politique de pacing interchangeable**
+  (`PacingPolicy`, `src/jidar/transcript/pacing.py`) qui reçoit le **texte du
+  tick et son index** dans la locution — une politique syllabique peut donc
+  fonder la durée sur le contenu, pas seulement sur la position ; la
+  politique par défaut (`UniformPacing`) attribue 0,1 s par tick. Le silence
+  ne passe pas par la politique : ses ticks ont une durée égale, paramètre du
+  système.
 - **Événements instantanés** : un tick (I.3).
 
 Le temps du transcript est **totalement dérivé des ticks** : le module

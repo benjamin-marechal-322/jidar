@@ -49,6 +49,8 @@ def _names(transcript: Transcript, participant_ids: list[str]) -> str:
 
 
 def _document_title(transcript: Transcript, payload: dict) -> str:
+    """Titre affiché du document référencé par `document_id` dans le payload
+    de l'annotation (metadata["title"], sinon l'identifiant)."""
     document_id = payload.get("document_id", "")
     document = transcript.document(document_id)
     return document.metadata.get("title", document_id)
