@@ -30,7 +30,6 @@ def scenario_i2():
     transcript.add_locution(
         "charlie",
         "J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains.",
-        start_tick=0,
     )
     position = len("J'accepte qu'on me bande les yeux")
     transcript.add_annotation(
@@ -80,29 +79,29 @@ def test_spec_scenario_i2_other_participants_view():
 
 def test_game_master_locution_head():
     transcript = make_transcript()
-    transcript.add_locution("alice", "Tu arrives enfin.", start_tick=0)
+    transcript.add_locution("alice", "Tu arrives enfin.")
     view = view_of(transcript, "charlie")
     assert render_view(view) == "[MJ Alice parle] Tu arrives enfin."
 
 
 def test_player_locution_head():
     transcript = make_transcript()
-    transcript.add_locution("benjamin", "Je reste.", start_tick=0)
+    transcript.add_locution("benjamin", "Je reste.")
     view = view_of(transcript, "charlie")
     assert render_view(view) == "[Benjamin parle] Je reste."
 
 
 def test_closed_silence_marker():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
-    transcript.close_silence(0, end_tick=41)
+    transcript.add_silence()
+    transcript.close_silence(0, 41)
     view = view_of(transcript, "charlie")
     assert render_view(view) == "[Silence 4.1 s]"
 
 
 def test_open_silence_marker_grows_with_present():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
+    transcript.add_silence()
     view = view_of(transcript, "charlie")
     view.advance_silence(3)
     assert render_view(view) == "[Silence 0.3 s]"
@@ -110,7 +109,7 @@ def test_open_silence_marker_grows_with_present():
 
 def test_silence_annotation_marker():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
+    transcript.add_silence()
     transcript.add_annotation(
         0,
         Annotation(
@@ -128,7 +127,7 @@ def test_silence_annotation_marker():
 
 def test_hand_raise_annotation():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Un long discours.", start_tick=0)
+    transcript.add_locution("charlie", "Un long discours.")
     transcript.add_annotation(
         0,
         Annotation(
@@ -144,7 +143,7 @@ def test_hand_raise_annotation():
 
 def test_hand_lower_annotation():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Un long discours.", start_tick=0)
+    transcript.add_locution("charlie", "Un long discours.")
     transcript.add_annotation(
         0,
         Annotation(
@@ -163,19 +162,16 @@ def test_aside_events_rendering():
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
         EventType.ASIDE_START,
-        start_tick=0,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
     )
     transcript.add_event(
         EventType.ASIDE_REMOVE_PARTICIPANT,
-        start_tick=5,
         visibility=aside_ids,
         payload={"participant": "benjamin"},
     )
     transcript.add_event(
         EventType.ASIDE_END,
-        start_tick=9,
         visibility=aside_ids,
         payload={
             "reveal_level": REVEAL_EVENT_ONLY,
@@ -202,13 +198,11 @@ def test_aside_revelation_with_participants():
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
         EventType.ASIDE_START,
-        start_tick=0,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
     )
     transcript.add_event(
         EventType.ASIDE_END,
-        start_tick=9,
         visibility=aside_ids,
         payload={
             "reveal_level": REVEAL_EVENT_AND_PARTICIPANTS,
@@ -226,7 +220,7 @@ def test_document_annotations_rendering():
     transcript.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
-    transcript.add_locution("alice", "Voici la lettre du port.", start_tick=0)
+    transcript.add_locution("alice", "Voici la lettre du port.")
     transcript.add_annotation(
         0,
         Annotation(
@@ -237,8 +231,8 @@ def test_document_annotations_rendering():
             payload={"document_id": "lettre", "participants": ["charlie", "david"]},
         ),
     )
-    transcript.add_silence(start_tick=30)
-    transcript.close_silence(1, end_tick=40)
+    transcript.add_silence()
+    transcript.close_silence(1, 10)
     transcript.add_annotation(
         1,
         Annotation(
@@ -261,8 +255,8 @@ def test_document_annotations_rendering():
 
 def test_presentation_is_swappable():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
-    transcript.close_silence(0, end_tick=41)
+    transcript.add_silence()
+    transcript.close_silence(0, 41)
     view = view_of(transcript, "charlie")
     custom = TextFormat(silence="[silence {seconds:.1f} s]")
     assert render_view(view, custom) == "[silence 4.1 s]"
@@ -270,7 +264,7 @@ def test_presentation_is_swappable():
 
 def test_truncated_locution_renders_only_projected_part():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons", start_tick=0)
+    transcript.add_locution("charlie", "J'aime les chatons")
     view = view_of(transcript, "david")
     view.extend_locution(2)
     assert render_view(view) == "[Charlie parle] J'aime"

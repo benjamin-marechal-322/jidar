@@ -71,9 +71,7 @@ class ParticipantView:
             annotations.sort(key=lambda a: (a.position, a.author))
             projected_ticks = len(event.ticks) if event.type is EventType.LOCUTION else None
             self._events.append(ProjectedEvent(event, annotations, projected_ticks))
-            marker_tick = (
-                event.end_tick - event.start_tick if event.end_tick is not None else 0
-            )
+            marker_tick = event.duration_ticks if event.duration_ticks is not None else 0
             self._marker = Marker(len(self._events) - 1, marker_tick)
             return True
         if event.type is EventType.ASIDE_END:
@@ -102,7 +100,7 @@ class ParticipantView:
             raise ValueError("le dernier événement projeté n'est pas un silence")
         if up_to_tick < 0:
             raise ValueError("nombre de ticks négatif")
-        if event.end_tick is not None and up_to_tick > event.end_tick - event.start_tick:
+        if event.duration_ticks is not None and up_to_tick > event.duration_ticks:
             raise ValueError("le silence est déjà terminé")
         self._marker = Marker(len(self._events) - 1, up_to_tick)
 
@@ -140,8 +138,8 @@ class ParticipantView:
         event = self._events[event_index].event
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
-        if event.end_tick is not None:
-            return event.end_tick - event.start_tick
+        if event.duration_ticks is not None:
+            return event.duration_ticks
         marker = self._marker
         if marker.event_index == event_index:
             return marker.tick

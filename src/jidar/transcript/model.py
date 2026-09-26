@@ -82,18 +82,20 @@ class Marker:
 class Event:
     """Événement principal du transcript (I.2).
 
-    `start_tick` / `end_tick` sont des **ticks absolus** de la ligne de temps
-    du transcript (unité de diffusion, I.3) : où l'événement commence (et
-    finit, pour un silence refermé). Les offsets relatifs à l'intérieur d'un
-    événement sont ailleurs : `Annotation.position` et marqueurs de vue.
-    `payload` porte les données structurées propres au type d'événement
-    (apartés : participants, reveal_level, …).
+    La position d'un événement dans le transcript est le couple
+    (numéro d'événement, tick dans l'événement) — le marqueur de III.2 :
+    aucun horodatage absolu n'est stocké, il se dérive
+    (`Transcript.absolute_tick`). `duration_ticks` est la durée du silence en
+    ticks : `None` tant que le silence est ouvert, fixée à la clôture ; les
+    autres types dérivent leur durée de leur contenu (locution : points de
+    coupure ; événement instantané : un tick). `payload` porte les données
+    structurées propres au type d'événement (apartés : participants,
+    reveal_level, …).
     """
 
     type: EventType
     visibility: frozenset[str]
-    start_tick: int
-    end_tick: int | None = None
+    duration_ticks: int | None = None
     speaker: str | None = None
     text: str | None = None
     cuts: tuple[int, ...] = ()
@@ -152,6 +154,24 @@ class Transcript:
     def __len__(self) -> int:
         return len(self._events)
 
+    def event_tick_count(self, event: Event) -> int:
+        """Nombre de ticks occupés par un événement : durée intrinsèque au
+        contenu (locution), donnée (silence refermé), un tick sinon."""
+        if event.type is EventType.LOCUTION:
+            return len(event.ticks)
+        if event.type is EventType.SILENCE:
+            if event.duration_ticks is None:
+                raise ValueError("silence ouvert : aucune durée")
+            return event.duration_ticks
+        return 1
+
+    def absolute_tick(self, event_index: int) -> int:
+        """Tick absolu au début d'un événement : somme des durées des
+        événements précédents. Quantité dérivée, jamais stockée (amendements
+        I.1/I.5) — utile au moteur pour le positionnement, le rejouement et
+        le debug."""
+        return sum(self.event_tick_count(e) for e in self._events[:event_index])
+
     def _resolve_visibility(self, visibility: frozenset[str] | None) -> frozenset[str]:
         return self.all_participant_ids if visibility is None else visibility
 
@@ -159,7 +179,6 @@ class Transcript:
         self,
         type: EventType,
         *,
-        start_tick: int,
         visibility: frozenset[str] | None = None,
         payload: dict[str, Any] | None = None,
     ) -> Event:
@@ -171,7 +190,6 @@ class Transcript:
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
-            start_tick=start_tick,
             payload=dict(payload or {}),
         )
         self._events.append(event)
@@ -182,7 +200,6 @@ class Transcript:
         speaker: str,
         raw_text: str,
         *,
-        start_tick: int,
         visibility: frozenset[str] | None = None,
     ) -> Event:
         """Ajoute une locution : normalise le texte et calcule les points de
@@ -194,7 +211,6 @@ class Transcript:
         event = Event(
             type=EventType.LOCUTION,
             visibility=self._resolve_visibility(visibility),
-            start_tick=start_tick,
             speaker=speaker,
             text=text,
             cuts=cuts,
@@ -202,18 +218,19 @@ class Transcript:
         self._events.append(event)
         return event
 
-    def add_silence(self, start_tick: int, visibility: frozenset[str] | None = None) -> Event:
-        return self.add_event(EventType.SILENCE, start_tick=start_tick, visibility=visibility)
+    def add_silence(self, visibility: frozenset[str] | None = None) -> Event:
+        """Ajoute un silence ouvert : la durée est fixée par `close_silence`."""
+        return self.add_event(EventType.SILENCE, visibility=visibility)
 
-    def close_silence(self, event_index: int, end_tick: int) -> None:
+    def close_silence(self, event_index: int, duration_ticks: int) -> None:
         event = self._events[event_index]
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
-        if event.end_tick is not None:
+        if event.duration_ticks is not None:
             raise ValueError("le silence est déjà fermé")
-        if end_tick <= event.start_tick:
-            raise ValueError("la fin d'un silence doit être strictement après son début")
-        event.end_tick = end_tick
+        if duration_ticks <= 0:
+            raise ValueError("la durée d'un silence doit être strictement positive")
+        event.duration_ticks = duration_ticks
 
     def add_annotation(self, event_index: int, annotation: Annotation) -> None:
         event = self._events[event_index]
@@ -231,8 +248,7 @@ class Transcript:
         else:
             if annotation.position < 0:
                 raise ValueError("position d'annotation négative dans le silence")
-            duration = event.end_tick - event.start_tick if event.end_tick is not None else None
-            if duration is not None and annotation.position >= duration:
+            if event.duration_ticks is not None and annotation.position >= event.duration_ticks:
                 raise ValueError("position d'annotation hors du silence")
         self._events[event_index].annotations.append(annotation)
 

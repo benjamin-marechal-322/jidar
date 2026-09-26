@@ -34,7 +34,7 @@ def make_view(transcript, participant_id):
 
 def test_visible_event_is_projected():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonjour.", start_tick=0)
+    transcript.add_locution("charlie", "Bonjour.")
     view = ParticipantView(transcript, "david")
     assert view.apply_event(0) is True
     assert len(view.events) == 1
@@ -43,7 +43,7 @@ def test_visible_event_is_projected():
 def test_invisible_event_is_not_projected():
     transcript = make_transcript()
     transcript.add_locution(
-        "charlie", "Un secret.", start_tick=0, visibility=frozenset({"charlie", "alice"})
+        "charlie", "Un secret.", visibility=frozenset({"charlie", "alice"})
     )
     view = ParticipantView(transcript, "david")
     assert view.apply_event(0) is False
@@ -52,7 +52,7 @@ def test_invisible_event_is_not_projected():
 
 def test_annotations_filtered_by_visibility():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Un long discours sur les yeux.", start_tick=0)
+    transcript.add_locution("charlie", "Un long discours sur les yeux.")
     transcript.add_annotation(
         0,
         Annotation(
@@ -78,7 +78,7 @@ def test_annotations_filtered_by_visibility():
 
 def test_parallel_invisible_annotations_are_isolated_per_author():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Un très long discours aujourd'hui.", start_tick=0)
+    transcript.add_locution("charlie", "Un très long discours aujourd'hui.")
     transcript.add_annotation(
         0,
         Annotation(
@@ -110,7 +110,7 @@ def test_parallel_invisible_annotations_are_isolated_per_author():
 
 def test_extend_locution_then_read_text():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons", start_tick=0)
+    transcript.add_locution("charlie", "J'aime les chatons")
     view = make_view(transcript, "david")
     view.extend_locution(3)
     assert view.locution_text_up_to(0) == "J'aime l"
@@ -120,7 +120,7 @@ def test_extend_locution_then_read_text():
 
 def test_extend_locution_bounds():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons", start_tick=0)
+    transcript.add_locution("charlie", "J'aime les chatons")
     view = make_view(transcript, "david")
     with pytest.raises(ValueError):
         view.extend_locution(8)
@@ -128,7 +128,7 @@ def test_extend_locution_bounds():
 
 def test_truncate_to_marker():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons", start_tick=0)
+    transcript.add_locution("charlie", "J'aime les chatons")
     view = make_view(transcript, "david")
     view.extend_locution(7)
     view.truncate_to(Marker(event_index=0, tick=1))
@@ -138,7 +138,7 @@ def test_truncate_to_marker():
 
 def test_truncate_drops_annotations_beyond_cut():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons", start_tick=0)
+    transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_annotation(
         0,
         Annotation(
@@ -156,22 +156,22 @@ def test_truncate_drops_annotations_beyond_cut():
 
 def test_silence_open_advances_and_closed_has_final_duration():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
+    transcript.add_silence()
     view = make_view(transcript, "david")
     assert view.silence_elapsed_ticks(0) == 0
     view.advance_silence(3)
     assert view.silence_elapsed_ticks(0) == 3
     assert view.marker() == Marker(event_index=0, tick=3)
 
-    transcript.close_silence(0, end_tick=41)
+    transcript.close_silence(0, 41)
     closed_view = make_view(transcript, "david")
     assert closed_view.silence_elapsed_ticks(0) == 41
 
 
 def test_advance_silence_beyond_closed_silence_rejected():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
-    transcript.close_silence(0, end_tick=5)
+    transcript.add_silence()
+    transcript.close_silence(0, 5)
     view = make_view(transcript, "david")
     with pytest.raises(ValueError):
         view.advance_silence(6)
@@ -182,13 +182,11 @@ def test_absent_participant_sees_only_revelation_marker():
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
         EventType.ASIDE_START,
-        start_tick=0,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
     )
     transcript.add_event(
         EventType.ASIDE_END,
-        start_tick=20,
         visibility=aside_ids,
         payload={"reveal_level": REVEAL_NONE},
     )
@@ -211,13 +209,11 @@ def test_revelation_levels_for_absent_participants():
         t = make_transcript()
         t.add_event(
             EventType.ASIDE_START,
-            start_tick=0,
             visibility=aside_ids,
             payload={"participants": ["alice", "benjamin"]},
         )
         t.add_event(
             EventType.ASIDE_END,
-            start_tick=20,
             visibility=aside_ids,
             payload={
                 "reveal_level": level,
@@ -252,11 +248,10 @@ def test_marker_index_space_is_view_local_with_invisible_event():
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
         EventType.ASIDE_START,
-        start_tick=0,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
     )
-    transcript.add_locution("charlie", "Bonjour.", start_tick=5)
+    transcript.add_locution("charlie", "Bonjour.")
     view = ParticipantView(transcript, "david")
     assert view.apply_event(0) is False
     assert view.apply_event(1) is True
@@ -271,7 +266,7 @@ def test_silence_annotation_projected_by_visibility():
     # la vue projette les annotations par visibilité ; la présentation par
     # défaut ne les affiche qu'à l'atteinte du présent (test_presentation).
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
+    transcript.add_silence()
     annotation = Annotation(
         type=AnnotationType.HAND_RAISE,
         author="david",
@@ -292,13 +287,11 @@ def test_reveal_marker_index_space_is_view_local():
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
         EventType.ASIDE_START,
-        start_tick=0,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
     )
     transcript.add_event(
         EventType.ASIDE_END,
-        start_tick=20,
         visibility=aside_ids,
         payload={"reveal_level": REVEAL_EVENT_ONLY},
     )

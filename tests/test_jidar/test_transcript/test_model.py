@@ -58,18 +58,18 @@ def test_game_master_lookup():
 
 def test_locution_is_normalized_and_cut():
     transcript = make_transcript()
-    event = transcript.add_locution("charlie", "  J'aime les chatons  ", start_tick=0)
+    event = transcript.add_locution("charlie", "  J'aime les chatons  ")
     assert event.type is EventType.LOCUTION
     assert event.text == "J'aime les chatons"
     assert event.speaker == "charlie"
     assert event.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
-    assert event.end_tick is None
+    assert event.duration_ticks is None
 
 
 def test_events_are_ordered_and_indexed():
     transcript = make_transcript()
-    first = transcript.add_locution("charlie", "Bonsoir.", start_tick=0)
-    second = transcript.add_silence(start_tick=7)
+    first = transcript.add_locution("charlie", "Bonsoir.")
+    second = transcript.add_silence()
     assert len(transcript) == 2
     assert transcript.events[0] is first
     assert transcript.events[1] is second
@@ -78,46 +78,46 @@ def test_events_are_ordered_and_indexed():
 
 def test_visibility_defaults_to_everyone():
     transcript = make_transcript()
-    event = transcript.add_silence(start_tick=0)
+    event = transcript.add_silence()
     assert event.visibility == transcript.all_participant_ids
 
 
 def test_visibility_can_be_restricted():
     transcript = make_transcript()
     event = transcript.add_event(
-        EventType.ASIDE_START, start_tick=0, visibility=frozenset({"alice", "benjamin"})
+        EventType.ASIDE_START, visibility=frozenset({"alice", "benjamin"})
     )
     assert event.visibility == frozenset({"alice", "benjamin"})
 
 
 def test_silence_open_then_closed():
     transcript = make_transcript()
-    silence = transcript.add_silence(start_tick=5)
-    assert silence.end_tick is None
-    transcript.close_silence(0, end_tick=46)
-    assert silence.end_tick == 46
+    silence = transcript.add_silence()
+    assert silence.duration_ticks is None
+    transcript.close_silence(0, 41)
+    assert silence.duration_ticks == 41
 
 
 def test_silence_close_validation():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=5)
+    transcript.add_silence()
     with pytest.raises(ValueError):
-        transcript.close_silence(0, end_tick=3)  # fin avant le début
-    transcript.close_silence(0, end_tick=20)
+        transcript.close_silence(0, 0)  # durée nulle
+    transcript.close_silence(0, 20)
     with pytest.raises(ValueError):
-        transcript.close_silence(0, end_tick=30)  # déjà fermé
+        transcript.close_silence(0, 30)  # déjà fermé
 
 
 def test_close_silence_rejects_non_silence():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Hello.", start_tick=0)
+    transcript.add_locution("charlie", "Hello.")
     with pytest.raises(ValueError):
-        transcript.close_silence(0, end_tick=5)
+        transcript.close_silence(0, 5)
 
 
 def test_annotation_on_locution():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux.", start_tick=0)
+    transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux.")
     annotation = Annotation(
         type=AnnotationType.ASIDE_REQUEST,
         author="benjamin",
@@ -130,7 +130,7 @@ def test_annotation_on_locution():
 
 def test_annotation_on_instantaneous_event_is_rejected():
     transcript = make_transcript()
-    transcript.add_event(EventType.ASIDE_START, start_tick=0, payload={"participants": ["alice"]})
+    transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     with pytest.raises(ValueError):
         transcript.add_annotation(
             0,
@@ -145,8 +145,8 @@ def test_annotation_on_instantaneous_event_is_rejected():
 
 def test_annotation_on_silence_with_tick_offset():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
-    transcript.close_silence(0, end_tick=10)
+    transcript.add_silence()
+    transcript.close_silence(0, 10)
     annotation = Annotation(
         type=AnnotationType.HAND_RAISE,
         author="david",
@@ -159,7 +159,7 @@ def test_annotation_on_silence_with_tick_offset():
 
 def test_annotation_on_open_silence_has_no_upper_bound():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
+    transcript.add_silence()
     transcript.add_annotation(
         0,
         Annotation(
@@ -174,8 +174,8 @@ def test_annotation_on_open_silence_has_no_upper_bound():
 
 def test_annotation_on_silence_position_bounds():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
-    transcript.close_silence(0, end_tick=10)
+    transcript.add_silence()
+    transcript.close_silence(0, 10)
     for position in (-1, 10):
         with pytest.raises(ValueError):
             transcript.add_annotation(
@@ -192,7 +192,7 @@ def test_annotation_on_silence_position_bounds():
 def test_annotation_visibility_must_fit_host_event():
     transcript = make_transcript()
     transcript.add_locution(
-        "charlie", "Un aparté secret.", start_tick=0, visibility=frozenset({"alice", "benjamin"})
+        "charlie", "Un aparté secret.", visibility=frozenset({"alice", "benjamin"})
     )
     with pytest.raises(ValueError):
         transcript.add_annotation(
@@ -208,7 +208,7 @@ def test_annotation_visibility_must_fit_host_event():
 
 def test_annotation_author_must_perceive_it():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Un aparté secret.", start_tick=0)
+    transcript.add_locution("charlie", "Un aparté secret.")
     with pytest.raises(ValueError):
         transcript.add_annotation(
             0,
@@ -223,7 +223,7 @@ def test_annotation_author_must_perceive_it():
 
 def test_annotation_position_bounds():
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonjour.", start_tick=0)
+    transcript.add_locution("charlie", "Bonjour.")
     with pytest.raises(ValueError):
         transcript.add_annotation(
             0,
@@ -252,7 +252,7 @@ def test_documents_are_stored_separately_and_referenced():
     transcript = make_transcript()
     document = Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     transcript.add_document(document)
-    locution = transcript.add_locution("alice", "Voici la lettre.", start_tick=10)
+    locution = transcript.add_locution("alice", "Voici la lettre.")
     annotation = Annotation(
         type=AnnotationType.DOCUMENT_GRANT,
         author="alice",
@@ -272,3 +272,29 @@ def test_annotations_never_carry_annotations():
     assert not hasattr(Annotation, "annotations") or (
         "annotations" not in Annotation.__dataclass_fields__
     )
+
+
+def test_absolute_tick_is_derived_prefix_sum():
+    # aucun horodatage absolu stocké : la position dérive de l'ordre + durées.
+    transcript = make_transcript()
+    first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
+    transcript.add_silence()
+    transcript.close_silence(1, 10)
+    transcript.add_locution("david", "Ok.")
+    assert transcript.absolute_tick(0) == 0
+    assert transcript.absolute_tick(1) == len(first.ticks)
+    assert transcript.absolute_tick(2) == len(first.ticks) + 10
+    assert transcript.absolute_tick(3) == len(first.ticks) + 10 + 1
+
+
+def test_event_tick_count_by_type():
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime les chatons")
+    silence = transcript.add_silence()
+    aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    assert transcript.event_tick_count(locution) == len(locution.ticks)
+    with pytest.raises(ValueError):
+        transcript.event_tick_count(silence)  # ouvert : pas de durée
+    transcript.close_silence(1, 5)
+    assert transcript.event_tick_count(silence) == 5
+    assert transcript.event_tick_count(aside) == 1

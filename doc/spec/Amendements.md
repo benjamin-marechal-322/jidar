@@ -266,3 +266,28 @@ caching, intégration LMCache). L'alternative **ninfer + Qwen 3.8** n'est pas
 dans les phases 1 à 3 ne dépend du choix, les interfaces de génération
 (`SpeculativeParticipantInterface`, politique de pacing, convertisseur de
 nombres) sont conçues pour être branchées sur l'un ou l'autre backend.
+
+## A.11 — Position dans le transcript : pas d'horodatage absolu stocké (I.1, I.5, III.2)
+
+La position dans le transcript est le **couple (numéro d'événement, tick
+dans l'événement)** — le marqueur de III.2, repère opérationnel du système
+(vues, troncature, arbitrage). L'adjectif « horodatés » de l'I.1 n'est pas
+une horloge globale stockée :
+
+- la liste des événements principaux est **strictement séquentielle** : tout
+  ce qui arrive pendant un événement est une annotation rattachée à cet
+  événement ; une interruption (locution d'un tiers, aparté — I.4, I.8)
+  tranche l'événement en cours, la suite est un nouvel événement ;
+- la durée de chaque événement est soit **intrinsèque** au contenu
+  (locution : nombre de points de coupure ; événement instantané : un tick),
+  soit une **donnée** (le silence : sa durée) ;
+- le `start_t` de l'I.5 n'est consommé nulle part : seul le `end_t` l'est,
+  et seulement comme durée. Le silence porte donc `duration_ticks` (en ticks),
+  **absente tant que le silence est ouvert, fixée à la clôture** — et plus de
+  `start_tick`/`end_tick` absolus sur l'événement.
+
+Le **tick absolu** d'un instant (somme des durées des événements
+précédents) est une quantité **dérivée** : `Transcript.absolute_tick` la
+calcule pour les consommateurs qui en ont besoin (moteur, rejouement,
+debug). Elle n'est jamais stockée, ce qui empêche tout décalage après une
+troncature (I.4) qui modifie le contenu — et la durée — d'une locution.
