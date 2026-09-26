@@ -25,8 +25,6 @@ class EventType(Enum):
     ASIDE_END = "aside_end"
     ASIDE_ADD_PARTICIPANT = "aside_add_participant"
     ASIDE_REMOVE_PARTICIPANT = "aside_remove_participant"
-    DOCUMENT_GRANT = "document_grant"
-    DOCUMENT_REVOKE = "document_revoke"
 
 
 class AnnotationType(Enum):
@@ -34,6 +32,8 @@ class AnnotationType(Enum):
     HAND_LOWER = "lower_hand"
     ASIDE_REQUEST = "aside_request"
     ASIDE_REQUEST_CANCEL = "aside_request_cancel"
+    DOCUMENT_GRANT = "document_grant"
+    DOCUMENT_REVOKE = "document_revoke"
 
 
 # Niveaux de révélation d'un aparté terminé pour les participants absents (I.8).
@@ -56,6 +56,7 @@ class Annotation:
     visibility: frozenset[str]
     position: int
     content: str | None = None
+    payload: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

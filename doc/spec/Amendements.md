@@ -233,7 +233,26 @@ lorsque le présent l'atteint).
 
 Le champ `content` de l'annotation (« un contenu propre le cas échéant »,
 I.2) est **conservé** — il fait partie du contrat de données — mais n'est pas
-consommé par la présentation par défaut en phase 1.
+consommé par la présentation par défaut en phase 1. Les données structurées
+d'une annotation (ex. `document_id` et `participants` pour un octroi de
+document) se portent dans son champ `payload`.
+
+## A.10 — Octroi et révocation de documents : des annotations (I.2, I.9)
+
+L'I.9 décrit l'octroi (`document_grant`) et la révocation (`document_revoke`)
+d'accès à un document comme des « événements du transcript », mais le
+catalogue d'événements principaux de l'I.2 (locution, silence, apartés) ne
+les inclut pas. Décision : l'octroi et la révocation sont des **annotations**
+(types `AnnotationType.DOCUMENT_GRANT` / `DOCUMENT_REVOKE`), rattachées à
+l'événement principal en cours (locution ou silence) au moment de l'action.
+Leur `payload` porte `document_id` et `participants` (destinataires) ; la
+visibilité de l'annotation détermine qui perçoit le marqueur — un octroi
+confidentiel (note I.9) se fait dans un aparté, avec visibilité restreinte
+aux participants de l'aparté.
+
+Les documents eux-mêmes restent des objets stockés à part
+(`Transcript.add_document`) et référencés par identifiant : ils ne sont pas
+dupliqués dans le transcript.
 
 ## A.9 — Report de l'arbitrage du backend LLM (Partie III, doc d'inférence)
 

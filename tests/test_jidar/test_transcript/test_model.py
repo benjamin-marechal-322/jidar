@@ -247,17 +247,24 @@ def test_annotation_position_bounds():
 
 
 def test_documents_are_stored_separately_and_referenced():
+    # l'octroi d'un document est une annotation (I.2) portant document_id et
+    # destinataires dans son payload ; le document lui-même reste stocké à part.
     transcript = make_transcript()
     document = Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     transcript.add_document(document)
-    event = transcript.add_event(
-        EventType.DOCUMENT_GRANT,
-        start_tick=10,
+    locution = transcript.add_locution("alice", "Voici la lettre.", start_tick=10)
+    annotation = Annotation(
+        type=AnnotationType.DOCUMENT_GRANT,
+        author="alice",
+        visibility=transcript.all_participant_ids,
+        position=1,
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
+    transcript.add_annotation(transcript.events.index(locution), annotation)
     assert transcript.documents == {"lettre": document}
     assert transcript.document("lettre").content == "Cher ami..."
-    assert event.payload["document_id"] == "lettre"
+    assert locution.annotations == [annotation]
+    assert annotation.payload["document_id"] == "lettre"
 
 
 def test_annotations_never_carry_annotations():

@@ -64,6 +64,16 @@ def _annotation_text(annotation: Annotation, transcript: Transcript, fmt: TextFo
         return fmt.aside_request.format(name=name)
     if annotation.type is AnnotationType.ASIDE_REQUEST_CANCEL:
         return fmt.aside_request_cancel.format(name=name)
+    if annotation.type is AnnotationType.DOCUMENT_GRANT:
+        return fmt.document_grant.format(
+            document=_document_title(transcript, annotation.payload),
+            names=_names(transcript, annotation.payload.get("participants", [])),
+        )
+    if annotation.type is AnnotationType.DOCUMENT_REVOKE:
+        return fmt.document_revoke.format(
+            document=_document_title(transcript, annotation.payload),
+            names=_names(transcript, annotation.payload.get("participants", [])),
+        )
     raise ValueError(f"annotation inconnue : {annotation.type}")
 
 
@@ -118,16 +128,6 @@ def _render_projected(
                 names=_names(transcript, event.payload.get("reveal_participants", []))
             )
         return fmt.aside_end
-    if event.type is EventType.DOCUMENT_GRANT:
-        return fmt.document_grant.format(
-            document=_document_title(transcript, event.payload),
-            names=_names(transcript, event.payload.get("participants", [])),
-        )
-    if event.type is EventType.DOCUMENT_REVOKE:
-        return fmt.document_revoke.format(
-            document=_document_title(transcript, event.payload),
-            names=_names(transcript, event.payload.get("participants", [])),
-        )
     raise ValueError(f"événement non rendu : {event.type}")
 
 

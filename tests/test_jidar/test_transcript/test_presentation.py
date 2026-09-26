@@ -220,29 +220,43 @@ def test_aside_revelation_with_participants():
     assert render_view(charlie_view) == "[Un aparté a eu lieu avec : MJ Alice, Benjamin, Charlie]"
 
 
-def test_document_events_rendering():
+def test_document_annotations_rendering():
+    # octroi et révocation : annotations sur l'événement principal en cours
     transcript = make_transcript()
     transcript.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
-    transcript.add_event(
-        EventType.DOCUMENT_GRANT,
-        start_tick=0,
-        payload={"document_id": "lettre", "participants": ["charlie", "david"]},
+    transcript.add_locution("alice", "Voici la lettre du port.", start_tick=0)
+    transcript.add_annotation(
+        0,
+        Annotation(
+            type=AnnotationType.DOCUMENT_GRANT,
+            author="alice",
+            visibility=transcript.all_participant_ids,
+            position=6,
+            payload={"document_id": "lettre", "participants": ["charlie", "david"]},
+        ),
     )
-    transcript.add_event(
-        EventType.DOCUMENT_REVOKE,
-        start_tick=5,
-        payload={"document_id": "lettre", "participants": ["david"]},
+    transcript.add_silence(start_tick=30)
+    transcript.close_silence(1, end_tick=40)
+    transcript.add_annotation(
+        1,
+        Annotation(
+            type=AnnotationType.DOCUMENT_REVOKE,
+            author="alice",
+            visibility=transcript.all_participant_ids,
+            position=5,
+            payload={"document_id": "lettre", "participants": ["david"]},
+        ),
     )
     view = ParticipantView(transcript, "charlie")
     view.apply_event(0)
     view.apply_event(1)
-    assert (
-        render_view(view)
-        == '[Le document "Lettre du port" est remis à : Charlie, David] '
-        '[Le document "Lettre du port" est retiré à : David]'
-    )
+    rendered = render_view(view)
+    assert rendered.startswith("[MJ Alice parle]")
+    assert '[Le document "Lettre du port" est remis à : Charlie, David]' in rendered
+    assert '[Le document "Lettre du port" est retiré à : David]' in rendered
+    assert "[Silence 1.0 s]" in rendered
 
 
 def test_presentation_is_swappable():
