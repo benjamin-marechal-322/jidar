@@ -2,8 +2,6 @@
 import threading
 import time
 
-import pytest
-
 from jidar.misc.BatchQueue import BatchQueue
 
 

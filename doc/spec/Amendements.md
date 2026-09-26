@@ -1,0 +1,221 @@
+# Amendements — Spécification v0.12
+
+Ce document enregistre les corrections, précisions et arbitrages apportés à la
+spécification v0.12 au cours de l'implémentation de la phase 1 (module
+`jidar.transcript`). Chaque amendement référence la section de la spécification
+qu'il corrige ou précise. La spécification d'origine reste le texte de base ;
+en cas de divergence, c'est cet amendement qui fait foi.
+
+## A.1 — Correction du découpage de « J'aime les chatons » (I.3, I.4)
+
+L'exemple de la section I.3 donne « J'aime les chatons » en 6 ticks
+« J|'aime| les| ch|at|ons ». Il est incohérent avec le critère 3 de la famille
+complète (coupure avant chaque son voyelle) appliqué au mot « les », dont le e
+final est un son (schwa) à part entière.
+
+Découpage corrigé — **7 ticks** :
+
+```
+J | 'aime | l | es | ch | at | ons
+```
+
+Règles associées, confirmées :
+
+- l'apostrophe s'attache au mot qui suit : « J'aime » se coupe `J|'aime`,
+  jamais `J'|aime` ;
+- quand la coupure avant un son voyelle suit immédiatement une apostrophe, la
+  coupure recule devant l'apostrophe : « et j'aime » se coupe en `et`, ` j`,
+  `'aime` — l'apostrophe voyage avec le mot suivant ;
+- le critère 3 s'applique à l'intérieur de chaque suite de lettres ; les
+  suites non lettres (espaces, ponctuation) servent de limites naturelles.
+
+## A.2 — Coupure au **son** voyelle, et non à la lettre (I.4, critère 3)
+
+Le critère 3 (« avant un son voyelle ») est précisé ainsi : la coupure a lieu
+au début du **son** voyelle (noyau de la syllabe), et non au début de la
+lettre voyelle. Les consonnes qui ouvrent une syllabe restent collées au tick
+précédent.
+
+Exemples de référence :
+
+| Mot | Découpage | Principe |
+| --- | --- | --- |
+| guépard | `gu|ép|ard` | le u de « gue » ne porte pas de son ; le son démarre à l'accenté |
+| paon | `p|aon` | une nasale est un seul son : pas de coupure entre a et on |
+| gateau | `g|at|eau` | « eau » est un seul son, coupure devant le e |
+| créancier | `cr|é|anc|i|er` | l'accenté est toujours un son à part entière : il ne fusionne jamais avec une nasale suivante |
+| les | `l|es` | le e final des mots courts (le, les, mes…) est prononcé |
+
+Implémentation : base de règles **Python pur** dans
+`src/jidar/transcript/vowel_sounds.py` (unités reconnues au plus long :
+`eau`, `gue`/`gui`, nasales 3 lettres, digrammes à un seul son, u et e
+silencieux selon contexte, accents toujours sonores), accompagnée d'un
+**corpus de mots de test extensible**
+(`tests/test_jidar/test_transcript/test_vowel_sounds.py`, ~50 mots couvrant
+e muet, e prononcé, u sonore/silencieux, nasales, diphthongues). Chaque mot
+qui coince en jeu s'ajoute au corpus — c'est le contrat d'extensibilité
+remplaçant un analyseur phonétique externe.
+
+## A.3 — La pensée n'est pas un événement du transcript (I.2, III.4)
+
+La section I.2 cite `thought` parmi les types d'annotations et la section III.4
+décrit la pensée comme un flux « diffusé dans la vue de son auteur ».
+
+Amendement : **la pensée n'est ni un événement principal, ni une annotation
+du transcript.** Elle est purement locale au participant LLM qui pense :
+générée, lue et oubliée par lui ; elle n'est jamais stockée dans le
+transcript et le moteur n'en a aucune connaissance. Le type `thought` est
+retiré du catalogue I.2.
+
+Les effets perceptuels décrits en III.4 (compteur de silence figé dans la vue
+de l'auteur pendant la pensée, durée perçue par les tiers égale à la somme
+comprise le temps de pensée, diffusion d'un token par tick) sont conservés
+mais relèvent de l'implémentation du participant LLM (phase 4), pas du
+transcript. Le moteur arbitre uniquement sur les événements du transcript.
+
+## A.4 — La vue : projection structurelle + présentation séparée (I.1)
+
+La section I.1 définit une fonction de rendu `render(events, participant) ->
+texte` : la vue d'un participant serait recalculée à la volée depuis la liste
+d'événements. Ce couplage est abandonné.
+
+Amendement — la vue est un **objet structurel, append-only, propre à chaque
+participant** :
+
+1. **Projection** (`src/jidar/transcript/view.py`, `ParticipantView`) :
+   le transcript est projeté incrémentalement, événement par événement, dans
+   la vue de chaque participant concerné. La vue ne contient que les
+   événements et annotations visibles par son propriétaire. Un événement
+   invisible ne produit aucun effet dans la vue ; pour un participant absent
+   d'un aparté, seul le marqueur de révélation (niveau `event_only` ou
+   `event_and_participants`) est projeté à la fin de l'aparté.
+2. **Troncature au marqueur du présent** : le marqueur est un couple
+   (index d'événement, tick) — comme III.2 — ; tout ce qui suit est coupé
+   (`truncate_to`), annotations comprises, conformément à l'effet « Coupe la
+   parole » du tableau I.4.
+3. **Silence ouvert** : le tick de fin d'un silence est absent tant que le
+   silence est ouvert ; la durée écoulée est rendue au tick courant et se fixe
+   à la clôture (I.5).
+
+Le **marqueur du présent** (couple index d'événement / tick, cf. III.2) est
+exprimé, dans une vue projetée, dans **l'espace de la vue** : l'index est celui
+du projeté, pas celui du transcript (les événements invisibles n'occupent pas
+de place dans la vue). Le moteur (phase 2) convertit ses marqueurs transcript
+vers l'espace de la vue avant toute troncature.
+
+La **présentation** est une couche séparée et interchangeable
+(`src/jidar/transcript/presentation.py`) qui transforme une vue structurelle
+en texte (ou en toute autre forme de sortie). Un autre consommateur — par
+exemple la construction du prompt d'un participant LLM en phase 4 — fournira
+sa propre présentation sans toucher au transcript ni aux vues.
+
+## A.5 — Format texte par défaut (complément de I.1)
+
+Les exemples de la spécification (`[MJ Alice prend la parole]`,
+`[Silence 4.1 s]`, le scénario I.2) sont retenus comme **cas de base**. Le
+format texte par défaut est spécifié par l'ensemble des gabarits suivants
+(classe `TextFormat`, `src/jidar/transcript/presentation.py`) :
+
+| Événement / annotation | Gabarit |
+| --- | --- |
+| Locution (MJ) | `[MJ {name} prend la parole]` |
+| Locution (joueur) | `[{name}]` |
+| Silence | `[Silence {seconds:.1f} s]` |
+| Lever la main | `[{name} lève la main]` |
+| Baisser la main | `[{name} baisse la main]` |
+| Demande d'aparté | `[{name} demande secrètement un aparté à {target}]` |
+| Annulation de demande d'aparté | `[{name} annule sa demande d'aparté]` |
+| Début d'aparté | `[Aparté : {names}]` |
+| Ajout à l'aparté | `[{name} rejoint l'aparté]` |
+| Retrait de l'aparté | `[{name} quitte l'aparté]` |
+| Fin d'aparté | `[Fin d'aparté]` |
+| Révélation à un absent (événement seul) | `[Un aparté a eu lieu]` |
+| Révélation à un absent (avec participants) | `[Un aparté a eu lieu avec {names}]` |
+| Remise de document | `[{document} est remis à {names}]` |
+| Retrait de document | `[{document} est retiré à {names}]` |
+
+Conventions de rendu :
+
+- `{name}` est le nom d'affichage : le MJ est toujours préfixé `MJ `
+  (ex. `MJ Alice`), y compris dans les listes ;
+- `{names}` est la liste des noms d'affichage séparés par `, ` ;
+- `{document}` est le titre du document (`metadata["title"]`, sinon son id) ;
+- les événements d'une vue sont assemblés par espaces simples ;
+- une locution se rend `en-tête` + espace + corps ; le corps insère le texte
+  des annotations à leur offset, avec une espace simple entre chaque segment
+  ;
+- `[{name} lève la main]` etc. s'insèrent **dans** la locution en cours, à
+  l'offset de l'annotation, sans rompre la locution (tableau I.4).
+
+Cas de base du scénario I.2 (locution de Charlie, demande d'aparté secrète de
+Benjamin en plein milieu) :
+
+- vues de Benjamin et d'Alice :
+  `[Charlie] J'accepte qu'on me bande les yeux [Benjamin demande secrètement un aparté à MJ Alice] mais pas qu'on me lie les mains.`
+- vues de Charlie et de David :
+  `[Charlie] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains.`
+
+## A.6 — Pacing en ticks par type d'événement (I.3, I.5)
+
+Rappel de la définition I.3 du tick, précisée par type d'événement :
+
+- **Silence** : ticks de durée égale, paramètre du système, valeur par défaut
+  **0,1 s** (`SILENCE_TICK_DURATION`) — un silence de 0,5 s vaut 5 ticks ;
+  l'événement porte le tick de début et le tick de fin, absent tant que le
+  silence est ouvert, fixé à la clôture (I.5). Le temps écoulé d'un silence
+  ouvert se calcule au tick courant et s'affiche en croissant.
+- **Locution** : un tick par point de coupure atteint ; la durée associée à
+  chaque tick est fournie par une **politique de pacing interchangeable**
+  (`PacingPolicy`, `src/jidar/transcript/ticks.py`) ; la politique par défaut
+  (`UniformPacing`) attribue 0,1 s par tick. Une politique dépendante de la
+  syllabe pourra être branchée plus tard sans modifier le transcript.
+- **Événements instantanés** : un tick (I.3).
+
+Le temps du transcript est **totalement dérivé des ticks** : le module
+transcript ne lit jamais l'horloge réelle ; c'est le moteur (phase 2) qui
+décidera du rythme d'avancement des ticks.
+
+## A.7 — Normalisation hybride (I.4)
+
+La normalisation I.4 (« supprimer les doubles espaces, écrire les nombres et
+les symboles en toutes lettres ») est précisée en pipeline :
+
+1. **Règles mécaniques** (déterministes, sans réseau) :
+   - suppression des espaces multiples et de bordure ;
+   - apostrophes droite/chevron remplacées par `'` ;
+   - symboles écrits en toutes lettres selon un **tableau configurable**
+     (`DEFAULT_SYMBOL_MAP` : lettres grecques, `€`, `%`, …) ;
+   - nombres repérés par expression régulière `\d+(?:[.,]\d+)*` et convertis
+     par un **convertisseur interchangeable** (interface `NumberConverter`).
+2. **Passage contextuel LLM** (phase 4) : le convertisseur de production
+   enverra uniquement les **portées numériques** (avec contexte restreint) à
+   un LLM pour une écriture en lettres contextuellement correcte
+   (« 1853 » → « mille huit cent cinquante-trois », « 3,5 » → « trois
+   virgule cinq »). Un convertisseur factice déterministe
+   (`FakeNumberConverter`, chiffre par chiffre) sert aux tests.
+
+Conséquence : le module `jidar.transcript` reste **sans réseau et sans LLM** ;
+les tests sont 100 % déterministes.
+
+## A.8 — Portée des annotations et champ `content` (I.2)
+
+En phase 1, une **annotation ne se rattache qu'à une locution** :
+`Transcript.add_annotation` échoue sur tout autre type d'événement. C'est la
+seule portée utile à la présentation par défaut (I.4, tableau des issues :
+les annotations s'insèrent dans la locution en cours). L'I.2 mentionne aussi
+des offsets en tick pour des silences ; cette extension (validation en tick,
+rendu) sera ajoutée en phase 2 si le moteur l'exige.
+
+Le champ `content` de l'annotation (« un contenu propre le cas échéant »,
+I.2) est **conservé** — il fait partie du contrat de données — mais n'est pas
+consommé par la présentation par défaut en phase 1.
+
+## A.9 — Report de l'arbitrage du backend LLM (Partie III, doc d'inférence)
+
+Le document « Fonctionnement et optimisation de l'inférence LLM (synthèse
+Claude AI) » part de l'hypothèse **vLLM** (continuous batching, prefix
+caching, intégration LMCache). L'alternative **ninfer + Qwen 3.8** n'est pas
+écartée. L'arbitrage est **reporté à la phase 4** (participants LLM) : rien
+dans les phases 1 à 3 ne dépend du choix, les interfaces de génération
+(`SpeculativeParticipantInterface`, politique de pacing, convertisseur de
+nombres) sont conçues pour être branchées sur l'un ou l'autre backend.

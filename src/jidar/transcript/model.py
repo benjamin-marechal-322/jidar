@@ -1,0 +1,221 @@
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+
+from .cut_points import Family, cut_points
+from .normalization import NumberConverter, normalize
+
+
+class ParticipantRole(Enum):
+    GAME_MASTER = "game_master"
+    PLAYER = "player"
+
+
+@dataclass(frozen=True)
+class Participant:
+    id: str
+    name: str
+    role: ParticipantRole
+
+
+class EventType(Enum):
+    LOCUTION = "locution"
+    SILENCE = "silence"
+    ASIDE_START = "aside_start"
+    ASIDE_END = "aside_end"
+    ASIDE_ADD_PARTICIPANT = "aside_add_participant"
+    ASIDE_REMOVE_PARTICIPANT = "aside_remove_participant"
+    DOCUMENT_GRANT = "document_grant"
+    DOCUMENT_REVOKE = "document_revoke"
+
+
+class AnnotationType(Enum):
+    HAND_RAISE = "hand_raise"
+    HAND_LOWER = "lower_hand"
+    ASIDE_REQUEST = "aside_request"
+    ASIDE_REQUEST_CANCEL = "aside_request_cancel"
+
+
+# Niveaux de révélation d'un aparté terminé pour les participants absents (I.8).
+REVEAL_NONE = "none"
+REVEAL_EVENT_ONLY = "event_only"
+REVEAL_EVENT_AND_PARTICIPANTS = "event_and_participants"
+
+
+@dataclass
+class Annotation:
+    """Annotation rattachée à une locution (I.2), positionnée en offset de texte.
+
+    `content` est le contenu propre optionnel prévu par I.2 (« le cas échéant ») ;
+    la présentation par défaut (phase 1) ne le consomme pas.
+    """
+
+    type: AnnotationType
+    author: str
+    visibility: frozenset[str]
+    position: int
+    content: str | None = None
+
+
+@dataclass
+class Document:
+    id: str
+    content: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Marker:
+    """Marqueur du présent : index d'événement et tick.
+
+    L'index est exprimé dans l'espace de la structure porteuse : le transcript
+    pour le moteur, la vue projetée pour une `ParticipantView`.
+    """
+
+    event_index: int
+    tick: int
+
+
+@dataclass
+class Event:
+    type: EventType
+    visibility: frozenset[str]
+    start_tick: int
+    end_tick: int | None = None
+    speaker: str | None = None
+    text: str | None = None
+    cuts: tuple[int, ...] = ()
+    payload: dict[str, Any] = field(default_factory=dict)
+    annotations: list[Annotation] = field(default_factory=list)
+
+    @property
+    def ticks(self) -> list[str]:
+        if self.text is None:
+            return []
+        boundaries = [0, *self.cuts, len(self.text)]
+        return [self.text[a:b] for a, b in zip(boundaries, boundaries[1:]) if a != b]
+
+
+class Transcript:
+    def __init__(
+        self,
+        participants: list[Participant],
+        number_converter: NumberConverter | None = None,
+    ):
+        ids = [p.id for p in participants]
+        if len(ids) != len(set(ids)):
+            raise ValueError("identifiants de participants en double")
+        game_masters = [p for p in participants if p.role is ParticipantRole.GAME_MASTER]
+        if len(game_masters) != 1:
+            raise ValueError("chaque partie possède exactement un MJ")
+        self._participants: dict[str, Participant] = {p.id: p for p in participants}
+        self._events: list[Event] = []
+        self._documents: dict[str, Document] = {}
+        self._number_converter = number_converter
+
+    @property
+    def participants(self) -> dict[str, Participant]:
+        return dict(self._participants)
+
+    def participant(self, participant_id: str) -> Participant:
+        return self._participants[participant_id]
+
+    def game_master(self) -> Participant:
+        for participant in self._participants.values():
+            if participant.role is ParticipantRole.GAME_MASTER:
+                return participant
+        raise LookupError("aucun MJ déclaré")
+
+    @property
+    def all_participant_ids(self) -> frozenset[str]:
+        return frozenset(self._participants)
+
+    @property
+    def events(self) -> list[Event]:
+        return list(self._events)
+
+    def event(self, event_index: int) -> Event:
+        return self._events[event_index]
+
+    def __len__(self) -> int:
+        return len(self._events)
+
+    def _resolve_visibility(self, visibility: frozenset[str] | None) -> frozenset[str]:
+        return self.all_participant_ids if visibility is None else visibility
+
+    def add_event(
+        self,
+        type: EventType,
+        *,
+        start_tick: int,
+        visibility: frozenset[str] | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> Event:
+        event = Event(
+            type=type,
+            visibility=self._resolve_visibility(visibility),
+            start_tick=start_tick,
+            payload=dict(payload or {}),
+        )
+        self._events.append(event)
+        return event
+
+    def add_locution(
+        self,
+        speaker: str,
+        raw_text: str,
+        *,
+        start_tick: int,
+        visibility: frozenset[str] | None = None,
+    ) -> Event:
+        if speaker not in self._participants:
+            raise ValueError(f"participant inconnu : {speaker}")
+        text = normalize(raw_text, number_converter=self._number_converter)
+        cuts = tuple(cut_points(text, Family.FULL))
+        event = Event(
+            type=EventType.LOCUTION,
+            visibility=self._resolve_visibility(visibility),
+            start_tick=start_tick,
+            speaker=speaker,
+            text=text,
+            cuts=cuts,
+        )
+        self._events.append(event)
+        return event
+
+    def add_silence(self, start_tick: int, visibility: frozenset[str] | None = None) -> Event:
+        return self.add_event(EventType.SILENCE, start_tick=start_tick, visibility=visibility)
+
+    def close_silence(self, event_index: int, end_tick: int) -> None:
+        event = self._events[event_index]
+        if event.type is not EventType.SILENCE:
+            raise ValueError("l'événement n'est pas un silence")
+        if event.end_tick is not None:
+            raise ValueError("le silence est déjà fermé")
+        if end_tick <= event.start_tick:
+            raise ValueError("la fin d'un silence doit être strictement après son début")
+        event.end_tick = end_tick
+
+    def add_annotation(self, event_index: int, annotation: Annotation) -> None:
+        event = self._events[event_index]
+        if event.type is not EventType.LOCUTION:
+            raise ValueError("une annotation ne se rattache qu'à une locution")
+        if annotation.author not in self._participants:
+            raise ValueError(f"participant inconnu : {annotation.author}")
+        if annotation.author not in annotation.visibility:
+            raise ValueError("l'auteur d'une annotation doit la percevoir")
+        if not annotation.visibility <= event.visibility:
+            raise ValueError("la visibilité d'une annotation ne dépasse pas celle de son événement")
+        if not 0 <= annotation.position < len(event.text):
+            raise ValueError("position d'annotation hors du texte de la locution")
+        self._events[event_index].annotations.append(annotation)
+
+    def add_document(self, document: Document) -> None:
+        self._documents[document.id] = document
+
+    @property
+    def documents(self) -> dict[str, Document]:
+        return dict(self._documents)
+
+    def document(self, document_id: str) -> Document:
+        return self._documents[document_id]

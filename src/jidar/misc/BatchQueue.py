@@ -1,6 +1,6 @@
 # généré par ClaudeAI
-from collections import deque
 import threading
+from collections import deque
 
 
 class BatchQueue:

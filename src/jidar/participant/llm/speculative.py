@@ -1,16 +1,19 @@
-from ..Interruption import Interruption
+from .interruption import Interruption
 
 
 class SpeculativeParticipantInterface:
 
     # génération de la locution en ne supposant aucune interruption
-    # interruption de la locution en cours : est-ce que tu interromps la locution entre tel et tel ticks, si oui, à quel moment ?
+    # interruption de la locution en cours : est-ce que tu interromps la locution entre tel et
+    # tel ticks, si oui, à quel moment ?
     # gestion de la position des marqueurs :
     # un marqueur est la donnée d'un numéro d'évènement et d'un nombre de ticks
     # 3 marqueurs :
-    # - le marqueur indiquant le présent, tout ce qui précède appartient au passé et n'est pas censé être modifié
+    # - le marqueur indiquant le présent, tout ce qui précède appartient au passé et n'est pas
+    #   censé être modifié
     # - le marqueur indiquant le présent dans la simulation de la suite
-    # - le marqueur indiquant la fin de ce qui a été généré (locution), sous l'hypothèse d'aucune interruption.
+    # - le marqueur indiquant la fin de ce qui a été généré (locution), sous l'hypothèse d'aucune
+    #   interruption.
 
     # le participant n'a pas besoin de maintenir des marqueurs.
     # C'est l'engine qui en a besoin.

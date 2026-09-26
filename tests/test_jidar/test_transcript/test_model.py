@@ -1,0 +1,221 @@
+import pytest
+
+from jidar.transcript.model import (
+    Annotation,
+    AnnotationType,
+    Document,
+    EventType,
+    Participant,
+    ParticipantRole,
+    Transcript,
+)
+
+
+def make_participants():
+    return [
+        Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
+        Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
+        Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
+        Participant(id="david", name="David", role=ParticipantRole.PLAYER),
+    ]
+
+
+def make_transcript():
+    return Transcript(make_participants())
+
+
+def test_requires_exactly_one_game_master():
+    with pytest.raises(ValueError):
+        Transcript(
+            [
+                Participant(id="a", name="A", role=ParticipantRole.PLAYER),
+                Participant(id="b", name="B", role=ParticipantRole.PLAYER),
+            ]
+        )
+    with pytest.raises(ValueError):
+        Transcript(
+            [
+                Participant(id="a", name="A", role=ParticipantRole.GAME_MASTER),
+                Participant(id="b", name="B", role=ParticipantRole.GAME_MASTER),
+            ]
+        )
+
+
+def test_participant_ids_are_unique():
+    with pytest.raises(ValueError):
+        Transcript(
+            [
+                Participant(id="a", name="A", role=ParticipantRole.GAME_MASTER),
+                Participant(id="a", name="B", role=ParticipantRole.PLAYER),
+            ]
+        )
+
+
+def test_game_master_lookup():
+    transcript = make_transcript()
+    assert transcript.game_master().id == "alice"
+
+
+def test_locution_is_normalized_and_cut():
+    transcript = make_transcript()
+    event = transcript.add_locution("charlie", "  J'aime les chatons  ", start_tick=0)
+    assert event.type is EventType.LOCUTION
+    assert event.text == "J'aime les chatons"
+    assert event.speaker == "charlie"
+    assert event.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
+    assert event.end_tick is None
+
+
+def test_events_are_ordered_and_indexed():
+    transcript = make_transcript()
+    first = transcript.add_locution("charlie", "Bonsoir.", start_tick=0)
+    second = transcript.add_silence(start_tick=7)
+    assert len(transcript) == 2
+    assert transcript.events[0] is first
+    assert transcript.events[1] is second
+    assert transcript.event(1) is second
+
+
+def test_visibility_defaults_to_everyone():
+    transcript = make_transcript()
+    event = transcript.add_silence(start_tick=0)
+    assert event.visibility == transcript.all_participant_ids
+
+
+def test_visibility_can_be_restricted():
+    transcript = make_transcript()
+    event = transcript.add_event(
+        EventType.ASIDE_START, start_tick=0, visibility=frozenset({"alice", "benjamin"})
+    )
+    assert event.visibility == frozenset({"alice", "benjamin"})
+
+
+def test_silence_open_then_closed():
+    transcript = make_transcript()
+    silence = transcript.add_silence(start_tick=5)
+    assert silence.end_tick is None
+    transcript.close_silence(0, end_tick=46)
+    assert silence.end_tick == 46
+
+
+def test_silence_close_validation():
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=5)
+    with pytest.raises(ValueError):
+        transcript.close_silence(0, end_tick=3)  # fin avant le début
+    transcript.close_silence(0, end_tick=20)
+    with pytest.raises(ValueError):
+        transcript.close_silence(0, end_tick=30)  # déjà fermé
+
+
+def test_close_silence_rejects_non_silence():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Hello.", start_tick=0)
+    with pytest.raises(ValueError):
+        transcript.close_silence(0, end_tick=5)
+
+
+def test_annotation_on_locution():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux.", start_tick=0)
+    annotation = Annotation(
+        type=AnnotationType.ASIDE_REQUEST,
+        author="benjamin",
+        visibility=frozenset({"benjamin", "alice"}),
+        position=4,
+    )
+    transcript.add_annotation(0, annotation)
+    assert transcript.event(0).annotations == [annotation]
+
+
+def test_annotation_on_non_locution_event_is_rejected():
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=0)
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.HAND_RAISE,
+                author="charlie",
+                visibility=frozenset({"charlie", "alice"}),
+                position=0,
+            ),
+        )
+
+
+def test_annotation_visibility_must_fit_host_event():
+    transcript = make_transcript()
+    transcript.add_locution(
+        "charlie", "Un aparté secret.", start_tick=0, visibility=frozenset({"alice", "benjamin"})
+    )
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.HAND_RAISE,
+                author="david",
+                visibility=frozenset({"david"}),
+                position=1,
+            ),
+        )
+
+
+def test_annotation_author_must_perceive_it():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Un aparté secret.", start_tick=0)
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.ASIDE_REQUEST,
+                author="benjamin",
+                visibility=frozenset({"alice"}),
+                position=1,
+            ),
+        )
+
+
+def test_annotation_position_bounds():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.", start_tick=0)
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.HAND_RAISE,
+                author="charlie",
+                visibility=frozenset({"charlie", "alice", "benjamin", "david"}),
+                position=8,
+            ),
+        )
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.HAND_RAISE,
+                author="charlie",
+                visibility=frozenset({"charlie", "alice", "benjamin", "david"}),
+                position=-1,
+            ),
+        )
+
+
+def test_documents_are_stored_separately_and_referenced():
+    transcript = make_transcript()
+    document = Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
+    transcript.add_document(document)
+    event = transcript.add_event(
+        EventType.DOCUMENT_GRANT,
+        start_tick=10,
+        payload={"document_id": "lettre", "participants": ["charlie", "david"]},
+    )
+    assert transcript.documents == {"lettre": document}
+    assert transcript.document("lettre").content == "Cher ami..."
+    assert event.payload["document_id"] == "lettre"
+
+
+def test_annotations_never_carry_annotations():
+    # structurelle : une Annotation ne possède pas de champ d'annotations.
+    assert not hasattr(Annotation, "annotations") or (
+        "annotations" not in Annotation.__dataclass_fields__
+    )
