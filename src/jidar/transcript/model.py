@@ -44,7 +44,8 @@ REVEAL_EVENT_AND_PARTICIPANTS = "event_and_participants"
 
 @dataclass
 class Annotation:
-    """Annotation rattachée à une locution (I.2), positionnée en offset de texte.
+    """Annotation rattachée à une locution (offset dans le texte) ou à un
+    silence (offset en ticks depuis le début du silence), spec I.2.
 
     `content` est le contenu propre optionnel prévu par I.2 (« le cas échéant ») ;
     la présentation par défaut (phase 1) ne le consomme pas.
@@ -198,16 +199,23 @@ class Transcript:
 
     def add_annotation(self, event_index: int, annotation: Annotation) -> None:
         event = self._events[event_index]
-        if event.type is not EventType.LOCUTION:
-            raise ValueError("une annotation ne se rattache qu'à une locution")
+        if event.type not in (EventType.LOCUTION, EventType.SILENCE):
+            raise ValueError("une annotation ne se rattache qu'à une locution ou à un silence")
         if annotation.author not in self._participants:
             raise ValueError(f"participant inconnu : {annotation.author}")
         if annotation.author not in annotation.visibility:
             raise ValueError("l'auteur d'une annotation doit la percevoir")
         if not annotation.visibility <= event.visibility:
             raise ValueError("la visibilité d'une annotation ne dépasse pas celle de son événement")
-        if not 0 <= annotation.position < len(event.text):
-            raise ValueError("position d'annotation hors du texte de la locution")
+        if event.type is EventType.LOCUTION:
+            if not 0 <= annotation.position < len(event.text):
+                raise ValueError("position d'annotation hors du texte de la locution")
+        else:
+            if annotation.position < 0:
+                raise ValueError("position d'annotation négative dans le silence")
+            duration = event.end_tick - event.start_tick if event.end_tick is not None else None
+            if duration is not None and annotation.position >= duration:
+                raise ValueError("position d'annotation hors du silence")
         self._events[event_index].annotations.append(annotation)
 
     def add_document(self, document: Document) -> None:

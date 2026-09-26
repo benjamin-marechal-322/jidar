@@ -201,17 +201,29 @@ les symboles en toutes lettres ») est précisée en pipeline :
    virgule cinq »). Un convertisseur factice déterministe
    (`FakeNumberConverter`, chiffre par chiffre) sert aux tests.
 
-Conséquence : le module `jidar.transcript` reste **sans réseau et sans LLM** ;
-les tests sont 100 % déterministes.
+Invariant de conception : la partie mécanique vit dans le module
+`jidar.transcript`, qui **n'effectue ni appel réseau ni appel LLM**. Le
+passage contextuel (phase 4) est une implémentation **externe** de
+l'interface `NumberConverter`, branchée par le moteur — pas par le module
+transcript. Les tests du module n'ont donc besoin ni de réseau ni de LLM
+(`FakeNumberConverter` suffit) et sont entièrement déterministes.
 
 ## A.8 — Portée des annotations et champ `content` (I.2)
 
-En phase 1, une **annotation ne se rattache qu'à une locution** :
-`Transcript.add_annotation` échoue sur tout autre type d'événement. C'est la
-seule portée utile à la présentation par défaut (I.4, tableau des issues :
-les annotations s'insèrent dans la locution en cours). L'I.2 mentionne aussi
-des offsets en tick pour des silences ; cette extension (validation en tick,
-rendu) sera ajoutée en phase 2 si le moteur l'exige.
+Une **annotation se rattache à une locution** (position : offset dans le
+texte) **ou à un silence** (position : offset en ticks depuis le début du
+silence) — les deux cas prévus par I.2. `Transcript.add_annotation` échoue
+sur tout autre type d'événement : les événements instantanés (un tick) n'ont
+pas de position intérieure à laquelle rattacher une annotation.
+
+C'est la portée consommée par la présentation par défaut : les annotations
+d'une locution s'insèrent dans son texte à leur offset (I.4, tableau des
+issues) ; les annotations d'un silence s'affichent comme des marqueurs à la
+suite du marqueur `[Silence X.X s]`, conformément à I.5 (« on insère la
+balise correspondante après le silence »). Comme pour la locution, la vue ne
+projette que les annotations visibles par son propriétaire ; c'est la
+présentation qui applique le présent (une annotation n'est affichée que
+lorsque le présent l'atteint).
 
 Le champ `content` de l'annotation (« un contenu propre le cas échéant »,
 I.2) est **conservé** — il fait partie du contrat de données — mais n'est pas

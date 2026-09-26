@@ -71,8 +71,10 @@ class ParticipantView:
             annotations.sort(key=lambda a: (a.position, a.author))
             projected_ticks = len(event.ticks) if event.type is EventType.LOCUTION else None
             self._events.append(ProjectedEvent(event, annotations, projected_ticks))
-            end_tick = event.end_tick if event.end_tick is not None else 0
-            self._marker = Marker(len(self._events) - 1, end_tick)
+            marker_tick = (
+                event.end_tick - event.start_tick if event.end_tick is not None else 0
+            )
+            self._marker = Marker(len(self._events) - 1, marker_tick)
             return True
         if event.type is EventType.ASIDE_END:
             level = event.payload.get("reveal_level", REVEAL_NONE)

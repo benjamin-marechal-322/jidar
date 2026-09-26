@@ -95,8 +95,12 @@ def _render_projected(
         body = _splice(text, projected.visible_annotations, transcript, fmt)
         return f"{head} {body}".strip()
     if event.type is EventType.SILENCE:
-        seconds = view.silence_elapsed_ticks(index) * SILENCE_TICK_DURATION
-        return fmt.silence.format(seconds=seconds)
+        elapsed = view.silence_elapsed_ticks(index)
+        pieces = [fmt.silence.format(seconds=elapsed * SILENCE_TICK_DURATION)]
+        for annotation in projected.visible_annotations:
+            if annotation.position <= elapsed:
+                pieces.append(_annotation_text(annotation, transcript, fmt))
+        return " ".join(pieces)
     if event.type is EventType.ASIDE_START:
         names = _names(transcript, event.payload.get("participants", []))
         return fmt.aside_start.format(names=names)

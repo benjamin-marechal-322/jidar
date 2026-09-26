@@ -267,6 +267,26 @@ def test_marker_index_space_is_view_local_with_invisible_event():
     assert view.locution_text_up_to(0) == "B"
 
 
+def test_silence_annotation_projected_by_visibility():
+    # la vue projette les annotations par visibilité ; la présentation par
+    # défaut ne les affiche qu'à l'atteinte du présent (test_presentation).
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=0)
+    annotation = Annotation(
+        type=AnnotationType.HAND_RAISE,
+        author="david",
+        visibility=frozenset({"david", "alice"}),
+        position=5,
+    )
+    transcript.add_annotation(0, annotation)
+    view = ParticipantView(transcript, "david")
+    view.apply_event(0)
+    assert view.events[0].visible_annotations == [annotation]
+    charlie_view = ParticipantView(transcript, "charlie")
+    charlie_view.apply_event(0)
+    assert charlie_view.events[0].visible_annotations == []
+
+
 def test_reveal_marker_index_space_is_view_local():
     transcript = make_transcript()
     aside_ids = frozenset({"alice", "benjamin"})

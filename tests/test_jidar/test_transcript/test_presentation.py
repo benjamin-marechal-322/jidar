@@ -108,6 +108,24 @@ def test_open_silence_marker_grows_with_present():
     assert render_view(view) == "[Silence 0.3 s]"
 
 
+def test_silence_annotation_marker():
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=0)
+    transcript.add_annotation(
+        0,
+        Annotation(
+            type=AnnotationType.HAND_RAISE,
+            author="david",
+            visibility=transcript.all_participant_ids,
+            position=2,
+        ),
+    )
+    view = view_of(transcript, "david")
+    assert render_view(view) == "[Silence 0.0 s]"
+    view.advance_silence(2)
+    assert render_view(view) == "[Silence 0.2 s] [David lève la main]"
+
+
 def test_hand_raise_annotation():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un long discours.", start_tick=0)

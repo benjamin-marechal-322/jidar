@@ -128,9 +128,9 @@ def test_annotation_on_locution():
     assert transcript.event(0).annotations == [annotation]
 
 
-def test_annotation_on_non_locution_event_is_rejected():
+def test_annotation_on_instantaneous_event_is_rejected():
     transcript = make_transcript()
-    transcript.add_silence(start_tick=0)
+    transcript.add_event(EventType.ASIDE_START, start_tick=0, payload={"participants": ["alice"]})
     with pytest.raises(ValueError):
         transcript.add_annotation(
             0,
@@ -141,6 +141,52 @@ def test_annotation_on_non_locution_event_is_rejected():
                 position=0,
             ),
         )
+
+
+def test_annotation_on_silence_with_tick_offset():
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=0)
+    transcript.close_silence(0, end_tick=10)
+    annotation = Annotation(
+        type=AnnotationType.HAND_RAISE,
+        author="david",
+        visibility=frozenset({"david", "alice"}),
+        position=4,
+    )
+    transcript.add_annotation(0, annotation)
+    assert transcript.event(0).annotations == [annotation]
+
+
+def test_annotation_on_open_silence_has_no_upper_bound():
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=0)
+    transcript.add_annotation(
+        0,
+        Annotation(
+            type=AnnotationType.HAND_RAISE,
+            author="david",
+            visibility=frozenset({"david", "alice"}),
+            position=99,
+        ),
+    )
+    assert len(transcript.event(0).annotations) == 1
+
+
+def test_annotation_on_silence_position_bounds():
+    transcript = make_transcript()
+    transcript.add_silence(start_tick=0)
+    transcript.close_silence(0, end_tick=10)
+    for position in (-1, 10):
+        with pytest.raises(ValueError):
+            transcript.add_annotation(
+                0,
+                Annotation(
+                    type=AnnotationType.HAND_RAISE,
+                    author="david",
+                    visibility=frozenset({"david"}),
+                    position=position,
+                ),
+            )
 
 
 def test_annotation_visibility_must_fit_host_event():
