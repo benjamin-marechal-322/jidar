@@ -21,21 +21,20 @@ class TextFormat:
     (ex. construction de prompt LLM) fournira son propre TextFormat.
     """
 
-    locution_gm: str = "[MJ {name} prend la parole]"
-    locution_player: str = "[{name}]"
+    locution: str = "[{name} parle]"
     silence: str = "[Silence {seconds:.1f} s]"
     hand_raise: str = "[{name} lève la main]"
     hand_lower: str = "[{name} baisse la main]"
-    aside_request: str = "[{name} demande secrètement un aparté à {target}]"
+    aside_request: str = "[{name} demande un aparté]"
     aside_request_cancel: str = "[{name} annule sa demande d'aparté]"
     aside_start: str = "[Aparté : {names}]"
     aside_add: str = "[{name} rejoint l'aparté]"
     aside_remove: str = "[{name} quitte l'aparté]"
     aside_end: str = "[Fin d'aparté]"
     reveal_event_only: str = "[Un aparté a eu lieu]"
-    reveal_event_and_participants: str = "[Un aparté a eu lieu avec {names}]"
-    document_grant: str = "[{document} est remis à {names}]"
-    document_revoke: str = "[{document} est retiré à {names}]"
+    reveal_event_and_participants: str = "[Un aparté a eu lieu avec : {names}]"
+    document_grant: str = "[Le document \"{document}\" est remis à : {names}]"
+    document_revoke: str = "[Le document \"{document}\" est retiré à : {names}]"
 
 
 def display_name(transcript: Transcript, participant_id: str) -> str:
@@ -55,18 +54,14 @@ def _document_title(transcript: Transcript, payload: dict) -> str:
     return document.metadata.get("title", document_id)
 
 
-def _annotation_text(
-    annotation: Annotation, transcript: Transcript, fmt: TextFormat
-) -> str:
+def _annotation_text(annotation: Annotation, transcript: Transcript, fmt: TextFormat) -> str:
     name = display_name(transcript, annotation.author)
     if annotation.type is AnnotationType.HAND_RAISE:
         return fmt.hand_raise.format(name=name)
     if annotation.type is AnnotationType.HAND_LOWER:
         return fmt.hand_lower.format(name=name)
     if annotation.type is AnnotationType.ASIDE_REQUEST:
-        return fmt.aside_request.format(
-            name=name, target=display_name(transcript, transcript.game_master().id)
-        )
+        return fmt.aside_request.format(name=name)
     if annotation.type is AnnotationType.ASIDE_REQUEST_CANCEL:
         return fmt.aside_request_cancel.format(name=name)
     raise ValueError(f"annotation inconnue : {annotation.type}")
@@ -95,11 +90,7 @@ def _render_projected(
     projected = view.events[index]
     event = projected.event
     if event.type is EventType.LOCUTION:
-        speaker = transcript.participant(event.speaker)
-        if speaker.role is ParticipantRole.GAME_MASTER:
-            head = fmt.locution_gm.format(name=speaker.name)
-        else:
-            head = fmt.locution_player.format(name=speaker.name)
+        head = fmt.locution.format(name=display_name(transcript, event.speaker))
         text = view.locution_text_up_to(index)
         body = _splice(text, projected.visible_annotations, transcript, fmt)
         return f"{head} {body}".strip()

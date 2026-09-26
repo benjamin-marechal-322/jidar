@@ -25,7 +25,7 @@ def make_transcript():
 
 
 def scenario_i2():
-    """Scénario I.2 de la spec : Charlie parle, Benjamin demande secrètement un aparté."""
+    """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté au MJ."""
     transcript = make_transcript()
     transcript.add_locution(
         "charlie",
@@ -54,8 +54,8 @@ def view_of(transcript, participant_id):
 def test_spec_scenario_i2_requester_view():
     transcript = scenario_i2()
     expected = (
-        "[Charlie] J'accepte qu'on me bande les yeux "
-        "[Benjamin demande secrètement un aparté à MJ Alice] "
+        "[Charlie parle] J'accepte qu'on me bande les yeux "
+        "[Benjamin demande un aparté] "
         "mais pas qu'on me lie les mains."
     )
     assert render_view(view_of(transcript, "benjamin")) == expected
@@ -64,8 +64,8 @@ def test_spec_scenario_i2_requester_view():
 def test_spec_scenario_i2_game_master_view():
     transcript = scenario_i2()
     expected = (
-        "[Charlie] J'accepte qu'on me bande les yeux "
-        "[Benjamin demande secrètement un aparté à MJ Alice] "
+        "[Charlie parle] J'accepte qu'on me bande les yeux "
+        "[Benjamin demande un aparté] "
         "mais pas qu'on me lie les mains."
     )
     assert render_view(view_of(transcript, "alice")) == expected
@@ -73,7 +73,7 @@ def test_spec_scenario_i2_game_master_view():
 
 def test_spec_scenario_i2_other_participants_view():
     transcript = scenario_i2()
-    expected = "[Charlie] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains."
+    expected = "[Charlie parle] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains."
     assert render_view(view_of(transcript, "charlie")) == expected
     assert render_view(view_of(transcript, "david")) == expected
 
@@ -82,14 +82,14 @@ def test_game_master_locution_head():
     transcript = make_transcript()
     transcript.add_locution("alice", "Tu arrives enfin.", start_tick=0)
     view = view_of(transcript, "charlie")
-    assert render_view(view) == "[MJ Alice prend la parole] Tu arrives enfin."
+    assert render_view(view) == "[MJ Alice parle] Tu arrives enfin."
 
 
 def test_player_locution_head():
     transcript = make_transcript()
     transcript.add_locution("benjamin", "Je reste.", start_tick=0)
     view = view_of(transcript, "charlie")
-    assert render_view(view) == "[Benjamin] Je reste."
+    assert render_view(view) == "[Benjamin parle] Je reste."
 
 
 def test_closed_silence_marker():
@@ -121,7 +121,7 @@ def test_hand_raise_annotation():
         ),
     )
     view = view_of(transcript, "david")
-    assert render_view(view) == "[Charlie] Un [David lève la main] long discours."
+    assert render_view(view) == "[Charlie parle] Un [David lève la main] long discours."
 
 
 def test_hand_lower_annotation():
@@ -137,7 +137,7 @@ def test_hand_lower_annotation():
         ),
     )
     view = view_of(transcript, "david")
-    assert render_view(view) == "[Charlie] Un [David baisse la main] long discours."
+    assert render_view(view) == "[Charlie parle] Un [David baisse la main] long discours."
 
 
 def test_aside_events_rendering():
@@ -199,7 +199,7 @@ def test_aside_revelation_with_participants():
     )
     charlie_view = ParticipantView(transcript, "charlie")
     charlie_view.apply_event(1)
-    assert render_view(charlie_view) == "[Un aparté a eu lieu avec MJ Alice, Benjamin, Charlie]"
+    assert render_view(charlie_view) == "[Un aparté a eu lieu avec : MJ Alice, Benjamin, Charlie]"
 
 
 def test_document_events_rendering():
@@ -222,7 +222,8 @@ def test_document_events_rendering():
     view.apply_event(1)
     assert (
         render_view(view)
-        == "[Lettre du port est remis à Charlie, David] [Lettre du port est retiré à David]"
+        == '[Le document "Lettre du port" est remis à : Charlie, David] '
+        '[Le document "Lettre du port" est retiré à : David]'
     )
 
 
@@ -240,4 +241,4 @@ def test_truncated_locution_renders_only_projected_part():
     transcript.add_locution("charlie", "J'aime les chatons", start_tick=0)
     view = view_of(transcript, "david")
     view.extend_locution(2)
-    assert render_view(view) == "[Charlie] J'aime"
+    assert render_view(view) == "[Charlie parle] J'aime"

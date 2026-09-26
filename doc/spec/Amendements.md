@@ -111,35 +111,42 @@ sa propre présentation sans toucher au transcript ni aux vues.
 
 ## A.5 — Format texte par défaut (complément de I.1)
 
-Les exemples de la spécification (`[MJ Alice prend la parole]`,
-`[Silence 4.1 s]`, le scénario I.2) sont retenus comme **cas de base**. Le
-format texte par défaut est spécifié par l'ensemble des gabarits suivants
-(classe `TextFormat`, `src/jidar/transcript/presentation.py`) :
+Les exemples de la spécification (`[Silence 4.1 s]`, le scénario I.2) sont
+retenus comme **cas de base**, à deux corrections près : la tête de locution
+unifiée et raccourcie (ex. I.1 `[MJ Alice prend la parole]` →
+`[MJ Alice parle]`, exemple I.2 `[Charlie]` → `[Charlie parle]`), et la
+demande d'aparté simplifiée. Le format texte par défaut est spécifié par
+l'ensemble des gabarits suivants (classe `TextFormat`,
+`src/jidar/transcript/presentation.py`) :
 
 | Événement / annotation | Gabarit |
 | --- | --- |
-| Locution (MJ) | `[MJ {name} prend la parole]` |
-| Locution (joueur) | `[{name}]` |
+| Locution (MJ ou joueur) | `[{name} parle]` |
 | Silence | `[Silence {seconds:.1f} s]` |
 | Lever la main | `[{name} lève la main]` |
 | Baisser la main | `[{name} baisse la main]` |
-| Demande d'aparté | `[{name} demande secrètement un aparté à {target}]` |
+| Demande d'aparté | `[{name} demande un aparté]` |
 | Annulation de demande d'aparté | `[{name} annule sa demande d'aparté]` |
 | Début d'aparté | `[Aparté : {names}]` |
 | Ajout à l'aparté | `[{name} rejoint l'aparté]` |
 | Retrait de l'aparté | `[{name} quitte l'aparté]` |
 | Fin d'aparté | `[Fin d'aparté]` |
 | Révélation à un absent (événement seul) | `[Un aparté a eu lieu]` |
-| Révélation à un absent (avec participants) | `[Un aparté a eu lieu avec {names}]` |
-| Remise de document | `[{document} est remis à {names}]` |
-| Retrait de document | `[{document} est retiré à {names}]` |
+| Révélation à un absent (avec participants) | `[Un aparté a eu lieu avec : {names}]` |
+| Remise de document | `[Le document "{document}" est remis à : {names}]` |
+| Retrait de document | `[Le document "{document}" est retiré à : {names}]` |
 
 Conventions de rendu :
 
 - `{name}` est le nom d'affichage : le MJ est toujours préfixé `MJ `
   (ex. `MJ Alice`), y compris dans les listes ;
-- `{names}` est la liste des noms d'affichage séparés par `, ` ;
-- `{document}` est le titre du document (`metadata["title"]`, sinon son id) ;
+- `{names}` est la liste des noms d'affichage séparés par `, ` ; un
+  **deux-points précède systématiquement une liste de noms** (`Aparté : …`,
+  `avec : …`, `remis à : …`) ;
+- `{document}` est le titre du document (`metadata["title"]`, sinon son id),
+  toujours entouré de guillemets doubles ;
+- la demande d'aparté est toujours secrète et toujours adressée au MJ : le
+  gabarit ne le précise pas ni ne nomme le destinataire ;
 - les événements d'une vue sont assemblés par espaces simples ;
 - une locution se rend `en-tête` + espace + corps ; le corps insère le texte
   des annotations à leur offset, avec une espace simple entre chaque segment
@@ -147,13 +154,13 @@ Conventions de rendu :
 - `[{name} lève la main]` etc. s'insèrent **dans** la locution en cours, à
   l'offset de l'annotation, sans rompre la locution (tableau I.4).
 
-Cas de base du scénario I.2 (locution de Charlie, demande d'aparté secrète de
+Cas de base du scénario I.2 (locution de Charlie, demande d'aparté de
 Benjamin en plein milieu) :
 
 - vues de Benjamin et d'Alice :
-  `[Charlie] J'accepte qu'on me bande les yeux [Benjamin demande secrètement un aparté à MJ Alice] mais pas qu'on me lie les mains.`
+  `[Charlie parle] J'accepte qu'on me bande les yeux [Benjamin demande un aparté] mais pas qu'on me lie les mains.`
 - vues de Charlie et de David :
-  `[Charlie] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains.`
+  `[Charlie parle] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains.`
 
 ## A.6 — Pacing en ticks par type d'événement (I.3, I.5)
 
