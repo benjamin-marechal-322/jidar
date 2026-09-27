@@ -341,11 +341,18 @@ présent :
 - `close_silence` est **supprimé** : plus de clôture explicite ni de durée
   imposée d'un coup — la durée est la somme des extensions, figée quand le
   présent dépasse strictement le silence (le « fixée à la clôture » de
-  l'A.11 devient un gel au présent). Un silence **commité** sans aucune durée est refusé au
-  commit (`Transcript.commit_to`) : un silence du passé a toujours une durée
-  strictement positive (invariant conservé). Dans la zone spéculative, un
-  silence sans durée peut légitimement précéder des événements anticipés —
-  sa durée sera fixée par la simulation.
+  l'A.11 devient un gel au présent).
+- Un silence sans durée **ne peut précéder aucun événement** : les
+  événements anticipés qui le suivraient sont le produit d'une simulation
+  qui a dû fixer sa durée pour les positionner (leurs ticks absolus en
+  dépendent) — un silence sans durée au milieu de la spéculation serait
+  aussi incohérent qu'une locution sans texte. Le silence sans durée est
+  donc toujours le dernier événement du transcript (la frontière de
+  production) ; la séquence ne peut être prolongée qu'après
+  `extend_silence`. Le contrôle « un silence commité a une durée », qui
+  vivait au commit (`Transcript.commit_to`), est **supprimé** : l'invariant
+  est garanti à l'ajout, un silence sans durée ne peut jamais entrer dans
+  le passé (A.15).
 - `Transcript.event_tick_count` sur un silence renvoie la durée **accumulée
   à ce jour** (0 si aucune extension) : durée en cours pour le silence
   courant, durée finale pour un silence gelé.
@@ -397,9 +404,9 @@ dont la part future est modifiable. Les opérations de la frontière :
   n'est jamais mise en jeu) ;
 - **`commit_to(marker)`** : avance le présent ; le marqueur doit pointer
   dans le contenu existant (le présent ne dépasse pas la durée accumulée
-  d'un silence), et le contenu désormais commité doit être complet : un
-  silence que le présent traverse doit avoir une durée strictement positive
-  (le contrôle de durée de l'A.13 passe de l'ajout au commit).
+  d'un silence). La complétude du passé est garantie à l'ajout : un silence
+  sans durée est toujours le dernier événement du transcript, il ne peut
+  donc jamais être commité sans durée (A.15).
 
 Le **moteur** (phase 2) produit le travail anticipé (génération des
 lots/segments, III.2–III.3) et le matérialise dans la zone spéculative du
@@ -438,3 +445,14 @@ on ne parle plus de « silence ouvert » (ni de « locution ouverte »).
   quand le silence n'est plus le **dernier événement projeté de la vue** —
   la spéculation non projetée du transcript ne fait pas basculer la vue ;
   le présent de la vue suit le marqueur de la vue.
+- **Un silence sans durée est toujours le dernier événement du transcript**
+  (la frontière de production) : on n'y ajoute pas d'événement tant qu'il
+  n'a pas de durée (`add_event`, `add_locution` refusent) — la simulation
+  qui produit les événements suivants a nécessairement fixé sa durée pour
+  les positionner (leurs ticks absolus en dépendent). La phrase de l'A.13
+  admettant qu'un silence sans durée puisse précéder des événements
+  anticipés est rétractée ; le contrôle de durée au commit, devenu inutile,
+  est supprimé.
+- **Une locution vide est refusée** à l'ajout (`add_locution`) : comme le
+  silence, elle aurait une durée nulle — la même incohérence (« locution
+  sans durée »).

@@ -122,23 +122,28 @@ def test_extend_silence_rejects_non_silence():
         transcript.extend_silence(0, 5)
 
 
-def test_commit_to_requires_silence_duration():
-    # le contrôle de durée quitte l'ajout — la spéculation autorise un silence
-    # sans durée suivi d'un événement — et passe au commit : un silence que le
-    # présent traverse doit avoir une durée strictement positive (A.13/A.14).
+def test_cannot_add_event_after_zero_duration_silence():
+    # un silence sans durée est la frontière de production : il doit être le
+    # dernier événement du transcript — la simulation a fixé sa durée pour
+    # positionner tout événement suivant (A.15).
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.add_locution("charlie", "Bonjour.")
-    transcript.add_silence()
-    transcript.add_locution("david", "Salut.")
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=1, tick=0))  # silence 0 sans durée
-    transcript.extend_silence(0, 10)
+        transcript.add_locution("charlie", "Bonjour.")
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=3, tick=0))  # silence 2 sans durée
-    transcript.extend_silence(2, 5)
-    transcript.commit_to(Marker(event_index=2, tick=0))  # au début : pas encore traversé
-    transcript.commit_to(Marker(event_index=3, tick=1))
+        transcript.add_silence()
+    with pytest.raises(ValueError):
+        transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    transcript.extend_silence(0, 5)
+    transcript.add_locution("charlie", "Bonjour.")  # après accumulation : ok
+
+
+def test_add_locution_rejects_empty_text():
+    # une locution a toujours une durée (points de coupure de son texte) :
+    # une locution vide serait une « locution sans durée » (A.15).
+    transcript = make_transcript()
+    with pytest.raises(ValueError):
+        transcript.add_locution("charlie", "")
 
 
 def test_annotation_on_locution():

@@ -201,6 +201,13 @@ class Transcript:
             return 0
         return self.absolute_tick(marker.event_index) + marker.tick
 
+    def _reject_append_after_zero_silence(self) -> None:
+        """Un silence sans durée est la frontière de production : il doit
+        rester le dernier événement du transcript — la simulation a fixé sa
+        durée pour positionner tout événement suivant (A.15)."""
+        if self._events and self._events[-1].duration_ticks == 0:
+            raise ValueError("on n'ajoute pas d'événement après un silence sans durée")
+
     def _event_frozen(self, event_index: int) -> bool:
         """Un événement est gelé quand le présent l'a strictement dépassé
         (A.14/A.15) : son contenu appartient au passé. À la frontière exacte
@@ -220,8 +227,10 @@ class Transcript:
         """Ajoute un événement principal à données plates (silence, apartés).
 
         Les locutions passent par `add_locution`, qui ajoute la validation du
-        locuteur, la normalisation et le calcul des points de coupure.
+        locuteur, la normalisation et le calcul des points de coupure. Le
+        transcript ne peut se terminer par un silence sans durée (A.15).
         """
+        self._reject_append_after_zero_silence()
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
@@ -246,6 +255,9 @@ class Transcript:
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
+        if not text:
+            raise ValueError("le texte doit être non vide")
+        self._reject_append_after_zero_silence()
         cuts = tuple(c.position for c in cut_points(text))
         event = Event(
             type=EventType.LOCUTION,
@@ -307,9 +319,10 @@ class Transcript:
         précède devient le passé immuable.
 
         Monotone : le présent ne recule pas. Le marqueur doit pointer dans le
-        contenu existant, et le contenu désormais commité doit être complet :
-        un silence que le présent traverse doit avoir une durée strictement
-        positive (A.13).
+        contenu existant. Le passé ne peut contenir de silence sans durée :
+        un tel silence est toujours le dernier événement du transcript
+        (frontière de production), il ne peut donc jamais être traversé
+        (A.15).
         """
         if marker.tick < 0 or marker.event_index < -1 or marker.event_index >= len(self._events):
             raise ValueError("marqueur hors du transcript")
@@ -321,10 +334,6 @@ class Transcript:
                 raise ValueError("marqueur au-delà du contenu de l'événement")
         if self._absolute(marker) < self._absolute(self._present):
             raise ValueError("le présent ne recule pas")
-        for index in range(marker.event_index):
-            event = self._events[index]
-            if event.type is EventType.SILENCE and event.duration_ticks == 0:
-                raise ValueError("un silence commité doit avoir une durée")
         self._present = Marker(marker.event_index, marker.tick)
 
     def delete_after(self, marker: Marker) -> None:
