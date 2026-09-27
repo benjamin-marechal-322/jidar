@@ -53,6 +53,31 @@ class FakeNumberConverter:
         return " ".join(self._DIGITS[int(c)] for c in number if c.isdigit())
 
 
+def normalize_chunk(
+    text: str,
+    *,
+    number_converter: NumberConverter | None = None,
+    symbol_map: dict[str, str] = DEFAULT_SYMBOL_MAP,
+    context: str = "",
+) -> str:
+    """Normalise un chunk de texte (extension incrémentale) avec son texte
+    précédent (A.17).
+
+    Même pipeline que `normalize`, mais le convertisseur de nombres reçoit le
+    texte précédent + le chunk comme contexte : la normalisation d'un mot ne
+    dépend que du mot et des mots précédents, jamais des mots suivants (qui
+    n'existent pas encore en production incrémentale).
+    """
+    for old, new in APOSTROPHE_REPLACEMENTS.items():
+        text = text.replace(old, new)
+    for symbol in sorted(symbol_map, key=len, reverse=True):
+        text = text.replace(symbol, f" {symbol_map[symbol]} ")
+    if number_converter is not None:
+        full = re.sub(r" +", " ", (context + " " + text) if context else text)
+        text = NUMBER_PATTERN.sub(lambda m: number_converter.convert(m.group(0), full), text)
+    return re.sub(r" +", " ", text).strip()
+
+
 def normalize(
     text: str,
     *,
@@ -66,10 +91,4 @@ def normalize(
     - plages numériques passées au convertisseur fourni (optionnel),
     - doubles espaces supprimés.
     """
-    for old, new in APOSTROPHE_REPLACEMENTS.items():
-        text = text.replace(old, new)
-    for symbol in sorted(symbol_map, key=len, reverse=True):
-        text = text.replace(symbol, f" {symbol_map[symbol]} ")
-    if number_converter is not None:
-        text = NUMBER_PATTERN.sub(lambda m: number_converter.convert(m.group(0), text), text)
-    return re.sub(r" +", " ", text).strip()
+    return normalize_chunk(text, number_converter=number_converter, symbol_map=symbol_map)

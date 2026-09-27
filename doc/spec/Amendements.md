@@ -91,10 +91,13 @@ participant** :
 1. **Projection** (`src/jidar/transcript/view.py`, `ParticipantView`) :
    le transcript est projeté incrémentalement, événement par événement, dans
    la vue de chaque participant concerné. La vue ne contient que les
-   événements et annotations visibles par son propriétaire. Un événement
-   invisible ne produit aucun effet dans la vue ; pour un participant absent
-   d'un aparté, seul le marqueur de révélation (niveau `event_only` ou
-   `event_and_participants`) est projeté à la fin de l'aparté.
+   **événements** visibles par son propriétaire ; les annotations ne sont
+   pas stockées dans la vue — la présentation les lit vivement sur
+   l'événement, filtrées par la visibilité au moment du rendu (A.17 §4). Un
+   événement invisible ne produit aucun effet dans la vue ; pour un
+   participant absent d'un aparté, seul le marqueur de révélation (niveau
+   `event_only` ou `event_and_participants`) est projeté à la fin de
+   l'aparté.
 2. **Troncature au marqueur du présent** : le marqueur est un couple
    (index d'événement, tick) — comme III.2 — ; tout ce qui suit est coupé
    (`truncate_to`), annotations comprises, conformément à l'effet « Coupe la
@@ -155,8 +158,8 @@ Conventions de rendu :
   gabarit ne le précise pas ni ne nomme le destinataire ;
 - les événements d'une vue sont assemblés par espaces simples ;
 - une locution se rend `en-tête` + espace + corps ; le corps insère le texte
-  des annotations à leur offset, avec une espace simple entre chaque segment
-  ;
+  des annotations au point de coupure après leur tick (A.17 §3), avec une
+  espace simple entre chaque segment ;
 - `[{name} lève la main]` etc. s'insèrent **dans** la locution en cours, à
   l'offset de l'annotation, sans rompre la locution (tableau I.4).
 
@@ -219,20 +222,28 @@ transcript. Les tests du module n'ont donc besoin ni de réseau ni de LLM
 
 ## A.8 — Portée des annotations et champ `content` (I.2)
 
-Une **annotation se rattache à une locution** (position : offset dans le
-texte) **ou à un silence** (position : offset en ticks depuis le début du
-silence) — les deux cas prévus par I.2. `Transcript.add_annotation` échoue
-sur tout autre type d'événement : les événements instantanés (un tick) n'ont
-pas de position intérieure à laquelle rattacher une annotation.
+Une **annotation se rattache à une locution** ou **à un silence** — les
+deux cas prévus par I.2. La **position est un index de tick** (A.17 §3) :
+le tick k que l'annotation ferme, posé au point de coupure après ce tick
+(pour un silence, k dans la durée). Elle n'est pas un champ de l'objet
+`Annotation` : c'est la clé de la map `annotations` de l'événement, passée
+en argument de `Transcript.add_annotation(event_index, type, author,
+visibility, position, …)` qui ne rattache l'annotation qu'au **dernier
+événement du transcript, sur son dernier tick** (I.4 : une action invalide
+tout ce qui suit — le moteur supprime d'abord le contenu qui suit, A.17 §1).
+`Transcript.add_annotation` échoue sur tout autre type d'événement : les
+événements instantanés (un tick) n'ont pas de position intérieure à laquelle
+rattacher une annotation.
 
 C'est la portée consommée par la présentation par défaut : les annotations
-d'une locution s'insèrent dans son texte à leur offset (I.4, tableau des
-issues) ; les annotations d'un silence s'affichent comme des marqueurs à la
-suite du marqueur `[Silence X.X s]`, conformément à I.5 (« on insère la
-balise correspondante après le silence »). Comme pour la locution, la vue ne
-projette que les annotations visibles par son propriétaire ; c'est la
-présentation qui applique le présent (une annotation n'est affichée que
-lorsque le présent l'atteint).
+d'une locution s'insèrent dans son texte au point de coupure après leur
+tick (I.4, tableau des issues) ; les annotations d'un silence s'affichent
+comme des marqueurs à la suite du marqueur `[Silence X.X s]`, conformément à
+I.5 (« on insère la balise correspondante après le silence »). Le filtrage
+par visibilité des annotations est un passage de la projection à la
+présentation (A.4, A.17 §4) : la présentation les lit vivement sur
+l'événement, et une annotation n'est affichée que lorsque le présent de la
+vue atteint le tick suivant le sien.
 
 Le champ `content` de l'annotation (« un contenu propre le cas échéant »,
 I.2) est **conservé** — il fait partie du contrat de données — mais n'est pas
@@ -302,26 +313,22 @@ le présent.
 
 - `Transcript.add_locution` peut être appelée avec un texte **partiel** ; la
   dernière locution du transcript est ensuite prolongée par
-  `Transcript.extend_locution(event_index, raw_text)`. Le texte brut cumulé
-  est **re-normalisé** et ses points de coupure **recalculés en une passe**
-  sur le texte complet : un numéro ou un mot coupé entre deux extensions est
-  reconstruit (une normalisation incrémentale sur les seuls nouveaux
-  caractères serait fausse — ex. un numéro découpé entre deux chunks).
-- Une locution est **gelée** dès que le présent la dépasse strictement
-  (A.14/A.15) : tant que
-  le présent est dans l'événement ou avant lui, il est extensible —
-  l'événement en cours et la spéculation au-delà du présent forment la zone
-  de production. Le gel découle de la position du présent, pas de la
-  séquence ; pas d'état « ouverte/fermée » à gérer.
-- **Zone de couture** : les coupures d'un mot terminé (suivi d'un espace ou
-  d'une ponctuation) sont invariantes par extension ; seul le dernier mot
-  inachevé (et un numéro en cours d'écriture) peut changer de coupures —
-  les attaques de sons voyelles sont recalculées sur le mot fusionné
-  (« bon » + « jour »), et les règles de fin de mot (e muet, nasale) sont
-  réévaluées. Conséquence : le moteur ne diffuse jamais un mot inachevé —
-  il garde le présent en retrait de la dernière frontière stable ; c'est le
-  différé minimum d'un mot, qui se généralise au différé d'un-deux mots
-  choisi pour les joueurs humains.
+  `Transcript.extend_locution(event_index, raw_text)`. L'extension normalise
+  et découpe le **chunk seul**, greffé au texte normalisé existant — plus de
+  base brute cumulée re-normalisée, plus de numéro coupé entre deux chunks
+  (contrat de frontière de mot, A.17 §2) : le convertisseur de nombres
+  reçoit le texte normalisé précédent plus le chunk comme contexte.
+- Une locution est extensible tant qu'elle est le **dernier événement** du
+  transcript (discipline de pile, A.17 §1) — l'arbitrage de gel par
+  position du présent est rétracté ; pas d'état « ouverte/fermée » à gérer.
+- **Frontière de mot** (A.17 §2, rétractant la « zone de couture ») : les
+  chunks sont séparés sur des frontières de mot — un chunk ne se termine
+  jamais sur un mot ou un numéro incomplet (le moteur tamponne le mot
+  inachevé) — et les coupures d'un mot terminé (suivi d'un espace) sont
+  invariantes par extension : seul le chunk reçu est coupé. Conséquence :
+  le moteur ne diffuse jamais un mot inachevé ; le différé de diffusion
+  (un mot, un-deux mots) est un choix du moteur, la frontière de chunk
+  étant toujours une borne de mot stable.
 - La `ParticipantView` détient une référence sur l'événement : elle grandit
   automatiquement avec l'extension, et son présent avance par
   `ParticipantView.extend_locution` — l'extension du transcript ne déplace
@@ -387,10 +394,11 @@ dont la part future est modifiable. Les opérations de la frontière :
 
 - **append** (`add_event`, `add_locution`, `add_silence`) : ajoute en queue —
   l'événement est commité ou spéculatif selon la position du présent ;
-- **extend** (`extend_locution`, `extend_silence`) : grandit un événement que
-  le présent n'a pas encore dépassé strictement (l'événement en cours et la
-  spéculation) — « événement non dépassé par le présent » remplace « dernier
-  événement » (A.12/A.13) ; à la frontière exacte (présent == fin de
+- **extend** (`extend_locution`, `extend_silence`) : grandit le **dernier
+  événement** du transcript (discipline de pile, A.17 §1) — l'arbitrage
+  « événement non dépassé par le présent » est rétracté : pour intervenir
+  sur un événement déjà dépassé, le moteur supprime d'abord le contenu qui
+  suit (`delete_after`) ; à la frontière exacte (présent == fin de
   l'événement), l'événement reste extensible : c'est la frontière de
   production, le moteur a diffusé jusqu'à la fin du contenu généré et la
   génération continue (III.1, A.15) ;
@@ -412,13 +420,17 @@ Le **moteur** (phase 2) produit le travail anticipé (génération des
 lots/segments, III.2–III.3) et le matérialise dans la zone spéculative du
 transcript ; `SpeculativeParticipantInterface` (`append_event`,
 `extend_locution`, `delete_after`) opère de façon isomorphe côté
-participant. Les **vues** ne reçoivent que du contenu commité : le présent
-partagé borne le présent de chaque participant ; leur API est inchangée.
+participant. Les **vues** d'un participant humain ne reçoivent que du
+contenu commité : le présent partagé borne le présent de chaque
+participant ; leur API est inchangée. Le contexte d'un participant LLM
+inclut la zone spéculative et est construit par le moteur depuis le
+transcript (III.2–III.3, A.17 §4).
 
-**Couture** : après un `delete_after` sur une locution, la base brute
-devient le texte tronqué normalisé ; un numéro coupé par la troncature n'est
-pas reconstitué (même famille de limite que l'A.12 ; la frontière est
-choisie par le moteur).
+**Couture** : rétracté par l'A.17 §2 — le concept de base brute
+disparaît avec la production par chunks à frontière de mot. Après un
+`delete_after` sur une locution, le texte tronqué normalisé est la nouvelle
+base ; un numéro coupé par la troncature n'est pas reconstitué (la
+frontière est choisie par le moteur).
 
 ## A.15 — Abandon de la notion de « silence ouvert » (A.13, A.14)
 
@@ -480,3 +492,102 @@ et le texte du tick était passé séparément de l'événement dont il fait par
   découplée du modèle.
 - Le silence reste exclu de la politique (`SILENCE_TICK_DURATION`, I.3) —
   inchangé.
+
+## A.17 — Discipline de pile, production sans base brute, annotations en ticks (A.12, A.14, A.15)
+
+Trois arbitrages de la phase 1 resserrent les opérations sur la zone
+spéculative du transcript. Ils découlent du même principe : **le transcript
+ne contient que du contenu normalisé** — pas de texte brut, pas de
+représentation intermédiaire — et chaque opération locale ne regarde que le
+dernier événement.
+
+### 1. Discipline de pile : les opérations ne touchent que le dernier événement
+
+`extend_locution`, `extend_silence` et `add_annotation` ne s'appliquent
+qu'au **dernier événement du transcript**. La règle de gel par position du
+présent de l'A.14/A.15 est remplacée par cette discipline : le moteur
+(phase 2) garantit qu'il n'y a rien derrière l'événement qu'il veut
+modifier — pour intervenir sur une locution déjà dépassée par le présent, il
+supprime d'abord le contenu qui suit (`delete_after`), puis agit en bout de
+transcript. C'est une **obligation du moteur**, pas du module : le module
+rejette simplement toute opération sur un événement non dernier.
+
+Conséquence : la « zone de production » de l'A.12/A.15 se réduit au dernier
+événement. L'extension à la frontière exacte (présent == fin de l'événement)
+reste autorisée : c'est la frontière de production, le moteur a diffusé
+jusqu'à la fin du contenu généré et la génération continue (III.1, A.15).
+
+### 2. Production incrémentale sans base brute : le chunk, pas la base
+
+L'A.12 décrivait une re-normalisation du texte brut cumulé à chaque
+extension (numéro coupé entre deux chunks reconstruit). Amendement : **rien
+n'est re-normalisé** — le transcript ne stocke plus de base brute.
+
+- **Contrat de frontière de mot** : le texte brut d'une extension commence
+  par un espace (`extend_locution` rejette le contraire). Les chunks sont
+  séparés sur des **frontières de mot** : un chunk ne se termine jamais sur
+  un mot ou un numéro incomplet — le mot inachevé est tamponné par le moteur
+  (phase 2) et émis dans le chunk suivant. Une coupure intra-mot est une
+  **fin de locution**, jamais une couture : la famille restreinte de points
+  de coupure (frontières de mot, A.2) garantit que le chunk de suite
+  commence par un espace.
+- **Normalisation du chunk seul** : `extend_locution` normalise le chunk
+  (`normalize_chunk`) et le greffe au texte normalisé existant. Le
+  convertisseur de nombres reçoit le **texte normalisé précédant le chunk**
+  plus le chunk comme contexte — la conversion d'un mot ne dépend que du mot
+  et des mots précédents, jamais des mots suivants (qui n'existent pas
+  encore en production incrémentale).
+- **Coupures invariantes** : les coupures des mots terminés ne changent pas
+  ; sont ajoutées (a) la coupure de frontière si le texte précédent se
+  termine par une ponctuation, et (b) les coupures du chunk, décalées de la
+  longueur du texte précédent. L'espace qui précède une ponctuation finale
+  n'est pas un point de coupure (comportement de l'A.2 inchangé).
+- **Troncature** : après `delete_after`, le texte tronqué normalisé est la
+  nouvelle base — la phrase de couture de l'A.14 (re-normalisation de la
+  base brute) est **rétractée** : plus de base brute, plus de couture.
+
+### 3. Annotations : position en ticks, rattachement au dernier tick
+
+- La **position d'une annotation est un index de tick** (0-based), plus un
+  offset de texte : le tick k que l'annotation **ferme**, posé au point de
+  coupure après ce tick. Pour un silence, k est l'index du tick dans la
+  durée (le dernier tick est k = durée − 1). La position n'est pas un champ
+  de l'objet `Annotation` (objet pur : type, auteur, visibilité, contenu,
+  payload) : c'est la clé du rattachement.
+- `Transcript.add_annotation(event_index, type, author, visibility,
+  position, content=None, payload=None)` rattache l'annotation **au dernier
+  événement du transcript, sur son dernier tick** : une action à un instant
+  invalide tout ce qui suit (I.4) — la suite de la locution intègre
+  l'annotation — : le moteur supprime donc d'abord le contenu qui suit le
+  tick d'insertion (`delete_after`), puis ajoute l'annotation en bout de
+  transcript (point 1).
+- `Event.annotations` est une **map ordonnée position -> annotations** :
+  les clés (ticks) sont strictement croissantes à l'insertion (l'insertion
+  ne se fait que sur le dernier tick), le dictionnaire est ordonné par
+  position sans tri. **Aucune borne** au nombre d'annotations par position :
+  deux mains levées simultanées, visibles par tous, sont légitimes —
+  l'arbitrage des actions concurrentes est un point du moteur (point 1).
+- **Troncature** : une annotation est conservée si et seulement si son tick
+  k est strictement inférieur au nombre de ticks gardés — l'annotation posée
+  sur le tick de coupure est conservée (comportement `offset <= boundary`
+  de l'A.8 inchangé), l'annotation du tick coupé est jetée.
+- **Affichage** : l'annotation apparaît quand k + 1 ticks ont été diffusés
+  (présent strictement après son tick) ; pour un silence, quand la durée
+  écoulée la dépasse. À position égale, les annotations s'affichent par
+  ordre d'auteur.
+
+### 4. Vues : contenu commité, annotations lues vivement
+
+- La vue d'un participant humain ne reçoit que du contenu **commité** : le
+  présent partagé borne le présent de la vue (III.6, A.14). Le **contexte
+  d'un participant LLM** (construction de prompt) inclut la zone
+  spéculative et est construit par le moteur depuis le transcript
+  (III.2–III.3) — c'est une autre présentation, pas une autre vue.
+- La vue ne stocke plus de **snapshot d'annotations** à la projection : la
+  présentation lit la map vivante de l'événement, filtrée par la visibilité
+  du participant **au moment du rendu** (A.4 : le filtrage par visibilité
+  est un passage de la projection à la présentation). Une annotation ajoutée
+  après la projection de l'événement apparaît dès que le présent de la vue
+  atteint le tick suivant. La projection reste append-only (KV cache,
+  III.6) ; `truncate_to` avance le marqueur de la vue, le texte et les
+  annotations étant tronqués par `delete_after` du transcript.

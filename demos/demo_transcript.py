@@ -14,7 +14,6 @@ from collections.abc import Callable, Sequence
 
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
-    Annotation,
     AnnotationType,
     EventType,
     FakeNumberConverter,
@@ -121,26 +120,30 @@ def main() -> None:
     print(f"tick absolu de l'événement 1 : {transcript.absolute_tick(1)}")
     afficher(transcript, "après les deux locutions")
 
-    section(3, "Production incrémentale des locutions (A.12)")
+    section(3, "Production incrémentale des locutions (A.12, A.17)")
     # Le moteur diffuse une locution produite en chunks : l'événement existe
-    # avant d'être complet et se prolonge par extend_locution.
+    # avant d'être complet et se prolonge par extend_locution. Contrat de
+    # frontière de mot (A.17) : un chunk commence par un espace — le moteur
+    # tamponne le mot incomplet avant de l'émettre (phase 2).
     loc = transcript.add_locution("charlie", "Il va")
     ticks_premier_chunk = loc.ticks
     transcript.extend_locution(2, " partir")
     print(f"après extension : « {loc.text} » -> {loc.ticks}")
     stables = loc.ticks[: len(ticks_premier_chunk)] == ticks_premier_chunk
-    print(f"coupures stables des mots terminés : {stables} (A.12, zone de couture)")
-    # Conséquence moteur : on ne diffuse jamais un mot inachevé — les
-    # coupures d'un mot terminé (suivi d'un espace) ne changent pas.
-    # Couture : le texte brut cumulé est re-normalisé en une passe — un
-    # numéro coupé entre deux chunks est reconstruit.
-    numero = transcript.add_locution("benjamin", "J'ai 12")
-    print(f"premier chunk : « {numero.text} »")
-    transcript.extend_locution(3, "34")
-    print(f"après extension : « {numero.text} » (le numéro 1234 est reconstruit)")
+    print(f"coupures stables des mots terminés : {stables} (A.12)")
+    # Rien n'est re-normalisé : le chunk seul est normalisé, le convertisseur
+    # de nombres reçoit le texte précédent comme contexte.
+    numero = transcript.add_locution("benjamin", "J'ai")
+    transcript.extend_locution(3, " 1234")
+    print(f"après extension : « {numero.text} » (numéro entier dans le chunk)")
+    # Un chunk sans espace de tête n'est pas une extension : le mot est coupé
+    # à mi-mot — c'est la fin de la locution, pas une couture (A.17).
+    contrat = Transcript(participants)
+    contrat.add_locution("david", "J'ai 12")
+    rejet("chunk sans espace de tête", lambda: contrat.extend_locution(0, "34"))
     afficher(transcript, "après production incrémentale")
 
-    section(4, "Silences : durée accumulée, invariants (A.13, A.15)")
+    section(4, "Silences : durée accumulée, invariants (A.13, A.15, A.17)")
     silence = transcript.add_silence()
     print(f"durée à la création : {silence.duration_ticks} ticks (pas de « silence ouvert »)")
     # Un silence sans durée est la frontière de production : il doit être le
@@ -150,31 +153,34 @@ def main() -> None:
         "ajouter un événement après un silence sans durée",
         lambda: transcript.add_locution("david", "Salut."),
     )
-    transcript.extend_silence(4, 41)  # 4,1 s
-    print(f"durée accumulée : {transcript.event(4).duration_ticks} ticks (4,1 s)")
-    # Une annotation sur un silence est bornée par la durée accumulée : on ne
-    # positionne pas à un instant pas encore arrivé (A.15).
-    trop_tard = Annotation(
-        type=AnnotationType.HAND_RAISE,
-        author="david",
-        visibility=frozenset({"david", "alice"}),
-        position=99,
+    transcript.extend_silence(4, 21)
+    # L'annotation se place sur le dernier tick de l'événement (A.17) : le
+    # moteur a d'abord supprimé le contenu qui suit le tick d'insertion
+    # (delete_after) — phase 2.
+    transcript.add_annotation(
+        4,
+        AnnotationType.HAND_RAISE,
+        "david",
+        frozenset({"david", "alice"}),
+        20,  # dernier tick de la durée accumulée
     )
-    rejet(
-        "annotation au-delà de la durée accumulée",
-        lambda: transcript.add_annotation(4, trop_tard),
-    )
-    david_leve_la_main = Annotation(
-        type=AnnotationType.HAND_RAISE,
-        author="david",
-        visibility=frozenset({"david", "alice"}),
-        position=20,
-    )
-    transcript.add_annotation(4, david_leve_la_main)
     print("David lève la main au tick 20 du silence (visible de David et du MJ)")
+    # Un tick antérieur : refusé — une action invalide tout ce qui suit.
+    rejet(
+        "annotation sur un tick non dernier",
+        lambda: transcript.add_annotation(
+            4,
+            AnnotationType.HAND_LOWER,
+            "david",
+            frozenset({"david", "alice"}),
+            19,
+        ),
+    )
+    transcript.extend_silence(4, 20)  # 41 ticks = 4,1 s
+    print(f"durée accumulée : {transcript.event(4).duration_ticks} ticks (4,1 s)")
     afficher(transcript, "après le silence")
 
-    section(5, "Le présent partagé et le commit (A.14)")
+    section(5, "Le présent partagé et le commit (A.14, A.17)")
     # Le présent avance par commit_to : tout ce qui précède devient le passé
     # immuable — c'est ce préfixe commité que l'append-only protège (III.6).
     transcript.commit_to(Marker(event_index=1, tick=1))
@@ -187,19 +193,21 @@ def main() -> None:
         "faire reculer le présent",
         lambda: transcript.commit_to(Marker(event_index=0, tick=3)),
     )
-    # Le gel découle de la position du présent (A.14) : l'événement 0 a été
-    # strictement dépassé.
+    # Discipline de pile (A.17) : on n'étend que le dernier événement — pour
+    # intervenir sur une locution déjà dépassée, le moteur supprime d'abord
+    # le contenu qui suit (delete_after), phase 2.
     rejet(
-        "prolonger une locution déjà dépassée par le présent",
+        "prolonger une locution non dernière",
         lambda: transcript.extend_locution(0, " encore"),
     )
     # Frontière de production (A.15) : à la frontière exacte (présent == fin
     # de l'événement), l'événement reste extensible — le moteur a diffusé
     # jusqu'à la fin du contenu généré et la génération continue (III.1).
-    fin_1 = len(transcript.event(1).ticks)
-    transcript.commit_to(Marker(event_index=1, tick=fin_1))
-    transcript.extend_locution(1, " merci")
-    print(f"extension à la frontière : « {transcript.event(1).text} »")
+    frontiere = Transcript(participants)
+    loc_frontiere = frontiere.add_locution("charlie", "Bonjour.")
+    frontiere.commit_to(Marker(event_index=0, tick=len(loc_frontiere.ticks)))
+    frontiere.extend_locution(0, " tout le monde")
+    print(f"extension à la frontière : « {frontiere.event(0).text} »")
     # Le présent traverse le silence : le marqueur est borné par la durée
     # accumulée.
     rejet(
@@ -242,28 +250,25 @@ def main() -> None:
         "— le présent de la vue ne bouge pas",
     )
 
-    section(7, "Présentation : format texte par défaut (I.1, I.2, A.5)")
+    section(7, "Présentation : format texte par défaut (I.1, I.2, A.5, A.17)")
     # Les vues ne reçoivent que du contenu commité (III.6) : le présent
     # partagé commit d'abord le silence entier — le présent d'une vue ne peut
-    # pas aller au-delà du présent partagé (A.14).
+    # pas aller au-delà du présent partagé (A.14). Le contexte d'un
+    # participant LLM inclurait la zone spéculative, construit par le moteur
+    # depuis le transcript (III.2–III.3, A.17).
     transcript.commit_to(Marker(event_index=4, tick=transcript.event(4).duration_ticks))
-    # Charlie continue de parler ; au milieu de sa locution, Benjamin demande
-    # un aparté secret au MJ (scénario I.2) — l'annotation n'est visible que
-    # de Benjamin et d'Alice.
-    transcript.add_locution(
-        "charlie",
-        "J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains.",
-    )
-    position = len("J'accepte qu'on me bande les yeux")
+    # Charlie continue de parler (production incrémentale, A.17) ; au dernier
+    # tick diffusé, Benjamin demande un aparté secret au MJ (scénario I.2) —
+    # l'annotation n'est visible que de Benjamin et d'Alice.
+    locution_5 = transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
     transcript.add_annotation(
         5,
-        Annotation(
-            type=AnnotationType.ASIDE_REQUEST,
-            author="benjamin",
-            visibility=frozenset({"benjamin", "alice"}),
-            position=position,
-        ),
+        AnnotationType.ASIDE_REQUEST,
+        "benjamin",
+        frozenset({"benjamin", "alice"}),
+        len(locution_5.ticks) - 1,
     )
+    transcript.extend_locution(5, " mais pas qu'on me lie les mains.")
     for view in views.values():
         view.advance_silence(46)  # le silence est entièrement écoulé
         view.apply_event(5)
@@ -272,21 +277,21 @@ def main() -> None:
         print(f"  {participant_id} :")
         print(f"    {render_view(views[participant_id])}")
 
-    section(8, "Interruption et jet de la spéculation (I.4, III.3)")
+    section(8, "Interruption et jet de la spéculation (I.4, III.3, A.17)")
     # Le présent atteint la fin de la locution 5 ; Charlie commence une
     # nouvelle locution, et le moteur anticipe la suite en supposant que les
     # humains restent silencieux (III.3).
     transcript.commit_to(Marker(event_index=5, tick=len(transcript.event(5).ticks)))
     transcript.add_locution("charlie", "Et si on partait à la plage")
-    # Une annotation au-delà de la zone qui sera diffusée — elle sera jetée
-    # par la coupure.
-    benjamin_abaisse = Annotation(
-        type=AnnotationType.HAND_LOWER,
-        author="benjamin",
-        visibility=transcript.all_participant_ids,
-        position=10,
+    # L'annotation se place sur le dernier tick de la locution (A.17) — au-
+    # delà de la zone qui sera diffusée : elle sera jetée par la coupure.
+    transcript.add_annotation(
+        6,
+        AnnotationType.HAND_LOWER,
+        "benjamin",
+        transcript.all_participant_ids,
+        len(transcript.event(6).ticks) - 1,
     )
-    transcript.add_annotation(6, benjamin_abaisse)
     transcript.add_locution("benjamin", "Bonne idée.")  # spéculation (III.3)
     afficher(transcript, "spéculation en file")
     # Le présent avance dans la locution de Charlie...
@@ -302,7 +307,7 @@ def main() -> None:
     afficher(transcript, "après l'interruption")
     print(
         f"locution tronquée : « {transcript.event(6).text} »",
-        f"(annotations : {transcript.event(6).annotations} — celle du tick 10 est jetée)",
+        f"(annotations : {transcript.event(6).annotations} — celle du dernier tick est jetée)",
     )
     transcript.add_locution("david", "Attendez, j'ai une idée.")
     afficher(transcript, "après la prise de parole de David")

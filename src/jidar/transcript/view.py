@@ -1,10 +1,9 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .model import (
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
     REVEAL_NONE,
-    Annotation,
     Event,
     EventType,
     Marker,
@@ -16,7 +15,6 @@ from .model import (
 @dataclass
 class ProjectedEvent:
     event: Event
-    visible_annotations: list[Annotation] = field(default_factory=list)
     projected_ticks: int | None = None
     reveal_level: str | None = None
 
@@ -24,9 +22,16 @@ class ProjectedEvent:
 class ParticipantView:
     """Projection structurelle append-only du transcript pour un participant.
 
-    Seuls les événements/annotations visibles par le participant sont projetés,
-    et le moteur n'y projette que du contenu commité : le présent partagé du
-    transcript borne le présent du participant (A.14).
+    Seuls les événements visibles par le participant sont projetés. La vue
+    d'un participant humain ne reçoit que du contenu commité : le présent
+    partagé du transcript borne le présent du participant (A.14) ; le
+    contexte de simulation d'un participant LLM inclut la zone spéculative
+    et est construit par le moteur depuis le transcript (III.2–III.3, A.17).
+    Les annotations d'un événement ne sont pas stockées dans la vue : la
+    présentation les lit vivement sur l'événement, filtrées par la visibilité
+    du participant au moment du rendu (A.4, A.17) — une annotation ajoutée
+    après la projection de l'événement apparaît quand le présent de la vue
+    l'atteint.
     La vue grandit par ajout en fin (contrainte KV cache, spec III.6) ; la seule
     exception est la troncature au marqueur de présent, qui modélise une coupure
     de locution (spec I.4).
@@ -69,17 +74,15 @@ class ParticipantView:
         """
         event = self._transcript.event(event_index)
         if self.is_visible(event.visibility):
-            annotations = [a for a in event.annotations if self.is_visible(a.visibility)]
-            annotations.sort(key=lambda a: (a.position, a.author))
             projected_ticks = len(event.ticks) if event.type is EventType.LOCUTION else None
-            self._events.append(ProjectedEvent(event, annotations, projected_ticks))
+            self._events.append(ProjectedEvent(event, projected_ticks))
             marker_tick = event.duration_ticks or 0
             self._marker = Marker(len(self._events) - 1, marker_tick)
             return True
         if event.type is EventType.ASIDE_END:
             level = event.payload.get("reveal_level", REVEAL_NONE)
             if level in (REVEAL_EVENT_ONLY, REVEAL_EVENT_AND_PARTICIPANTS):
-                self._events.append(ProjectedEvent(event, [], None, reveal_level=level))
+                self._events.append(ProjectedEvent(event, None, level))
                 self._marker = Marker(len(self._events) - 1, 0)
                 return True
         return False
@@ -107,8 +110,10 @@ class ParticipantView:
         self._marker = Marker(len(self._events) - 1, up_to_tick)
 
     def truncate_to(self, marker: Marker) -> None:
-        """Coupure : tronque la locution au marqueur de présent et jette les
-        annotations situées au-delà (texte non encore diffusé, spec I.4)."""
+        """Coupure : avance le présent de la vue au marqueur. Le texte et les
+        annotations de l'événement sont tronqués par `delete_after` du
+        transcript (A.17) ; la présentation ne rend que les annotations dont
+        le tick est diffusé."""
         index, tick = marker.event_index, marker.tick
         projected = self._events[index]
         event = projected.event
@@ -117,12 +122,7 @@ class ParticipantView:
         total = len(event.ticks)
         if not 0 <= tick <= total:
             raise ValueError("nombre de ticks hors de la locution")
-        boundaries = [0, *event.cuts, len(event.text)]
-        boundary = boundaries[tick] if tick <= len(event.cuts) else len(event.text)
         projected.projected_ticks = tick
-        projected.visible_annotations = [
-            a for a in projected.visible_annotations if a.position <= boundary
-        ]
         self._marker = marker
 
     def locution_text_up_to(self, event_index: int) -> str:

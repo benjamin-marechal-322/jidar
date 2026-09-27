@@ -5,6 +5,7 @@ from .model import (
     REVEAL_EVENT_ONLY,
     Annotation,
     AnnotationType,
+    Event,
     EventType,
     ParticipantRole,
     Transcript,
@@ -80,18 +81,30 @@ def _annotation_text(annotation: Annotation, transcript: Transcript, fmt: TextFo
 
 
 def _splice(
-    text: str, annotations: list[Annotation], transcript: Transcript, fmt: TextFormat
+    view: ParticipantView,
+    event: Event,
+    text: str,
+    ticks_count: int,
+    transcript: Transcript,
+    fmt: TextFormat,
 ) -> str:
     pieces: list[str] = []
     prev = 0
-    for annotation in annotations:
-        if annotation.position > len(text):
+    boundaries = [0, *event.cuts, len(event.text)]
+    for position, annotations in event.annotations.items():
+        if position >= ticks_count:
             break
-        if annotation.position < prev:
+        anchor = boundaries[position + 1]
+        visible = sorted(
+            (a for a in annotations if view.is_visible(a.visibility)),
+            key=lambda a: a.author,
+        )
+        if not visible:
             continue
-        pieces.append(text[prev : annotation.position].rstrip())
-        pieces.append(_annotation_text(annotation, transcript, fmt))
-        prev = annotation.position
+        pieces.append(text[prev:anchor].rstrip())
+        for annotation in visible:
+            pieces.append(_annotation_text(annotation, transcript, fmt))
+        prev = anchor
     pieces.append(text[prev:].lstrip())
     return " ".join(p for p in pieces if p)
 
@@ -103,15 +116,23 @@ def _render_projected(
     event = projected.event
     if event.type is EventType.LOCUTION:
         head = fmt.locution.format(name=display_name(transcript, event.speaker))
+        projected_ticks = projected.projected_ticks
+        if projected_ticks is None or projected_ticks >= len(event.ticks):
+            ticks_count = len(event.ticks)
+        else:
+            ticks_count = projected_ticks
         text = view.locution_text_up_to(index)
-        body = _splice(text, projected.visible_annotations, transcript, fmt)
+        body = _splice(view, event, text, ticks_count, transcript, fmt)
         return f"{head} {body}".strip()
     if event.type is EventType.SILENCE:
         elapsed = view.silence_elapsed_ticks(index)
         pieces = [fmt.silence.format(seconds=elapsed * SILENCE_TICK_DURATION)]
-        for annotation in projected.visible_annotations:
-            if annotation.position <= elapsed:
-                pieces.append(_annotation_text(annotation, transcript, fmt))
+        for position, annotations in event.annotations.items():
+            if position >= elapsed:
+                break
+            for annotation in annotations:
+                if view.is_visible(annotation.visibility):
+                    pieces.append(_annotation_text(annotation, transcript, fmt))
         return " ".join(pieces)
     if event.type is EventType.ASIDE_START:
         names = _names(transcript, event.payload.get("participants", []))

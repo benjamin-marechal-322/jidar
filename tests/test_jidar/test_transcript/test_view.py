@@ -4,7 +4,6 @@ from jidar.transcript.model import (
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
     REVEAL_NONE,
-    Annotation,
     AnnotationType,
     EventType,
     Marker,
@@ -12,6 +11,7 @@ from jidar.transcript.model import (
     ParticipantRole,
     Transcript,
 )
+from jidar.transcript.presentation import render_view
 from jidar.transcript.view import ParticipantView
 
 
@@ -51,61 +51,68 @@ def test_invisible_event_is_not_projected():
 
 
 def test_annotations_filtered_by_visibility():
+    # la présentation lit la map d'annotations vivante, filtrée par la
+    # visibilité du participant au moment du rendu (A.4, A.17).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un long discours sur les yeux.")
+    last_tick = len(transcript.event(0).ticks) - 1
     transcript.add_annotation(
         0,
-        Annotation(
-            type=AnnotationType.ASIDE_REQUEST,
-            author="benjamin",
-            visibility=frozenset({"benjamin", "alice"}),
-            position=10,
-        ),
+        AnnotationType.ASIDE_REQUEST,
+        "benjamin",
+        frozenset({"benjamin", "alice"}),
+        last_tick,
     )
     transcript.add_annotation(
         0,
-        Annotation(
-            type=AnnotationType.HAND_RAISE,
-            author="david",
-            visibility=transcript.all_participant_ids,
-            position=5,
-        ),
+        AnnotationType.HAND_RAISE,
+        "david",
+        transcript.all_participant_ids,
+        last_tick,
     )
-    assert len(make_view(transcript, "david").events[0].visible_annotations) == 1
-    assert len(make_view(transcript, "benjamin").events[0].visible_annotations) == 2
-    assert len(make_view(transcript, "charlie").events[0].visible_annotations) == 1
+    assert render_view(make_view(transcript, "david")) == (
+        "[Charlie parle] Un long discours sur les yeux. [David lève la main]"
+    )
+    assert render_view(make_view(transcript, "benjamin")) == (
+        "[Charlie parle] Un long discours sur les yeux. "
+        "[Benjamin demande un aparté] [David lève la main]"
+    )
+    assert render_view(make_view(transcript, "charlie")) == (
+        "[Charlie parle] Un long discours sur les yeux. [David lève la main]"
+    )
 
 
 def test_parallel_invisible_annotations_are_isolated_per_author():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un très long discours aujourd'hui.")
+    last_tick = len(transcript.event(0).ticks) - 1
     transcript.add_annotation(
         0,
-        Annotation(
-            type=AnnotationType.ASIDE_REQUEST,
-            author="benjamin",
-            visibility=frozenset({"benjamin", "alice"}),
-            position=5,
-        ),
+        AnnotationType.ASIDE_REQUEST,
+        "benjamin",
+        frozenset({"benjamin", "alice"}),
+        last_tick,
     )
     transcript.add_annotation(
         0,
-        Annotation(
-            type=AnnotationType.ASIDE_REQUEST,
-            author="david",
-            visibility=frozenset({"david", "alice"}),
-            position=5,
-        ),
+        AnnotationType.ASIDE_REQUEST,
+        "david",
+        frozenset({"david", "alice"}),
+        last_tick,
     )
-    benjamin_view = make_view(transcript, "benjamin")
-    david_view = make_view(transcript, "david")
-    charlie_view = make_view(transcript, "charlie")
-    alice_view = make_view(transcript, "alice")
-    assert [a.author for a in benjamin_view.events[0].visible_annotations] == ["benjamin"]
-    assert [a.author for a in david_view.events[0].visible_annotations] == ["david"]
-    assert charlie_view.events[0].visible_annotations == []
-    # le MJ, explicitement inclus dans les deux visibilités, voit les deux, ordonnées
-    assert [a.author for a in alice_view.events[0].visible_annotations] == ["benjamin", "david"]
+    base = "[Charlie parle] Un très long discours aujourd'hui."
+    assert render_view(make_view(transcript, "benjamin")) == (
+        f"{base} [Benjamin demande un aparté]"
+    )
+    assert render_view(make_view(transcript, "david")) == (
+        f"{base} [David demande un aparté]"
+    )
+    assert render_view(make_view(transcript, "charlie")) == base
+    # le MJ, explicitement inclus dans les deux visibilités, voit les deux,
+    # ordonnées par auteur (A.17)
+    assert render_view(make_view(transcript, "alice")) == (
+        f"{base} [Benjamin demande un aparté] [David demande un aparté]"
+    )
 
 
 def test_extend_locution_then_read_text():
@@ -137,21 +144,45 @@ def test_truncate_to_marker():
 
 
 def test_truncate_drops_annotations_beyond_cut():
+    # la troncature avance le présent de la vue : l'annotation du tick 1
+    # n'est rendue que tant que le présent la dépasse (A.4, A.17).
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons")
+    transcript.add_locution("charlie", "J'aime")
     transcript.add_annotation(
         0,
-        Annotation(
-            type=AnnotationType.HAND_RAISE,
-            author="david",
-            visibility=transcript.all_participant_ids,
-            position=13,
-        ),
+        AnnotationType.HAND_RAISE,
+        "david",
+        transcript.all_participant_ids,
+        1,  # dernier tick de « J'aime »
     )
+    transcript.extend_locution(0, " les chatons")
     view = make_view(transcript, "david")
-    assert len(view.events[0].visible_annotations) == 1
-    view.truncate_to(Marker(event_index=0, tick=4))  # borne 10 < 13
-    assert view.events[0].visible_annotations == []
+    view.extend_locution(7)
+    assert render_view(view) == "[Charlie parle] J'aime [David lève la main] les chatons"
+    view.truncate_to(Marker(event_index=0, tick=1))  # présent sur le tick 1
+    assert render_view(view) == "[Charlie parle] J"
+    assert view.locution_text_up_to(0) == "J"
+
+
+def test_annotation_added_after_projection_appears_at_present():
+    # l'annotation est lue vivement sur l'événement : ajoutée après la
+    # projection, elle apparaît dès que le présent de la vue atteint le tick
+    # suivant (A.17) — plus de snapshot à la projection.
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "J'aime")
+    view = make_view(transcript, "david")
+    view.extend_locution(1)
+    assert render_view(view) == "[Charlie parle] J"
+    transcript.add_annotation(
+        0,
+        AnnotationType.HAND_RAISE,
+        "david",
+        transcript.all_participant_ids,
+        1,  # dernier tick de « J'aime »
+    )
+    assert render_view(view) == "[Charlie parle] J"  # présent au tick 1 : pas encore
+    view.extend_locution(2)
+    assert render_view(view) == "[Charlie parle] J'aime [David lève la main]"
 
 
 def test_silence_advances_and_extension_reports_duration():
@@ -298,25 +329,29 @@ def test_marker_index_space_is_view_local_with_invisible_event():
     assert view.locution_text_up_to(0) == "B"
 
 
-def test_silence_annotation_projected_by_visibility():
-    # la vue projette les annotations par visibilité ; la présentation par
-    # défaut ne les affiche qu'à l'atteinte du présent (test_presentation).
+def test_silence_annotation_rendered_by_visibility():
+    # la présentation lit la map d'annotations vivante du silence, filtrée
+    # par la visibilité au rendu (A.4, A.17) ; l'annotation reste au tick
+    # 5 quand la durée continue de croître.
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 10)
-    annotation = Annotation(
-        type=AnnotationType.HAND_RAISE,
-        author="david",
-        visibility=frozenset({"david", "alice"}),
-        position=5,
+    transcript.extend_silence(0, 6)
+    transcript.add_annotation(
+        0,
+        AnnotationType.HAND_RAISE,
+        "david",
+        frozenset({"david", "alice"}),
+        5,  # dernier tick de la durée accumulée
     )
-    transcript.add_annotation(0, annotation)
+    transcript.extend_silence(0, 4)
     view = ParticipantView(transcript, "david")
     view.apply_event(0)
-    assert view.events[0].visible_annotations == [annotation]
+    view.advance_silence(6)
+    assert render_view(view) == "[Silence 0.6 s] [David lève la main]"
     charlie_view = ParticipantView(transcript, "charlie")
     charlie_view.apply_event(0)
-    assert charlie_view.events[0].visible_annotations == []
+    charlie_view.advance_silence(10)
+    assert render_view(charlie_view) == "[Silence 1.0 s]"
 
 
 def test_reveal_marker_index_space_is_view_local():

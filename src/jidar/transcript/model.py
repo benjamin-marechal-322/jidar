@@ -2,8 +2,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from .cut_points import cut_points
-from .normalization import NumberConverter, normalize
+from .cut_points import PUNCTUATION, cut_points
+from .normalization import NumberConverter, normalize, normalize_chunk
 
 
 class ParticipantRole(Enum):
@@ -44,17 +44,20 @@ REVEAL_EVENT_AND_PARTICIPANTS = "event_and_participants"
 
 @dataclass
 class Annotation:
-    """Annotation rattachée à une locution (offset dans le texte) ou à un
-    silence (offset en ticks depuis le début du silence), spec I.2.
+    """Annotation rattachée à un événement principal (I.2).
 
-    `content` est le contenu propre optionnel prévu par I.2 (« le cas échéant ») ;
-    la présentation par défaut (phase 1) ne le consomme pas.
+    La position de l'annotation — le tick qu'elle ferme, posée au point de
+    coupure après ce tick — n'est pas un champ de l'objet : c'est la clé de
+    la map `annotations` de l'événement. La position est un champ du
+    rattachement (annotation, événement), pas de l'action elle-même (A.17).
+
+    `content` est le contenu propre optionnel prévu par I.2 (« le cas
+    échéant ») ; la présentation par défaut (phase 1) ne le consomme pas.
     """
 
     type: AnnotationType
     author: str
     visibility: frozenset[str]
-    position: int
     content: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
 
@@ -86,13 +89,16 @@ class Event:
     (numéro d'événement, tick dans l'événement) — le marqueur de III.2 :
     aucun horodatage absolu n'est stocké, il se dérive
     (`Transcript.absolute_tick`). `duration_ticks` est la durée du silence en
-    ticks : 0 dès la création, puis accumulée par `Transcript.extend_silence` ;
-    la durée est figée quand le présent dépasse strictement l'événement
-    (A.13/A.14/A.15). Les autres types dérivent
+    ticks : 0 dès la création, puis accumulée par `Transcript.extend_silence`
+    tant que l'événement est le dernier du transcript, figée ensuite
+    (A.13/A.14/A.15/A.17). Les autres types dérivent
     leur durée de leur contenu (locution : points de coupure ; événement
     instantané : un tick). `payload` porte les données
     structurées propres au type d'événement (apartés : participants,
-    reveal_level, …).
+    reveal_level, …). `annotations` est une map ordonnée position (tick) ->
+    annotations de ce tick : les clés sont strictement croissantes à
+    l'insertion (une annotation se place sur le dernier tick, A.17), le
+    dictionnaire est donc ordonné par position sans tri.
     """
 
     type: EventType
@@ -102,7 +108,7 @@ class Event:
     text: str | None = None
     cuts: tuple[int, ...] = ()
     payload: dict[str, Any] = field(default_factory=dict)
-    annotations: list[Annotation] = field(default_factory=list)
+    annotations: dict[int, list[Annotation]] = field(default_factory=dict)
 
     @property
     def ticks(self) -> list[str]:
@@ -137,7 +143,6 @@ class Transcript:
             raise ValueError("chaque partie possède exactement un MJ")
         self._participants: dict[str, Participant] = {p.id: p for p in participants}
         self._events: list[Event] = []
-        self._raw_texts: dict[int, str] = {}
         self._documents: dict[str, Document] = {}
         self._number_converter = number_converter
         self._present: Marker = Marker(event_index=-1, tick=0)
@@ -208,15 +213,6 @@ class Transcript:
         if self._events and self._events[-1].duration_ticks == 0:
             raise ValueError("on n'ajoute pas d'événement après un silence sans durée")
 
-    def _event_frozen(self, event_index: int) -> bool:
-        """Un événement est gelé quand le présent l'a strictement dépassé
-        (A.14/A.15) : son contenu appartient au passé. À la frontière exacte
-        (présent == fin de l'événement), il reste extensible — c'est la
-        frontière de production (III.1)."""
-        event = self._events[event_index]
-        end = self.absolute_tick(event_index) + self.event_tick_count(event)
-        return self._absolute(self._present) > end
-
     def add_event(
         self,
         type: EventType,
@@ -249,9 +245,9 @@ class Transcript:
     ) -> Event:
         """Ajoute une locution : normalise le texte et calcule les points de
         coupure (famille complète) avant insertion. Le texte peut être partiel
-        : l'événement se prolonge par `extend_locution` tant que le présent
-        ne l'a pas dépassé
-        (production incrémentale, A.12/A.14/A.15)."""
+        : l'événement se prolonge par `extend_locution` tant qu'il est le
+        dernier événement du transcript (production incrémentale,
+        A.12/A.14/A.17)."""
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
@@ -267,51 +263,62 @@ class Transcript:
             cuts=cuts,
         )
         self._events.append(event)
-        self._raw_texts[len(self._events) - 1] = raw_text
         return event
 
     def extend_locution(self, event_index: int, raw_text: str) -> None:
         """Prolonge une locution en cours de production incrémentale (A.12).
 
-        Le texte brut cumulé est re-normalisé et ses points de coupure
-        recalculés en une passe sur le texte complet : un numéro ou un mot
-        coupé entre deux extensions est reconstruit. L'événement doit être
-        dans la zone de production : le présent ne l'a pas encore dépassé
-        (A.14/A.15).
+        Contrat de frontière de mot (A.17) : le texte brut de l'extension
+        commence par un espace — les chunks sont séparés sur des frontières
+        de mot, un chunk ne se termine jamais sur un mot ou un numéro
+        incomplet (le moteur tamponne le mot incomplet, phase 2). L'extension
+        ne calcule que le nouveau chunk : le chunk normalisé est ajouté au
+        texte normalisé, les points de coupure du chunk (décalés de la
+        longueur du texte précédent) sont ajoutés aux coupures existantes,
+        qui sont invariantes. Plus de base brute : rien n'est re-normalisé.
+        L'événement doit être le dernier événement du transcript (A.17).
         """
-        if not raw_text:
-            raise ValueError("le texte doit être non vide")
+        if not raw_text.startswith(" "):
+            raise ValueError("le texte d'extension doit commencer par un espace")
         event = self._events[event_index]
+        if event_index != len(self._events) - 1:
+            raise ValueError("on n'étend que le dernier événement du transcript")
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
-        if self._event_frozen(event_index):
-            raise ValueError("l'événement est gelé par le présent")
-        raw = self._raw_texts[event_index] + raw_text
-        self._raw_texts[event_index] = raw
-        text = normalize(raw, number_converter=self._number_converter)
-        event.text = text
-        event.cuts = tuple(c.position for c in cut_points(text))
+        chunk = normalize_chunk(
+            raw_text, number_converter=self._number_converter, context=event.text
+        )
+        if not chunk:
+            raise ValueError("le texte doit être non vide")
+        new_part = " " + chunk
+        positions: set[int] = set()
+        if event.text[-1] in PUNCTUATION:
+            positions.add(len(event.text))
+        for point in cut_points(new_part):
+            positions.add(len(event.text) + point.position)
+        event.cuts = event.cuts + tuple(sorted(positions))
+        event.text = event.text + new_part
 
     def add_silence(self, visibility: frozenset[str] | None = None) -> Event:
         """Ajoute un silence : la durée démarre à 0 et s'accumule par
-        `extend_silence` ; elle est figée quand le présent dépasse strictement
-        l'événement (A.13/A.14/A.15)."""
+        `extend_silence` tant que l'événement est le dernier du transcript,
+        figée ensuite (A.13/A.14/A.15/A.17)."""
         return self.add_event(EventType.SILENCE, visibility=visibility)
 
     def extend_silence(self, event_index: int, ticks: int) -> None:
         """Accumule des ticks dans un silence en cours de production (A.13).
 
         La durée du silence — son contenu — s'accumule au fil du présent,
-        comme le texte d'une locution (A.12). L'événement doit être dans la
-        zone de production : le présent ne l'a pas encore dépassé (A.14/A.15).
+        comme le texte d'une locution (A.12). L'événement doit être le
+        dernier événement du transcript (A.17).
         """
         if ticks <= 0:
             raise ValueError("l'incrément de durée doit être strictement positif")
         event = self._events[event_index]
+        if event_index != len(self._events) - 1:
+            raise ValueError("on n'étend que le dernier événement du transcript")
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
-        if self._event_frozen(event_index):
-            raise ValueError("l'événement est gelé par le présent")
         event.duration_ticks = (event.duration_ticks or 0) + ticks
 
     def commit_to(self, marker: Marker) -> None:
@@ -361,7 +368,6 @@ class Transcript:
                 self._truncate_event_to_tick(index, tick)
                 kept_from = index + 1
         self._events = self._events[:kept_from]
-        self._raw_texts = {i: r for i, r in self._raw_texts.items() if i < kept_from}
         # Le présent, s'il pointait sur un événement supprimé, est réexprimé
         # à la même position absolue : la fin de l'événement précédent.
         if self._present.event_index >= kept_from:
@@ -373,43 +379,74 @@ class Transcript:
 
     def _truncate_event_to_tick(self, event_index: int, tick: int) -> None:
         """Tronque un événement au tick donné : texte et coupures d'une
-        locution (la base brute devient le texte tronqué — A.14), durée d'un
-        silence. Les annotations au-delà de la coupure sont jetées."""
+        locution (A.17), durée d'un silence. Les annotations du tick coupé et
+        au-delà sont jetées : une annotation est conservée si et seulement si
+        son tick k est strictement inférieur au nombre de ticks gardés."""
         event = self._events[event_index]
         if event.type is EventType.LOCUTION:
             boundaries = [0, *event.cuts, len(event.text)]
             boundary = boundaries[tick] if tick <= len(event.cuts) else len(event.text)
             event.text = event.text[:boundary]
-            event.cuts = tuple(c.position for c in cut_points(event.text))
-            event.annotations = [a for a in event.annotations if a.position <= boundary]
-            self._raw_texts[event_index] = event.text
+            event.cuts = tuple(c for c in event.cuts if c < boundary)
         elif event.type is EventType.SILENCE:
             event.duration_ticks = tick
+        event.annotations = {k: v for k, v in event.annotations.items() if k < tick}
 
-    def add_annotation(self, event_index: int, annotation: Annotation) -> None:
+    def add_annotation(
+        self,
+        event_index: int,
+        type: AnnotationType,
+        author: str,
+        visibility: frozenset[str],
+        position: int,
+        content: str | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> Annotation:
+        """Rattache une annotation au dernier événement du transcript, sur
+        son dernier tick (I.2, A.17).
+
+        La position est un argument de l'insertion, pas un champ de
+        l'annotation : c'est l'index k (0-based) du tick que l'annotation
+        ferme, posée au point de coupure après ce tick. Une action à un
+        instant invalide tout ce qui suit — la suite de la locution intègre
+        l'annotation (I.4) — : le moteur supprime d'abord le contenu qui suit
+        le tick d'insertion (`delete_after`) puis ajoute l'annotation en bout
+        de transcript (obligation du moteur, phase 2). Plusieurs annotations
+        peuvent partager la même position (I.2 : annotations parallèles) ;
+        le module n'impose aucune borne au nombre d'annotations par position
+        (l'arbitrage des actions concurrentes est un point du moteur, A.17).
+        """
         event = self._events[event_index]
+        if event_index != len(self._events) - 1:
+            raise ValueError("l'annotation se rattache au dernier événement du transcript")
         if event.type not in (EventType.LOCUTION, EventType.SILENCE):
             raise ValueError("une annotation ne se rattache qu'à une locution ou à un silence")
-        if annotation.author not in self._participants:
-            raise ValueError(f"participant inconnu : {annotation.author}")
-        if annotation.author not in annotation.visibility:
+        if author not in self._participants:
+            raise ValueError(f"participant inconnu : {author}")
+        if author not in visibility:
             raise ValueError("l'auteur d'une annotation doit la percevoir")
-        if not annotation.visibility <= event.visibility:
+        if not visibility <= event.visibility:
             raise ValueError("la visibilité d'une annotation ne dépasse pas celle de son événement")
-        if annotation.type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
+        if type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
             # l'annotation référence un document enregistré (I.2) : contrôle à
             # l'ajout, pas une KeyError au rendu.
-            if annotation.payload.get("document_id") not in self._documents:
+            if (payload or {}).get("document_id") not in self._documents:
                 raise ValueError("document_id manquant ou document non enregistré")
         if event.type is EventType.LOCUTION:
-            if not 0 <= annotation.position < len(event.text):
-                raise ValueError("position d'annotation hors du texte de la locution")
+            last_tick = len(event.ticks) - 1
         else:
-            if annotation.position < 0:
-                raise ValueError("position d'annotation négative dans le silence")
-            if annotation.position >= event.duration_ticks:
-                raise ValueError("position d'annotation hors du silence")
-        self._events[event_index].annotations.append(annotation)
+            last_tick = event.duration_ticks - 1
+        if position < 0 or position != last_tick:
+            raise ValueError("l'annotation se place sur le dernier tick de l'événement")
+        annotation = Annotation(
+            type=type,
+            author=author,
+            visibility=visibility,
+            content=content,
+            payload=dict(payload or {}),
+        )
+        event.annotations.setdefault(position, []).append(annotation)
+        return annotation
 
     def add_document(self, document: Document) -> None:
         self._documents[document.id] = document
