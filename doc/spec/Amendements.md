@@ -291,3 +291,36 @@ précédents) est une quantité **dérivée** : `Transcript.absolute_tick` la
 calcule pour les consommateurs qui en ont besoin (moteur, rejouement,
 debug). Elle n'est jamais stockée, ce qui empêche tout décalage après une
 troncature (I.4) qui modifie le contenu — et la durée — d'une locution.
+
+## A.12 — Production incrémentale des locutions (I.2, III.6)
+
+Les participants produisent leur locution de façon incrémentale (le moteur
+diffuse avec un différé), alors que l'I.2 décrit une locution insérée
+complète. Décision : le transcript modélise la production incrémentale —
+c'est lui qui tient le contenu « produit mais non révélé », en avance sur
+le présent.
+
+- `Transcript.add_locution` peut être appelée avec un texte **partiel** ; la
+  dernière locution du transcript est ensuite prolongée par
+  `Transcript.extend_locution(event_index, raw_text)`. Le texte brut cumulé
+  est **re-normalisé** et ses points de coupure **recalculés en une passe**
+  sur le texte complet : un numéro ou un mot coupé entre deux extensions est
+  reconstruit (une normalisation incrémentale sur les seuls nouveaux
+  caractères serait fausse — ex. un numéro découpé entre deux chunks).
+- Les locutions précédentes sont **gelées** : seule la dernière locution du
+  transcript est extensible ; l'ajout de tout événement suivant la fige
+  structurellement (append-only, III.6) — pas d'état « ouverte/fermée » à
+  gérer, le gel découle de la séquence.
+- **Zone de couture** : les coupures d'un mot terminé (suivi d'un espace ou
+  d'une ponctuation) sont invariantes par extension ; seul le dernier mot
+  inachevé (et un numéro en cours d'écriture) peut changer de coupures —
+  les attaques de sons voyelles sont recalculées sur le mot fusionné
+  (« bon » + « jour »), et les règles de fin de mot (e muet, nasale) sont
+  réévaluées. Conséquence : le moteur ne diffuse jamais un mot inachevé —
+  il garde le présent en retrait de la dernière frontière stable ; c'est le
+  différé minimum d'un mot, qui se généralise au différé d'un-deux mots
+  choisi pour les joueurs humains.
+- La `ParticipantView` détient une référence sur l'événement : elle grandit
+  automatiquement avec l'extension, et son présent avance par
+  `ParticipantView.extend_locution` — l'extension du transcript ne déplace
+  pas le présent de la vue.

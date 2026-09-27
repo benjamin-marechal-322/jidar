@@ -298,3 +298,74 @@ def test_event_tick_count_by_type():
     transcript.close_silence(1, 5)
     assert transcript.event_tick_count(silence) == 5
     assert transcript.event_tick_count(aside) == 1
+
+
+def test_extend_locution_recomputes_text_and_cuts():
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime")
+    transcript.extend_locution(0, " les chatons")
+    assert locution.text == "J'aime les chatons"
+    assert locution.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
+
+
+def test_extend_locution_renormalizes_across_the_seam():
+    # la normalisation porte sur le texte brut complet : un numéro coupé
+    # entre deux extensions est reconstruit avant conversion.
+    class WholeNumberConverter:
+        def convert(self, number: str, context: str) -> str:
+            return f"({number})"
+
+    transcript = Transcript(make_participants(), number_converter=WholeNumberConverter())
+    locution = transcript.add_locution("charlie", "J'ai 12")
+    assert locution.text == "J'ai (12)"
+    transcript.extend_locution(0, "34")
+    assert locution.text == "J'ai (1234)"
+
+
+def test_extend_locution_keeps_stable_cuts_of_finished_words():
+    # les coupures des mots terminés (suivis d'un espace) sont invariantes.
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "Il va")
+    ticks_before = locution.ticks
+    transcript.extend_locution(0, " partir")
+    assert locution.ticks[: len(ticks_before)] == ticks_before
+    assert len(locution.ticks) > len(ticks_before)
+
+
+def test_extend_locution_updates_derived_durations():
+    # la locution s'étend tant qu'elle est la dernière ; l'événement suivant
+    # la fige et les durées dérivées reflètent la longueur finale.
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "Ok.")
+    duration_before = transcript.event_tick_count(locution)
+    transcript.extend_locution(0, " super")
+    assert transcript.event_tick_count(locution) > duration_before
+    transcript.add_silence()
+    assert transcript.absolute_tick(1) == len(locution.ticks)
+    assert transcript.absolute_tick(1) > duration_before
+
+
+def test_extend_locution_rejects_empty_text():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    with pytest.raises(ValueError):
+        transcript.extend_locution(0, "")
+
+
+def test_extend_locution_only_on_last_locution():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.add_locution("david", "Salut.")
+    with pytest.raises(ValueError):
+        transcript.extend_locution(0, " tout le monde")
+
+
+def test_extend_locution_frozen_once_a_next_event_is_added():
+    # l'ajout d'un événement suivant gèle structurellement la locution (III.6).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.add_silence()
+    with pytest.raises(ValueError):
+        transcript.extend_locution(1, "x")  # dernier événement : un silence
+    with pytest.raises(ValueError):
+        transcript.extend_locution(0, " tout le monde")  # plus la dernière

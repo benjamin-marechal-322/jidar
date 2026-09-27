@@ -124,6 +124,7 @@ class Transcript:
             raise ValueError("chaque partie possède exactement un MJ")
         self._participants: dict[str, Participant] = {p.id: p for p in participants}
         self._events: list[Event] = []
+        self._raw_texts: dict[int, str] = {}
         self._documents: dict[str, Document] = {}
         self._number_converter = number_converter
 
@@ -203,7 +204,9 @@ class Transcript:
         visibility: frozenset[str] | None = None,
     ) -> Event:
         """Ajoute une locution : normalise le texte et calcule les points de
-        coupure (famille complète) avant insertion."""
+        coupure (famille complète) avant insertion. Le texte peut être partiel
+        : la dernière locution se prolonge ensuite par `extend_locution`
+        (production incrémentale, A.12)."""
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
@@ -216,7 +219,30 @@ class Transcript:
             cuts=cuts,
         )
         self._events.append(event)
+        self._raw_texts[len(self._events) - 1] = raw_text
         return event
+
+    def extend_locution(self, event_index: int, raw_text: str) -> None:
+        """Prolonge la dernière locution, en cours de production incrémentale.
+
+        Le texte brut cumulé est re-normalisé et ses points de coupure
+        recalculés en une passe sur le texte complet : un numéro ou un mot
+        coupé entre deux extensions est reconstruit (A.12). Seule la dernière
+        locution est extensible : l'ajout d'un événement suivant la gèle, par
+        la nature append-only du transcript (III.6).
+        """
+        if not raw_text:
+            raise ValueError("le texte doit être non vide")
+        if event_index != len(self._events) - 1:
+            raise ValueError("seule la dernière locution est extensible")
+        event = self._events[event_index]
+        if event.type is not EventType.LOCUTION:
+            raise ValueError("l'événement n'est pas une locution")
+        raw = self._raw_texts[event_index] + raw_text
+        self._raw_texts[event_index] = raw
+        text = normalize(raw, number_converter=self._number_converter)
+        event.text = text
+        event.cuts = tuple(c.position for c in cut_points(text))
 
     def add_silence(self, visibility: frozenset[str] | None = None) -> Event:
         """Ajoute un silence ouvert : la durée est fixée par `close_silence`."""

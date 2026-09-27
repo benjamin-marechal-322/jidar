@@ -299,3 +299,26 @@ def test_reveal_marker_index_space_is_view_local():
     assert view.apply_event(0) is False
     assert view.apply_event(1) is True
     assert view.marker() == Marker(event_index=0, tick=0)
+
+
+def test_view_text_grows_with_transcript_extension():
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime")
+    view = make_view(transcript, "david")
+    transcript.extend_locution(0, " les chatons")
+    view.extend_locution(len(locution.ticks))
+    assert view.locution_text_up_to(0) == "J'aime les chatons"
+    assert view.marker() == Marker(event_index=0, tick=len(locution.ticks))
+
+
+def test_transcript_extension_keeps_the_view_present_stable():
+    # l'extension du transcript ne déplace pas le présent de la vue :
+    # les coupures du préfixe terminé sont stables (A.12).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "J'aime")
+    view = make_view(transcript, "david")
+    view.extend_locution(2)
+    assert view.locution_text_up_to(0) == "J'aime"
+    transcript.extend_locution(0, " les chatons")
+    assert view.marker() == Marker(event_index=0, tick=2)
+    assert view.locution_text_up_to(0) == "J'aime"
