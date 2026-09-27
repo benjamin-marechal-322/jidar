@@ -307,7 +307,8 @@ le présent.
   sur le texte complet : un numéro ou un mot coupé entre deux extensions est
   reconstruit (une normalisation incrémentale sur les seuls nouveaux
   caractères serait fausse — ex. un numéro découpé entre deux chunks).
-- Une locution est **gelée** dès que le présent la passe (A.14) : tant que
+- Une locution est **gelée** dès que le présent la dépasse strictement
+  (A.14/A.15) : tant que
   le présent est dans l'événement ou avant lui, il est extensible —
   l'événement en cours et la spéculation au-delà du présent forment la zone
   de production. Le gel découle de la position du présent, pas de la
@@ -332,28 +333,28 @@ Le silence est soumis au même principe que la locution (A.12) : il n'est pas
 construit en une fois. Son contenu est sa durée, qui s'accumule au fil du
 présent :
 
-- `Transcript.add_silence` ouvre le silence (aucune durée) ; le moteur
+- `Transcript.add_silence` crée le silence (durée 0 — A.15) ; le moteur
   l'étend par `Transcript.extend_silence(event_index, ticks)` à mesure que
   le présent traverse le silence (incrément strictement positif). Le silence
-  est **gelé** dès que le présent le passe (A.14) — même gel que la locution,
-  même absence d'état « ouvert/fermé » à gérer.
+  est **gelé** quand le présent le dépasse strictement (A.14/A.15) — même
+  règle de gel que la locution.
 - `close_silence` est **supprimé** : plus de clôture explicite ni de durée
   imposée d'un coup — la durée est la somme des extensions, figée quand le
-  présent passe le silence (le « fixée à la clôture » de l'A.11 devient un
-  gel au présent). Un silence **commité** sans aucune durée est refusé au
+  présent dépasse strictement le silence (le « fixée à la clôture » de
+  l'A.11 devient un gel au présent). Un silence **commité** sans aucune durée est refusé au
   commit (`Transcript.commit_to`) : un silence du passé a toujours une durée
   strictement positive (invariant conservé). Dans la zone spéculative, un
   silence sans durée peut légitimement précéder des événements anticipés —
   sa durée sera fixée par la simulation.
 - `Transcript.event_tick_count` sur un silence renvoie la durée **accumulée
-  à ce jour** (0 si aucune extension) : durée en cours pour un silence
-  ouvert, durée finale pour un silence gelé.
-- Le **présent** de la vue suit toujours le marqueur : un silence ouvert
-  affiche les ticks du présent (`ParticipantView.silence_elapsed_ticks`),
-  pas la durée accumulée — l'extension du transcript ne déplace pas le
-  présent (principe de l'A.12 conservé) ; un silence gelé affiche sa durée
-  finale. Le moteur pilote `extend_silence` et `advance_silence` en
-  synchrone.
+  à ce jour** (0 si aucune extension) : durée en cours pour le silence
+  courant, durée finale pour un silence gelé.
+- Le **présent** de la vue suit toujours le marqueur : le silence courant
+  (dernier événement projeté de la vue) affiche les ticks du présent
+  (`ParticipantView.silence_elapsed_ticks`), pas la durée accumulée —
+  l'extension du transcript ne déplace pas le présent (principe de l'A.12
+  conservé) ; un silence gelé affiche sa durée finale. Le moteur pilote
+  `extend_silence` et `advance_silence` en synchrone.
 
 ## A.14 — Le présent comme frontière du transcript : passé, présent, futur anticipé (I.4, III.1, III.2, III.3)
 
@@ -380,9 +381,12 @@ dont la part future est modifiable. Les opérations de la frontière :
 - **append** (`add_event`, `add_locution`, `add_silence`) : ajoute en queue —
   l'événement est commité ou spéculatif selon la position du présent ;
 - **extend** (`extend_locution`, `extend_silence`) : grandit un événement que
-  le présent n'a pas encore passé (l'événement en cours et la spéculation) —
-  « événement non passé par le présent » remplace « dernier événement »
-  (A.12/A.13) ;
+  le présent n'a pas encore dépassé strictement (l'événement en cours et la
+  spéculation) — « événement non dépassé par le présent » remplace « dernier
+  événement » (A.12/A.13) ; à la frontière exacte (présent == fin de
+  l'événement), l'événement reste extensible : c'est la frontière de
+  production, le moteur a diffusé jusqu'à la fin du contenu généré et la
+  génération continue (III.1, A.15) ;
 - **`delete_after(marker)`** : tronque l'événement contenant le marqueur à
   son tick (texte, coupures, annotations, durée du silence) et supprime les
   événements suivants ; le marqueur doit être au présent ou après. C'est
@@ -408,3 +412,29 @@ partagé borne le présent de chaque participant ; leur API est inchangée.
 devient le texte tronqué normalisé ; un numéro coupé par la troncature n'est
 pas reconstitué (même famille de limite que l'A.12 ; la frontière est
 choisie par le moteur).
+
+## A.15 — Abandon de la notion de « silence ouvert » (A.13, A.14)
+
+La machine à états « ouvert/fermé » du silence a été abandonnée avec la
+suppression de `close_silence` (A.13), mais le vocabulaire « silence ouvert »
+et la sémantique `duration_ticks = None` subsistaient. Décision : le silence
+est un événement comme un autre, produit incrémentalement comme la locution ;
+on ne parle plus de « silence ouvert » (ni de « locution ouverte »).
+
+- `duration_ticks` **démarre à 0** dès la création (`add_silence`) : état
+  honnête — le silence a duré 0 tick à ce jour. Plus de valeur nulle.
+- **Règle de gel uniforme** (locution comme silence) : un événement est
+  gelé quand le présent l'a **strictement dépassé** (position absolue du
+  présent > fin de l'événement). À la frontière exacte (présent == fin),
+  l'événement **reste extensible** — c'est la frontière de production : le
+  moteur a diffusé jusqu'à la fin du contenu généré et la génération
+  continue (III.1). La règle précédente (gel à présent == fin pour un
+  événement « complet ») figeait un silence dont le présent avait rattrapé
+  la durée accumulée et cassait le flux synchrone.
+- **Annotation sur silence** : la position est bornée par la durée
+  **accumulée** (on ne positionne pas à un instant pas encore arrivé) ;
+  plus de borne absente pour un silence « ouvert ».
+- **`ParticipantView.silence_elapsed_ticks`** : la durée « finale » s'applique
+  quand le silence n'est plus le **dernier événement projeté de la vue** —
+  la spéculation non projetée du transcript ne fait pas basculer la vue ;
+  le présent de la vue suit le marqueur de la vue.

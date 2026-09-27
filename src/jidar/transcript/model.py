@@ -86,9 +86,9 @@ class Event:
     (numéro d'événement, tick dans l'événement) — le marqueur de III.2 :
     aucun horodatage absolu n'est stocké, il se dérive
     (`Transcript.absolute_tick`). `duration_ticks` est la durée du silence en
-    ticks : `None` tant qu'aucune extension n'a été accumulée
-    (`Transcript.extend_silence`) ; la durée est figée quand le présent
-    passe l'événement (A.13/A.14). Les autres types dérivent
+    ticks : 0 dès la création, puis accumulée par `Transcript.extend_silence` ;
+    la durée est figée quand le présent dépasse strictement l'événement
+    (A.13/A.14/A.15). Les autres types dérivent
     leur durée de leur contenu (locution : points de coupure ; événement
     instantané : un tick). `payload` porte les données
     structurées propres au type d'événement (apartés : participants,
@@ -202,14 +202,13 @@ class Transcript:
         return self.absolute_tick(marker.event_index) + marker.tick
 
     def _event_frozen(self, event_index: int) -> bool:
-        """Un événement est gelé dès que le présent l'a passé (A.14) : son
-        contenu appartient au passé. Un silence sans durée (ouvert) n'est
-        jamais gelé : sa fin n'est pas fixée."""
+        """Un événement est gelé quand le présent l'a strictement dépassé
+        (A.14/A.15) : son contenu appartient au passé. À la frontière exacte
+        (présent == fin de l'événement), il reste extensible — c'est la
+        frontière de production (III.1)."""
         event = self._events[event_index]
         end = self.absolute_tick(event_index) + self.event_tick_count(event)
-        present = self._absolute(self._present)
-        complete = not (event.type is EventType.SILENCE and event.duration_ticks is None)
-        return present > end or (present == end and complete)
+        return self._absolute(self._present) > end
 
     def add_event(
         self,
@@ -226,6 +225,7 @@ class Transcript:
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
+            duration_ticks=0 if type is EventType.SILENCE else None,
             payload=dict(payload or {}),
         )
         self._events.append(event)
@@ -241,8 +241,8 @@ class Transcript:
         """Ajoute une locution : normalise le texte et calcule les points de
         coupure (famille complète) avant insertion. Le texte peut être partiel
         : l'événement se prolonge par `extend_locution` tant que le présent
-        ne l'a pas passé
-        (production incrémentale, A.12/A.14)."""
+        ne l'a pas dépassé
+        (production incrémentale, A.12/A.14/A.15)."""
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
@@ -264,8 +264,8 @@ class Transcript:
         Le texte brut cumulé est re-normalisé et ses points de coupure
         recalculés en une passe sur le texte complet : un numéro ou un mot
         coupé entre deux extensions est reconstruit. L'événement doit être
-        dans la zone de production : le présent ne l'a pas encore passé
-        (A.14).
+        dans la zone de production : le présent ne l'a pas encore dépassé
+        (A.14/A.15).
         """
         if not raw_text:
             raise ValueError("le texte doit être non vide")
@@ -281,9 +281,9 @@ class Transcript:
         event.cuts = tuple(c.position for c in cut_points(text))
 
     def add_silence(self, visibility: frozenset[str] | None = None) -> Event:
-        """Ajoute un silence ouvert : la durée s'accumule par
-        `extend_silence` et est figée quand le présent passe l'événement
-        (A.13/A.14)."""
+        """Ajoute un silence : la durée démarre à 0 et s'accumule par
+        `extend_silence` ; elle est figée quand le présent dépasse strictement
+        l'événement (A.13/A.14/A.15)."""
         return self.add_event(EventType.SILENCE, visibility=visibility)
 
     def extend_silence(self, event_index: int, ticks: int) -> None:
@@ -291,7 +291,7 @@ class Transcript:
 
         La durée du silence — son contenu — s'accumule au fil du présent,
         comme le texte d'une locution (A.12). L'événement doit être dans la
-        zone de production : le présent ne l'a pas encore passé (A.14).
+        zone de production : le présent ne l'a pas encore dépassé (A.14/A.15).
         """
         if ticks <= 0:
             raise ValueError("l'incrément de durée doit être strictement positif")
@@ -323,7 +323,7 @@ class Transcript:
             raise ValueError("le présent ne recule pas")
         for index in range(marker.event_index):
             event = self._events[index]
-            if event.type is EventType.SILENCE and event.duration_ticks is None:
+            if event.type is EventType.SILENCE and event.duration_ticks == 0:
                 raise ValueError("un silence commité doit avoir une durée")
         self._present = Marker(marker.event_index, marker.tick)
 
@@ -393,7 +393,7 @@ class Transcript:
         else:
             if annotation.position < 0:
                 raise ValueError("position d'annotation négative dans le silence")
-            if event.duration_ticks is not None and annotation.position >= event.duration_ticks:
+            if annotation.position >= event.duration_ticks:
                 raise ValueError("position d'annotation hors du silence")
         self._events[event_index].annotations.append(annotation)
 

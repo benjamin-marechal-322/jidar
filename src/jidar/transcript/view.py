@@ -73,7 +73,7 @@ class ParticipantView:
             annotations.sort(key=lambda a: (a.position, a.author))
             projected_ticks = len(event.ticks) if event.type is EventType.LOCUTION else None
             self._events.append(ProjectedEvent(event, annotations, projected_ticks))
-            marker_tick = event.duration_ticks if event.duration_ticks is not None else 0
+            marker_tick = event.duration_ticks or 0
             self._marker = Marker(len(self._events) - 1, marker_tick)
             return True
         if event.type is EventType.ASIDE_END:
@@ -102,7 +102,7 @@ class ParticipantView:
             raise ValueError("le dernier événement projeté n'est pas un silence")
         if up_to_tick < 0:
             raise ValueError("nombre de ticks négatif")
-        if event.duration_ticks is not None and up_to_tick > event.duration_ticks:
+        if up_to_tick > event.duration_ticks:
             raise ValueError("le silence est déjà terminé")
         self._marker = Marker(len(self._events) - 1, up_to_tick)
 
@@ -138,15 +138,13 @@ class ParticipantView:
 
     def silence_elapsed_ticks(self, event_index: int) -> int:
         """Ticks écoulés d'un silence : le présent (marqueur) tant que le
-        silence est ouvert — dernier événement du transcript —, la durée
-        finale une fois gelé par l'événement suivant (A.13)."""
+        silence est le dernier événement projeté de la vue, la durée finale
+        une fois un événement suivant projeté (A.13/A.15). La spéculation
+        non projetée du transcript ne fait pas basculer la durée."""
         projected = self._events[event_index]
         event = projected.event
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
-        if self._transcript.events[-1] is event:
-            marker = self._marker
-            if marker.event_index == event_index:
-                return marker.tick
-            return 0
+        if self._events[-1].event is event:
+            return self._marker.tick
         return event.duration_ticks

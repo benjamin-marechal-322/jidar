@@ -91,7 +91,7 @@ def test_player_locution_head():
     assert render_view(view) == "[Benjamin parle] Je reste."
 
 
-def test_closed_silence_marker():
+def test_silence_marker():
     transcript = make_transcript()
     transcript.add_silence()
     transcript.extend_silence(0, 41)
@@ -99,17 +99,26 @@ def test_closed_silence_marker():
     assert render_view(view) == "[Silence 4.1 s]"
 
 
-def test_open_silence_marker_grows_with_present():
+def test_silence_marker_grows_with_present():
+    # flux synchrone (A.13) : le moteur pilote extend_silence et
+    # advance_silence en même temps.
     transcript = make_transcript()
     transcript.add_silence()
     view = view_of(transcript, "charlie")
+    transcript.extend_silence(0, 3)
+    view.advance_silence(1)
+    assert render_view(view) == "[Silence 0.1 s]"
     view.advance_silence(3)
     assert render_view(view) == "[Silence 0.3 s]"
 
 
 def test_silence_annotation_marker():
+    # la vue capture les annotations à la projection (III.6) : le segment est
+    # généré (durée + annotations) puis projeté ; la position de l'annotation
+    # est bornée par la durée accumulée (A.15).
     transcript = make_transcript()
     transcript.add_silence()
+    transcript.extend_silence(0, 3)
     transcript.add_annotation(
         0,
         Annotation(
@@ -120,9 +129,7 @@ def test_silence_annotation_marker():
         ),
     )
     view = view_of(transcript, "david")
-    assert render_view(view) == "[Silence 0.0 s]"
-    view.advance_silence(2)
-    assert render_view(view) == "[Silence 0.2 s] [David lève la main]"
+    assert render_view(view) == "[Silence 0.3 s] [David lève la main]"
 
 
 def test_hand_raise_annotation():

@@ -154,18 +154,19 @@ def test_truncate_drops_annotations_beyond_cut():
     assert view.events[0].visible_annotations == []
 
 
-def test_silence_open_advances_and_extension_reports_duration():
+def test_silence_advances_and_extension_reports_duration():
     transcript = make_transcript()
-    transcript.add_silence()
+    silence = transcript.add_silence()
+    assert silence.duration_ticks == 0
+    transcript.extend_silence(0, 3)
     view = make_view(transcript, "david")
-    assert view.silence_elapsed_ticks(0) == 0
     view.advance_silence(3)
     assert view.silence_elapsed_ticks(0) == 3
     assert view.marker() == Marker(event_index=0, tick=3)
 
     transcript.extend_silence(0, 41)
     extended_view = make_view(transcript, "david")
-    assert extended_view.silence_elapsed_ticks(0) == 41
+    assert extended_view.silence_elapsed_ticks(0) == 44  # durée accumulée totale
 
 
 def test_advance_silence_beyond_accumulated_silence_rejected():
@@ -177,14 +178,27 @@ def test_advance_silence_beyond_accumulated_silence_rejected():
         view.advance_silence(6)
 
 
-def test_open_silence_elapsed_follows_present_not_accumulated():
-    # un silence ouvert affiche le présent (marqueur), pas la durée
-    # accumulée : l'extension du transcript ne déplace pas le présent (A.13).
+def test_silence_elapsed_follows_present_not_accumulated():
+    # le silence affiche le présent (marqueur), pas la durée accumulée :
+    # l'extension du transcript ne déplace pas le présent (A.13).
     transcript = make_transcript()
     transcript.add_silence()
     transcript.extend_silence(0, 41)
     view = make_view(transcript, "david")
     assert view.silence_elapsed_ticks(0) == 41  # présent calé à l'accumulé
+    view.advance_silence(3)
+    assert view.silence_elapsed_ticks(0) == 3
+
+
+def test_silence_elapsed_ignores_unprojected_speculation():
+    # le silence est le dernier événement projeté de la vue : la spéculation
+    # non projetée du transcript ne fait pas basculer la durée en « finale »
+    # (A.15) — c'est la dernière projection de la vue qui décide.
+    transcript = make_transcript()
+    transcript.add_silence()
+    transcript.extend_silence(0, 41)
+    transcript.add_locution("charlie", "Bonjour.")  # spéculation non projetée
+    view = make_view(transcript, "david")
     view.advance_silence(3)
     assert view.silence_elapsed_ticks(0) == 3
 
@@ -289,6 +303,7 @@ def test_silence_annotation_projected_by_visibility():
     # défaut ne les affiche qu'à l'atteinte du présent (test_presentation).
     transcript = make_transcript()
     transcript.add_silence()
+    transcript.extend_silence(0, 10)
     annotation = Annotation(
         type=AnnotationType.HAND_RAISE,
         author="david",

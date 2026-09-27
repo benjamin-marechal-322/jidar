@@ -94,7 +94,7 @@ def test_visibility_can_be_restricted():
 def test_silence_duration_accumulates_by_extension():
     transcript = make_transcript()
     silence = transcript.add_silence()
-    assert silence.duration_ticks is None
+    assert silence.duration_ticks == 0  # la durée démarre à 0, pas à None (A.15)
     transcript.extend_silence(0, 41)
     assert silence.duration_ticks == 41
     transcript.extend_silence(0, 9)
@@ -110,9 +110,9 @@ def test_extend_silence_validation():
         transcript.extend_silence(0, -3)  # incrément négatif
     transcript.extend_silence(0, 20)
     transcript.add_locution("charlie", "Bonjour.")  # spéculation après : autorisé
-    transcript.commit_to(Marker(event_index=0, tick=20))
+    transcript.commit_to(Marker(event_index=1, tick=1))  # présent strictement au-delà
     with pytest.raises(ValueError):
-        transcript.extend_silence(0, 30)  # gelé : le présent a passé le silence
+        transcript.extend_silence(0, 30)  # gelé : le présent a dépassé le silence
 
 
 def test_extend_silence_rejects_non_silence():
@@ -130,15 +130,15 @@ def test_commit_to_requires_silence_duration():
     transcript.add_silence()
     transcript.add_locution("charlie", "Bonjour.")
     transcript.add_silence()
+    transcript.add_locution("david", "Salut.")
     with pytest.raises(ValueError):
         transcript.commit_to(Marker(event_index=1, tick=0))  # silence 0 sans durée
     transcript.extend_silence(0, 10)
-    transcript.commit_to(Marker(event_index=1, tick=0))
-    transcript.commit_to(Marker(event_index=2, tick=0))  # au début : pas encore traversé
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=2, tick=5))  # silence 2 sans durée
+        transcript.commit_to(Marker(event_index=3, tick=0))  # silence 2 sans durée
     transcript.extend_silence(2, 5)
-    transcript.commit_to(Marker(event_index=2, tick=5))
+    transcript.commit_to(Marker(event_index=2, tick=0))  # au début : pas encore traversé
+    transcript.commit_to(Marker(event_index=3, tick=1))
 
 
 def test_annotation_on_locution():
@@ -183,9 +183,22 @@ def test_annotation_on_silence_with_tick_offset():
     assert transcript.event(0).annotations == [annotation]
 
 
-def test_annotation_on_open_silence_has_no_upper_bound():
+def test_annotation_on_silence_bounded_by_accumulated_duration():
+    # la borne est la durée accumulée : on ne positionne pas une annotation à
+    # un instant pas encore arrivé (A.15).
     transcript = make_transcript()
     transcript.add_silence()
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.HAND_RAISE,
+                author="david",
+                visibility=frozenset({"david", "alice"}),
+                position=99,  # durée 0 : aucun instant atteint
+            ),
+        )
+    transcript.extend_silence(0, 100)
     transcript.add_annotation(
         0,
         Annotation(
@@ -317,7 +330,7 @@ def test_event_tick_count_by_type():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime les chatons")
     silence = transcript.add_silence()
-    assert transcript.event_tick_count(silence) == 0  # ouvert : aucune extension
+    assert transcript.event_tick_count(silence) == 0  # aucune durée accumulée
     transcript.extend_silence(1, 5)
     assert transcript.event_tick_count(silence) == 5
     aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
@@ -365,6 +378,9 @@ def test_commit_to_inside_silence_bounded_by_accumulated_duration():
     transcript.commit_to(Marker(event_index=0, tick=5))
     with pytest.raises(ValueError):
         transcript.commit_to(Marker(event_index=0, tick=7))  # au-delà de l'accumulé
+    # présent à la frontière exacte : la durée peut encore croître (A.15)
+    transcript.extend_silence(0, 3)
+    transcript.commit_to(Marker(event_index=0, tick=8))
 
 
 def test_delete_after_truncates_containing_event_and_drops_tail():
@@ -516,24 +532,36 @@ def test_extend_locution_rejects_empty_text():
 
 
 def test_extend_locution_frozen_once_present_passes():
-    # l'extension est possible tant que le présent n'a pas passé l'événement ;
+    # l'extension est possible tant que le présent n'a pas dépassé l'événement ;
     # le gel découle de la position du présent, pas de la séquence (A.14).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     transcript.add_locution("david", "Salut.")
     transcript.extend_locution(0, " tout le monde")  # présent à (-1, 0) : zone de production
-    transcript.commit_to(Marker(event_index=0, tick=len(transcript.event(0).ticks)))
+    transcript.commit_to(Marker(event_index=1, tick=1))  # présent strictement au-delà
     with pytest.raises(ValueError):
-        transcript.extend_locution(0, " encore")  # le présent a passé l'événement 0
+        transcript.extend_locution(0, " encore")  # le présent a dépassé l'événement 0
+
+
+def test_extend_locution_at_present_boundary_still_allowed():
+    # à la frontière exacte (présent == fin de l'événement), l'événement reste
+    # extensible : c'est la frontière de production — le moteur a diffusé
+    # jusqu'à la fin du contenu généré et la génération continue (III.1, A.15).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.add_locution("david", "Salut.")
+    transcript.commit_to(Marker(event_index=0, tick=len(transcript.event(0).ticks)))
+    transcript.extend_locution(0, " tout le monde")  # autorisé : non dépassé
 
 
 def test_extend_locution_frozen_by_present_not_by_sequence():
-    # l'ajout d'un événement suivant ne gèle plus la locution : la spéculation
+    # l'ajout d'un événement suivant ne gèle pas la locution : la spéculation
     # peut la suivre. Seul le présent gèle (A.14).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     transcript.add_silence()
     transcript.extend_locution(0, " tout le monde")  # encore extensible : présent avant
-    transcript.commit_to(Marker(event_index=0, tick=len(transcript.event(0).ticks)))
+    transcript.extend_silence(1, 2)
+    transcript.commit_to(Marker(event_index=1, tick=1))  # présent dans le silence
     with pytest.raises(ValueError):
-        transcript.extend_locution(0, " encore")
+        transcript.extend_locution(0, " encore")  # gelé : présent strictement au-delà
