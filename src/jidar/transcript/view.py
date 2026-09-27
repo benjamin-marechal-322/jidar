@@ -24,7 +24,9 @@ class ProjectedEvent:
 class ParticipantView:
     """Projection structurelle append-only du transcript pour un participant.
 
-    Seuls les événements/annotations visibles par le participant sont projetés.
+    Seuls les événements/annotations visibles par le participant sont projetés,
+    et le moteur n'y projette que du contenu commité : le présent partagé du
+    transcript borne le présent du participant (A.14).
     La vue grandit par ajout en fin (contrainte KV cache, spec III.6) ; la seule
     exception est la troncature au marqueur de présent, qui modélise une coupure
     de locution (spec I.4).

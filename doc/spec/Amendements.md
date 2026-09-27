@@ -307,10 +307,11 @@ le présent.
   sur le texte complet : un numéro ou un mot coupé entre deux extensions est
   reconstruit (une normalisation incrémentale sur les seuls nouveaux
   caractères serait fausse — ex. un numéro découpé entre deux chunks).
-- Les locutions précédentes sont **gelées** : seule la dernière locution du
-  transcript est extensible ; l'ajout de tout événement suivant la fige
-  structurellement (append-only, III.6) — pas d'état « ouverte/fermée » à
-  gérer, le gel découle de la séquence.
+- Une locution est **gelée** dès que le présent la passe (A.14) : tant que
+  le présent est dans l'événement ou avant lui, il est extensible —
+  l'événement en cours et la spéculation au-delà du présent forment la zone
+  de production. Le gel découle de la position du présent, pas de la
+  séquence ; pas d'état « ouverte/fermée » à gérer.
 - **Zone de couture** : les coupures d'un mot terminé (suivi d'un espace ou
   d'une ponctuation) sont invariantes par extension ; seul le dernier mot
   inachevé (et un numéro en cours d'écriture) peut changer de coupures —
@@ -333,16 +334,17 @@ présent :
 
 - `Transcript.add_silence` ouvre le silence (aucune durée) ; le moteur
   l'étend par `Transcript.extend_silence(event_index, ticks)` à mesure que
-  le présent traverse le silence (incrément strictement positif). Seul le
-  dernier silence est extensible ; l'ajout de tout événement suivant le
-  **gèle structurellement** avec la durée accumulée (append-only, III.6) —
-  même gel que la locution, même absence d'état « ouvert/fermé » à gérer.
+  le présent traverse le silence (incrément strictement positif). Le silence
+  est **gelé** dès que le présent le passe (A.14) — même gel que la locution,
+  même absence d'état « ouvert/fermé » à gérer.
 - `close_silence` est **supprimé** : plus de clôture explicite ni de durée
-  imposée d'un coup — la durée est la somme des extensions, figée par la
-  séquence (le « fixée à la clôture » de l'A.11 devient un gel structurel).
-  Un silence gelé sans aucune extension est refusé à l'ajout de l'événement
-  suivant : un silence refermé a toujours une durée strictement positive
-  (invariant conservé).
+  imposée d'un coup — la durée est la somme des extensions, figée quand le
+  présent passe le silence (le « fixée à la clôture » de l'A.11 devient un
+  gel au présent). Un silence **commité** sans aucune durée est refusé au
+  commit (`Transcript.commit_to`) : un silence du passé a toujours une durée
+  strictement positive (invariant conservé). Dans la zone spéculative, un
+  silence sans durée peut légitimement précéder des événements anticipés —
+  sa durée sera fixée par la simulation.
 - `Transcript.event_tick_count` sur un silence renvoie la durée **accumulée
   à ce jour** (0 si aucune extension) : durée en cours pour un silence
   ouvert, durée finale pour un silence gelé.
@@ -352,3 +354,57 @@ présent :
   présent (principe de l'A.12 conservé) ; un silence gelé affiche sa durée
   finale. Le moteur pilote `extend_silence` et `advance_silence` en
   synchrone.
+
+## A.14 — Le présent comme frontière du transcript : passé, présent, futur anticipé (I.4, III.1, III.2, III.3)
+
+Le transcript n'est pas seulement le registre du passé : c'est l'objet de
+données central du moteur, qui porte **passé, présent et futur anticipé**
+dans une seule séquence. La frontière est le **présent partagé** — le
+marqueur de III.2, qui vit dans le transcript (`Transcript.present`, initial
+`(-1, 0)`), avancé par `Transcript.commit_to(marker)` (monotone : le présent
+ne recule pas).
+
+Si le présent est à `(événement i, tick t)` :
+
+- le **passé** = les événements avant `i`, entiers, + l'événement `i`
+  jusqu'au tick `t` : immuable, alimente prompts et vues — c'est ce préfixe
+  commité que l'append-only de III.6 protège ;
+- le **futur anticipé** = l'événement `i` à partir du tick `t`, + les
+  événements après `i` : la queue non diffusée de l'événement en cours et
+  les événements anticipés (III.1, III.3), certains ou non.
+
+L'événement `i` est le seul à chevaucher la frontière ; qu'il soit une
+locution ou un silence, c'est un événement d'une certaine durée en ticks,
+dont la part future est modifiable. Les opérations de la frontière :
+
+- **append** (`add_event`, `add_locution`, `add_silence`) : ajoute en queue —
+  l'événement est commité ou spéculatif selon la position du présent ;
+- **extend** (`extend_locution`, `extend_silence`) : grandit un événement que
+  le présent n'a pas encore passé (l'événement en cours et la spéculation) —
+  « événement non passé par le présent » remplace « dernier événement »
+  (A.12/A.13) ;
+- **`delete_after(marker)`** : tronque l'événement contenant le marqueur à
+  son tick (texte, coupures, annotations, durée du silence) et supprime les
+  événements suivants ; le marqueur doit être au présent ou après. C'est
+  l'opération unique qui unifie la troncature d'I.4 (interruption : la queue
+  non diffusée est écartée, l'événement reste tronqué) et le jet de la
+  spéculation de III.3 (interruption humaine : `delete_after(présent)` — le
+  coût du pari raté est purement computationnel, la cohérence du transcript
+  n'est jamais mise en jeu) ;
+- **`commit_to(marker)`** : avance le présent ; le marqueur doit pointer
+  dans le contenu existant (le présent ne dépasse pas la durée accumulée
+  d'un silence), et le contenu désormais commité doit être complet : un
+  silence que le présent traverse doit avoir une durée strictement positive
+  (le contrôle de durée de l'A.13 passe de l'ajout au commit).
+
+Le **moteur** (phase 2) produit le travail anticipé (génération des
+lots/segments, III.2–III.3) et le matérialise dans la zone spéculative du
+transcript ; `SpeculativeParticipantInterface` (`append_event`,
+`extend_locution`, `delete_after`) opère de façon isomorphe côté
+participant. Les **vues** ne reçoivent que du contenu commité : le présent
+partagé borne le présent de chaque participant ; leur API est inchangée.
+
+**Couture** : après un `delete_after` sur une locution, la base brute
+devient le texte tronqué normalisé ; un numéro coupé par la troncature n'est
+pas reconstitué (même famille de limite que l'A.12 ; la frontière est
+choisie par le moteur).
