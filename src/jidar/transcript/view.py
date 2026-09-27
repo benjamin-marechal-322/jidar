@@ -135,12 +135,16 @@ class ParticipantView:
         return event.text[: boundaries[ticks_count]]
 
     def silence_elapsed_ticks(self, event_index: int) -> int:
-        event = self._events[event_index].event
+        """Ticks écoulés d'un silence : le présent (marqueur) tant que le
+        silence est ouvert — dernier événement du transcript —, la durée
+        finale une fois gelé par l'événement suivant (A.13)."""
+        projected = self._events[event_index]
+        event = projected.event
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
-        if event.duration_ticks is not None:
-            return event.duration_ticks
-        marker = self._marker
-        if marker.event_index == event_index:
-            return marker.tick
-        return 0
+        if self._transcript.events[-1] is event:
+            marker = self._marker
+            if marker.event_index == event_index:
+                return marker.tick
+            return 0
+        return event.duration_ticks

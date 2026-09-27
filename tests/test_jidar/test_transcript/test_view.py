@@ -154,7 +154,7 @@ def test_truncate_drops_annotations_beyond_cut():
     assert view.events[0].visible_annotations == []
 
 
-def test_silence_open_advances_and_closed_has_final_duration():
+def test_silence_open_advances_and_extension_reports_duration():
     transcript = make_transcript()
     transcript.add_silence()
     view = make_view(transcript, "david")
@@ -163,18 +163,40 @@ def test_silence_open_advances_and_closed_has_final_duration():
     assert view.silence_elapsed_ticks(0) == 3
     assert view.marker() == Marker(event_index=0, tick=3)
 
-    transcript.close_silence(0, 41)
-    closed_view = make_view(transcript, "david")
-    assert closed_view.silence_elapsed_ticks(0) == 41
+    transcript.extend_silence(0, 41)
+    extended_view = make_view(transcript, "david")
+    assert extended_view.silence_elapsed_ticks(0) == 41
 
 
-def test_advance_silence_beyond_closed_silence_rejected():
+def test_advance_silence_beyond_accumulated_silence_rejected():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.close_silence(0, 5)
+    transcript.extend_silence(0, 5)
     view = make_view(transcript, "david")
     with pytest.raises(ValueError):
         view.advance_silence(6)
+
+
+def test_open_silence_elapsed_follows_present_not_accumulated():
+    # un silence ouvert affiche le présent (marqueur), pas la durée
+    # accumulée : l'extension du transcript ne déplace pas le présent (A.13).
+    transcript = make_transcript()
+    transcript.add_silence()
+    transcript.extend_silence(0, 41)
+    view = make_view(transcript, "david")
+    assert view.silence_elapsed_ticks(0) == 41  # présent calé à l'accumulé
+    view.advance_silence(3)
+    assert view.silence_elapsed_ticks(0) == 3
+
+
+def test_frozen_silence_elapsed_is_final_duration():
+    transcript = make_transcript()
+    transcript.add_silence()
+    transcript.extend_silence(0, 41)
+    transcript.add_locution("charlie", "Bonjour.")
+    view = make_view(transcript, "david")
+    view.apply_event(1)
+    assert view.silence_elapsed_ticks(0) == 41
 
 
 def test_absent_participant_sees_only_revelation_marker():

@@ -94,7 +94,7 @@ def test_player_locution_head():
 def test_closed_silence_marker():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.close_silence(0, 41)
+    transcript.extend_silence(0, 41)
     view = view_of(transcript, "charlie")
     assert render_view(view) == "[Silence 4.1 s]"
 
@@ -232,7 +232,7 @@ def test_document_annotations_rendering():
         ),
     )
     transcript.add_silence()
-    transcript.close_silence(1, 10)
+    transcript.extend_silence(1, 10)
     transcript.add_annotation(
         1,
         Annotation(
@@ -256,7 +256,7 @@ def test_document_annotations_rendering():
 def test_presentation_is_swappable():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.close_silence(0, 41)
+    transcript.extend_silence(0, 41)
     view = view_of(transcript, "charlie")
     custom = TextFormat(silence="[silence {seconds:.1f} s]")
     assert render_view(view, custom) == "[silence 4.1 s]"

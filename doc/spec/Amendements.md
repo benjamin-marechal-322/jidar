@@ -324,3 +324,31 @@ le présent.
   automatiquement avec l'extension, et son présent avance par
   `ParticipantView.extend_locution` — l'extension du transcript ne déplace
   pas le présent de la vue.
+
+## A.13 — Silences : durée accumulée par extensions, gel structurel (I.1, I.5, III.6)
+
+Le silence est soumis au même principe que la locution (A.12) : il n'est pas
+construit en une fois. Son contenu est sa durée, qui s'accumule au fil du
+présent :
+
+- `Transcript.add_silence` ouvre le silence (aucune durée) ; le moteur
+  l'étend par `Transcript.extend_silence(event_index, ticks)` à mesure que
+  le présent traverse le silence (incrément strictement positif). Seul le
+  dernier silence est extensible ; l'ajout de tout événement suivant le
+  **gèle structurellement** avec la durée accumulée (append-only, III.6) —
+  même gel que la locution, même absence d'état « ouvert/fermé » à gérer.
+- `close_silence` est **supprimé** : plus de clôture explicite ni de durée
+  imposée d'un coup — la durée est la somme des extensions, figée par la
+  séquence (le « fixée à la clôture » de l'A.11 devient un gel structurel).
+  Un silence gelé sans aucune extension est refusé à l'ajout de l'événement
+  suivant : un silence refermé a toujours une durée strictement positive
+  (invariant conservé).
+- `Transcript.event_tick_count` sur un silence renvoie la durée **accumulée
+  à ce jour** (0 si aucune extension) : durée en cours pour un silence
+  ouvert, durée finale pour un silence gelé.
+- Le **présent** de la vue suit toujours le marqueur : un silence ouvert
+  affiche les ticks du présent (`ParticipantView.silence_elapsed_ticks`),
+  pas la durée accumulée — l'extension du transcript ne déplace pas le
+  présent (principe de l'A.12 conservé) ; un silence gelé affiche sa durée
+  finale. Le moteur pilote `extend_silence` et `advance_silence` en
+  synchrone.

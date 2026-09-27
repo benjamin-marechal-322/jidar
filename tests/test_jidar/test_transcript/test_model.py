@@ -90,29 +90,47 @@ def test_visibility_can_be_restricted():
     assert event.visibility == frozenset({"alice", "benjamin"})
 
 
-def test_silence_open_then_closed():
+def test_silence_duration_accumulates_by_extension():
     transcript = make_transcript()
     silence = transcript.add_silence()
     assert silence.duration_ticks is None
-    transcript.close_silence(0, 41)
+    transcript.extend_silence(0, 41)
     assert silence.duration_ticks == 41
+    transcript.extend_silence(0, 9)
+    assert silence.duration_ticks == 50
 
 
-def test_silence_close_validation():
+def test_extend_silence_validation():
     transcript = make_transcript()
     transcript.add_silence()
     with pytest.raises(ValueError):
-        transcript.close_silence(0, 0)  # durée nulle
-    transcript.close_silence(0, 20)
+        transcript.extend_silence(0, 0)  # incrément nul
     with pytest.raises(ValueError):
-        transcript.close_silence(0, 30)  # déjà fermé
+        transcript.extend_silence(0, -3)  # incrément négatif
+    transcript.extend_silence(0, 20)
+    transcript.add_locution("charlie", "Bonjour.")
+    with pytest.raises(ValueError):
+        transcript.extend_silence(0, 30)  # gelé : plus le dernier
 
 
-def test_close_silence_rejects_non_silence():
+def test_extend_silence_rejects_non_silence():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Hello.")
     with pytest.raises(ValueError):
-        transcript.close_silence(0, 5)
+        transcript.extend_silence(0, 5)
+
+
+def test_next_event_requires_silence_duration():
+    # le gel structurel exige une durée : un silence sans aucune extension
+    # ne peut être suivi d'un événement (durée strictement positive).
+    transcript = make_transcript()
+    transcript.add_silence()
+    with pytest.raises(ValueError):
+        transcript.add_locution("charlie", "Bonjour.")
+    with pytest.raises(ValueError):
+        transcript.add_silence()
+    transcript.extend_silence(0, 10)
+    transcript.add_locution("charlie", "Bonjour.")
 
 
 def test_annotation_on_locution():
@@ -146,7 +164,7 @@ def test_annotation_on_instantaneous_event_is_rejected():
 def test_annotation_on_silence_with_tick_offset():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.close_silence(0, 10)
+    transcript.extend_silence(0, 10)
     annotation = Annotation(
         type=AnnotationType.HAND_RAISE,
         author="david",
@@ -175,7 +193,7 @@ def test_annotation_on_open_silence_has_no_upper_bound():
 def test_annotation_on_silence_position_bounds():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.close_silence(0, 10)
+    transcript.extend_silence(0, 10)
     for position in (-1, 10):
         with pytest.raises(ValueError):
             transcript.add_annotation(
@@ -279,7 +297,7 @@ def test_absolute_tick_is_derived_prefix_sum():
     transcript = make_transcript()
     first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
     transcript.add_silence()
-    transcript.close_silence(1, 10)
+    transcript.extend_silence(1, 10)
     transcript.add_locution("david", "Ok.")
     assert transcript.absolute_tick(0) == 0
     assert transcript.absolute_tick(1) == len(first.ticks)
@@ -291,12 +309,11 @@ def test_event_tick_count_by_type():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime les chatons")
     silence = transcript.add_silence()
+    assert transcript.event_tick_count(silence) == 0  # ouvert : aucune extension
+    transcript.extend_silence(1, 5)
+    assert transcript.event_tick_count(silence) == 5
     aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     assert transcript.event_tick_count(locution) == len(locution.ticks)
-    with pytest.raises(ValueError):
-        transcript.event_tick_count(silence)  # ouvert : pas de durée
-    transcript.close_silence(1, 5)
-    assert transcript.event_tick_count(silence) == 5
     assert transcript.event_tick_count(aside) == 1
 
 

@@ -86,9 +86,11 @@ class Event:
     (numéro d'événement, tick dans l'événement) — le marqueur de III.2 :
     aucun horodatage absolu n'est stocké, il se dérive
     (`Transcript.absolute_tick`). `duration_ticks` est la durée du silence en
-    ticks : `None` tant que le silence est ouvert, fixée à la clôture ; les
-    autres types dérivent leur durée de leur contenu (locution : points de
-    coupure ; événement instantané : un tick). `payload` porte les données
+    ticks : `None` tant qu'aucune extension n'a été accumulée
+    (`Transcript.extend_silence`) ; la durée est figée par l'ajout de
+    l'événement suivant (gel structurel, A.13). Les autres types dérivent
+    leur durée de leur contenu (locution : points de coupure ; événement
+    instantané : un tick). `payload` porte les données
     structurées propres au type d'événement (apartés : participants,
     reveal_level, …).
     """
@@ -157,13 +159,12 @@ class Transcript:
 
     def event_tick_count(self, event: Event) -> int:
         """Nombre de ticks occupés par un événement : durée intrinsèque au
-        contenu (locution), donnée (silence refermé), un tick sinon."""
+        contenu (locution), durée accumulée (silence : 0 tant qu'aucune
+        extension), un tick sinon."""
         if event.type is EventType.LOCUTION:
             return len(event.ticks)
         if event.type is EventType.SILENCE:
-            if event.duration_ticks is None:
-                raise ValueError("silence ouvert : aucune durée")
-            return event.duration_ticks
+            return event.duration_ticks or 0
         return 1
 
     def absolute_tick(self, event_index: int) -> int:
@@ -175,6 +176,16 @@ class Transcript:
 
     def _resolve_visibility(self, visibility: frozenset[str] | None) -> frozenset[str]:
         return self.all_participant_ids if visibility is None else visibility
+
+    def _check_last_silence_has_duration(self) -> None:
+        """L'ajout d'un événement fige le silence en cours (A.13) : sa durée
+        accumulée doit être fixée."""
+        if self._events:
+            last = self._events[-1]
+            if last.type is EventType.SILENCE and last.duration_ticks is None:
+                raise ValueError(
+                    "le silence en cours doit avoir une durée avant l'événement suivant"
+                )
 
     def add_event(
         self,
@@ -188,6 +199,7 @@ class Transcript:
         Les locutions passent par `add_locution`, qui ajoute la validation du
         locuteur, la normalisation et le calcul des points de coupure.
         """
+        self._check_last_silence_has_duration()
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
@@ -207,6 +219,7 @@ class Transcript:
         coupure (famille complète) avant insertion. Le texte peut être partiel
         : la dernière locution se prolonge ensuite par `extend_locution`
         (production incrémentale, A.12)."""
+        self._check_last_silence_has_duration()
         if speaker not in self._participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
@@ -245,18 +258,27 @@ class Transcript:
         event.cuts = tuple(c.position for c in cut_points(text))
 
     def add_silence(self, visibility: frozenset[str] | None = None) -> Event:
-        """Ajoute un silence ouvert : la durée est fixée par `close_silence`."""
+        """Ajoute un silence ouvert : la durée s'accumule par
+        `extend_silence` et est figée par l'ajout de l'événement suivant
+        (gel structurel, A.13)."""
         return self.add_event(EventType.SILENCE, visibility=visibility)
 
-    def close_silence(self, event_index: int, duration_ticks: int) -> None:
+    def extend_silence(self, event_index: int, ticks: int) -> None:
+        """Accumule des ticks dans le dernier silence, en cours (A.13).
+
+        La durée du silence — son contenu — s'accumule au fil du présent,
+        comme le texte d'une locution (A.12). Seul le dernier silence est
+        extensible : l'ajout d'un événement suivant le gèle avec la durée
+        accumulée (append-only, III.6).
+        """
+        if ticks <= 0:
+            raise ValueError("l'incrément de durée doit être strictement positif")
+        if event_index != len(self._events) - 1:
+            raise ValueError("seul le dernier silence est extensible")
         event = self._events[event_index]
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
-        if event.duration_ticks is not None:
-            raise ValueError("le silence est déjà fermé")
-        if duration_ticks <= 0:
-            raise ValueError("la durée d'un silence doit être strictement positive")
-        event.duration_ticks = duration_ticks
+        event.duration_ticks = (event.duration_ticks or 0) + ticks
 
     def add_annotation(self, event_index: int, annotation: Annotation) -> None:
         event = self._events[event_index]
