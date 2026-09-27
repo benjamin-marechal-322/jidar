@@ -4,6 +4,7 @@ from jidar.transcript.model import (
     AnnotationType,
     Document,
     EventType,
+    Marker,
     Participant,
     ParticipantRole,
     Transcript,
@@ -37,8 +38,16 @@ def scenario_i2():
 
 
 def view_of(transcript, participant_id):
+    # la vue reçoit le premier événement et le diffuse entièrement : le
+    # présent démarre au tick 0 du projeté (fail-closed, A.17), la
+    # présentation ne rend que les ticks diffusés.
     view = ParticipantView(transcript, participant_id)
     view.apply_event(0)
+    event = transcript.event(0)
+    if event.type is EventType.LOCUTION:
+        view.extend_locution(len(event.ticks))
+    else:
+        view.advance_silence(event.duration_ticks or 0)
     return view
 
 
@@ -231,7 +240,9 @@ def test_document_annotations_rendering():
     transcript.extend_silence(4)
     view = ParticipantView(transcript, "charlie")
     view.apply_event(0)
+    view.extend_locution(len(transcript.event(0).ticks))
     view.apply_event(1)
+    view.advance_silence(10)
     rendered = render_view(view)
     assert rendered.startswith("[MJ Alice parle]")
     assert '[Le document "Lettre du port" est remis à : Charlie, David]' in rendered
@@ -252,5 +263,5 @@ def test_truncated_locution_renders_only_projected_part():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
     view = view_of(transcript, "david")
-    view.extend_locution(2)
+    view.truncate_to(Marker(event_index=0, tick=2))  # coupure (I.4)
     assert render_view(view) == "[Charlie parle] J'aime"

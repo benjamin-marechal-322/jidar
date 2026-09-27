@@ -39,6 +39,11 @@ class ParticipantView:
     Les index d'événement (marqueur, troncature, lecture) sont exprimés dans
     l'espace de la vue — index du projeté — et non dans celui du transcript :
     les événements invisibles n'y occupent pas de place.
+
+    Le présent de la vue démarre au tick 0 du projeté (fail-closed) : la
+    présentation ne rend que les ticks diffusés par `extend_locution` /
+    `advance_silence`, qui sont monotones — `truncate_to` est le seul recul
+    (coupure de locution, I.4, A.17).
     """
 
     def __init__(self, transcript: Transcript, participant_id: str):
@@ -69,15 +74,18 @@ class ParticipantView:
     def apply_event(self, event_index: int) -> bool:
         """Projette un événement principal. Renvoie False s'il est invisible.
 
+        Le présent de la vue démarre au tick 0 du projeté (fail-closed) : la
+        présentation ne rend que les ticks diffusés ; le moteur avance le
+        présent par `extend_locution` / `advance_silence` (A.17).
+
         Un absent d'un aparté ne perçoit rien en temps réel (spec I.8) : seul
         l'événement de fin d'aparté peut lui projeter un marqueur de révélation.
         """
         event = self._transcript.event(event_index)
         if self.is_visible(event.visibility):
-            projected_ticks = len(event.ticks) if event.type is EventType.LOCUTION else None
+            projected_ticks = 0 if event.type is EventType.LOCUTION else None
             self._events.append(ProjectedEvent(event, projected_ticks))
-            marker_tick = event.duration_ticks or 0
-            self._marker = Marker(len(self._events) - 1, marker_tick)
+            self._marker = Marker(len(self._events) - 1, 0)
             return True
         if event.type is EventType.ASIDE_END:
             level = event.payload.get("reveal_level", REVEAL_NONE)
@@ -88,6 +96,15 @@ class ParticipantView:
         return False
 
     def extend_locution(self, up_to_tick: int) -> None:
+        """Avance le présent de la vue dans la dernière locution projetée
+        (diffusion tick par tick, III.1, A.17).
+
+        Monotone : le présent de la vue ne recule pas — la seule exception
+        est la troncature au marqueur (`truncate_to`, coupure de locution
+        I.4).
+        """
+        if not self._events:
+            raise ValueError("la vue n'a pas encore projeté d'événement")
         projected = self._events[-1]
         event = projected.event
         if event.type is not EventType.LOCUTION:
@@ -95,10 +112,21 @@ class ParticipantView:
         total = len(event.ticks)
         if not 0 <= up_to_tick <= total:
             raise ValueError("nombre de ticks hors de la locution")
+        if up_to_tick < (projected.projected_ticks or 0):
+            raise ValueError("le présent de la vue ne recule pas (sauf troncature)")
         projected.projected_ticks = up_to_tick
         self._marker = Marker(len(self._events) - 1, up_to_tick)
 
     def advance_silence(self, up_to_tick: int) -> None:
+        """Avance le présent de la vue dans le dernier silence projeté
+        (A.13, A.17).
+
+        Monotone : le présent de la vue ne recule pas — la seule exception
+        est la troncature au marqueur (`truncate_to`, coupure de locution
+        I.4).
+        """
+        if not self._events:
+            raise ValueError("la vue n'a pas encore projeté d'événement")
         projected = self._events[-1]
         event = projected.event
         if event.type is not EventType.SILENCE:
@@ -107,14 +135,19 @@ class ParticipantView:
             raise ValueError("nombre de ticks négatif")
         if up_to_tick > event.duration_ticks:
             raise ValueError("le silence est déjà terminé")
+        if up_to_tick < self._marker.tick:
+            raise ValueError("le présent de la vue ne recule pas (sauf troncature)")
         self._marker = Marker(len(self._events) - 1, up_to_tick)
 
     def truncate_to(self, marker: Marker) -> None:
         """Coupure : avance le présent de la vue au marqueur. Le texte et les
         annotations de l'événement sont tronqués par `delete_after` du
         transcript (A.17) ; la présentation ne rend que les annotations dont
-        le tick est diffusé."""
+        le tick est diffusé. Seule opération autorisée à reculer le présent
+        de la vue (I.4)."""
         index, tick = marker.event_index, marker.tick
+        if index < 0 or index >= len(self._events):
+            raise ValueError("marqueur hors de la vue")
         projected = self._events[index]
         event = projected.event
         if event.type is not EventType.LOCUTION:

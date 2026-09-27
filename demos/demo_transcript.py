@@ -228,13 +228,23 @@ def main() -> None:
     view = views["david"]
     # La diffusion de la locution est progressive (III.1) : la vue avance
     # tick par tick ; l'extension du transcript ne déplace pas son présent.
+    # Le présent démarre au tick 0 du projeté (fail-closed, A.17) : la
+    # présentation ne rend que les ticks diffusés.
     view.extend_locution(3)
     print(f"diffusion partielle : « {view.locution_text_up_to(0)} »")
-    view.extend_locution(7)
+    for other in views.values():
+        other.extend_locution(7)
     print(f"diffusion complète : « {view.locution_text_up_to(0)} »")
-    for view in views.values():
-        for index in range(1, 5):
-            view.apply_event(index)
+    # Le moteur diffuse dans l'ordre : projeter puis diffuser, événement par
+    # événement (A.17) — la vue ne diffuse que son dernier événement projeté.
+    for other in views.values():
+        other.apply_event(1)
+        other.extend_locution(14)  # ev1
+        other.apply_event(2)
+        other.extend_locution(6)  # ev2
+        other.apply_event(3)
+        other.extend_locution(10)  # ev3
+        other.apply_event(4)  # ev4 (silence)
     # Le présent de la vue suit le marqueur de la vue, pas la durée accumulée
     # du transcript (A.13).
     view = views["david"]
@@ -265,8 +275,11 @@ def main() -> None:
     )
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
     for view in views.values():
-        view.advance_silence(46)  # le silence est entièrement écoulé
+        # Le dernier événement projeté est le silence : le moteur le diffuse
+        # entièrement avant de projeter la locution suivante (A.17).
+        view.advance_silence(46)  # ev4
         view.apply_event(5)
+        view.extend_locution(28)  # ev5
     print("vue de chaque participant sur la scène complète :")
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         print(f"  {participant_id} :")

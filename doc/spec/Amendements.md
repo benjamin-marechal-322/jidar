@@ -601,3 +601,10 @@ n'est re-normalisé** — le transcript ne stocke plus de base brute.
   atteint le tick suivant. La projection reste append-only (KV cache,
   III.6) ; `truncate_to` avance le marqueur de la vue, le texte et les
   annotations étant tronqués par `delete_after` du transcript.
+- Le **présent de la vue démarre au tick 0 du projeté** (fail-closed) :
+  `apply_event` projette l'événement sans diffuser le moindre tick — la
+  présentation ne rend que les ticks diffusés. `extend_locution` et
+  `advance_silence` avancent le présent de la vue de façon **monotone** ;
+  `truncate_to` est la seule opération autorisée à reculer le présent de la
+  vue (coupure de locution, I.4). Les opérations de diffusion sur une vue
+  vide, et la troncature hors de la vue, sont refusées explicitement.

@@ -573,3 +573,33 @@ def test_extend_locution_at_present_boundary_still_allowed():
     transcript.commit_to(Marker(event_index=0, tick=len(locution.ticks)))
     transcript.extend_locution(" tout le monde")
     assert transcript.event(0).text == "Bonjour. tout le monde"
+
+
+def test_extend_locution_after_truncation_to_space_tick():
+    # une troncature sur un tick espace (I.4) laisse la base se terminer par
+    # l'espace du tick : l'extension retire cet espace et sa coupure obsolète
+    # avant de greffer le chunk (A.17) — pas de double espace à la couture.
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "aime oeil")
+    transcript.delete_after(Marker(event_index=0, tick=2))
+    assert transcript.event(0).text == "aime "
+    assert transcript.event(0).cuts == (4,)
+    transcript.extend_locution(" fin")
+    assert transcript.event(0).text == "aime fin"
+    assert transcript.event(0).cuts == (4, 6)
+
+
+def test_extend_ops_reject_empty_transcript():
+    # état vide : les opérations de pile et d'annotation sont refusées
+    # explicitement (ValueError), pas par IndexError (A.17).
+    transcript = make_transcript()
+    with pytest.raises(ValueError):
+        transcript.extend_locution(" x")
+    with pytest.raises(ValueError):
+        transcript.extend_silence(1)
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            AnnotationType.HAND_RAISE,
+            "david",
+            frozenset({"david", "alice"}),
+        )

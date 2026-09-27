@@ -281,11 +281,19 @@ class Transcript:
         longueur du texte précédent) sont ajoutés aux coupures existantes,
         qui sont invariantes. Plus de base brute : rien n'est re-normalisé.
         """
+        if not self._events:
+            raise ValueError("le transcript est vide")
         if not raw_text.startswith(" "):
             raise ValueError("le texte d'extension doit commencer par un espace")
         event = self._events[-1]
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
+        if event.text.endswith(" "):
+            # troncature sur un tick espace (I.4) : la base tronquée se
+            # termine par l'espace du tick — on retire cet espace et sa
+            # coupure obsolète avant de greffer le chunk (A.17).
+            event.text = event.text[:-1]
+            event.cuts = tuple(c for c in event.cuts if c < len(event.text))
         chunk = normalize_chunk(
             raw_text, number_converter=self._number_converter, context=event.text
         )
@@ -316,6 +324,8 @@ class Transcript:
         transcript — opérer sur un événement non dernier est inexprimable
         (le moteur supprime d'abord le contenu qui suit, `delete_after`).
         """
+        if not self._events:
+            raise ValueError("le transcript est vide")
         if ticks <= 0:
             raise ValueError("l'incrément de durée doit être strictement positif")
         event = self._events[-1]
@@ -420,6 +430,8 @@ class Transcript:
         n'impose aucune borne au nombre d'annotations par position
         (l'arbitrage des actions concurrentes est un point du moteur, A.17).
         """
+        if not self._events:
+            raise ValueError("le transcript est vide")
         event = self._events[-1]
         if event.type not in (EventType.LOCUTION, EventType.SILENCE):
             raise ValueError("une annotation ne se rattache qu'à une locution ou à un silence")
