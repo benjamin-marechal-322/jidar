@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from jidar.transcript.pacing import (
     SILENCE_TICK_DURATION,
     UniformPacing,
@@ -19,8 +21,8 @@ def test_silence_ticks():
 
 def test_uniform_pacing_default():
     pacing = UniformPacing()
-    assert pacing.tick_duration("a", 0) == 0.1
-    assert pacing.tick_duration("ons", 123) == 0.1
+    assert pacing.tick_duration(0, ["a", "b"]) == 0.1
+    assert pacing.tick_duration(1, ["a", "b"]) == 0.1
 
 
 def test_uniform_pacing_is_configurable():
@@ -29,14 +31,26 @@ def test_uniform_pacing_is_configurable():
 
 
 def test_pacing_policy_can_depend_on_tick_content():
-    # une politique qui fonde la durée sur le contenu (ici la longueur du
-    # tick) — inpossible avec un index seul
+    # une politique qui fonde la durée sur le contenu du tick (ici sa
+    # longueur) — le texte se dérive de la liste : ticks[tick_index].
     class ContentPacing:
-        def tick_duration(self, tick: str, tick_index: int) -> float:
-            return 0.2 if len(tick) > 3 else 0.1
+        def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float:
+            return 0.2 if len(ticks[tick_index]) > 3 else 0.1
 
     ticks = ["J", "'aime", " l", "es", " ch", "at", "ons"]
     assert elapsed_seconds(ticks, ContentPacing()) == 0.8
+
+
+def test_pacing_policy_can_depend_on_local_context():
+    # la politique reçoit l'ensemble des ticks de la locution : elle peut
+    # allonger le tick final (fin de phrase) — le contexte local de l'événement
+    # est disponible, pas un index isolé (A.16).
+    class LastTickPacing:
+        def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float:
+            return 0.3 if tick_index == len(ticks) - 1 else 0.1
+
+    ticks = ["J", "'aime", " l", "es", " ch", "at", "ons"]
+    assert elapsed_seconds(ticks, LastTickPacing()) == 0.9
 
 
 def test_locution_elapsed_time_derived_from_ticks():

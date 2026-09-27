@@ -456,3 +456,27 @@ on ne parle plus de « silence ouvert » (ni de « locution ouverte »).
 - **Une locution vide est refusée** à l'ajout (`add_locution`) : comme le
   silence, elle aurait une durée nulle — la même incohérence (« locution
   sans durée »).
+
+## A.16 — Pacing : le contexte local de l'événement remplace l'index isolé (A.6)
+
+La signature `tick_duration(tick, tick_index)` de l'A.6 était dysfonctionnelle :
+l'index seul était un paramètre orphelin (une politique ne pouvait ni savoir
+si le tick était le dernier de la phrase, ni ce qui le précède ou le suit),
+et le texte du tick était passé séparément de l'événement dont il fait partie.
+
+- `PacingPolicy.tick_duration` reçoit **l'index du tick dans la locution et la
+  liste complète des ticks de la locution** :
+  `tick_duration(tick_index: int, ticks: Sequence[str]) -> float`. Le texte du
+  tick se dérive de la liste (`tick = ticks[tick_index]`) — une seule source
+  de vérité, sans ambiguïté si deux ticks portent le même texte.
+- La liste des ticks **est** le contenu de l'événement (partition du texte de
+  la locution) : la politique peut reconstituer la locution par concaténation
+  et fonder la durée sur le contexte local — ex. allonger le tick final (fin
+  de phrase), pondérer par la ponctuation.
+- **Hypothèse d'isolation locale** : la durée d'un tick ne dépend que des
+  informations de son propre événement, pas des événements voisins. C'est la
+  portée maximale de contexte concédée à la politique ; passer des événements
+  voisins ou l'objet `Event` lui-même est écarté — la couche pacing reste
+  découplée du modèle.
+- Le silence reste exclu de la politique (`SILENCE_TICK_DURATION`, I.3) —
+  inchangé.

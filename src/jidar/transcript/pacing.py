@@ -8,22 +8,28 @@ SILENCE_TICK_DURATION = 0.1
 class PacingPolicy(Protocol):
     """Politique de pacing des ticks de locution : durée d'un tick donné.
 
-    La politique reçoit le **texte** du tick et son index dans la locution :
-    une politique syllabique peut donc fonder la durée sur le contenu
-    (poids, syllabes, ponctuation), pas seulement sur la position.
+    La politique reçoit l'**index du tick** dans la locution et la
+    **liste complète des ticks** de la locution (A.16) : le contexte local de
+    l'événement. Le texte du tick se dérive de la liste
+    (`tick = ticks[tick_index]`) ; la politique peut reconstituer la locution
+    complète (concaténation) et fonder la durée sur le contenu et la position
+    (poids, syllabes, ponctuation, fin de phrase), pas sur un index isolé.
+
+    Hypothèse d'isolation locale (A.16) : la durée d'un tick ne dépend que
+    des informations de son propre événement, pas des événements voisins.
 
     Le silence ne passe pas par la politique : ses ticks ont une durée égale,
     paramètre du système (SILENCE_TICK_DURATION, spec I.3).
     """
 
-    def tick_duration(self, tick: str, tick_index: int) -> float: ...
+    def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float: ...
 
 
 class UniformPacing:
     def __init__(self, duration: float = SILENCE_TICK_DURATION):
         self._duration = duration
 
-    def tick_duration(self, tick: str, tick_index: int) -> float:
+    def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float:
         return self._duration
 
 
@@ -37,4 +43,4 @@ def elapsed_seconds(ticks: Sequence[str], policy: PacingPolicy) -> float:
 
     Le temps est entièrement dérivé des ticks : aucune horloge réelle.
     """
-    return round(sum(policy.tick_duration(tick, i) for i, tick in enumerate(ticks)), 9)
+    return round(sum(policy.tick_duration(i, ticks) for i in range(len(ticks))), 9)
