@@ -226,11 +226,12 @@ Une **annotation se rattache à une locution** ou **à un silence** — les
 deux cas prévus par I.2. La **position est un index de tick** (A.17 §3) :
 le tick k que l'annotation ferme, posé au point de coupure après ce tick
 (pour un silence, k dans la durée). Elle n'est pas un champ de l'objet
-`Annotation` : c'est la clé de la map `annotations` de l'événement, passée
-en argument de `Transcript.add_annotation(event_index, type, author,
-visibility, position, …)` qui ne rattache l'annotation qu'au **dernier
-événement du transcript, sur son dernier tick** (I.4 : une action invalide
-tout ce qui suit — le moteur supprime d'abord le contenu qui suit, A.17 §1).
+`Annotation` : c'est la clé de la map `annotations` de l'événement, dérivée par le module du **dernier tick** de l'événement (`len(ticks) - 1`
+pour une locution, `duration_ticks - 1` pour un silence) :
+`Transcript.add_annotation(type, author, visibility, …)` ne la prend pas en
+argument et ne rattache l'annotation qu'au **dernier événement du
+transcript** (I.4 : une action invalide tout ce qui suit — le moteur
+supprime d'abord le contenu qui suit, A.17 §1).
 `Transcript.add_annotation` échoue sur tout autre type d'événement : les
 événements instantanés (un tick) n'ont pas de position intérieure à laquelle
 rattacher une annotation.
@@ -319,8 +320,9 @@ le présent.
   (contrat de frontière de mot, A.17 §2) : le convertisseur de nombres
   reçoit le texte normalisé précédent plus le chunk comme contexte.
 - Une locution est extensible tant qu'elle est le **dernier événement** du
-  transcript (discipline de pile, A.17 §1) — l'arbitrage de gel par
-  position du présent est rétracté ; pas d'état « ouverte/fermée » à gérer.
+  transcript (discipline de pile structurelle : pas d'index d'événement
+  dans l'API, A.17 §1) — l'arbitrage de gel par position du présent est
+  rétracté ; pas d'état « ouverte/fermée » à gérer.
 - **Frontière de mot** (A.17 §2, rétractant la « zone de couture ») : les
   chunks sont séparés sur des frontières de mot — un chunk ne se termine
   jamais sur un mot ou un numéro incomplet (le moteur tamponne le mot
@@ -395,7 +397,8 @@ dont la part future est modifiable. Les opérations de la frontière :
 - **append** (`add_event`, `add_locution`, `add_silence`) : ajoute en queue —
   l'événement est commité ou spéculatif selon la position du présent ;
 - **extend** (`extend_locution`, `extend_silence`) : grandit le **dernier
-  événement** du transcript (discipline de pile, A.17 §1) — l'arbitrage
+  événement** du transcript (discipline de pile structurelle : pas d'index
+  d'événement dans la signature, A.17 §1) — l'arbitrage
   « événement non dépassé par le présent » est rétracté : pour intervenir
   sur un événement déjà dépassé, le moteur supprime d'abord le contenu qui
   suit (`delete_after`) ; à la frontière exacte (présent == fin de
@@ -503,14 +506,16 @@ dernier événement.
 
 ### 1. Discipline de pile : les opérations ne touchent que le dernier événement
 
-`extend_locution`, `extend_silence` et `add_annotation` ne s'appliquent
-qu'au **dernier événement du transcript**. La règle de gel par position du
-présent de l'A.14/A.15 est remplacée par cette discipline : le moteur
-(phase 2) garantit qu'il n'y a rien derrière l'événement qu'il veut
-modifier — pour intervenir sur une locution déjà dépassée par le présent, il
-supprime d'abord le contenu qui suit (`delete_after`), puis agit en bout de
-transcript. C'est une **obligation du moteur**, pas du module : le module
-rejette simplement toute opération sur un événement non dernier.
+`extend_locution`, `extend_silence` et `add_annotation` portent
+**structurellement** sur le **dernier événement du transcript** : aucune de
+ces méthodes ne prend d'index d'événement — opérer sur un événement non
+dernier est **inexprimable** dans l'API, pas seulement rejeté. La règle de
+gel par position du présent de l'A.14/A.15 est remplacée par cette
+discipline : le moteur (phase 2) garantit qu'il n'y a rien derrière
+l'événement qu'il veut modifier — pour intervenir sur une locution déjà
+dépassée par le présent, il supprime d'abord le contenu qui suit
+(`delete_after`), puis agit en bout de transcript. C'est une **obligation
+du moteur**, pas du module.
 
 Conséquence : la « zone de production » de l'A.12/A.15 se réduit au dernier
 événement. L'extension à la frontière exacte (présent == fin de l'événement)
@@ -551,16 +556,21 @@ n'est re-normalisé** — le transcript ne stocke plus de base brute.
 - La **position d'une annotation est un index de tick** (0-based), plus un
   offset de texte : le tick k que l'annotation **ferme**, posé au point de
   coupure après ce tick. Pour un silence, k est l'index du tick dans la
-  durée (le dernier tick est k = durée − 1). La position n'est pas un champ
+  durée (le dernier tick est k = durée − 1). La position n'est ni un champ
   de l'objet `Annotation` (objet pur : type, auteur, visibilité, contenu,
-  payload) : c'est la clé du rattachement.
-- `Transcript.add_annotation(event_index, type, author, visibility,
-  position, content=None, payload=None)` rattache l'annotation **au dernier
-  événement du transcript, sur son dernier tick** : une action à un instant
-  invalide tout ce qui suit (I.4) — la suite de la locution intègre
-  l'annotation — : le moteur supprime donc d'abord le contenu qui suit le
-  tick d'insertion (`delete_after`), puis ajoute l'annotation en bout de
-  transcript (point 1).
+  payload) ni un argument d'insertion (dérivée du dernier tick, point
+  suivant) : c'est la clé du rattachement.
+- `Transcript.add_annotation(type, author, visibility, content=None,
+  payload=None)` rattache l'annotation **au dernier événement du
+  transcript, sur son dernier tick** : pas d'index d'événement ni de
+  position en argument — la position est **dérivée** du dernier tick
+  (`len(ticks) - 1` pour une locution, `duration_ticks - 1` pour un
+  silence) et sert de clé de la map ; un silence sans durée ne peut pas
+  porter d'annotation. Une action à un instant invalide tout ce qui suit
+  (I.4) — la suite de la locution intègre l'annotation — : le moteur
+  supprime donc d'abord le contenu qui suit le tick d'insertion
+  (`delete_after`), puis ajoute l'annotation en bout de transcript
+  (point 1).
 - `Event.annotations` est une **map ordonnée position -> annotations** :
   les clés (ticks) sont strictement croissantes à l'insertion (l'insertion
   ne se fait que sur le dernier tick), le dictionnaire est ordonné par

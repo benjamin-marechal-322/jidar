@@ -95,9 +95,9 @@ def test_silence_duration_accumulates_by_extension():
     transcript = make_transcript()
     silence = transcript.add_silence()
     assert silence.duration_ticks == 0  # la durée démarre à 0, pas à None (A.15)
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     assert silence.duration_ticks == 41
-    transcript.extend_silence(0, 9)
+    transcript.extend_silence(9)
     assert silence.duration_ticks == 50
 
 
@@ -105,30 +105,20 @@ def test_extend_silence_validation():
     transcript = make_transcript()
     transcript.add_silence()
     with pytest.raises(ValueError):
-        transcript.extend_silence(0, 0)  # incrément nul
+        transcript.extend_silence(0)  # incrément nul
     with pytest.raises(ValueError):
-        transcript.extend_silence(0, -3)  # incrément négatif
-    transcript.extend_silence(0, 20)
-    assert transcript.event(0).duration_ticks == 20
-
-
-def test_extend_silence_only_on_last_event():
-    # discipline de pile (A.17) : on n'étend que le dernier événement —
-    # l'événement suivant fige le silence, quel que soit le présent.
-    transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(0, 20)
-    transcript.add_locution("charlie", "Bonjour.")
-    with pytest.raises(ValueError):
-        transcript.extend_silence(0, 30)
+        transcript.extend_silence(-3)  # incrément négatif
+    transcript.extend_silence(20)
     assert transcript.event(0).duration_ticks == 20
 
 
 def test_extend_silence_rejects_non_silence():
+    # pas d'index d'événement : l'opération porte sur le dernier événement —
+    # un dernier événement qui n'est pas un silence est refusé (A.17).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Hello.")
     with pytest.raises(ValueError):
-        transcript.extend_silence(0, 5)
+        transcript.extend_silence(5)
 
 
 def test_cannot_add_event_after_zero_duration_silence():
@@ -143,7 +133,7 @@ def test_cannot_add_event_after_zero_duration_silence():
         transcript.add_silence()
     with pytest.raises(ValueError):
         transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
-    transcript.extend_silence(0, 5)
+    transcript.extend_silence(5)
     transcript.add_locution("charlie", "Bonjour.")  # après accumulation : ok
 
 
@@ -160,115 +150,45 @@ def test_annotation_on_locution():
     event = transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux.")
     last_tick = len(event.ticks) - 1
     annotation = transcript.add_annotation(
-        0,
         AnnotationType.ASIDE_REQUEST,
         "benjamin",
         frozenset({"benjamin", "alice"}),
-        last_tick,
     )
     assert event.annotations == {last_tick: [annotation]}
     assert transcript.event(0).annotations == {last_tick: [annotation]}
 
 
-def test_annotation_only_on_last_tick():
-    # une action à un instant invalide tout ce qui suit : l'annotation se
-    # place sur le dernier tick de l'événement (A.17) — le moteur supprime
-    # d'abord le contenu qui suit le tick d'insertion (delete_after).
-    transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(0, 10)  # 10 ticks : dernier tick 9
-    for position in (-1, 0, 8):
-        with pytest.raises(ValueError):
-            transcript.add_annotation(
-                0,
-                AnnotationType.HAND_RAISE,
-                "david",
-                frozenset({"david", "alice"}),
-                position,
-            )
-    annotation = transcript.add_annotation(
-        0,
-        AnnotationType.HAND_RAISE,
-        "david",
-        frozenset({"david", "alice"}),
-        9,
-    )
-    assert transcript.event(0).annotations == {9: [annotation]}
-
-
 def test_annotation_on_silence_with_tick_offset():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 10)
+    transcript.extend_silence(10)
     annotation = transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-        9,  # dernier tick du silence (durée 10)
     )
-    assert transcript.event(0).annotations == {9: [annotation]}
+    assert transcript.event(0).annotations == {9: [annotation]}  # dernier tick dérivé (durée 10)
 
 
 def test_annotation_on_silence_requires_accumulated_duration():
-    # la position est le dernier tick : avec une durée 0, aucun tick n'est
-    # atteint et l'annotation est refusée ; après accumulation, elle est
-    # autorisée au tick de la durée (A.15, A.17).
+    # la position est dérivée du dernier tick : avec une durée 0, aucun tick
+    # n'est atteint et l'annotation est refusée ; après accumulation, elle
+    # est autorisée au tick de la durée (A.15, A.17).
     transcript = make_transcript()
     transcript.add_silence()
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            0,
             AnnotationType.HAND_RAISE,
             "david",
             frozenset({"david", "alice"}),
-            99,  # durée 0 : aucun instant atteint
         )
-    transcript.extend_silence(0, 100)
+    transcript.extend_silence(100)
     annotation = transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-        99,
     )
     assert transcript.event(0).annotations == {99: [annotation]}
-
-
-def test_annotation_position_bounds():
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonjour.")  # 3 ticks : dernier tick 2
-    for position in (-1, 8):
-        with pytest.raises(ValueError):
-            transcript.add_annotation(
-                0,
-                AnnotationType.HAND_RAISE,
-                "charlie",
-                frozenset({"charlie", "alice", "benjamin", "david"}),
-                position,
-            )
-
-
-def test_annotation_rejects_non_last_event():
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.add_locution("david", "J'aime les chiens")
-    with pytest.raises(ValueError):
-        transcript.add_annotation(
-            0,
-            AnnotationType.HAND_RAISE,
-            "david",
-            frozenset({"david", "alice"}),
-            len(transcript.event(0).ticks) - 1,
-        )
-    annotation = transcript.add_annotation(
-        1,
-        AnnotationType.HAND_RAISE,
-        "charlie",
-        frozenset({"charlie", "alice"}),
-        len(transcript.event(1).ticks) - 1,
-    )
-    assert transcript.event(1).annotations == {len(transcript.event(1).ticks) - 1: [annotation]}
 
 
 def test_annotations_can_share_a_position():
@@ -279,18 +199,14 @@ def test_annotations_can_share_a_position():
     transcript.add_locution("charlie", "Un long discours.")
     last_tick = len(transcript.event(0).ticks) - 1
     first = transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-        last_tick,
     )
     second = transcript.add_annotation(
-        0,
         AnnotationType.ASIDE_REQUEST,
         "benjamin",
         frozenset({"benjamin", "alice"}),
-        last_tick,
     )
     assert transcript.event(0).annotations == {last_tick: [first, second]}
 
@@ -300,11 +216,9 @@ def test_annotation_on_instantaneous_event_is_rejected():
     transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            0,
             AnnotationType.HAND_RAISE,
             "charlie",
             frozenset({"charlie", "alice"}),
-            0,
         )
 
 
@@ -317,11 +231,9 @@ def test_annotation_visibility_must_fit_host_event():
     )
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            0,
             AnnotationType.HAND_RAISE,
             "benjamin",
             frozenset({"benjamin", "david"}),  # david ne perçoit pas l'événement
-            len(transcript.event(0).ticks) - 1,
         )
 
 
@@ -330,11 +242,9 @@ def test_annotation_author_must_perceive_it():
     transcript.add_locution("charlie", "Un aparté secret.")
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            0,
             AnnotationType.ASIDE_REQUEST,
             "benjamin",
             frozenset({"alice"}),  # l'auteur ne perçoit pas sa propre annotation
-            len(transcript.event(0).ticks) - 1,
         )
 
 
@@ -346,11 +256,9 @@ def test_documents_are_stored_separately_and_referenced():
     transcript.add_document(document)
     locution = transcript.add_locution("alice", "Voici la lettre.")
     annotation = transcript.add_annotation(
-        0,
         AnnotationType.DOCUMENT_GRANT,
         "alice",
         transcript.all_participant_ids,
-        len(locution.ticks) - 1,
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
     assert transcript.documents == {"lettre": document}
@@ -364,32 +272,25 @@ def test_document_annotation_requires_registered_document():
     # a lieu à l'ajout (fail fast), pas au rendu (KeyError différé).
     transcript = make_transcript()
     transcript.add_locution("alice", "Voici la lettre.")
-    last_tick = len(transcript.event(0).ticks) - 1
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            0,
             AnnotationType.DOCUMENT_GRANT,
             "alice",
             transcript.all_participant_ids,
-            last_tick,
             payload={"participants": ["charlie"]},  # document_id manquant
         )
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            0,
             AnnotationType.DOCUMENT_REVOKE,
             "alice",
             transcript.all_participant_ids,
-            last_tick,
             payload={"document_id": "inexistante", "participants": ["charlie"]},
         )
     transcript.add_document(Document(id="lettre", content="Cher ami..."))
     transcript.add_annotation(
-        0,
         AnnotationType.DOCUMENT_GRANT,
         "alice",
         transcript.all_participant_ids,
-        last_tick,
         payload={"document_id": "lettre", "participants": ["charlie"]},
     )
     assert len(transcript.event(0).annotations) == 1
@@ -408,7 +309,7 @@ def test_absolute_tick_is_derived_prefix_sum():
     transcript = make_transcript()
     first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
     transcript.add_silence()
-    transcript.extend_silence(1, 10)
+    transcript.extend_silence(10)
     transcript.add_locution("david", "Ok.")
     assert transcript.absolute_tick(0) == 0
     assert transcript.absolute_tick(1) == len(first.ticks)
@@ -421,7 +322,7 @@ def test_event_tick_count_by_type():
     locution = transcript.add_locution("charlie", "J'aime les chatons")
     silence = transcript.add_silence()
     assert transcript.event_tick_count(silence) == 0  # aucune durée accumulée
-    transcript.extend_silence(1, 5)
+    transcript.extend_silence(5)
     assert transcript.event_tick_count(silence) == 5
     aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     assert transcript.event_tick_count(locution) == len(locution.ticks)
@@ -464,12 +365,12 @@ def test_commit_to_rejects_marker_outside_content():
 def test_commit_to_inside_silence_bounded_by_accumulated_duration():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 5)
+    transcript.extend_silence(5)
     transcript.commit_to(Marker(event_index=0, tick=5))
     with pytest.raises(ValueError):
         transcript.commit_to(Marker(event_index=0, tick=7))  # au-delà de l'accumulé
     # présent à la frontière exacte : la durée peut encore croître (A.15)
-    transcript.extend_silence(0, 3)
+    transcript.extend_silence(3)
     transcript.commit_to(Marker(event_index=0, tick=8))
 
 
@@ -502,13 +403,11 @@ def test_delete_after_keeps_annotations_before_cut():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime")
     annotation = transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-        1,  # dernier tick de « J'aime »
-    )
-    transcript.extend_locution(0, " les chatons")
+    )  # dernier tick dérivé de « J'aime » : 1
+    transcript.extend_locution(" les chatons")
     assert transcript.event(0).annotations == {1: [annotation]}
     transcript.delete_after(Marker(event_index=0, tick=2))
     assert transcript.event(0).text == "J'aime"
@@ -521,12 +420,10 @@ def test_delete_after_drops_annotations_beyond_cut():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-        6,  # dernier tick
-    )
+    )  # dernier tick dérivé : 6
     transcript.delete_after(Marker(event_index=0, tick=1))
     assert transcript.event(0).text == "J"
     assert transcript.event(0).annotations == {}
@@ -535,7 +432,7 @@ def test_delete_after_drops_annotations_beyond_cut():
 def test_delete_after_truncates_silence_duration():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 10)
+    transcript.extend_silence(10)
     transcript.add_locution("charlie", "Bonjour.")
     transcript.delete_after(Marker(event_index=0, tick=4))
     assert transcript.event(0).duration_ticks == 4
@@ -577,7 +474,7 @@ def test_delete_after_drops_entire_speculation():
 def test_extend_locution_recomputes_text_and_cuts():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime")
-    transcript.extend_locution(0, " les chatons")
+    transcript.extend_locution(" les chatons")
     assert locution.text == "J'aime les chatons"
     assert locution.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
 
@@ -587,7 +484,7 @@ def test_extend_locution_keeps_stable_cuts_of_finished_words():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Il va")
     ticks_before = locution.ticks
-    transcript.extend_locution(0, " partir")
+    transcript.extend_locution(" partir")
     assert locution.ticks[: len(ticks_before)] == ticks_before
     assert len(locution.ticks) > len(ticks_before)
 
@@ -598,7 +495,7 @@ def test_extend_locution_updates_derived_durations():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Ok.")
     duration_before = transcript.event_tick_count(locution)
-    transcript.extend_locution(0, " super")
+    transcript.extend_locution(" super")
     assert transcript.event_tick_count(locution) > duration_before
     transcript.add_silence()
     assert transcript.absolute_tick(1) == len(locution.ticks)
@@ -612,7 +509,7 @@ def test_extend_locution_rejects_chunk_without_leading_space():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'ai 12")
     with pytest.raises(ValueError):
-        transcript.extend_locution(0, "34")
+        transcript.extend_locution("34")
     assert transcript.event(0).text == "J'ai 12"
 
 
@@ -620,21 +517,16 @@ def test_extend_locution_rejects_blank_chunk():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     with pytest.raises(ValueError):
-        transcript.extend_locution(0, " ")
+        transcript.extend_locution(" ")
 
 
-def test_extend_locution_only_on_last_event():
-    # discipline de pile (A.17) : on n'étend que le dernier événement du
-    # transcript — pour prolonger une locution dépassée, le moteur supprime
-    # d'abord le contenu qui suit (delete_after), phase 2.
+def test_extend_locution_rejects_non_locution():
+    # pas d'index d'événement : l'opération porte sur le dernier événement —
+    # un dernier événement qui n'est pas une locution est refusé (A.17).
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime")
-    transcript.add_locution("david", "Salut.")
+    transcript.add_silence()
     with pytest.raises(ValueError):
-        transcript.extend_locution(0, " les chatons")
-    assert transcript.event(0).text == "J'aime"
-    transcript.extend_locution(1, " les chatons")
-    assert transcript.event(1).text == "Salut. les chatons"
+        transcript.extend_locution(" encore")
 
 
 def test_extend_locution_number_complete_in_chunk():
@@ -648,7 +540,7 @@ def test_extend_locution_number_complete_in_chunk():
     transcript = Transcript(make_participants(), number_converter=WholeNumberConverter())
     locution = transcript.add_locution("charlie", "J'ai")
     assert locution.text == "J'ai"
-    transcript.extend_locution(0, " 1234")
+    transcript.extend_locution(" 1234")
     assert locution.text == "J'ai (1234)"
 
 
@@ -667,7 +559,7 @@ def test_extend_locution_number_context_is_preceding_text():
     converter = ContextConverter()
     transcript = Transcript(make_participants(), number_converter=converter)
     transcript.add_locution("charlie", "Le code")
-    transcript.extend_locution(0, " est 1234")
+    transcript.extend_locution(" est 1234")
     assert transcript.event(0).text == "Le code est (1234)"
     assert converter.contexts == ["Le code est 1234"]
 
@@ -679,5 +571,5 @@ def test_extend_locution_at_present_boundary_still_allowed():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Bonjour.")
     transcript.commit_to(Marker(event_index=0, tick=len(locution.ticks)))
-    transcript.extend_locution(0, " tout le monde")
+    transcript.extend_locution(" tout le monde")
     assert transcript.event(0).text == "Bonjour. tout le monde"

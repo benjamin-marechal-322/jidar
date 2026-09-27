@@ -26,15 +26,13 @@ def make_transcript():
 def scenario_i2():
     """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté au MJ."""
     transcript = make_transcript()
-    locution = transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
+    transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
     transcript.add_annotation(
-        0,
         AnnotationType.ASIDE_REQUEST,
         "benjamin",
         frozenset({"benjamin", "alice"}),
-        len(locution.ticks) - 1,
     )
-    transcript.extend_locution(0, " mais pas qu'on me lie les mains.")
+    transcript.extend_locution(" mais pas qu'on me lie les mains.")
     return transcript
 
 
@@ -88,7 +86,7 @@ def test_player_locution_head():
 def test_silence_marker():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     view = view_of(transcript, "charlie")
     assert render_view(view) == "[Silence 4.1 s]"
 
@@ -99,7 +97,7 @@ def test_silence_marker_grows_with_present():
     transcript = make_transcript()
     transcript.add_silence()
     view = view_of(transcript, "charlie")
-    transcript.extend_silence(0, 3)
+    transcript.extend_silence(3)
     view.advance_silence(1)
     assert render_view(view) == "[Silence 0.1 s]"
     view.advance_silence(3)
@@ -112,14 +110,12 @@ def test_silence_annotation_marker():
     # dépasse (A.15, A.17).
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 3)
+    transcript.extend_silence(3)
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         transcript.all_participant_ids,
-        2,  # dernier tick du silence
-    )
+    )  # dernier tick dérivé du silence : 2
     view = view_of(transcript, "david")
     view.advance_silence(3)
     assert render_view(view) == "[Silence 0.3 s] [David lève la main]"
@@ -131,13 +127,11 @@ def test_hand_raise_annotation():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un")
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         transcript.all_participant_ids,
-        len(transcript.event(0).ticks) - 1,  # dernier tick de « Un »
-    )
-    transcript.extend_locution(0, " long discours.")
+    )  # dernier tick dérivé de « Un » : 0
+    transcript.extend_locution(" long discours.")
     view = view_of(transcript, "david")
     assert render_view(view) == "[Charlie parle] Un [David lève la main] long discours."
 
@@ -146,13 +140,11 @@ def test_hand_lower_annotation():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un")
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_LOWER,
         "david",
         transcript.all_participant_ids,
-        len(transcript.event(0).ticks) - 1,  # dernier tick de « Un »
-    )
-    transcript.extend_locution(0, " long discours.")
+    )  # dernier tick dérivé de « Un » : 0
+    transcript.extend_locution(" long discours.")
     view = view_of(transcript, "david")
     assert render_view(view) == "[Charlie parle] Un [David baisse la main] long discours."
 
@@ -220,27 +212,23 @@ def test_document_annotations_rendering():
     transcript.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
-    locution = transcript.add_locution("alice", "Voici la lettre")
+    transcript.add_locution("alice", "Voici la lettre")
     transcript.add_annotation(
-        0,
         AnnotationType.DOCUMENT_GRANT,
         "alice",
         transcript.all_participant_ids,
-        len(locution.ticks) - 1,
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
-    transcript.extend_locution(0, " du port.")
+    transcript.extend_locution(" du port.")
     transcript.add_silence()
-    transcript.extend_silence(1, 6)
+    transcript.extend_silence(6)
     transcript.add_annotation(
-        1,
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
         transcript.all_participant_ids,
-        5,  # dernier tick de la durée accumulée
         payload={"document_id": "lettre", "participants": ["david"]},
-    )
-    transcript.extend_silence(1, 4)
+    )  # dernier tick dérivé de la durée accumulée : 5
+    transcript.extend_silence(4)
     view = ParticipantView(transcript, "charlie")
     view.apply_event(0)
     view.apply_event(1)
@@ -254,7 +242,7 @@ def test_document_annotations_rendering():
 def test_presentation_is_swappable():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     view = view_of(transcript, "charlie")
     custom = TextFormat(silence="[silence {seconds:.1f} s]")
     assert render_view(view, custom) == "[silence 4.1 s]"

@@ -55,20 +55,15 @@ def test_annotations_filtered_by_visibility():
     # visibilité du participant au moment du rendu (A.4, A.17).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un long discours sur les yeux.")
-    last_tick = len(transcript.event(0).ticks) - 1
     transcript.add_annotation(
-        0,
         AnnotationType.ASIDE_REQUEST,
         "benjamin",
         frozenset({"benjamin", "alice"}),
-        last_tick,
     )
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         transcript.all_participant_ids,
-        last_tick,
     )
     assert render_view(make_view(transcript, "david")) == (
         "[Charlie parle] Un long discours sur les yeux. [David lève la main]"
@@ -85,20 +80,15 @@ def test_annotations_filtered_by_visibility():
 def test_parallel_invisible_annotations_are_isolated_per_author():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un très long discours aujourd'hui.")
-    last_tick = len(transcript.event(0).ticks) - 1
     transcript.add_annotation(
-        0,
         AnnotationType.ASIDE_REQUEST,
         "benjamin",
         frozenset({"benjamin", "alice"}),
-        last_tick,
     )
     transcript.add_annotation(
-        0,
         AnnotationType.ASIDE_REQUEST,
         "david",
         frozenset({"david", "alice"}),
-        last_tick,
     )
     base = "[Charlie parle] Un très long discours aujourd'hui."
     assert render_view(make_view(transcript, "benjamin")) == (
@@ -149,13 +139,11 @@ def test_truncate_drops_annotations_beyond_cut():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime")
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         transcript.all_participant_ids,
-        1,  # dernier tick de « J'aime »
-    )
-    transcript.extend_locution(0, " les chatons")
+    )  # dernier tick dérivé de « J'aime » : 1
+    transcript.extend_locution(" les chatons")
     view = make_view(transcript, "david")
     view.extend_locution(7)
     assert render_view(view) == "[Charlie parle] J'aime [David lève la main] les chatons"
@@ -174,12 +162,10 @@ def test_annotation_added_after_projection_appears_at_present():
     view.extend_locution(1)
     assert render_view(view) == "[Charlie parle] J"
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         transcript.all_participant_ids,
-        1,  # dernier tick de « J'aime »
-    )
+    )  # dernier tick dérivé de « J'aime » : 1
     assert render_view(view) == "[Charlie parle] J"  # présent au tick 1 : pas encore
     view.extend_locution(2)
     assert render_view(view) == "[Charlie parle] J'aime [David lève la main]"
@@ -189,13 +175,13 @@ def test_silence_advances_and_extension_reports_duration():
     transcript = make_transcript()
     silence = transcript.add_silence()
     assert silence.duration_ticks == 0
-    transcript.extend_silence(0, 3)
+    transcript.extend_silence(3)
     view = make_view(transcript, "david")
     view.advance_silence(3)
     assert view.silence_elapsed_ticks(0) == 3
     assert view.marker() == Marker(event_index=0, tick=3)
 
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     extended_view = make_view(transcript, "david")
     assert extended_view.silence_elapsed_ticks(0) == 44  # durée accumulée totale
 
@@ -203,7 +189,7 @@ def test_silence_advances_and_extension_reports_duration():
 def test_advance_silence_beyond_accumulated_silence_rejected():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 5)
+    transcript.extend_silence(5)
     view = make_view(transcript, "david")
     with pytest.raises(ValueError):
         view.advance_silence(6)
@@ -214,7 +200,7 @@ def test_silence_elapsed_follows_present_not_accumulated():
     # l'extension du transcript ne déplace pas le présent (A.13).
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     view = make_view(transcript, "david")
     assert view.silence_elapsed_ticks(0) == 41  # présent calé à l'accumulé
     view.advance_silence(3)
@@ -227,7 +213,7 @@ def test_silence_elapsed_ignores_unprojected_speculation():
     # (A.15) — c'est la dernière projection de la vue qui décide.
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     transcript.add_locution("charlie", "Bonjour.")  # spéculation non projetée
     view = make_view(transcript, "david")
     view.advance_silence(3)
@@ -237,7 +223,7 @@ def test_silence_elapsed_ignores_unprojected_speculation():
 def test_frozen_silence_elapsed_is_final_duration():
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 41)
+    transcript.extend_silence(41)
     transcript.add_locution("charlie", "Bonjour.")
     view = make_view(transcript, "david")
     view.apply_event(1)
@@ -335,15 +321,13 @@ def test_silence_annotation_rendered_by_visibility():
     # 5 quand la durée continue de croître.
     transcript = make_transcript()
     transcript.add_silence()
-    transcript.extend_silence(0, 6)
+    transcript.extend_silence(6)
     transcript.add_annotation(
-        0,
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-        5,  # dernier tick de la durée accumulée
-    )
-    transcript.extend_silence(0, 4)
+    )  # dernier tick dérivé de la durée accumulée : 5
+    transcript.extend_silence(4)
     view = ParticipantView(transcript, "david")
     view.apply_event(0)
     view.advance_silence(6)
@@ -377,7 +361,7 @@ def test_view_text_grows_with_transcript_extension():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime")
     view = make_view(transcript, "david")
-    transcript.extend_locution(0, " les chatons")
+    transcript.extend_locution(" les chatons")
     view.extend_locution(len(locution.ticks))
     assert view.locution_text_up_to(0) == "J'aime les chatons"
     assert view.marker() == Marker(event_index=0, tick=len(locution.ticks))
@@ -391,6 +375,6 @@ def test_transcript_extension_keeps_the_view_present_stable():
     view = make_view(transcript, "david")
     view.extend_locution(2)
     assert view.locution_text_up_to(0) == "J'aime"
-    transcript.extend_locution(0, " les chatons")
+    transcript.extend_locution(" les chatons")
     assert view.marker() == Marker(event_index=0, tick=2)
     assert view.locution_text_up_to(0) == "J'aime"
