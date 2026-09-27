@@ -243,6 +243,10 @@ def main() -> None:
     )
 
     section(7, "Présentation : format texte par défaut (I.1, I.2, A.5)")
+    # Les vues ne reçoivent que du contenu commité (III.6) : le présent
+    # partagé commit d'abord le silence entier — le présent d'une vue ne peut
+    # pas aller au-delà du présent partagé (A.14).
+    transcript.commit_to(Marker(event_index=4, tick=transcript.event(4).duration_ticks))
     # Charlie continue de parler ; au milieu de sa locution, Benjamin demande
     # un aparté secret au MJ (scénario I.2) — l'annotation n'est visible que
     # de Benjamin et d'Alice.

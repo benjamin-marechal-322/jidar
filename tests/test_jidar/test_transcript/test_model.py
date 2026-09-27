@@ -311,6 +311,47 @@ def test_documents_are_stored_separately_and_referenced():
     assert annotation.payload["document_id"] == "lettre"
 
 
+def test_document_annotation_requires_registered_document():
+    # l'annotation de document référence un document enregistré : le contrôle
+    # a lieu à l'ajout (fail fast), pas au rendu (KeyError différé).
+    transcript = make_transcript()
+    transcript.add_locution("alice", "Voici la lettre.")
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.DOCUMENT_GRANT,
+                author="alice",
+                visibility=transcript.all_participant_ids,
+                position=1,
+                payload={"participants": ["charlie"]},  # document_id manquant
+            ),
+        )
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            0,
+            Annotation(
+                type=AnnotationType.DOCUMENT_REVOKE,
+                author="alice",
+                visibility=transcript.all_participant_ids,
+                position=1,
+                payload={"document_id": "inexistante", "participants": ["charlie"]},
+            ),
+        )
+    transcript.add_document(Document(id="lettre", content="Cher ami..."))
+    transcript.add_annotation(
+        0,
+        Annotation(
+            type=AnnotationType.DOCUMENT_GRANT,
+            author="alice",
+            visibility=transcript.all_participant_ids,
+            position=1,
+            payload={"document_id": "lettre", "participants": ["charlie"]},
+        ),
+    )
+    assert len(transcript.event(0).annotations) == 1
+
+
 def test_annotations_never_carry_annotations():
     # structurelle : une Annotation ne possède pas de champ d'annotations.
     assert not hasattr(Annotation, "annotations") or (

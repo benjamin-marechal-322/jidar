@@ -396,6 +396,11 @@ class Transcript:
             raise ValueError("l'auteur d'une annotation doit la percevoir")
         if not annotation.visibility <= event.visibility:
             raise ValueError("la visibilité d'une annotation ne dépasse pas celle de son événement")
+        if annotation.type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
+            # l'annotation référence un document enregistré (I.2) : contrôle à
+            # l'ajout, pas une KeyError au rendu.
+            if annotation.payload.get("document_id") not in self._documents:
+                raise ValueError("document_id manquant ou document non enregistré")
         if event.type is EventType.LOCUTION:
             if not 0 <= annotation.position < len(event.text):
                 raise ValueError("position d'annotation hors du texte de la locution")
