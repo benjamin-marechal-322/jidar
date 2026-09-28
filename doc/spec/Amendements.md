@@ -861,3 +861,70 @@ le préfixe gardé n'est jamais réécrit.
    l'ancien transcript acceptait. L'annotation concerne désormais David, qui
    a levé la main en section 4 ; la sortie est inchangée (l'annotation est
    jetée par la coupure avant tout affichage).
+
+## A.23 — Protocole d'échange moteur / participants (I.3, I.4, I.7, III.2, III.3, A.14, A.21)
+
+Le moteur est l'unique écrivain du transcript (A.14) et échange avec les
+participants dans les deux sens. L'échange suit un **protocole uniforme**
+(projection filtrée) : les mêmes opérations pour tous les participants,
+filtrées par la visibilité et par le présent. Le présent n'est pas une
+opération moteur→participant : c'est un effet interne au transcript qui
+décide ce que le moteur diffuse à qui.
+
+**Principes.**
+
+1. **Le présent = la frontière « entendu ».** Le présent est calé sur la
+   diffusion aux participants humains : le moteur l'avance tick par tick au
+   rythme où il diffuse aux humains (PacingPolicy, A.6). Le transcript = ce
+   que les humains ont entendu (commité) + ce qui est anticipé (spéculatif).
+2. **Le transcript est append-only à la queue.** Toute modification à un
+   tick T (quelle que soit sa source — humain, LLM, moteur) tronque
+   nécessairement tout ce qui suit T, pour le transcript et pour les
+   participants LLM. Ça découle du fait que le transcript ne peut être
+   modifié qu'à sa queue : modifier quelque chose à un tick T antérieur à la
+   queue revient à troncaturer à T puis ré-ajouter. Si la modification est à
+   la queue, c'est un simple append.
+3. **Deux voies, une frontière.** Voie humaine (temps réel, le présent
+   avance à la diffusion) / voie LLM (anticipation, les LLM reçoivent tout
+   dès l'ajout, par blocs). Le présent sépare le « entendu » du « anticipé ».
+4. **Asymétrie d'information et intégrité causale.** Les LLM ont un
+   privilège sur la locution humaine en cours (ils la reçoivent entière dès
+   l'ajout). L'intégrité causale — agir sur un tick sans dépendre des ticks
+   suivants — est la responsabilité du LLM, pas du moteur : le moteur
+   fournit l'information, le LLM agit « comme au moment T ».
+5. **Troncature au changement d'orateur / à l'action.** Prendre la parole
+   (humain ou LLM), lever la main (humain), etc. sont des modifications à un
+   tick → ils tronquent tout ce qui suit. Prolonger la même locution est un
+   simple append.
+6. **La fin non-entendue d'une locution humaine est jetée** lors d'un
+   changement d'orateur : conséquence UX nécessaire (couper la parole pour
+   éviter un spoil).
+7. **Silence** : paramètre du moteur (ex. 10 ticks), prolongé de la même
+   durée en l'absence d'interruption.
+8. **Arbitrage** : plusieurs LLM au même tick → le moteur arbitre
+   (aléatoire, priorité MJ, dernier orateur, …), conformément à l'invariant
+   I.6.
+
+**Protocole (quatre directions).**
+
+- **Moteur → LLM** : `append(événement)` (contenu par blocs, dès l'ajout),
+  `truncate(marqueur)`, `ask(événement, ticks[a,b[))` (« veux-tu agir ? »),
+  `generate()` (« que veux-tu dire ? »).
+- **LLM → Moteur** : `action(tick, type)` ou « ne pas agir »,
+  `locution(contenu, fin?)`.
+- **Moteur → Humain** : `append(contenu)` (commité, tick par tick ou par
+  lots ; **append-only, jamais de `truncate`**), `generate()`.
+- **Humain → Moteur** : `locution(contenu, fin?)`, `prendre_parole`,
+  `lever_main`.
+
+**Asymétries.**
+
+1. **Prendre la parole** : le LLM le *propose* à un tick futur (zone
+   d'anticipation) ; l'humain le fait *immédiatement* à présent.
+2. **`truncate`** : reçu par les LLM, jamais par les humains (append-only).
+
+**Réponses obsolètes.** Une réponse LLM (calculée asynchronement, dans un
+thread séparé) peut être invalidée par un `truncate` : le moteur doit la
+reconnaître (référence au marqueur / version du transcript) et la jeter.
+
+L'exemple détaillé est dans « Exemple d'échange moteur-participants.md ».
