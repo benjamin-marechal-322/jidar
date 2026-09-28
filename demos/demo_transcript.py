@@ -109,7 +109,7 @@ def main() -> None:
     # en ticks selon la famille complète — un tick par son voyelle atteint.
     print(f"texte normalisé : « {event.text} »")
     print(f"ticks : {event.ticks}")
-    print(f"points de coupure : {event.cuts}")
+    print(f"bornes des ticks fermés : {event.cuts} (dernière = fin du texte, A.20)")
     print(f"durée portée par l'événement : {event.duration_ticks} ticks (stockée, A.19)")
     # Un nombre est converti avant le découpage (I.3) : c'est le texte parlé
     # (celui du convertisseur) qui est coupé.

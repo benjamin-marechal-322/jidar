@@ -555,9 +555,10 @@ n'est re-normalisé** — le transcript ne stocke plus de base brute.
   encore en production incrémentale).
 - **Coupures invariantes** : les coupures des mots terminés ne changent pas
   ; sont ajoutées (a) la coupure de frontière si le texte précédent se
-  termine par une ponctuation, et (b) les coupures du chunk, décalées de la
-  longueur du texte précédent. L'espace qui précède une ponctuation finale
-  n'est pas un point de coupure (comportement de l'A.2 inchangé).
+  termine par une ponctuation — **rétracté par l'A.20** : la coupure finale
+  de la base (A.20) couvre ce cas — et (b) les coupures du chunk, décalées
+  de la longueur du texte précédent. L'espace qui précède une ponctuation
+  finale n'est pas un point de coupure (comportement de l'A.2 inchangé).
 - **Troncature** : après `delete_after`, le texte tronqué normalisé est la
   nouvelle base — la phrase de couture de l'A.14 (re-normalisation de la
   base brute) est **rétractée** : plus de base brute, plus de couture.
@@ -665,10 +666,10 @@ Deux champs sont désormais **stockés** sur `Event`, et invariants :
   pas). `Transcript.absolute_tick(i)` renvoie `events[i].start_tick` —
   O(1), API publique conservée.
 - **`duration_ticks`** : **unifié** en `int` pour tous les types —
-  locution : nombre de ticks (`len(cuts) + 1`, maintenu par
-  `add_locution`, `extend_locution` et la troncature), silence : la durée
-  donnée, événement instantané : 1. `Transcript.event_tick_count` renvoie
-  la durée stockée (O(1), plus de matérialisation des ticks).
+  locution : nombre de ticks (= `len(cuts)` — les cuts sont les bornes des
+  ticks fermés, A.20), silence : la durée donnée, événement instantané : 1.
+  `Transcript.event_tick_count` renvoie la durée stockée (O(1), plus de
+  matérialisation des ticks).
 
 **La durée d'un silence est strictement positive dès la création** :
 `add_silence(ticks)` exige une durée initiale strictement positive
@@ -695,3 +696,32 @@ même frontière** (la face précédente de l'instant) : elle est rejetée.
 Code supprimé : `Transcript._absolute`, `Transcript._reject_append_after_zero_silence`,
 le contrôle `position < 0` de `add_annotation`, la branche « base finissant
 par un espace » de `extend_locution` (A.18), le `or 0` de `extend_silence`.
+
+## A.20 — Les cuts : bornes des ticks fermés (I.4, A.17, A.19)
+
+`Event.cuts` porte désormais **les bornes des ticks fermés**, pas seulement
+les points de coupure internes du texte : la **dernière coupure est la fin
+du texte** (`cuts[-1] == len(text)`, invariant maintenu par `add_locution`,
+`extend_locution` et la troncature). La motivation : `extend_locution` ne
+modifie jamais les ticks existants (frontière de mot, pas de
+re-normalisation, A.17) — le dernier tick d'une locution partielle est donc
+déjà entier et ne sera pas remis en cause ; la coupure finale rend cela
+explicite et vérifiable.
+
+- Les ticks de la locution sont les segments entre bornes consécutives
+  `[0, *cuts]` (plus de borne implicite `len(text)` dans les calculs) ;
+  `duration_ticks == len(cuts)` (plus de `+ 1` implicite).
+- **Position d'annotation** (A.17 §3) : l'annotation qui ferme le tick k est
+  posée **à** `cuts[k]` — pour le dernier tick d'une locution, la borne
+  droite est littéralement `cuts[-1]` (avant : borne implicite, fin du
+  texte). La sémantique (position = index de tick 0-based) est inchangée.
+- **Troncature** : `cuts[:tick]` et `text[:cuts[tick-1]]` — la branche
+  « tick au-delà des coupures internes » disparaît.
+- **`extend_locution`** : la coupure finale existante (au point de couture)
+  couvre le cas « texte précédent se termine par une ponctuation » — le cas
+  particulier **(a)** de l'A.17 §2 (« coupures invariantes ») est
+  **rétracté** : seules les coupures du chunk strictement après l'ancienne
+  coupure finale y sont ajoutées, puis la nouvelle coupure finale.
+- `cut_points()` (I.4) est **inchangé** : il ne produit que des coupures
+  internes (0 < position < len) ; la borne finale est un concept du modèle
+  `Event`, pas un point de coupure du texte.

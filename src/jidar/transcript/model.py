@@ -3,7 +3,7 @@ from enum import Enum
 from functools import total_ordering
 from typing import Any
 
-from .cut_points import PUNCTUATION, cut_points
+from .cut_points import cut_points
 from .normalization import NumberConverter, normalize, normalize_chunk
 
 
@@ -103,12 +103,16 @@ class Event:
     O(1) — invariant par la discipline de pile (A.17) : toute mutation ne
     touche que le dernier événement, ou tronque le dernier événement gardé et
     supprime la suite ; `duration_ticks` est sa durée en ticks, unifiée pour
-    tous les types : locution = nombre de ticks (coupures + 1, maintenu par
-    `Transcript.extend_locution` et la troncature), silence = durée
-    accumulée (strictement positive dès la création, A.19), événement
-    instantané = un tick. Le tick absolu d'un marqueur (event_index, tick)
-    est `start_tick + tick` (`Transcript.absolute_tick` renvoie le
-    `start_tick` de l'événement). `payload` porte les données
+    tous les types : locution = nombre de ticks (= `len(cuts)`, A.20),
+    silence = durée accumulée (strictement positive dès la création, A.19),
+    événement instantané = un tick. Le tick absolu d'un marqueur
+    (event_index, tick) est `start_tick + tick` (`Transcript.absolute_tick`
+    renvoie le `start_tick` de l'événement). Pour une locution, `cuts` sont
+    les **bornes des ticks fermés** (A.20) : la dernière coupure est la fin
+    du texte (`cuts[-1] == len(text)`, invariant) — un tick est fermé car
+    `extend_locution` ne modifie jamais les ticks existants (A.17) ; le tick
+    k (0-based) est borné à gauche par le début du texte (k = 0) ou
+    `cuts[k-1]`, et à droite par `cuts[k]`. `payload` porte les données
     structurées propres au type d'événement (apartés : participants,
     reveal_level, …). `annotations` est une map ordonnée position (tick) ->
     annotations de ce tick : les clés sont strictement croissantes à
@@ -128,10 +132,12 @@ class Event:
 
     @property
     def ticks(self) -> list[str]:
+        """Segments entre bornes consécutives des ticks fermés (A.20) :
+        `cuts` porte la fin du texte, plus de borne implicite."""
         if self.text is None:
             return []
-        boundaries = [0, *self.cuts, len(self.text)]
-        return [self.text[a:b] for a, b in zip(boundaries, boundaries[1:]) if a != b]
+        boundaries = [0, *self.cuts]
+        return [self.text[a:b] for a, b in zip(boundaries, boundaries[1:])]
 
 
 class Transcript:
@@ -259,9 +265,10 @@ class Transcript:
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute une locution : normalise le texte et calcule les points de
-        coupure (famille complète) avant insertion. Le texte peut être partiel
-        : l'événement se prolonge par `extend_locution` tant qu'il est le
+        """Ajoute une locution : normalise le texte et calcule les bornes des
+        ticks fermés (A.20) — les points de coupure de la famille complète
+        plus la fin du texte — avant insertion. Le texte peut être partiel :
+        l'événement se prolonge par `extend_locution` tant qu'il est le
         dernier événement du transcript (production incrémentale,
         A.12/A.14/A.17)."""
         if speaker not in self._participants:
@@ -269,12 +276,15 @@ class Transcript:
         text = normalize(raw_text, number_converter=self._number_converter)
         if not text:
             raise ValueError("le texte doit être non vide")
-        cuts = tuple(c.position for c in cut_points(text))
+        # bornes des ticks fermés : les coupures internes (I.4) + la fin du
+        # texte, qui ferme le dernier tick (A.20) — les ticks existants ne
+        # seront jamais modifiés par extend_locution (A.17).
+        cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
         event = Event(
             type=EventType.LOCUTION,
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
-            duration_ticks=len(cuts) + 1,
+            duration_ticks=len(cuts),
             speaker=speaker,
             text=text,
             cuts=cuts,
@@ -298,7 +308,10 @@ class Transcript:
         longueur du texte précédent) sont ajoutés aux coupures existantes,
         qui sont invariantes. Plus de base brute : rien n'est re-normalisé.
         Un texte tronqué ne finit jamais par un espace (aucun tick n'est un
-        espace seul, A.18) : pas de cas de couture particulier.
+        espace seul, A.18) : pas de cas de couture particulier. Les coupures
+        sont seulement ajoutées (A.17) : la coupure finale de l'ancienne base
+        (A.20) devient une coupure interne, et une nouvelle coupure finale
+        ferme le nouveau dernier tick.
         """
         if not self._events:
             raise ValueError("le transcript est vide")
@@ -313,14 +326,17 @@ class Transcript:
         if not chunk:
             raise ValueError("le texte doit être non vide")
         new_part = " " + chunk
-        positions: set[int] = set()
-        if event.text[-1] in PUNCTUATION:
-            positions.add(len(event.text))
-        for point in cut_points(new_part):
-            positions.add(len(event.text) + point.position)
+        end = len(event.text)
+        # la coupure finale existante (à `end`, A.20) couvre le point de
+        # couture : on n'ajoute que les coupures du chunk strictement après
+        # elle, puis la nouvelle coupure finale — le cas particulier
+        # « texte précédent se termine par une ponctuation » de l'A.17 §2a
+        # est couvert par la coupure finale (rétracté).
+        positions = {end + point.position for point in cut_points(new_part) if point.position > 0}
+        positions.add(end + len(new_part))
         event.cuts = event.cuts + tuple(sorted(positions))
         event.text = event.text + new_part
-        event.duration_ticks = len(event.cuts) + 1
+        event.duration_ticks = len(event.cuts)
 
     def add_silence(self, ticks: int, visibility: frozenset[str] | None = None) -> Event:
         """Ajoute un silence de durée initiale `ticks`, strictement positive
@@ -426,11 +442,11 @@ class Transcript:
         entier, A.19)."""
         event = self._events[event_index]
         if event.type is EventType.LOCUTION:
-            boundaries = [0, *event.cuts, len(event.text)]
-            boundary = boundaries[tick] if tick <= len(event.cuts) else len(event.text)
-            event.text = event.text[:boundary]
-            event.cuts = tuple(c for c in event.cuts if c < boundary)
-            event.duration_ticks = len(event.cuts) + 1
+            # tick 1..duration (tick 0 supprime l'événement) ; la borne du
+            # tick `tick` est `cuts[tick-1]` (A.20).
+            event.text = event.text[: event.cuts[tick - 1]]
+            event.cuts = event.cuts[:tick]
+            event.duration_ticks = tick
         elif event.type is EventType.SILENCE:
             event.duration_ticks = tick
         event.annotations = {k: v for k, v in event.annotations.items() if k < tick}
@@ -449,10 +465,10 @@ class Transcript:
         Pas d'index d'événement ni de position : l'annotation porte
         structurellement sur le dernier événement du transcript, et la
         position est dérivée de son dernier tick — l'index k (0-based) du
-        tick que l'annotation ferme, posé au point de coupure après ce tick
-        (`len(ticks) - 1` pour une locution, `duration_ticks - 1` pour un
-        silence, durée strictement positive, A.19). La position n'est pas un
-        champ de l'annotation : c'est la clé de la map `annotations`. Une
+        tick que l'annotation ferme, posé à sa borne droite `cuts[k]`
+        (locution, A.20) ou à `duration_ticks - 1` (silence, durée
+        strictement positive, A.19). La position n'est pas un champ de
+        l'annotation : c'est la clé de la map `annotations`. Une
         action à un instant invalide tout ce qui suit — la suite de la
         locution intègre l'annotation (I.4) — : le moteur supprime d'abord le
         contenu qui suit le tick d'insertion (`delete_after`) puis ajoute

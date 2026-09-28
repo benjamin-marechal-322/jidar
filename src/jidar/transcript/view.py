@@ -166,8 +166,7 @@ class ParticipantView:
         ticks_count = projected.projected_ticks
         if ticks_count is None or ticks_count >= event.duration_ticks:
             return event.text
-        boundaries = [0, *event.cuts, len(event.text)]
-        return event.text[: boundaries[ticks_count]]
+        return event.text[: event.cuts[ticks_count - 1]]
 
     def silence_elapsed_ticks(self, event_index: int) -> int:
         """Ticks écoulés d'un silence : le présent (marqueur) tant que le

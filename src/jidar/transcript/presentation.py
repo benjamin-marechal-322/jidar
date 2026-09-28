@@ -90,11 +90,11 @@ def _splice(
 ) -> str:
     pieces: list[str] = []
     prev = 0
-    boundaries = [0, *event.cuts, len(event.text)]
     for position, annotations in event.annotations.items():
         if position >= ticks_count:
             break
-        anchor = boundaries[position + 1]
+        # l'annotation est splicée à la borne droite de son tick (A.20)
+        anchor = event.cuts[position]
         visible = sorted(
             (a for a in annotations if view.is_visible(a.visibility)),
             key=lambda a: a.author,

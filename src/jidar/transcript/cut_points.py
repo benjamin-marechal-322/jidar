@@ -58,7 +58,10 @@ def _space_before_word(text: str, i: int) -> bool:
 
 
 def cut_points(text: str) -> list[CutPoint]:
-    """Une seule passe sur le texte : tous les points de coupure, triés par position.
+    """Une seule passe sur le texte : tous les points de coupure INTERNES
+    (0 < position < len(texte)), triés par position — la borne finale du
+    texte est ajoutée par le modèle `Event` (A.20).
+
 
     Points primaires (critères 1 et 2 de I.4, valides pour les deux familles) :
     après une suite de ponctuation non suivie directement d'une autre

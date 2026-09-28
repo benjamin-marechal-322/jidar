@@ -65,6 +65,7 @@ def test_locution_is_normalized_and_cut():
     assert event.text == "J'aime les chatons"
     assert event.speaker == "charlie"
     assert event.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
+    assert event.cuts == (1, 6, 8, 10, 13, 15, 18)  # bornes des ticks fermés (A.20)
     assert event.duration_ticks == 7  # durée unifiée : nombre de ticks (A.19)
     assert event.start_tick == 0
 
@@ -671,13 +672,64 @@ def test_extend_locution_after_truncation_at_word_boundary():
     transcript.add_locution("charlie", "aime oeil")
     transcript.delete_after(Marker(event_index=0, tick=1))
     assert transcript.event(0).text == "aime"
-    assert transcript.event(0).cuts == ()
+    assert transcript.event(0).cuts == (4,)  # la coupure finale ferme « aime » (A.20)
     transcript.extend_locution(" fin")
     assert transcript.event(0).text == "aime fin"
-    assert transcript.event(0).cuts == (4, 6)
-    assert transcript.event(0).cuts == tuple(
-        c.position for c in cut_points(transcript.event(0).text)
+    assert transcript.event(0).cuts == (4, 6, 8)
+    assert transcript.event(0).cuts == (
+        *(c.position for c in cut_points(transcript.event(0).text)),
+        len(transcript.event(0).text),
     )
+
+
+def test_locution_cuts_are_closed_tick_boundaries():
+    # A.20 : cuts = bornes des ticks fermés — strictement croissantes,
+    # dernière == fin du texte, durée == len(cuts) == len(ticks) — après
+    # ajout, extension et troncature.
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime")
+    assert locution.cuts[-1] == len(locution.text)
+    assert all(a < b for a, b in zip(locution.cuts, locution.cuts[1:]))
+    assert locution.duration_ticks == len(locution.cuts) == len(locution.ticks)
+    transcript.extend_locution(" les chatons")
+    assert locution.cuts[-1] == len(locution.text)
+    assert locution.duration_ticks == len(locution.cuts) == len(locution.ticks)
+    transcript.delete_after(Marker(event_index=0, tick=3))
+    assert locution.cuts[-1] == len(locution.text)
+    assert locution.duration_ticks == len(locution.cuts) == len(locution.ticks) == 3
+
+
+def test_extend_locution_seam_at_punctuation_uses_trailing_cut():
+    # A.20 (rétracte A.17 §2a) : texte précédent terminé par une ponctuation
+    # et chunk commençant par une ponctuation — la borne de couture est la
+    # coupure finale existante, plus de cas particulier.
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "Bonjour.")
+    seam = locution.cuts[-1]
+    assert seam == len(locution.text)
+    transcript.extend_locution(" !")
+    assert transcript.event(0).text == "Bonjour. !"
+    assert seam in transcript.event(0).cuts
+    assert "".join(transcript.event(0).ticks) == "Bonjour. !"
+    assert transcript.event(0).cuts[-1] == len(transcript.event(0).text)
+
+
+def test_annotation_position_closes_tick_at_its_boundary():
+    # A.20 : l'annotation qui ferme le tick k est posée à sa borne droite
+    # cuts[k] — pour le dernier tick d'une locution, c'est la fin du texte
+    # (plus de borne implicite) ; l'extension ne déplace pas la borne.
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime")
+    last_tick = len(locution.ticks) - 1
+    annotation = transcript.add_annotation(
+        AnnotationType.HAND_RAISE,
+        "david",
+        frozenset({"david", "alice"}),
+    )
+    assert transcript.event(0).annotations == {last_tick: [annotation]}
+    assert locution.cuts[last_tick] == len(locution.text)
+    transcript.extend_locution(" les chatons")
+    assert locution.cuts[last_tick] == 6  # la borne du tick 1 est stable (A.17)
 
 
 def test_extend_ops_reject_empty_transcript():
