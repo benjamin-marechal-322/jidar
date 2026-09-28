@@ -110,13 +110,13 @@ def main() -> None:
     print(f"texte normalisé : « {event.text} »")
     print(f"ticks : {event.ticks}")
     print(f"points de coupure : {event.cuts}")
-    print(f"durée intrinsèque : {len(event.ticks)} ticks (dérivée, jamais stockée — A.11)")
+    print(f"durée portée par l'événement : {event.duration_ticks} ticks (stockée, A.19)")
     # Un nombre est converti avant le découpage (I.3) : c'est le texte parlé
     # (celui du convertisseur) qui est coupé.
     code = transcript.add_locution("david", "Le code est 1234")
     print(f"« Le code est 1234 » -> « {code.text} » -> {code.ticks}")
-    # Le tick absolu est une quantité dérivée (somme des durées précédentes)
-    # — il n'est jamais stocké (A.11).
+    # Le tick absolu est stocké sur l'événement à l'insertion (somme des
+    # durées précédentes, A.19).
     print(f"tick absolu de l'événement 1 : {transcript.absolute_tick(1)}")
     afficher(transcript, "après les deux locutions")
 
@@ -143,27 +143,15 @@ def main() -> None:
     rejet("chunk sans espace de tête", lambda: contrat.extend_locution("34"))
     afficher(transcript, "après production incrémentale")
 
-    section(4, "Silences : durée accumulée, invariants (A.13, A.15, A.17)")
-    silence = transcript.add_silence()
-    print(f"durée à la création : {silence.duration_ticks} ticks (pas de « silence ouvert »)")
-    # Un silence sans durée est la frontière de production : il doit être le
-    # dernier événement — la simulation a fixé sa durée pour positionner la
-    # suite (A.15).
+    section(4, "Silences : durée initiale et accumulée, invariants (A.13, A.17, A.19)")
+    # A.19 : la durée du silence est strictement positive dès la création —
+    # plus de « silence sans durée » (A.15 rétracté).
+    silence = transcript.add_silence(21)
+    print(f"durée initiale : {silence.duration_ticks} ticks (strictement positive, A.19)")
     rejet(
-        "ajouter un événement après un silence sans durée",
-        lambda: transcript.add_locution("david", "Salut."),
+        "durée initiale nulle",
+        lambda: transcript.add_silence(0),
     )
-    # Pas de durée accumulée, pas de dernier tick : l'annotation est refusée
-    # tant que le silence n'a pas duré (A.17).
-    rejet(
-        "annotation sur un silence sans durée",
-        lambda: transcript.add_annotation(
-            AnnotationType.HAND_RAISE,
-            "david",
-            frozenset({"david", "alice"}),
-        ),
-    )
-    transcript.extend_silence(21)
     # L'annotation se place structurellement sur le dernier tick de
     # l'événement (position dérivée, A.17) : le moteur a d'abord supprimé le
     # contenu qui suit le tick d'insertion (delete_after) — phase 2.
@@ -239,11 +227,11 @@ def main() -> None:
     # événement (A.17) — la vue ne diffuse que son dernier événement projeté.
     for other in views.values():
         other.apply_event(1)
-        other.extend_locution(14)  # ev1
+        other.extend_locution(12)  # ev1
         other.apply_event(2)
         other.extend_locution(6)  # ev2
         other.apply_event(3)
-        other.extend_locution(10)  # ev3
+        other.extend_locution(9)  # ev3
         other.apply_event(4)  # ev4 (silence)
     # Le présent de la vue suit le marqueur de la vue, pas la durée accumulée
     # du transcript (A.13).
@@ -279,7 +267,7 @@ def main() -> None:
         # entièrement avant de projeter la locution suivante (A.17).
         view.advance_silence(46)  # ev4
         view.apply_event(5)
-        view.extend_locution(28)  # ev5
+        view.extend_locution(27)  # ev5
     print("vue de chaque participant sur la scène complète :")
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         print(f"  {participant_id} :")
@@ -301,8 +289,8 @@ def main() -> None:
     )
     transcript.add_locution("benjamin", "Bonne idée.")  # spéculation (III.3)
     afficher(transcript, "spéculation en file")
-    # Le présent avance dans la locution de Charlie...
-    transcript.commit_to(Marker(event_index=6, tick=3))
+    # Le présent avance dans la locution de Charlie (2 ticks : « Et s »)...
+    transcript.commit_to(Marker(event_index=6, tick=2))
     # ...et David coupe la parole : delete_after tronque la locution au
     # présent et jette la spéculation — l'opération unique qui unifie I.4
     # (interruption) et III.3 (jet du travail anticipé).
@@ -310,7 +298,7 @@ def main() -> None:
         "supprimer du contenu commité",
         lambda: transcript.delete_after(Marker(event_index=3, tick=1)),
     )
-    transcript.delete_after(Marker(event_index=6, tick=3))
+    transcript.delete_after(Marker(event_index=6, tick=2))
     afficher(transcript, "après l'interruption")
     print(
         f"locution tronquée : « {transcript.event(6).text} »",

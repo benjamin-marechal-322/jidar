@@ -56,6 +56,11 @@ CORPUS = [
     ("hâte", ["h", "âte"]),
     ("loup", ["l", "oup"]),
     ("oui", ["ou", "i"]),
+    # « oe » : un son /œ/, forme pliée de œ (cœur, oeil) — A.18
+    ("oeil", ["oe", "il"]),
+    ("oeuf", ["oeuf"]),
+    ("choeur", ["ch", "oeur"]),
+    ("oe", ["oe"]),
     ("vie", ["v", "ie"]),
     ("paie", ["p", "aie"]),
     ("rouge", ["r", "ouge"]),
@@ -76,6 +81,16 @@ def test_corpus_word(word, expected):
 def test_onsets_are_sorted_offsets():
     onsets = word_vowel_sound_onsets("créancier")
     assert onsets == [2, 3, 6, 7]
+
+
+def test_oe_onsets():
+    # « oe » = un son /œ/ (forme pliée de œ) : « oeil » se coupe oe|il,
+    # « oeuf » et « choeur » restent en un seul son nasal.
+    assert word_vowel_sound_onsets("oeil") == [0, 2]
+    assert word_vowel_sound_onsets("oeuf") == [0]
+    assert word_vowel_sound_onsets("choeur") == [2]
+    # « oui » est inchangé : « ou » puis « i », deux sons.
+    assert word_vowel_sound_onsets("oui") == [0, 2]
 
 
 def test_onsets_accent_insensitive():

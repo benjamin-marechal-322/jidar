@@ -186,9 +186,8 @@ def test_annotation_added_after_projection_appears_at_present():
 
 def test_silence_advances_and_extension_reports_duration():
     transcript = make_transcript()
-    silence = transcript.add_silence()
-    assert silence.duration_ticks == 0
-    transcript.extend_silence(3)
+    silence = transcript.add_silence(3)
+    assert silence.duration_ticks == 3
     view = make_view(transcript, "david")
     view.advance_silence(3)
     assert view.silence_elapsed_ticks(0) == 3
@@ -202,8 +201,7 @@ def test_silence_advances_and_extension_reports_duration():
 
 def test_advance_silence_beyond_accumulated_silence_rejected():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(5)
+    transcript.add_silence(5)
     view = make_view(transcript, "david")
     with pytest.raises(ValueError):
         view.advance_silence(6)
@@ -213,8 +211,7 @@ def test_silence_elapsed_follows_present_not_accumulated():
     # le silence affiche le présent (marqueur), pas la durée accumulée :
     # l'extension du transcript ne déplace pas le présent de la vue (A.13).
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(41)
+    transcript.add_silence(41)
     view = make_view(transcript, "david")
     view.advance_silence(41)
     assert view.silence_elapsed_ticks(0) == 41
@@ -227,8 +224,7 @@ def test_silence_elapsed_ignores_unprojected_speculation():
     # non projetée du transcript ne fait pas basculer la durée en « finale »
     # (A.15) — c'est la dernière projection de la vue qui décide.
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(41)
+    transcript.add_silence(41)
     transcript.add_locution("charlie", "Bonjour.")  # spéculation non projetée
     view = make_view(transcript, "david")
     view.advance_silence(3)
@@ -237,8 +233,7 @@ def test_silence_elapsed_ignores_unprojected_speculation():
 
 def test_frozen_silence_elapsed_is_final_duration():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(41)
+    transcript.add_silence(41)
     transcript.add_locution("charlie", "Bonjour.")
     view = make_view(transcript, "david")
     view.apply_event(1)
@@ -335,13 +330,12 @@ def test_silence_annotation_rendered_by_visibility():
     # par la visibilité au rendu (A.4, A.17) ; l'annotation reste au tick
     # 5 quand la durée continue de croître.
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(6)
+    transcript.add_silence(6)
     transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
-    )  # dernier tick dérivé de la durée accumulée : 5
+    )  # dernier tick dérivé de la durée : 5
     transcript.extend_silence(4)
     view = ParticipantView(transcript, "david")
     view.apply_event(0)
@@ -421,8 +415,7 @@ def test_view_present_is_monotonic_except_truncation():
     assert view.locution_text_up_to(0) == "J'aime"
 
     silence_transcript = make_transcript()
-    silence_transcript.add_silence()
-    silence_transcript.extend_silence(10)
+    silence_transcript.add_silence(10)
     silence_view = make_view(silence_transcript, "david")
     silence_view.advance_silence(6)
     with pytest.raises(ValueError):

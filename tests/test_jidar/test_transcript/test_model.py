@@ -1,5 +1,6 @@
 import pytest
 
+from jidar.transcript.cut_points import cut_points
 from jidar.transcript.model import (
     Annotation,
     AnnotationType,
@@ -64,13 +65,14 @@ def test_locution_is_normalized_and_cut():
     assert event.text == "J'aime les chatons"
     assert event.speaker == "charlie"
     assert event.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
-    assert event.duration_ticks is None
+    assert event.duration_ticks == 7  # durée unifiée : nombre de ticks (A.19)
+    assert event.start_tick == 0
 
 
 def test_events_are_ordered_and_indexed():
     transcript = make_transcript()
     first = transcript.add_locution("charlie", "Bonsoir.")
-    second = transcript.add_silence()
+    second = transcript.add_silence(1)
     assert len(transcript) == 2
     assert transcript.events[0] is first
     assert transcript.events[1] is second
@@ -79,7 +81,7 @@ def test_events_are_ordered_and_indexed():
 
 def test_visibility_defaults_to_everyone():
     transcript = make_transcript()
-    event = transcript.add_silence()
+    event = transcript.add_silence(1)
     assert event.visibility == transcript.all_participant_ids
 
 
@@ -93,23 +95,21 @@ def test_visibility_can_be_restricted():
 
 def test_silence_duration_accumulates_by_extension():
     transcript = make_transcript()
-    silence = transcript.add_silence()
-    assert silence.duration_ticks == 0  # la durée démarre à 0, pas à None (A.15)
-    transcript.extend_silence(41)
-    assert silence.duration_ticks == 41
+    silence = transcript.add_silence(41)
+    assert silence.duration_ticks == 41  # durée initiale strictement positive (A.19)
     transcript.extend_silence(9)
     assert silence.duration_ticks == 50
 
 
 def test_extend_silence_validation():
     transcript = make_transcript()
-    transcript.add_silence()
+    transcript.add_silence(5)
     with pytest.raises(ValueError):
         transcript.extend_silence(0)  # incrément nul
     with pytest.raises(ValueError):
         transcript.extend_silence(-3)  # incrément négatif
     transcript.extend_silence(20)
-    assert transcript.event(0).duration_ticks == 20
+    assert transcript.event(0).duration_ticks == 25
 
 
 def test_extend_silence_rejects_non_silence():
@@ -121,20 +121,22 @@ def test_extend_silence_rejects_non_silence():
         transcript.extend_silence(5)
 
 
-def test_cannot_add_event_after_zero_duration_silence():
-    # un silence sans durée est la frontière de production : il doit être le
-    # dernier événement du transcript — la simulation a fixé sa durée pour
-    # positionner tout événement suivant (A.15).
+def test_add_silence_requires_positive_duration():
+    # A.19 : la durée initiale du silence est strictement positive — plus
+    # d'état « silence sans durée » (A.15 rétracté).
     transcript = make_transcript()
-    transcript.add_silence()
     with pytest.raises(ValueError):
-        transcript.add_locution("charlie", "Bonjour.")
+        transcript.add_silence(0)
     with pytest.raises(ValueError):
-        transcript.add_silence()
+        transcript.add_silence(-5)
+
+
+def test_add_event_rejects_silence():
+    # A.19 : les silences passent par add_silence (durée initiale), comme
+    # les locutions par add_locution.
+    transcript = make_transcript()
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
-    transcript.extend_silence(5)
-    transcript.add_locution("charlie", "Bonjour.")  # après accumulation : ok
+        transcript.add_event(EventType.SILENCE)
 
 
 def test_add_locution_rejects_empty_text():
@@ -160,8 +162,7 @@ def test_annotation_on_locution():
 
 def test_annotation_on_silence_with_tick_offset():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(10)
+    transcript.add_silence(10)
     annotation = transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "david",
@@ -170,25 +171,22 @@ def test_annotation_on_silence_with_tick_offset():
     assert transcript.event(0).annotations == {9: [annotation]}  # dernier tick dérivé (durée 10)
 
 
-def test_annotation_on_silence_requires_accumulated_duration():
-    # la position est dérivée du dernier tick : avec une durée 0, aucun tick
-    # n'est atteint et l'annotation est refusée ; après accumulation, elle
-    # est autorisée au tick de la durée (A.15, A.17).
+def test_annotation_on_silence_stays_at_insertion_tick():
+    # la position est dérivée du dernier tick au moment de l'insertion :
+    # elle reste au tick d'insertion quand la durée continue de croître
+    # (A.17) ; plus de rejet « silence sans durée » — la durée est
+    # strictement positive dès la création (A.19).
     transcript = make_transcript()
-    transcript.add_silence()
-    with pytest.raises(ValueError):
-        transcript.add_annotation(
-            AnnotationType.HAND_RAISE,
-            "david",
-            frozenset({"david", "alice"}),
-        )
-    transcript.extend_silence(100)
+    transcript.add_silence(1)
     annotation = transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "david",
         frozenset({"david", "alice"}),
     )
-    assert transcript.event(0).annotations == {99: [annotation]}
+    assert transcript.event(0).annotations == {0: [annotation]}
+    transcript.extend_silence(99)
+    assert transcript.event(0).annotations == {0: [annotation]}
+    assert transcript.event(0).duration_ticks == 100
 
 
 def test_annotations_can_share_a_position():
@@ -304,26 +302,105 @@ def test_annotations_never_carry_annotations():
     assert "position" not in fields
 
 
-def test_absolute_tick_is_derived_prefix_sum():
-    # aucun horodatage absolu stocké : la position dérive de l'ordre + durées.
+def test_absolute_tick_is_stored_prefix_sum():
+    # A.19 : start_tick est stocké à l'insertion en O(1), et reste égal à la
+    # somme préfixe des durées des événements précédents.
     transcript = make_transcript()
     first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
-    transcript.add_silence()
-    transcript.extend_silence(10)
-    transcript.add_locution("david", "Ok.")
+    transcript.add_silence(10)
+    transcript.add_locution("david", "Ok.")  # 1 tick
+    transcript.add_silence(4)
     assert transcript.absolute_tick(0) == 0
     assert transcript.absolute_tick(1) == len(first.ticks)
     assert transcript.absolute_tick(2) == len(first.ticks) + 10
     assert transcript.absolute_tick(3) == len(first.ticks) + 10 + 1
 
 
-def test_event_tick_count_by_type():
+def test_marker_lexicographic_order():
+    # A.19 : ordre total lexicographique sur (event_index, tick) — il reflète
+    # l'ordre absolu des positions, chaque événement ayant une durée >= 1.
+    assert Marker(event_index=-1, tick=0) < Marker(event_index=0, tick=0)
+    assert Marker(event_index=0, tick=0) < Marker(event_index=0, tick=3)
+    assert Marker(event_index=0, tick=3) < Marker(event_index=1, tick=0)
+    assert Marker(event_index=0, tick=3) <= Marker(event_index=0, tick=3)
+    assert not (Marker(event_index=0, tick=3) < Marker(event_index=0, tick=3))
+    assert Marker(event_index=0, tick=3) > Marker(event_index=-1, tick=0)
+    assert Marker(event_index=0, tick=3) != Marker(event_index=0, tick=4)
+    assert hash(Marker(event_index=0, tick=3)) == hash(Marker(event_index=0, tick=3))
+    with pytest.raises(TypeError):
+        Marker(event_index=0, tick=0) < (0, 0)  # hors Marker
+
+
+def test_duration_ticks_invariant_positive():
+    # A.19 : durée strictement positive sur tout événement, après ajout,
+    # extension et troncature (les trois types).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime les chatons")
-    silence = transcript.add_silence()
-    assert transcript.event_tick_count(silence) == 0  # aucune durée accumulée
+    assert locution.duration_ticks == len(locution.ticks)
+    transcript.extend_locution(" super")
+    assert locution.duration_ticks == len(locution.ticks)
+    silence = transcript.add_silence(10)
+    aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    assert silence.duration_ticks == 10
+    assert aside.duration_ticks == 1
+    transcript.delete_after(Marker(event_index=1, tick=4))
+    assert silence.duration_ticks == 4
+    for event in transcript.events:
+        assert event.duration_ticks >= 1
+
+
+def test_locution_duration_ticks_synced_with_ticks():
+    # A.19 : sur une locution, duration_ticks == len(ticks) à chaque
+    # opération — ajout, extension, troncature.
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime")
+    assert locution.duration_ticks == len(locution.ticks)
+    transcript.extend_locution(" les chatons")
+    assert locution.duration_ticks == len(locution.ticks)
+    transcript.delete_after(Marker(event_index=0, tick=2))
+    assert locution.duration_ticks == len(locution.ticks) == 2
+
+
+def test_start_tick_invariant_across_mutations():
+    # A.19 : start_tick est stocké à l'insertion en O(1) et reste égal à la
+    # somme préfixe des durées des événements précédents — sous la
+    # discipline de pile (A.17), les mutations ne touchent que le dernier
+    # événement, ou tronquent un événement et suppriment la suite : les
+    # positions des événements restants ne bougent jamais.
+    transcript = make_transcript()
+    first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
+    silence = transcript.add_silence(10)
+    second = transcript.add_locution("david", "Ok.")  # 1 tick
+    assert first.start_tick == 0
+    assert silence.start_tick == len(first.ticks)
+    assert second.start_tick == len(first.ticks) + silence.duration_ticks
+    # extension du dernier événement : les positions précédentes ne bougent
+    transcript.extend_locution(" super")
+    assert silence.start_tick == len(first.ticks)
+    assert second.start_tick == len(first.ticks) + silence.duration_ticks
+    # troncature d'un événement intermédiaire : la suite est supprimée, les
+    # start_ticks restants valent toujours la somme préfixe
+    transcript.delete_after(Marker(event_index=1, tick=4))
+    assert len(transcript) == 2
+    assert silence.duration_ticks == 4
+    assert silence.start_tick == len(transcript.event(0).ticks)
+    assert transcript.absolute_tick(1) == silence.start_tick
+    # troncature du premier événement : tout le reste est supprimé
+    transcript.delete_after(Marker(event_index=0, tick=2))
+    assert len(transcript) == 1
+    assert first.start_tick == 0
+    assert first.duration_ticks == 2
+
+
+def test_event_tick_count_by_type():
+    # A.19 : event_tick_count == duration_ticks stockée (O(1), plus de
+    # matérialisation des ticks).
+    transcript = make_transcript()
+    locution = transcript.add_locution("charlie", "J'aime les chatons")
+    silence = transcript.add_silence(5)
+    assert transcript.event_tick_count(silence) == 5  # durée initiale
     transcript.extend_silence(5)
-    assert transcript.event_tick_count(silence) == 5
+    assert transcript.event_tick_count(silence) == 10
     aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     assert transcript.event_tick_count(locution) == len(locution.ticks)
     assert transcript.event_tick_count(aside) == 1
@@ -364,8 +441,7 @@ def test_commit_to_rejects_marker_outside_content():
 
 def test_commit_to_inside_silence_bounded_by_accumulated_duration():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(5)
+    transcript.add_silence(5)
     transcript.commit_to(Marker(event_index=0, tick=5))
     with pytest.raises(ValueError):
         transcript.commit_to(Marker(event_index=0, tick=7))  # au-delà de l'accumulé
@@ -431,12 +507,23 @@ def test_delete_after_drops_annotations_beyond_cut():
 
 def test_delete_after_truncates_silence_duration():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(10)
+    transcript.add_silence(10)
     transcript.add_locution("charlie", "Bonjour.")
     transcript.delete_after(Marker(event_index=0, tick=4))
     assert transcript.event(0).duration_ticks == 4
     assert len(transcript) == 1
+
+
+def test_delete_after_truncation_of_silence_keeps_positive_duration_or_drops():
+    # A.19 : la troncature d'un silence garde une durée >= 1 (tick >= 1) ou
+    # supprime l'événement (tick 0) — jamais un silence sans durée.
+    transcript = make_transcript()
+    transcript.add_silence(5)
+    transcript.delete_after(Marker(event_index=0, tick=1))
+    assert len(transcript) == 1
+    assert transcript.event(0).duration_ticks == 1
+    transcript.delete_after(Marker(event_index=0, tick=0))
+    assert len(transcript) == 0
 
 
 def test_delete_after_rejects_committed_content():
@@ -465,7 +552,7 @@ def test_delete_after_normalizes_present_when_boundary_event_dropped():
 def test_delete_after_drops_entire_speculation():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
-    transcript.add_silence()
+    transcript.add_silence(5)
     transcript.delete_after(Marker(event_index=-1, tick=0))
     assert len(transcript) == 0
     assert transcript.present == Marker(event_index=-1, tick=0)
@@ -497,7 +584,7 @@ def test_extend_locution_updates_derived_durations():
     duration_before = transcript.event_tick_count(locution)
     transcript.extend_locution(" super")
     assert transcript.event_tick_count(locution) > duration_before
-    transcript.add_silence()
+    transcript.add_silence(5)
     assert transcript.absolute_tick(1) == len(locution.ticks)
     assert transcript.absolute_tick(1) > duration_before
 
@@ -524,7 +611,7 @@ def test_extend_locution_rejects_non_locution():
     # pas d'index d'événement : l'opération porte sur le dernier événement —
     # un dernier événement qui n'est pas une locution est refusé (A.17).
     transcript = make_transcript()
-    transcript.add_silence()
+    transcript.add_silence(5)
     with pytest.raises(ValueError):
         transcript.extend_locution(" encore")
 
@@ -575,18 +662,22 @@ def test_extend_locution_at_present_boundary_still_allowed():
     assert transcript.event(0).text == "Bonjour. tout le monde"
 
 
-def test_extend_locution_after_truncation_to_space_tick():
-    # une troncature sur un tick espace (I.4) laisse la base se terminer par
-    # l'espace du tick : l'extension retire cet espace et sa coupure obsolète
-    # avant de greffer le chunk (A.17) — pas de double espace à la couture.
+def test_extend_locution_after_truncation_at_word_boundary():
+    # A.18 : une troncature ne laisse jamais une base finissant par un
+    # espace (aucun tick n'est un espace seul) — l'extension greffe le chunk
+    # directement, sans cas de couture particulier (A.17). Reprise de
+    # frontière de mot : « aime oeil » tronqué au tick 1 repart sur « aime ».
     transcript = make_transcript()
     transcript.add_locution("charlie", "aime oeil")
-    transcript.delete_after(Marker(event_index=0, tick=2))
-    assert transcript.event(0).text == "aime "
-    assert transcript.event(0).cuts == (4,)
+    transcript.delete_after(Marker(event_index=0, tick=1))
+    assert transcript.event(0).text == "aime"
+    assert transcript.event(0).cuts == ()
     transcript.extend_locution(" fin")
     assert transcript.event(0).text == "aime fin"
     assert transcript.event(0).cuts == (4, 6)
+    assert transcript.event(0).cuts == tuple(
+        c.position for c in cut_points(transcript.event(0).text)
+    )
 
 
 def test_extend_ops_reject_empty_transcript():

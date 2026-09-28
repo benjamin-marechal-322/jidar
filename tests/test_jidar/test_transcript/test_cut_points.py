@@ -85,6 +85,46 @@ def test_no_empty_ticks():
         assert "".join(result) == text
 
 
+def test_no_space_ticks():
+    # A.18 : un tick est une unité de parole — jamais un espace seul, et
+    # aucun tick ne finit par un espace : le son voyelle en début de mot se
+    # coupe APRÈS l'espace, pas avant la lettre.
+    phrases = [
+        "oeil",
+        "un",
+        "il",
+        "eau",
+        "on",
+        "avec",
+        "l'oeil",
+        "et l'oeil",
+        "et 'aime",
+        "aime oeil",
+        "Je vois un oeil bleu.",
+    ]
+    for text in phrases:
+        for family in (Family.FULL, Family.RESTRICTED):
+            result = ticks(text, family)
+            assert " " not in result
+            assert all(tick != " " for tick in result)
+            assert not any(tick.endswith(" ") for tick in result)
+            assert "".join(result) == text
+
+
+def test_aime_oeil_ticks():
+    # A.18 : « oeil » se scinde en oe|il (un son /œ/), et la coupure avant
+    # le son de début de mot est supprimée — l'espace est la coupure.
+    assert ticks("aime oeil", Family.FULL) == ["aime", " oe", "il"]
+    assert ticks("aime oeil", Family.RESTRICTED) == ["aime", " oeil"]
+
+
+def test_space_ticks_removed_only_for_secondary_cuts():
+    # les points primaires (espaces précédant un mot) sont inchangés :
+    # l'espace reste le point de coupure de la famille restreinte.
+    points = cut_points("aime oeil")
+    assert [c.position for c in points if not c.secondary] == [4]
+
+
 def test_ticks_rejoin_to_original_text():
     text = "Tu arrives enfin, que fais-tu ?"
     assert "".join(ticks(text, Family.FULL)) == text

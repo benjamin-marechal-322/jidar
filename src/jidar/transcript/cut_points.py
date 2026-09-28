@@ -64,8 +64,11 @@ def cut_points(text: str) -> list[CutPoint]:
     après une suite de ponctuation non suivie directement d'une autre
     ponctuation, et à n'importe quel espace précédant un mot. Points
     secondaires (critère 3, famille complète uniquement) : avant le début de
-    chaque son voyelle. La famille restreinte est exactement l'ensemble des
-    points primaires. Une position marquée par les deux reste primaire.
+    chaque son voyelle — sauf en début de mot, où le son se coupe après
+    l'espace qui précède le mot : un tick est une unité de parole, jamais un
+    espace seul, et aucun tick ne finit par un espace (A.18). La famille
+    restreinte est exactement l'ensemble des points primaires. Une position
+    marquée par les deux reste primaire.
     """
     primary: set[int] = set()
     for a, b in _runs(text, lambda c: c in PUNCTUATION):
@@ -81,7 +84,10 @@ def cut_points(text: str) -> list[CutPoint]:
             # l'apostrophe s'attache au mot qui suit : « J'aime » se coupe J|'aime
             if p > 1 and text[p - 1] == "'":
                 p -= 1
-            if 0 < p < len(text):
+            # en début de mot, le son voyelle ne se coupe pas avant : le
+            # mot commence APRÈS l'espace — un tick est une unité de parole,
+            # jamais un espace seul (« aime oeil » : aime | oe | il, A.18)
+            if 0 < p < len(text) and text[p - 1] != " ":
                 secondary.add(p)
     points = [CutPoint(p) for p in primary]
     points.extend(CutPoint(p, True) for p in secondary - primary)

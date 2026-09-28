@@ -298,6 +298,12 @@ une horloge globale stockée :
   **absente tant que le silence est ouvert, fixée à la clôture** — et plus de
   `start_tick`/`end_tick` absolus sur l'événement.
 
+**Rétraction (A.19)** : le tick absolu de début d'événement est désormais
+stocké sur l'événement (`start_tick`), invariant par la discipline de pile
+— le paragraphe « jamais stockée » ci-dessus est rétracté ; la durée d'un
+silence est strictement positive dès la création (règle de l'A.15
+rétractée).
+
 Le **tick absolu** d'un instant (somme des durées des événements
 précédents) est une quantité **dérivée** : `Transcript.absolute_tick` la
 calcule pour les consommateurs qui en ont besoin (moteur, rejouement,
@@ -472,6 +478,11 @@ on ne parle plus de « silence ouvert » (ni de « locution ouverte »).
   silence, elle aurait une durée nulle — la même incohérence (« locution
   sans durée »).
 
+**Rétraction (A.19)** : la règle du silence sans durée (durée 0 à la
+création, refus d'ajouter un événement derrière, refus d'annotation sur un
+silence sans durée) est rétractée — la durée est strictement positive dès
+la création (`add_silence(ticks)`), comme le texte non vide d'une locution.
+
 ## A.16 — Pacing : le contexte local de l'événement remplace l'index isolé (A.6)
 
 La signature `tick_duration(tick, tick_index)` de l'A.6 était dysfonctionnelle :
@@ -608,3 +619,77 @@ n'est re-normalisé** — le transcript ne stocke plus de base brute.
   `truncate_to` est la seule opération autorisée à reculer le présent de la
   vue (coupure de locution, I.4). Les opérations de diffusion sur une vue
   vide, et la troncature hors de la vue, sont refusées explicitement.
+
+## A.18 — Structure des ticks : pas de tick espace, unité « oe » (I.4, critère 3)
+
+Deux corrections à la structure des ticks de la famille complète, issues du
+constat qu'**un tick est une unité de parole** — jamais un espace seul, et
+jamais un tick qui finit par un espace :
+
+1. **La coupure de son voyelle en début de mot est supprimée** (critère 3
+   de I.4, après le recul d'apostrophe de l'A.1) : si le caractère
+   immédiatement précédant le son est un espace, la coupure se fait
+   **après** cet espace, pas avant la lettre. Points primaires inchangés —
+   l'espace précédant un mot reste le point de coupure de la famille
+   restreinte. Avant, « aime oeil » produisait `aime | (espace seul) | o |
+   eil` : un tick composé d'un espace seul, et la couture de l'A.17 (§2 :
+   « base finissant par un espace » dans `extend_locution`) n'était que la
+   conséquence de ce tick. Maintenant : `aime | oe | il`. Conséquence : un
+   texte tronqué (`delete_after`) ne finit **jamais** par un espace — le
+   cas particulier « base finissant par un espace » est retiré de
+   `extend_locution` : structurellement impossible.
+2. **L'unité « oe » = un son /œ/** (forme pliée de œ) : « oeil » se coupe
+   `oe | il` (avant : `o | eil` — l'« e » avalé par la diphthongue « ei »,
+   la lettre o comptée pour un son à part). L'entrée morte « œu » de la
+   table des digrammes est retirée : le pliage NFD produit toujours « ou »,
+   jamais « œu ». « oui » est inchangé (`ou | i`).
+
+Valeurs de référence : `ticks("aime oeil", FULL) == ["aime", " oe", "il"]`
+(coupures 4 et 7), `ticks("aime oeil", RESTRICTED) == ["aime", " oeil"]` ;
+« J'aime les chatons » inchangé (7 ticks) ; corpus : `oeil` → `oe|il`,
+`oeuf` → un son, `choeur` → `ch|oeur`.
+
+## A.19 — L'événement porte sa durée et sa position (I.1, I.5, A.11, A.13, A.15)
+
+Deux champs sont désormais **stockés** sur `Event`, et invariants :
+
+- **`start_tick`** : le tick absolu de début de l'événement. L'A.11
+  déclarait la quantité « jamais stockée » — **rétracté textuellement** :
+  sous la discipline de pile (A.17), elle est stockée à l'insertion en
+  **O(1)** — `start = start + durée de l'événement précédent` (0 si
+  premier) — et ne bouge jamais : toute mutation ne touche que le dernier
+  événement (extension, ajout) ou tronque un événement et supprime la suite
+  (`delete_after` : les positions des événements restants ne changent
+  pas). `Transcript.absolute_tick(i)` renvoie `events[i].start_tick` —
+  O(1), API publique conservée.
+- **`duration_ticks`** : **unifié** en `int` pour tous les types —
+  locution : nombre de ticks (`len(cuts) + 1`, maintenu par
+  `add_locution`, `extend_locution` et la troncature), silence : la durée
+  donnée, événement instantané : 1. `Transcript.event_tick_count` renvoie
+  la durée stockée (O(1), plus de matérialisation des ticks).
+
+**La durée d'un silence est strictement positive dès la création** :
+`add_silence(ticks)` exige une durée initiale strictement positive
+(0/négatif rejetés) ; `add_event` refuse `EventType.SILENCE` (les silences
+passent par `add_silence`, comme les locutions par `add_locution`). La
+**règle de l'A.15 du silence sans durée est rétractée** : l'état « durée 0
+dès la création », le rejet « on n'ajoute pas d'événement après un silence
+sans durée » et le rejet « un silence sans durée ne peut pas porter
+d'annotation » disparaissent — l'invariant **`duration_ticks ≥ 1` sur tout
+événement** est garanti à la création, comme le texte non vide d'une
+locution. La troncature d'un silence garde une durée ≥ 1 (tick 0 supprime
+l'événement entier).
+
+**Ordre lexicographique des marqueurs** : `Marker` porte un ordre total
+lexicographique sur `(event_index, tick)` (`@total_ordering`).
+`commit_to` et `delete_after` contrôlent la monotonie par comparaison
+lexicographique (`marker < present`) ; `Transcript._absolute` est
+**supprimé**. Sémantique : chaque événement ayant une durée d'au moins un
+tick, une position strictement avant (lexicographiquement) n'a jamais un
+tick absolu supérieur au présent — le présent ne recule jamais. Le seul
+cas de tick absolu égal est la **ré-expression du présent en arrière de la
+même frontière** (la face précédente de l'instant) : elle est rejetée.
+
+Code supprimé : `Transcript._absolute`, `Transcript._reject_append_after_zero_silence`,
+le contrôle `position < 0` de `add_annotation`, la branche « base finissant
+par un espace » de `extend_locution` (A.18), le `or 0` de `extend_silence`.

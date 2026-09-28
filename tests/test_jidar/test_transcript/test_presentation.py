@@ -47,7 +47,7 @@ def view_of(transcript, participant_id):
     if event.type is EventType.LOCUTION:
         view.extend_locution(len(event.ticks))
     else:
-        view.advance_silence(event.duration_ticks or 0)
+        view.advance_silence(event.duration_ticks)
     return view
 
 
@@ -94,8 +94,7 @@ def test_player_locution_head():
 
 def test_silence_marker():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(41)
+    transcript.add_silence(41)
     view = view_of(transcript, "charlie")
     assert render_view(view) == "[Silence 4.1 s]"
 
@@ -104,7 +103,7 @@ def test_silence_marker_grows_with_present():
     # flux synchrone (A.13) : le moteur pilote extend_silence et
     # advance_silence en même temps.
     transcript = make_transcript()
-    transcript.add_silence()
+    transcript.add_silence(1)
     view = view_of(transcript, "charlie")
     transcript.extend_silence(3)
     view.advance_silence(1)
@@ -116,10 +115,9 @@ def test_silence_marker_grows_with_present():
 def test_silence_annotation_marker():
     # le segment est généré (durée + annotation du dernier tick) puis
     # projeté ; l'annotation s'affiche quand le présent du silence la
-    # dépasse (A.15, A.17).
+    # dépasse (A.17).
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(3)
+    transcript.add_silence(3)
     transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "david",
@@ -229,14 +227,13 @@ def test_document_annotations_rendering():
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
     transcript.extend_locution(" du port.")
-    transcript.add_silence()
-    transcript.extend_silence(6)
+    transcript.add_silence(6)
     transcript.add_annotation(
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
         transcript.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["david"]},
-    )  # dernier tick dérivé de la durée accumulée : 5
+    )  # dernier tick dérivé de la durée : 5
     transcript.extend_silence(4)
     view = ParticipantView(transcript, "charlie")
     view.apply_event(0)
@@ -252,8 +249,7 @@ def test_document_annotations_rendering():
 
 def test_presentation_is_swappable():
     transcript = make_transcript()
-    transcript.add_silence()
-    transcript.extend_silence(41)
+    transcript.add_silence(41)
     view = view_of(transcript, "charlie")
     custom = TextFormat(silence="[silence {seconds:.1f} s]")
     assert render_view(view, custom) == "[silence 4.1 s]"
