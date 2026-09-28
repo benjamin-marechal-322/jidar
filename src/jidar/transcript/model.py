@@ -478,10 +478,7 @@ class Transcript:
             # l'ajout, pas une KeyError au rendu.
             if (payload or {}).get("document_id") not in self._documents:
                 raise ValueError("document_id manquant ou document non enregistré")
-        if event.type is EventType.LOCUTION:
-            position = len(event.ticks) - 1
-        else:
-            position = event.duration_ticks - 1
+        position = event.duration_ticks - 1
         annotation = Annotation(
             type=type,
             author=author,

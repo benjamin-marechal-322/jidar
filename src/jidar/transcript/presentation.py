@@ -117,8 +117,8 @@ def _render_projected(
     if event.type is EventType.LOCUTION:
         head = fmt.locution.format(name=display_name(transcript, event.speaker))
         projected_ticks = projected.projected_ticks
-        if projected_ticks is None or projected_ticks >= len(event.ticks):
-            ticks_count = len(event.ticks)
+        if projected_ticks is None or projected_ticks >= event.duration_ticks:
+            ticks_count = event.duration_ticks
         else:
             ticks_count = projected_ticks
         text = view.locution_text_up_to(index)

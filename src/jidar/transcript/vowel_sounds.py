@@ -4,8 +4,9 @@ VOWEL_LETTERS = frozenset("aeiouy")
 OEMIN = "œ"
 
 # Unités sonores multi-lettres, reconnues d'abord au plus long (digrammes avant lettres seules).
-# « oe » = un son /œ/ : la forme pliée (NFD) de œ (cœur, oeil) ; l'ancienne
-# entrée « œu » était morte — le pliage produit toujours « ou », jamais « œu ».
+# « oe » = un son /œ/ dans les mots écrits avec ce digramme (oeil, oeuf, choeur) ;
+# la ligature œ se plie en « o » et passe par le digramme « ou » (cœur -> cour) ;
+# l'ancienne entrée « œu » était morte — le pliage ne produit jamais « œu ».
 DIPHTHONGS = frozenset({"au", "ou", "oi", "oy", "ai", "ei", "eu", "ue", "ui", "oe"})
 NASAL_UNITS = frozenset(
     {"on", "om", "an", "am", "en", "em", "in", "im", "un", "um", "ain", "ien", "ym"}
@@ -108,7 +109,8 @@ def word_vowel_sound_onsets(word: str) -> list[int]:
     La coupure se fait au début du SON, pas de la lettre : le u de « guépard » reste
     avec le g, « paon » n'est pas scindé entre a et on (un seul son nasal), et
     « créancier » est scindé entre deux sons voyelles adjacents. « oe » est
-    un son /œ/ unique (forme pliée de œ) : « oeil » se coupe oe|il (A.18).
+    un son /œ/ unique (digramme, comme dans oeil, oeuf) : « oeil » se coupe
+    oe|il (A.18).
     """
     f = _folded(word)
     n = len(f)

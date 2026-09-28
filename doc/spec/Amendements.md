@@ -638,11 +638,13 @@ jamais un tick qui finit par un espace :
    texte tronqué (`delete_after`) ne finit **jamais** par un espace — le
    cas particulier « base finissant par un espace » est retiré de
    `extend_locution` : structurellement impossible.
-2. **L'unité « oe » = un son /œ/** (forme pliée de œ) : « oeil » se coupe
-   `oe | il` (avant : `o | eil` — l'« e » avalé par la diphthongue « ei »,
-   la lettre o comptée pour un son à part). L'entrée morte « œu » de la
-   table des digrammes est retirée : le pliage NFD produit toujours « ou »,
-   jamais « œu ». « oui » est inchangé (`ou | i`).
+2. **L'unité « oe » = un son /œ/** (digramme des mots écrits avec o + e :
+   oeil, oeuf, choeur — la ligature œ se plie en « o » et passe par le
+   digramme « ou » : cœur -> cour) : « oeil » se coupe `oe | il` (avant :
+   `o | eil` — l'« e » avalé par la diphthongue « ei », la lettre o comptée
+   pour un son à part). L'entrée morte « œu » de la table des digrammes est
+   retirée : le pliage NFD ne produit jamais « œu ». « oui » est inchangé
+   (`ou | i`).
 
 Valeurs de référence : `ticks("aime oeil", FULL) == ["aime", " oe", "il"]`
 (coupures 4 et 7), `ticks("aime oeil", RESTRICTED) == ["aime", " oeil"]` ;

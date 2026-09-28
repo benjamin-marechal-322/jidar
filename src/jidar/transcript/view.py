@@ -109,7 +109,7 @@ class ParticipantView:
         event = projected.event
         if event.type is not EventType.LOCUTION:
             raise ValueError("le dernier événement projeté n'est pas une locution")
-        total = len(event.ticks)
+        total = event.duration_ticks
         if not 0 <= up_to_tick <= total:
             raise ValueError("nombre de ticks hors de la locution")
         if up_to_tick < (projected.projected_ticks or 0):
@@ -152,7 +152,7 @@ class ParticipantView:
         event = projected.event
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
-        total = len(event.ticks)
+        total = event.duration_ticks
         if not 0 <= tick <= total:
             raise ValueError("nombre de ticks hors de la locution")
         projected.projected_ticks = tick
@@ -164,7 +164,7 @@ class ParticipantView:
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
         ticks_count = projected.projected_ticks
-        if ticks_count is None or ticks_count >= len(event.ticks):
+        if ticks_count is None or ticks_count >= event.duration_ticks:
             return event.text
         boundaries = [0, *event.cuts, len(event.text)]
         return event.text[: boundaries[ticks_count]]

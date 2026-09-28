@@ -56,7 +56,7 @@ CORPUS = [
     ("hâte", ["h", "âte"]),
     ("loup", ["l", "oup"]),
     ("oui", ["ou", "i"]),
-    # « oe » : un son /œ/, forme pliée de œ (cœur, oeil) — A.18
+    # « oe » : un son /œ/ (digramme, comme dans oeil, oeuf) — A.18
     ("oeil", ["oe", "il"]),
     ("oeuf", ["oeuf"]),
     ("choeur", ["ch", "oeur"]),
@@ -84,7 +84,7 @@ def test_onsets_are_sorted_offsets():
 
 
 def test_oe_onsets():
-    # « oe » = un son /œ/ (forme pliée de œ) : « oeil » se coupe oe|il,
+    # « oe » = un son /œ/ (digramme) : « oeil » se coupe oe|il,
     # « oeuf » et « choeur » restent en un seul son nasal.
     assert word_vowel_sound_onsets("oeil") == [0, 2]
     assert word_vowel_sound_onsets("oeuf") == [0]
