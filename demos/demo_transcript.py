@@ -15,14 +15,17 @@ from collections.abc import Callable, Sequence
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
     AnnotationType,
+    Document,
     EventType,
     FakeNumberConverter,
+    GameState,
     Marker,
     Participant,
     ParticipantRole,
     ParticipantView,
     Transcript,
     UniformPacing,
+    display_name,
     elapsed_seconds,
     render_view,
     silence_ticks,
@@ -72,6 +75,21 @@ def rejet(label: str, action: Callable[[], None]) -> None:
         print(f"      -> {erreur}")
         return
     raise AssertionError(f"invariant non respecté : {label}")
+
+
+def afficher_etat(transcript: Transcript, state: GameState) -> str:
+    """Affiche compactement l'état du jeu (A.22) : mains levées, demandes
+    d'aparté en attente, aparté en cours, accès aux documents."""
+    mains = ", ".join(sorted(display_name(transcript, p) for p in state.hands_raised))
+    demandes = ", ".join(sorted(display_name(transcript, p) for p in state.aside_requests))
+    aparte = ", ".join(sorted(display_name(transcript, p) for p in state.aside))
+    documents = ", ".join(
+        f"{doc} -> {display_name(transcript, p)}" for doc, p in sorted(state.documents)
+    )
+    return (
+        f"mains : {mains or '—'} | demandes : {demandes or '—'} "
+        f"| aparté : {aparte or 'aucun'} | documents : {documents or '—'}"
+    )
 
 
 def main() -> None:
@@ -284,10 +302,11 @@ def main() -> None:
     transcript.add_locution("charlie", "Et si on partait à la plage")
     # L'annotation se place structurellement sur le dernier tick de la
     # locution (A.17) — au-delà de la zone qui sera diffusée : elle sera
-    # jetée par la coupure.
+    # jetée par la coupure. C'est David qui baisse la main : il l'avait
+    # levée au §4 (I.7, A.22 — on ne baisse qu'une main levée).
     transcript.add_annotation(
         AnnotationType.HAND_LOWER,
-        "benjamin",
+        "david",
         transcript.all_participant_ids,
     )
     transcript.add_locution("benjamin", "Bonne idée.")  # spéculation (III.3)
@@ -326,6 +345,137 @@ def main() -> None:
 
     print(f"FinDePhrase (tick final à 0,3 s) : {elapsed_seconds(ticks, PacingFinDePhrase())} s")
     print(f"silence : {SILENCE_TICK_DURATION} s/tick — 0,5 s = {silence_ticks(0.5)} ticks")
+
+    section(10, "L'état du jeu porté par les événements (I.7, I.8, I.9, A.22)")
+    # Chaque événement porte l'état du jeu à son début (A.22) : mains
+    # levées, demandes d'aparté en attente, aparté en cours, accès aux
+    # documents. C'est la mémoïsation de la déduction de l'I.7, prouvablement
+    # égale — le transcript valide donc chaque action contre l'état courant
+    # (transcript.state) ; l'arbitrage concurrent reste au moteur (I.6).
+    jeu = Transcript(participants)
+    jeu.add_locution("charlie", "Bonsoir tout le monde.")
+    jeu.add_annotation(
+        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+    )
+    jeu.add_silence(3)
+    jeu.add_annotation(
+        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
+    )
+    print("snapshots (état au début de l'événement) :")
+    for index, event in enumerate(jeu.events):
+        print(f"  [{index}] {afficher_etat(jeu, event.state)}")
+    print(f"  état courant : {afficher_etat(jeu, jeu.state)}")
+    # Les actions à visibilité restreinte mettent à jour l'état quand même :
+    # l'état est l'état du monde ; le filtrage de visibilité se fait à la
+    # consommation (présentation, prompt — A.22).
+    rejet(
+        "main déjà levée (I.7)",
+        lambda: jeu.add_annotation(
+            AnnotationType.HAND_RAISE, "david", jeu.all_participant_ids
+        ),
+    )
+    rejet(
+        "baisser une main baissée (I.7)",
+        lambda: jeu.add_annotation(
+            AnnotationType.HAND_LOWER, "benjamin", jeu.all_participant_ids
+        ),
+    )
+    jeu.add_annotation(
+        AnnotationType.HAND_LOWER, "david", jeu.all_participant_ids
+    )
+    # Les demandes d'aparté sont réservées aux joueurs (I.7) ; les apartés
+    # sont déclenchés par le MJ qui en fait partie, non imbriqués (I.8).
+    rejet(
+        "demande d'aparté du MJ (I.7)",
+        lambda: jeu.add_annotation(
+            AnnotationType.ASIDE_REQUEST, "alice", frozenset({"alice"})
+        ),
+    )
+    rejet(
+        "aparté sans le MJ (I.8)",
+        lambda: jeu.add_event(
+            EventType.ASIDE_START, payload={"participants": ["benjamin", "charlie"]}
+        ),
+    )
+    jeu.add_event(
+        EventType.ASIDE_START,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"participants": ["alice", "benjamin"]},
+    )
+    print(f"  après le déclenchement : {afficher_etat(jeu, jeu.state)}")
+    rejet(
+        "aparté imbriqué (I.8)",
+        lambda: jeu.add_event(
+            EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}
+        ),
+    )
+    rejet(
+        "retrait du MJ de son aparté (I.8)",
+        lambda: jeu.add_event(
+            EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "alice"}
+        ),
+    )
+    jeu.add_event(
+        EventType.ASIDE_ADD_PARTICIPANT,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"participant": "charlie"},
+    )
+    jeu.add_event(
+        EventType.ASIDE_END, visibility=frozenset({"alice", "benjamin", "charlie"})
+    )
+    rejet(
+        "fin d'aparté sans aparté (I.8)",
+        lambda: jeu.add_event(EventType.ASIDE_END),
+    )
+    # Les accès aux documents (I.9) : pas d'octroi en double, pas de
+    # révocation sans accès.
+    jeu.add_document(Document(id="lettre", content="Une lettre."))
+    jeu.add_locution("alice", "Voici la lettre.")
+    jeu.add_annotation(
+        AnnotationType.DOCUMENT_GRANT,
+        "alice",
+        jeu.all_participant_ids,
+        payload={"document_id": "lettre", "participants": ["benjamin"]},
+    )
+    print(f"  après l'octroi : {afficher_etat(jeu, jeu.state)}")
+    rejet(
+        "octroi de document en double (I.9)",
+        lambda: jeu.add_annotation(
+            AnnotationType.DOCUMENT_GRANT,
+            "alice",
+            jeu.all_participant_ids,
+            payload={"document_id": "lettre", "participants": ["benjamin"]},
+        ),
+    )
+    jeu.add_annotation(
+        AnnotationType.DOCUMENT_REVOKE,
+        "alice",
+        jeu.all_participant_ids,
+        payload={"document_id": "lettre", "participants": ["benjamin"]},
+    )
+    rejet(
+        "révocation sans accès (I.9)",
+        lambda: jeu.add_annotation(
+            AnnotationType.DOCUMENT_REVOKE,
+            "alice",
+            jeu.all_participant_ids,
+            payload={"document_id": "lettre", "participants": ["benjamin"]},
+        ),
+    )
+    # Rollback : la coupure (I.4, III.3) rejette l'effet de l'action
+    # supprimée — la main redevient levable (A.22).
+    coupure = Transcript(participants)
+    coupure.add_locution("charlie", "J'aime les chatons")
+    coupure.add_annotation(
+        AnnotationType.HAND_RAISE, "david", coupure.all_participant_ids
+    )
+    print(f"  avant coupure : {afficher_etat(coupure, coupure.state)}")
+    coupure.delete_after(Marker(event_index=0, tick=1))
+    print(f"  après coupure : {afficher_etat(coupure, coupure.state)}")
+    coupure.add_annotation(
+        AnnotationType.HAND_RAISE, "david", coupure.all_participant_ids
+    )
+    print(f"  re-lever accepté : {afficher_etat(coupure, coupure.state)}")
     print()
     print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")
     print("production incrémentale, commit du présent, interruptions, projections.")

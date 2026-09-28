@@ -144,8 +144,15 @@ def test_hand_raise_annotation():
 
 
 def test_hand_lower_annotation():
+    # I.7, A.22 : la main ne se baisse que levée — le lever précède le
+    # baisser, les deux rattachés au même tick.
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un")
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE,
+        "david",
+        transcript.all_participant_ids,
+    )
     transcript.add_annotation(
         AnnotationType.HAND_LOWER,
         "david",
@@ -153,7 +160,10 @@ def test_hand_lower_annotation():
     )  # dernier tick dérivé de « Un » : 0
     transcript.extend_locution(" long discours.")
     view = view_of(transcript, "david")
-    assert render_view(view) == "[Charlie parle] Un [David baisse la main] long discours."
+    assert (
+        render_view(view)
+        == "[Charlie parle] Un [David lève la main] [David baisse la main] long discours."
+    )
 
 
 def test_aside_events_rendering():

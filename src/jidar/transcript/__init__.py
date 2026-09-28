@@ -1,5 +1,6 @@
 from .cut_points import CutPoint, Family, cut_points, ticks
 from .model import (
+    INITIAL_STATE,
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
     REVEAL_NONE,
@@ -8,6 +9,7 @@ from .model import (
     Document,
     Event,
     EventType,
+    GameState,
     Marker,
     Participant,
     ParticipantRole,
@@ -40,6 +42,8 @@ __all__ = [
     "EventType",
     "Family",
     "FakeNumberConverter",
+    "GameState",
+    "INITIAL_STATE",
     "Marker",
     "NumberConverter",
     "PacingPolicy",

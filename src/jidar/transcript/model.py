@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import total_ordering
 from typing import Any
@@ -71,6 +71,29 @@ class Document:
 
 
 @dataclass(frozen=True)
+class GameState:
+    """État du jeu (I.7, I.8, I.9, A.22) : mains levées, demandes d'aparté
+    en attente, aparté en cours (ses participants) et accès aux documents
+    (paires identifiant de document / participant).
+
+    L'axe locution — silence / un autre parle / je parle (I.7) — n'est pas
+    stocké : il est structurel, porté par le dernier événement du
+    transcript. L'objet est immuable : chaque transition produit un nouvel
+    état.
+    """
+
+    hands_raised: frozenset[str] = frozenset()
+    aside_requests: frozenset[str] = frozenset()
+    aside: frozenset[str] = frozenset()
+    documents: frozenset[tuple[str, str]] = frozenset()
+
+
+#: État initial du jeu : aucune main levée, aucune demande, aucun aparté,
+#: aucun accès (A.22).
+INITIAL_STATE = GameState()
+
+
+@dataclass(frozen=True)
 @total_ordering
 class Marker:
     """Marqueur du présent : index d'événement et tick.
@@ -120,6 +143,14 @@ class Event:
     annotations de ce tick : les clés sont strictement croissantes à
     l'insertion (une annotation se place sur le dernier tick, A.17), le
     dictionnaire est donc ordonné par position sans tri.
+
+    `state` est l'état du jeu au début de l'événement (A.22) : calculé une
+    fois à l'insertion par le transcript (O(1)), il est invariable ensuite —
+    la discipline de pile (A.17) n'écrit qu'au dernier événement ou ne
+    tronque pas la suite. C'est la mémoïsation de la déduction de l'I.7
+    (« l'état … est déduit de la succession de ces événements ») : la
+    validation des actions (A.22) et l'invariance par troncature la rendent
+    prouvablement égale à l'état replié sur la séquence des événements.
     """
 
     type: EventType
@@ -131,6 +162,7 @@ class Event:
     cuts: tuple[int, ...] = ()
     payload: dict[str, Any] = field(default_factory=dict)
     annotations: dict[int, list[Annotation]] = field(default_factory=dict)
+    state: GameState = field(default_factory=GameState)
 
     @property
     def ticks(self) -> list[str]:
@@ -140,6 +172,61 @@ class Event:
             return []
         boundaries = [0, *self.cuts]
         return [self.text[a:b] for a, b in zip(boundaries, boundaries[1:])]
+
+
+def _apply_event_state(state: GameState, event: Event) -> GameState:
+    """Effets d'état de l'événement lui-même (A.22) : seuls les événements
+    d'aparté modifient l'état — une locution ou un silence n'a pas d'effet
+    propre (l'axe locution est structurel, porté par le dernier
+    événement)."""
+    if event.type is EventType.ASIDE_START:
+        return replace(state, aside=frozenset(event.payload["participants"]))
+    if event.type is EventType.ASIDE_ADD_PARTICIPANT:
+        return replace(state, aside=state.aside | {event.payload["participant"]})
+    if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
+        return replace(state, aside=state.aside - {event.payload["participant"]})
+    if event.type is EventType.ASIDE_END:
+        return replace(state, aside=frozenset())
+    return state
+
+
+def _apply_annotation_state(state: GameState, annotation: Annotation) -> GameState:
+    """Effets d'état d'une annotation (A.22) : mains (I.7), demandes
+    d'aparté (I.7), accès aux documents (I.9)."""
+    if annotation.type is AnnotationType.HAND_RAISE:
+        return replace(state, hands_raised=state.hands_raised | {annotation.author})
+    if annotation.type is AnnotationType.HAND_LOWER:
+        return replace(state, hands_raised=state.hands_raised - {annotation.author})
+    if annotation.type is AnnotationType.ASIDE_REQUEST:
+        return replace(state, aside_requests=state.aside_requests | {annotation.author})
+    if annotation.type is AnnotationType.ASIDE_REQUEST_CANCEL:
+        return replace(
+            state, aside_requests=state.aside_requests - {annotation.author}
+        )
+    if annotation.type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
+        document_id = annotation.payload["document_id"]
+        pairs = {
+            (document_id, participant)
+            for participant in annotation.payload["participants"]
+        }
+        if annotation.type is AnnotationType.DOCUMENT_GRANT:
+            return replace(state, documents=state.documents | pairs)
+        return replace(state, documents=state.documents - pairs)
+    return state
+
+
+def _event_tail_state(event: Event) -> GameState:
+    """État à la queue de l'événement (A.22) : son état de début, plus
+    l'effet de l'événement lui-même, puis ses annotations à l'ordre des
+    ticks. Une locution ou un silence n'a pas d'effet propre ; un
+    événement instantané ne porte pas d'annotation (A.8) — aucun ordre
+    n'est ambigu.
+    """
+    state = _apply_event_state(event.state, event)
+    for annotations in event.annotations.values():
+        for annotation in annotations:
+            state = _apply_annotation_state(state, annotation)
+    return state
 
 
 class Transcript:
@@ -155,7 +242,9 @@ class Transcript:
     de l'ordre lexicographique des marqueurs, A.19). Chaque événement porte
     son tick absolu de début (`start_tick`) et sa durée (`duration_ticks`,
     strictement positive), tous deux stockés à l'insertion et invariants par
-    la discipline de pile (A.17/A.19).
+    la discipline de pile (A.17/A.19). Le transcript porte aussi l'état du
+    jeu courant (`state`, A.22) : chaque événement snapshot l'état à son
+    début, et la validation des actions (A.22) s'exerce sur l'état courant.
     """
 
     def __init__(
@@ -174,12 +263,20 @@ class Transcript:
         self._documents: dict[str, Document] = {}
         self._number_converter = number_converter
         self._present: Marker = Marker(event_index=-1, tick=0)
+        self._state: GameState = INITIAL_STATE
 
     @property
     def present(self) -> Marker:
         """Le présent partagé : frontière entre le passé commité et le futur
         anticipé (A.14)."""
         return self._present
+
+    @property
+    def state(self) -> GameState:
+        """État du jeu courant — après le dernier événement et ses
+        annotations (A.22) : l'état auquel la prochaine action s'exerce.
+        `INITIAL_STATE` si le transcript est vide."""
+        return self._state
 
     @property
     def participants(self) -> dict[str, Participant]:
@@ -232,6 +329,105 @@ class Transcript:
         last = self._events[-1]
         return last.start_tick + last.duration_ticks
 
+    def _recompute_state(self) -> None:
+        """Repli de l'état courant après troncature (A.22) : les snapshots du
+        préfixe gardé sont invariants (A.17) — l'état courant est replié une
+        fois, depuis le snapshot du dernier événement gardé plus ses effets
+        (annotations déjà filtrées par la troncature)."""
+        if not self._events:
+            self._state = INITIAL_STATE
+            return
+        self._state = _event_tail_state(self._events[-1])
+
+    def _validate_aside_start(self, payload: dict[str, Any]) -> None:
+        """Contrôles d'un `ASIDE_START` (I.8, A.22) : pas d'aparté en cours
+        (les apartés ne s'imbriquent pas), payload `participants` non vide,
+        sans doublon, connu et incluant le MJ — le pilote fait partie de
+        l'aparté qu'il déclenche."""
+        if self._state.aside:
+            raise ValueError(
+                "un aparté est déjà en cours (les apartés ne s'imbriquent pas)"
+            )
+        participants = payload.get("participants")
+        if not participants:
+            raise ValueError("participants manquants dans le payload de l'aparté")
+        if len(participants) != len(set(participants)):
+            raise ValueError("participants dupliqués dans le payload de l'aparté")
+        for participant_id in participants:
+            if participant_id not in self._participants:
+                raise ValueError(f"participant inconnu : {participant_id}")
+        if self.game_master().id not in participants:
+            raise ValueError("le MJ doit faire partie de l'aparté qu'il déclenche")
+
+    def _validate_aside_member(
+        self, payload: dict[str, Any], adding: bool
+    ) -> None:
+        """Contrôles d'un `ASIDE_ADD_PARTICIPANT` ou
+        `ASIDE_REMOVE_PARTICIPANT` (I.8, A.22) : aparté en cours, payload
+        `participant` connu — non membre à l'ajout, membre au retrait (et
+        non le MJ : il ne peut pas se retirer de l'aparté qu'il pilote)."""
+        if not self._state.aside:
+            raise ValueError("aucun aparté en cours")
+        participant_id = payload.get("participant")
+        if not participant_id:
+            raise ValueError("participant manquant dans le payload de l'aparté")
+        if participant_id not in self._participants:
+            raise ValueError(f"participant inconnu : {participant_id}")
+        in_aside = participant_id in self._state.aside
+        if adding == in_aside:
+            message = (
+                "le participant est déjà dans l'aparté"
+                if adding
+                else "le participant n'est pas dans l'aparté"
+            )
+            raise ValueError(message)
+        if not adding and participant_id == self.game_master().id:
+            raise ValueError("le MJ ne peut pas se retirer de l'aparté qu'il pilote")
+
+    def _validate_annotation_state(
+        self, type: AnnotationType, author: str, payload: dict[str, Any]
+    ) -> None:
+        """Contrôles d'état d'une annotation (I.7, I.9, A.22) : une action
+        contradictoire avec l'état courant est refusée — jamais lever une
+        main déjà levée ni baisser une main baissée ; une demande d'aparté
+        est joueur uniquement, sans demande en attente en double, et son
+        annulation suppose une demande en attente ; un octroi de document ne
+        se fait pas en double, une révocation suppose l'accès (les
+        destinataires sont présents, non vides et connus). L'arbitrage des
+        actions concurrentes (I.6) reste un point du moteur."""
+        state = self._state
+        if type is AnnotationType.HAND_RAISE:
+            if author in state.hands_raised:
+                raise ValueError("la main est déjà levée")
+        elif type is AnnotationType.HAND_LOWER:
+            if author not in state.hands_raised:
+                raise ValueError("la main est déjà baissée")
+        elif type is AnnotationType.ASIDE_REQUEST:
+            if self.participant(author).role is not ParticipantRole.PLAYER:
+                raise ValueError("la demande d'aparté est réservée aux joueurs")
+            if author in state.aside_requests:
+                raise ValueError("une demande d'aparté est déjà en attente")
+        elif type is AnnotationType.ASIDE_REQUEST_CANCEL:
+            if author not in state.aside_requests:
+                raise ValueError("aucune demande d'aparté en attente")
+        elif type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
+            participants = payload.get("participants")
+            if not participants:
+                raise ValueError(
+                    "participants manquants dans le payload du document"
+                )
+            for participant_id in participants:
+                if participant_id not in self._participants:
+                    raise ValueError(f"participant inconnu : {participant_id}")
+            pairs = {
+                (payload["document_id"], participant_id)
+                for participant_id in participants
+            }
+            if type is AnnotationType.DOCUMENT_GRANT and pairs & state.documents:
+                raise ValueError("le document est déjà remis à ce participant")
+            if type is AnnotationType.DOCUMENT_REVOKE and not pairs <= state.documents:
+                raise ValueError("le document n'est pas remis à ce participant")
+
     def add_event(
         self,
         type: EventType,
@@ -245,19 +441,39 @@ class Transcript:
         locuteur, la normalisation et le calcul des points de coupure. Les
         silences passent par `add_silence` (durée initiale strictement
         positive, A.19) : un silence sans durée est inexprimable.
+
+        Valide l'état (I.8, A.22) : un `ASIDE_START` suppose qu'aucun aparté
+        n'est en cours (les apartés ne s'imbriquent pas) et un payload
+        `participants` non vide, sans doublon, connu et incluant le MJ ; un
+        ajout ou un retrait suppose un aparté en cours et un payload
+        `participant` connu — non membre à l'ajout, membre au retrait (et
+        non le MJ : il ne peut pas se retirer de l'aparté qu'il pilote) ; un
+        `ASIDE_END` suppose un aparté en cours.
         """
         if type is EventType.SILENCE:
             raise ValueError(
                 "les silences passent par add_silence (durée initiale strictement positive)"
             )
+        payload = dict(payload or {})
+        if type is EventType.ASIDE_START:
+            self._validate_aside_start(payload)
+        elif type is EventType.ASIDE_ADD_PARTICIPANT:
+            self._validate_aside_member(payload, adding=True)
+        elif type is EventType.ASIDE_REMOVE_PARTICIPANT:
+            self._validate_aside_member(payload, adding=False)
+        elif type is EventType.ASIDE_END:
+            if not self._state.aside:
+                raise ValueError("aucun aparté en cours")
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
             duration_ticks=1,
-            payload=dict(payload or {}),
+            payload=payload,
+            state=self._state,
         )
         self._events.append(event)
+        self._state = _apply_event_state(self._state, event)
         return event
 
     def add_locution(
@@ -290,8 +506,10 @@ class Transcript:
             speaker=speaker,
             text=text,
             cuts=cuts,
+            state=self._state,
         )
         self._events.append(event)
+        self._state = _apply_event_state(self._state, event)
         return event
 
     def extend_locution(self, raw_text: str) -> None:
@@ -353,8 +571,10 @@ class Transcript:
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
             duration_ticks=ticks,
+            state=self._state,
         )
         self._events.append(event)
+        self._state = _apply_event_state(self._state, event)
         return event
 
     def extend_silence(self, ticks: int) -> None:
@@ -410,6 +630,11 @@ class Transcript:
         marqueur doit être au présent ou après (ordre lexicographique,
         A.19) : on ne supprime jamais du contenu commité. C'est l'opération
         d'interruption (I.4) et de jet de la spéculation (III.3).
+
+        Le repli d'état est O(1) (A.22) : les snapshots du préfixe gardé
+        sont invariants (A.17) — l'état courant est replié une fois depuis
+        le snapshot du dernier événement gardé plus ses effets (annotations
+        déjà filtrées) ; une action jetée par la coupure perd son effet.
         """
         if marker.tick < 0 or marker.event_index < -1 or marker.event_index >= len(self._events):
             raise ValueError("marqueur hors du transcript")
@@ -434,6 +659,7 @@ class Transcript:
                 Marker(end, self.event_tick_count(self._events[end])) if end >= 0
                 else Marker(event_index=-1, tick=0)
             )
+        self._recompute_state()
 
     def _truncate_event_to_tick(self, event_index: int, tick: int) -> None:
         """Tronque un événement au tick donné : texte et coupures d'une
@@ -479,6 +705,13 @@ class Transcript:
         annotations parallèles) ; le module n'impose aucune borne au nombre
         d'annotations par position (l'arbitrage des actions concurrentes est
         un point du moteur, A.17).
+
+        Valide l'état (I.7, I.9, A.22) : jamais lever une main déjà levée ni
+        baisser une main baissée ; une demande d'aparté est joueur
+        uniquement, sans demande en attente en double, et son annulation
+        suppose une demande en attente ; un octroi de document ne se fait
+        pas en double, une révocation suppose l'accès, les destinataires
+        étant présents, non vides et connus.
         """
         if not self._events:
             raise ValueError("le transcript est vide")
@@ -496,6 +729,7 @@ class Transcript:
             # l'ajout, pas une KeyError au rendu.
             if (payload or {}).get("document_id") not in self._documents:
                 raise ValueError("document_id manquant ou document non enregistré")
+        self._validate_annotation_state(type, author, dict(payload or {}))
         position = event.duration_ticks - 1
         annotation = Annotation(
             type=type,
@@ -505,6 +739,7 @@ class Transcript:
             payload=dict(payload or {}),
         )
         event.annotations.setdefault(position, []).append(annotation)
+        self._state = _apply_annotation_state(self._state, annotation)
         return annotation
 
     def add_document(self, document: Document) -> None:

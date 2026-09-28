@@ -785,3 +785,79 @@ participant) → `apply_event` ; la diffusion d'un tick →
    et applique les messages `VIEW_UPDATE` du moteur avec des copies locales —
    la classe et ses invariants (préfixe contigu, présent monotone,
    fail-closed, troncature à la tête de la vue) sont testés.
+
+## A.22 — L'événement porte l'état du jeu, le transcript valide les actions (I.7, I.8, I.9, A.17)
+
+L'I.7 déclare que l'état « est déduit de la succession de ces événements »
+et interdit de lever une main déjà levée ou de baisser une main baissée. Le
+transcript rend désormais cette déduction explicite et contraignante :
+chaque événement porte l'état à son début, et chaque action est validée
+contre l'état courant. L'état stocké est la **mémoïsation** de la déduction,
+prouvablement égale à l'état replié sur la séquence des événements — la
+validation garantit la cohérence, la discipline de pile (A.17) garantit que
+le préfixe gardé n'est jamais réécrit.
+
+1. **Snapshot `GameState`** (`src/jidar/transcript/model.py`) : un seul
+   objet immuable — `hands_raised` (mains levées), `aside_requests`
+   (demandes d'aparté en attente), `aside` (aparté en cours, ses
+   participants), `documents` (accès, paires identifiant de document /
+   participant, I.9). L'axe locution — silence / un autre parle / je parle
+   (I.7) — n'est pas stocké : il est structurel, porté par le dernier
+   événement du transcript. `INITIAL_STATE` est l'état vide.
+2. **État au début de l'événement** : nouveau champ `Event.state` — la
+   `GameState` à l'instant où l'événement démarre. Calculé **une fois, à
+   l'insertion, en O(1)** (à partir de l'état courant) et invariable
+   ensuite : la discipline de pile (A.17) n'écrit qu'au dernier événement ou
+   tronque la suite, donc le snapshot d'un événement gardé n'est jamais
+   réécrit. Le premier événement porte `INITIAL_STATE` ; le snapshot de
+   l'événement i+1 est l'état après les effets complets de l'événement i —
+   son effet propre (apartés) puis ses annotations à l'ordre des ticks. Les
+   annotations ajoutées à un événement ne modifient pas son snapshot (état
+   de début).
+3. **État courant** : `Transcript.state` — l'état après le dernier
+   événement et ses annotations, l'état auquel la prochaine action s'exerce.
+   Maintenu en O(1) à chaque opération : `add_event` / `add_locution` /
+   `add_silence` (snapshot, puis effet propre de l'événement),
+   `add_annotation` (effet de l'annotation), `delete_after` (**rollback en
+   O(1)** : les snapshots du préfixe gardé sont invariants — l'état courant
+   est replié une fois, depuis le snapshot du dernier événement gardé dont
+   les annotations sont déjà filtrées par la troncature). Une action jetée
+   par la coupure perd son effet : la main redevient levable (I.4 : une
+   coupure invalide tout ce qui suit).
+4. **Validation** : le transcript refuse les actions qui contredisent
+   l'état courant (`ValueError` explicite). L'arbitrage des actions
+   concurrentes (I.6) reste un point du moteur — le transcript valide
+   l'impossible, pas le concurrent :
+   - **Mains** (I.7) : jamais lever une main déjà levée, jamais baisser une
+     main baissée ;
+   - **Demandes d'aparté** (I.7) : joueur uniquement, une demande en
+     attente par joueur, l'annulation suppose une demande en attente. Le
+     déclenchement de l'aparté ne consomme pas la demande — seule
+     l'annulation (explicite) la lève ;
+   - **Apartés** (I.8) : pas d'imbriquement ; le payload `participants`
+     d'un `ASIDE_START` est présent, non vide, sans doublon, connu et
+     **inclut le MJ** (il pilote l'aparté) ; l'ajout suppose un aparté en
+     cours et un participant connu non membre ; le retrait suppose un
+     aparté en cours, un participant connu membre, **non le MJ** (il ne
+     peut pas se retirer de l'aparté qu'il pilote) ; `ASIDE_END` suppose un
+     aparté en cours. Le payload `reveal_participants` d'un `ASIDE_END`
+     n'est pas validé (il exigerait l'historique de la composition de
+     l'aparté — point du moteur, phase 2).
+   - **Documents** (I.9) : les destinataires d'un octroi ou d'une révocation
+     sont présents, non vides et connus ; pas d'octroi en double, la
+     révocation suppose l'accès.
+5. **État du monde et visibilité** : l'état stocké est l'état **du monde**
+   (omniscient) — une demande d'aparté secrète (visibilité {MJ, demandeur},
+   I.7) et une main levée à visibilité restreinte mettent à jour l'état
+   quand même. La visibilité est filtrée **à la consommation**
+   (présentation, construction de prompt — phase 2/4) : la vue (A.21) et la
+   présentation par défaut (A.5) sont inchangées par cet amendement — pas
+   de nouvelle API sur `ParticipantView`, pas de gabarit d'état. Les hôtes
+   de la phase 2 reçoivent l'état par les événements eux-mêmes
+   (isomorphisme A.14/A.21) : le `VIEW_UPDATE` porte `event.state` sans
+   câblage supplémentaire.
+6. **Correction de la démo** : la section 8 de la démo baissait la main de
+   Benjamin, qui ne l'avait jamais levée — violation directe de l'I.7 que
+   l'ancien transcript acceptait. L'annotation concerne désormais David, qui
+   a levé la main en section 4 ; la sortie est inchangée (l'annotation est
+   jetée par la coupure avant tout affichage).
