@@ -208,10 +208,13 @@ def main() -> None:
     afficher(transcript, "présent à l'intérieur du silence")
 
     section(6, "Vues par participant : projection append-only (I.1, III.6)")
+    # La vue est le transcript local du participant : un slot par événement
+    # du transcript (la position est l'index du transcript), le présent est
+    # son marqueur — le moteur passe l'événement, la vue le stocke (A.21).
     views = {}
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         view = ParticipantView(transcript, participant_id)
-        view.apply_event(0)
+        view.apply_event(0, transcript.event(0))
         views[participant_id] = view
     view = views["david"]
     # La diffusion de la locution est progressive (III.1) : la vue avance
@@ -226,13 +229,13 @@ def main() -> None:
     # Le moteur diffuse dans l'ordre : projeter puis diffuser, événement par
     # événement (A.17) — la vue ne diffuse que son dernier événement projeté.
     for other in views.values():
-        other.apply_event(1)
+        other.apply_event(1, transcript.event(1))
         other.extend_locution(12)  # ev1
-        other.apply_event(2)
+        other.apply_event(2, transcript.event(2))
         other.extend_locution(6)  # ev2
-        other.apply_event(3)
+        other.apply_event(3, transcript.event(3))
         other.extend_locution(9)  # ev3
-        other.apply_event(4)  # ev4 (silence)
+        other.apply_event(4, transcript.event(4))  # ev4 (silence)
     # Le présent de la vue suit le marqueur de la vue, pas la durée accumulée
     # du transcript (A.13).
     view = views["david"]
@@ -266,7 +269,7 @@ def main() -> None:
         # Le dernier événement projeté est le silence : le moteur le diffuse
         # entièrement avant de projeter la locution suivante (A.17).
         view.advance_silence(46)  # ev4
-        view.apply_event(5)
+        view.apply_event(5, transcript.event(5))
         view.extend_locution(27)  # ev5
     print("vue de chaque participant sur la scène complète :")
     for participant_id in ("alice", "benjamin", "charlie", "david"):

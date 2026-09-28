@@ -75,8 +75,10 @@ class Document:
 class Marker:
     """Marqueur du présent : index d'événement et tick.
 
-    L'index est exprimé dans l'espace de la structure porteuse : le transcript
-    pour le moteur, la vue projetée pour une `ParticipantView`.
+    L'index est toujours exprimé dans l'espace du transcript : la vue d'un
+    participant est un préfixe dense du transcript (A.21) — un slot par
+    événement, la position est l'index du transcript — et le marqueur du
+    moteur s'applique à la vue tel quel, sans conversion.
 
     L'ordre total est lexicographique sur (event_index, tick) (A.19) :
     chaque événement ayant une durée d'au moins un tick, un marqueur

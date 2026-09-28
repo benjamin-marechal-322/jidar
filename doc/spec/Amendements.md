@@ -112,6 +112,15 @@ du projeté, pas celui du transcript (les événements invisibles n'occupent pas
 de place dans la vue). Le moteur (phase 2) convertit ses marqueurs transcript
 vers l'espace de la vue avant toute troncature.
 
+**Rétraction (A.21)** : le marqueur est exprimé dans **l'espace du
+transcript** partout — la vue est un préfixe dense du transcript (un slot
+par événement, la position est l'index du transcript) et le marqueur du
+moteur s'applique à la vue tel quel, sans conversion ; l'obligation de
+conversion ci-dessus est rétractée. Le point 1 « la vue ne contient que les
+**événements** visibles par son propriétaire » est corrigé : la vue contient
+un slot par événement — l'événement visible, `None` s'il est invisible,
+l'événement d'un `aside_end` invisible à révélation non nulle.
+
 La **présentation** est une couche séparée et interchangeable
 (`src/jidar/transcript/presentation.py`) qui transforme une vue structurelle
 en texte (ou en toute autre forme de sortie). Un autre consommateur — par
@@ -725,3 +734,54 @@ explicite et vérifiable.
 - `cut_points()` (I.4) est **inchangé** : il ne produit que des coupures
   internes (0 < position < len) ; la borne finale est un concept du modèle
   `Event`, pas un point de coupure du texte.
+
+## A.21 — La vue : transcript local du participant, un seul espace d'indices (I.1, I.4, I.8, A.4)
+
+La vue est le **transcript local du participant** : le transcript incomplet
+qu'il tient de la partie, avec son présent propre. C'est la moitié côté
+participant de l'isomorphisme de l'A.14 (`SpeculativeParticipantInterface`) —
+les opérations du moteur ont leur contrepartie sur la vue :
+`add_locution`/`add_silence`/`add_event` (événement visible par le
+participant) → `apply_event` ; la diffusion d'un tick →
+`extend_locution`/`advance_silence` ; `delete_after(marker)` →
+`truncate_to(marker)`.
+
+1. **Projection dense** : la vue stocke un slot par événement du transcript —
+   **la position est l'index du transcript** (pas d'index porté, pas de
+   trous) : l'événement s'il est visible par le participant, l'événement
+   d'un `aside_end` invisible à révélation non nulle (le `payload` porte la
+   révélation, I.8), sinon `None` — aucune donnée d'un événement invisible
+   n'est stockée. `apply_event(event_index, event)` reçoit l'événement comme
+   paramètre (le moteur passe l'information, la vue la stocke) et contrôle
+   que l'index suit le préfixe contigu de la vue (`event_index == len
+   (events)`) : la vue est toujours un préfixe du transcript, par
+   construction. Le `ProjectedEvent` de l'A.4 disparaît : son `projected_
+   ticks` est absorbé par le présent unique de la vue (point 2), son
+   `reveal_level` est le `payload` de l'événement.
+2. **Espace d'indices unique** : le marqueur du présent de la vue et tous
+   les index (troncature, lecture) sont exprimés dans l'espace du
+   transcript — le marqueur du moteur (III.2) s'applique à la vue tel quel,
+   sans conversion (rétracte le paragraphe « espace de la vue » de l'A.4).
+   Le présent de la vue est son marqueur unique : un événement avant le
+   marqueur se rend entier, celui du marqueur jusqu'à son tick, un
+   événement (locution ou silence) à 0 tick diffusé ne rend rien
+   (fail-closed, A.17) ; les événements instantanés se rendent dès leur
+   projection (leur tick unique est diffusé à la projection).
+3. **Troncature** : `truncate_to(marker)` reçoit le marqueur du moteur tel
+   quel. Le marqueur pointe sur le dernier slot de la vue (la coupure est à
+   la tête de la vue, I.4) : au-delà du préfixe de la vue, la troncature est
+   un no-op (la vue est entièrement avant la coupure) ; en deçà, elle est
+   refusée (la vue porterait du contenu au-delà de la coupure — incohérent),
+   comme sur une vue vide (A.17) ; si le dernier slot est vide (événement
+   invisible), elle est refusée explicitement — la vue n'a aucun contenu de
+   l'événement coupé. Le moteur ne tronque que les vues qui voient
+   l'événement coupé (A.17 §4 : la vue ne reçoit que du contenu commité).
+4. **Responsabilité** : la tenue des comptes de la vue est du **code du
+   hôte du participant**, pas du LLM — le LLM ne reçoit que le texte rendu
+   et renvoie des actions. Phase 1 : les tests et la démo jouent le rôle du
+   hôte (la vue garde des références aux événements du transcript — la
+   lecture vive des annotations de l'A.17 §4 est conservée) ; phase 2 : le
+   hôte du participant (socle `jidar.participant.reactive`) instancie la vue
+   et applique les messages `VIEW_UPDATE` du moteur avec des copies locales —
+   la classe et ses invariants (préfixe contigu, présent monotone,
+   fail-closed, troncature à la tête de la vue) sont testés.

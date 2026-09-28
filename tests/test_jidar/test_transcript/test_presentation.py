@@ -42,7 +42,7 @@ def view_of(transcript, participant_id):
     # présent démarre au tick 0 du projeté (fail-closed, A.17), la
     # présentation ne rend que les ticks diffusés.
     view = ParticipantView(transcript, participant_id)
-    view.apply_event(0)
+    view.apply_event(0, transcript.event(0))
     event = transcript.event(0)
     if event.type is EventType.LOCUTION:
         view.extend_locution(len(event.ticks))
@@ -180,7 +180,7 @@ def test_aside_events_rendering():
 
     alice_view = ParticipantView(transcript, "alice")
     for index in range(3):
-        alice_view.apply_event(index)
+        alice_view.apply_event(index, transcript.event(index))
     assert (
         render_view(alice_view)
         == "[Aparté : MJ Alice, Benjamin] [Benjamin quitte l'aparté] [Fin d'aparté]"
@@ -188,7 +188,7 @@ def test_aside_events_rendering():
 
     charlie_view = ParticipantView(transcript, "charlie")
     for index in range(3):
-        charlie_view.apply_event(index)
+        charlie_view.apply_event(index, transcript.event(index))
     assert render_view(charlie_view) == "[Un aparté a eu lieu]"
 
 
@@ -209,7 +209,8 @@ def test_aside_revelation_with_participants():
         },
     )
     charlie_view = ParticipantView(transcript, "charlie")
-    charlie_view.apply_event(1)
+    charlie_view.apply_event(0, transcript.event(0))  # invisible : slot vide
+    charlie_view.apply_event(1, transcript.event(1))  # révélation : slot porté
     assert render_view(charlie_view) == "[Un aparté a eu lieu avec : MJ Alice, Benjamin, Charlie]"
 
 
@@ -236,9 +237,9 @@ def test_document_annotations_rendering():
     )  # dernier tick dérivé de la durée : 5
     transcript.extend_silence(4)
     view = ParticipantView(transcript, "charlie")
-    view.apply_event(0)
+    view.apply_event(0, transcript.event(0))
     view.extend_locution(len(transcript.event(0).ticks))
-    view.apply_event(1)
+    view.apply_event(1, transcript.event(1))
     view.advance_silence(10)
     rendered = render_view(view)
     assert rendered.startswith("[MJ Alice parle]")
@@ -261,3 +262,41 @@ def test_truncated_locution_renders_only_projected_part():
     view = view_of(transcript, "david")
     view.truncate_to(Marker(event_index=0, tick=2))  # coupure (I.4)
     assert render_view(view) == "[Charlie parle] J'aime"
+
+
+def test_projected_event_renders_nothing_at_tick_zero():
+    # fail-closed (A.17, A.21) : un événement projeté mais sans tick diffusé
+    # ne rend rien — avant la refonte A.21, le texte complet était rendu
+    # (cas latent de `cuts[-1]` au tick 0).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "J'aime les chatons")
+    view = ParticipantView(transcript, "david")
+    view.apply_event(0, transcript.event(0))
+    assert render_view(view) == ""
+
+
+def test_absent_participant_view_frozen_during_aside():
+    # un absent d'un aparté ne perçoit rien en temps réel (I.8) : les slots
+    # vides de l'aparté ne rendent rien, et le marqueur de révélation
+    # s'insère à la place de l'aparté tout entier (A.21) — l'événement
+    # suivant, projeté mais non diffusé, ne rend rien non plus (fail-closed).
+    transcript = make_transcript()
+    aside_ids = frozenset({"alice", "benjamin"})
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=aside_ids,
+        payload={"participants": ["alice", "benjamin"]},
+    )
+    transcript.add_event(
+        EventType.ASIDE_END,
+        visibility=aside_ids,
+        payload={"reveal_level": REVEAL_EVENT_ONLY},
+    )
+    transcript.add_locution("david", "Et vous ?")
+    view = ParticipantView(transcript, "david")
+    view.apply_event(0, transcript.event(0))
+    view.extend_locution(len(transcript.event(0).ticks))
+    for index in (1, 2, 3):
+        view.apply_event(index, transcript.event(index))
+    assert render_view(view) == "[Charlie parle] Bonjour. [Un aparté a eu lieu]"

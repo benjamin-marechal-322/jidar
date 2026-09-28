@@ -27,7 +27,7 @@ from .pacing import (
     silence_ticks,
 )
 from .presentation import TextFormat, display_name, render_view
-from .view import ParticipantView, ProjectedEvent
+from .view import ParticipantView
 from .vowel_sounds import word_vowel_sound_onsets
 
 __all__ = [
@@ -49,7 +49,6 @@ __all__ = [
     "Participant",
     "ParticipantRole",
     "ParticipantView",
-    "ProjectedEvent",
     "SILENCE_TICK_DURATION",
     "TextFormat",
     "Transcript",

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from .model import (
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
+    REVEAL_NONE,
     Annotation,
     AnnotationType,
     Event,
@@ -109,23 +110,42 @@ def _splice(
     return " ".join(p for p in pieces if p)
 
 
+def _diffused_ticks(view: ParticipantView, index: int, event: Event) -> int:
+    """Ticks diffusés d'un événement de la vue : le présent (marqueur) si
+    l'événement le porte, la durée entière sinon (A.21)."""
+    marker = view.marker()
+    return marker.tick if index == marker.event_index else event.duration_ticks
+
+
 def _render_projected(
-    view: ParticipantView, index: int, transcript: Transcript, fmt: TextFormat
-) -> str:
-    projected = view.events[index]
-    event = projected.event
+    view: ParticipantView, index: int, event: Event, transcript: Transcript, fmt: TextFormat
+) -> str | None:
+    if not view.is_visible(event.visibility):
+        # Seul le cas de révélation est stocké (A.21) : un `aside_end`
+        # invisible à révélation non nulle rend son marqueur (I.8), inséré
+        # à la place de l'aparté tout entier.
+        if event.type is not EventType.ASIDE_END:
+            raise ValueError("événement invisible stocké sans révélation")
+        level = event.payload.get("reveal_level", REVEAL_NONE)
+        if level == REVEAL_EVENT_ONLY:
+            return fmt.reveal_event_only
+        if level == REVEAL_EVENT_AND_PARTICIPANTS:
+            return fmt.reveal_event_and_participants.format(
+                names=_names(transcript, event.payload.get("reveal_participants", []))
+            )
+        return None
     if event.type is EventType.LOCUTION:
+        ticks_count = _diffused_ticks(view, index, event)
+        if ticks_count == 0:
+            return None  # fail-closed : rien n'a été diffusé (A.17, A.21)
         head = fmt.locution.format(name=display_name(transcript, event.speaker))
-        projected_ticks = projected.projected_ticks
-        if projected_ticks is None or projected_ticks >= event.duration_ticks:
-            ticks_count = event.duration_ticks
-        else:
-            ticks_count = projected_ticks
         text = view.locution_text_up_to(index)
         body = _splice(view, event, text, ticks_count, transcript, fmt)
         return f"{head} {body}".strip()
     if event.type is EventType.SILENCE:
-        elapsed = view.silence_elapsed_ticks(index)
+        elapsed = _diffused_ticks(view, index, event)
+        if elapsed == 0:
+            return None  # fail-closed : rien n'a été diffusé (A.17, A.21)
         pieces = [fmt.silence.format(seconds=elapsed * SILENCE_TICK_DURATION)]
         for position, annotations in event.annotations.items():
             if position >= elapsed:
@@ -134,6 +154,8 @@ def _render_projected(
                 if view.is_visible(annotation.visibility):
                     pieces.append(_annotation_text(annotation, transcript, fmt))
         return " ".join(pieces)
+    # Les événements instantanés se rendent dès leur projection : leur tick
+    # unique est diffusé à la projection (A.21).
     if event.type is EventType.ASIDE_START:
         names = _names(transcript, event.payload.get("participants", []))
         return fmt.aside_start.format(names=names)
@@ -144,19 +166,20 @@ def _render_projected(
         name = display_name(transcript, event.payload.get("participant", ""))
         return fmt.aside_remove.format(name=name)
     if event.type is EventType.ASIDE_END:
-        if projected.reveal_level == REVEAL_EVENT_ONLY:
-            return fmt.reveal_event_only
-        if projected.reveal_level == REVEAL_EVENT_AND_PARTICIPANTS:
-            return fmt.reveal_event_and_participants.format(
-                names=_names(transcript, event.payload.get("reveal_participants", []))
-            )
         return fmt.aside_end
     raise ValueError(f"événement non rendu : {event.type}")
 
 
 def render_view(view: ParticipantView, fmt: TextFormat = TextFormat()) -> str:
-    """Rendu texte de la vue d'un participant (couche de présentation par défaut)."""
+    """Rendu texte de la vue d'un participant (couche de présentation par
+    défaut). Les slots vides (événements invisibles) ne rendent rien, et la
+    position de chaque slot est l'index du transcript (A.21)."""
     transcript = view.transcript
-    return " ".join(
-        _render_projected(view, index, transcript, fmt) for index, _ in enumerate(view.events)
-    )
+    pieces = []
+    for index, event in enumerate(view.events):
+        if event is None:
+            continue
+        piece = _render_projected(view, index, event, transcript, fmt)
+        if piece:
+            pieces.append(piece)
+    return " ".join(pieces)

@@ -28,7 +28,7 @@ def make_transcript():
 
 def make_view(transcript, participant_id):
     view = ParticipantView(transcript, participant_id)
-    view.apply_event(0)
+    view.apply_event(0, transcript.event(0))
     return view
 
 
@@ -36,18 +36,21 @@ def test_visible_event_is_projected():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     view = ParticipantView(transcript, "david")
-    assert view.apply_event(0) is True
+    assert view.apply_event(0, transcript.event(0)) is True
     assert len(view.events) == 1
+    assert view.events[0] is transcript.event(0)
 
 
 def test_invisible_event_is_not_projected():
+    # la vue est dense : l'événement invisible occupe son slot (la position
+    # est l'index du transcript) mais n'y porte aucune donnée (A.21).
     transcript = make_transcript()
     transcript.add_locution(
         "charlie", "Un secret.", visibility=frozenset({"charlie", "alice"})
     )
     view = ParticipantView(transcript, "david")
-    assert view.apply_event(0) is False
-    assert view.events == []
+    assert view.apply_event(0, transcript.event(0)) is False
+    assert view.events == [None]
 
 
 def test_annotations_filtered_by_visibility():
@@ -146,6 +149,110 @@ def test_truncate_to_marker():
     assert view.marker() == Marker(event_index=0, tick=1)
 
 
+def test_truncate_noop_when_view_entirely_before_cut():
+    # le marqueur est strictement au-delà du préfixe de la vue : la vue est
+    # entièrement avant la coupure — la troncature est un no-op, la vue et
+    # son présent sont inchangés (A.21).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    view = make_view(transcript, "david")
+    view.extend_locution(1)
+    transcript.add_locution("david", "Salut.")  # événement 1 : non projeté
+    transcript.delete_after(Marker(event_index=1, tick=1))
+    view.truncate_to(Marker(event_index=1, tick=1))  # no-op
+    assert view.marker() == Marker(event_index=0, tick=1)
+    assert view.locution_text_up_to(0) == "B"
+
+
+def test_truncate_rejected_when_view_beyond_cut():
+    # le marqueur est strictement avant le dernier slot de la vue : la vue
+    # porterait du contenu au-delà de la coupure — incohérent, refusé (A.21).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.add_locution("david", "Salut.")
+    view = ParticipantView(transcript, "david")
+    view.apply_event(0, transcript.event(0))
+    view.apply_event(1, transcript.event(1))
+    view.extend_locution(1)
+    with pytest.raises(ValueError):
+        view.truncate_to(Marker(event_index=0, tick=1))
+
+
+def test_multi_hole_view_uses_transcript_indices():
+    # trous multiples : les slots 0 et 4 sont portés, 1-3 sont vides (un
+    # aparté invisible de David) — les index sont ceux du transcript, le
+    # marqueur du moteur s'applique tel quel (A.21).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")  # ev0 : visible
+    aside_ids = frozenset({"alice", "benjamin"})
+    transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=aside_ids,
+        payload={"participants": ["alice", "benjamin"]},
+    )  # ev1 : invisible
+    transcript.add_locution(
+        "alice", "Parlons en aparté.", visibility=aside_ids
+    )  # ev2 : invisible
+    transcript.add_event(
+        EventType.ASIDE_END,
+        visibility=aside_ids,
+        payload={"reveal_level": REVEAL_NONE},
+    )  # ev3 : invisible, sans révélation
+    transcript.add_locution("david", "Et vous ?")  # ev4 : visible
+    view = ParticipantView(transcript, "david")
+    assert view.apply_event(0, transcript.event(0)) is True
+    view.extend_locution(len(transcript.event(0).ticks))
+    assert view.marker() == Marker(event_index=0, tick=len(transcript.event(0).ticks))
+    # fenêtre de régression (A.21) : après diffusion complète de ev0,
+    # l'apply d'un événement invisible avance le marqueur sur l'index du
+    # transcript de l'événement appliqué, sans le rendre.
+    for index in (1, 2, 3, 4):
+        assert view.apply_event(index, transcript.event(index)) is (index == 4)
+        assert view.marker() == Marker(event_index=index, tick=0)
+    assert [e is not None for e in view.events] == [True, False, False, False, True]
+    view.extend_locution(1)
+    assert view.marker() == Marker(event_index=4, tick=1)
+    view.truncate_to(Marker(event_index=4, tick=1))  # marqueur du moteur tel quel
+    event_4 = transcript.event(4)
+    assert view.locution_text_up_to(4) == event_4.text[: event_4.cuts[0]]
+    assert view.locution_text_up_to(0) == transcript.event(0).text
+
+
+def test_truncate_rejected_when_cut_event_not_projected():
+    # le marqueur pointe sur le dernier slot de la vue, mais ce slot est
+    # vide (événement invisible) : la vue n'a aucun contenu de l'événement
+    # coupé — la troncature est refusée explicitement (A.21).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    aside_ids = frozenset({"alice", "benjamin"})
+    transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=aside_ids,
+        payload={"participants": ["alice", "benjamin"]},
+    )
+    view = ParticipantView(transcript, "david")
+    view.apply_event(0, transcript.event(0))
+    view.extend_locution(1)
+    view.apply_event(1, transcript.event(1))  # invisible : slot vide
+    assert view.marker() == Marker(event_index=1, tick=0)
+    with pytest.raises(ValueError):
+        view.truncate_to(Marker(event_index=1, tick=1))
+
+
+def test_apply_event_requires_contiguous_prefix():
+    # la vue est un préfixe contigu du transcript : l'index doit suivre la
+    # position, jamais la sauter (A.21).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.add_locution("david", "Salut.")
+    view = ParticipantView(transcript, "david")
+    with pytest.raises(ValueError):
+        view.apply_event(1, transcript.event(1))
+    view.apply_event(0, transcript.event(0))
+    with pytest.raises(ValueError):
+        view.apply_event(2, transcript.event(1))
+
+
 def test_truncate_drops_annotations_beyond_cut():
     # la troncature avance le présent de la vue : l'annotation du tick 1
     # n'est rendue que tant que le présent la dépasse (A.4, A.17).
@@ -220,9 +327,9 @@ def test_silence_elapsed_follows_present_not_accumulated():
 
 
 def test_silence_elapsed_ignores_unprojected_speculation():
-    # le silence est le dernier événement projeté de la vue : la spéculation
-    # non projetée du transcript ne fait pas basculer la durée en « finale »
-    # (A.15) — c'est la dernière projection de la vue qui décide.
+    # le silence porte le présent de la vue : la spéculation non projetée du
+    # transcript ne fait pas basculer la durée en « finale » (A.15) — c'est
+    # la dernière projection de la vue qui décide.
     transcript = make_transcript()
     transcript.add_silence(41)
     transcript.add_locution("charlie", "Bonjour.")  # spéculation non projetée
@@ -236,7 +343,7 @@ def test_frozen_silence_elapsed_is_final_duration():
     transcript.add_silence(41)
     transcript.add_locution("charlie", "Bonjour.")
     view = make_view(transcript, "david")
-    view.apply_event(1)
+    view.apply_event(1, transcript.event(1))
     assert view.silence_elapsed_ticks(0) == 41
 
 
@@ -255,27 +362,31 @@ def test_absent_participant_sees_only_revelation_marker():
     )
 
     benjamin_view = ParticipantView(transcript, "benjamin")
-    benjamin_view.apply_event(0)
-    benjamin_view.apply_event(1)
+    benjamin_view.apply_event(0, transcript.event(0))
+    benjamin_view.apply_event(1, transcript.event(1))
     assert len(benjamin_view.events) == 2
 
     david_view = ParticipantView(transcript, "david")
-    assert david_view.apply_event(0) is False
-    assert david_view.apply_event(1) is False
-    assert david_view.events == []
+    assert david_view.apply_event(0, transcript.event(0)) is False
+    # le présent traverse les slots vides sans les rendre (I.8) : le
+    # marqueur est à l'index du transcript de l'événement appliqué (A.21).
+    assert david_view.marker() == Marker(event_index=0, tick=0)
+    assert david_view.apply_event(1, transcript.event(1)) is False
+    assert david_view.events == [None, None]
+    assert david_view.marker() == Marker(event_index=1, tick=0)
 
 
 def test_revelation_levels_for_absent_participants():
     aside_ids = frozenset({"alice", "benjamin"})
 
-    def with_reveal(level):
-        t = make_transcript()
-        t.add_event(
+    def check(level, stored):
+        transcript = make_transcript()
+        transcript.add_event(
             EventType.ASIDE_START,
             visibility=aside_ids,
             payload={"participants": ["alice", "benjamin"]},
         )
-        t.add_event(
+        transcript.add_event(
             EventType.ASIDE_END,
             visibility=aside_ids,
             payload={
@@ -283,19 +394,21 @@ def test_revelation_levels_for_absent_participants():
                 "reveal_participants": ["alice", "benjamin", "charlie"],
             },
         )
-        return t
+        view = ParticipantView(transcript, "david")
+        assert view.apply_event(0, transcript.event(0)) is False
+        assert view.apply_event(1, transcript.event(1)) is stored
+        assert view.events[0] is None
+        if stored:
+            assert view.events[1] is transcript.event(1)
+        else:
+            assert view.events[1] is None
+        return view
 
-    view_none = ParticipantView(with_reveal(REVEAL_NONE), "david")
-    assert view_none.apply_event(1) is False
-    assert view_none.events == []
-
-    view_event_only = ParticipantView(with_reveal(REVEAL_EVENT_ONLY), "david")
-    assert view_event_only.apply_event(1) is True
-    assert view_event_only.events[0].reveal_level == REVEAL_EVENT_ONLY
-
-    view_all = ParticipantView(with_reveal(REVEAL_EVENT_AND_PARTICIPANTS), "david")
-    assert view_all.apply_event(1) is True
-    assert view_all.events[0].reveal_level == REVEAL_EVENT_AND_PARTICIPANTS
+    check(REVEAL_NONE, False)
+    view_only = check(REVEAL_EVENT_ONLY, True)
+    assert view_only.events[1].payload["reveal_level"] == REVEAL_EVENT_ONLY
+    view_all = check(REVEAL_EVENT_AND_PARTICIPANTS, True)
+    assert view_all.events[1].payload["reveal_level"] == REVEAL_EVENT_AND_PARTICIPANTS
 
 
 def test_view_marker_starts_before_any_event():
@@ -304,9 +417,11 @@ def test_view_marker_starts_before_any_event():
     assert view.marker() == Marker(event_index=-1, tick=0)
 
 
-def test_marker_index_space_is_view_local_with_invisible_event():
+def test_view_uses_transcript_index_space_with_invisible_event():
     # événement invisible (ev0 du transcript) + événement visible (ev1 du
-    # transcript) : le marqueur pointe vers l'index 0 de la vue, pas vers 1.
+    # transcript) : la vue est dense — le slot 0 est vide, l'événement
+    # visible porte l'index du transcript : le marqueur et la troncature
+    # reçoivent le marqueur du moteur tel quel, sans conversion (A.21).
     transcript = make_transcript()
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
@@ -316,13 +431,14 @@ def test_marker_index_space_is_view_local_with_invisible_event():
     )
     transcript.add_locution("charlie", "Bonjour.")
     view = ParticipantView(transcript, "david")
-    assert view.apply_event(0) is False
-    assert view.apply_event(1) is True
-    assert view.marker() == Marker(event_index=0, tick=0)
+    assert view.apply_event(0, transcript.event(0)) is False
+    assert view.apply_event(1, transcript.event(1)) is True
+    assert view.events[0] is None
+    assert view.marker() == Marker(event_index=1, tick=0)
     view.extend_locution(1)
-    assert view.marker() == Marker(event_index=0, tick=1)
-    view.truncate_to(Marker(event_index=0, tick=1))
-    assert view.locution_text_up_to(0) == "B"
+    assert view.marker() == Marker(event_index=1, tick=1)
+    view.truncate_to(Marker(event_index=1, tick=1))
+    assert view.locution_text_up_to(1) == "B"
 
 
 def test_silence_annotation_rendered_by_visibility():
@@ -337,17 +453,18 @@ def test_silence_annotation_rendered_by_visibility():
         frozenset({"david", "alice"}),
     )  # dernier tick dérivé de la durée : 5
     transcript.extend_silence(4)
-    view = ParticipantView(transcript, "david")
-    view.apply_event(0)
+    view = make_view(transcript, "david")
     view.advance_silence(6)
     assert render_view(view) == "[Silence 0.6 s] [David lève la main]"
     charlie_view = ParticipantView(transcript, "charlie")
-    charlie_view.apply_event(0)
+    charlie_view.apply_event(0, transcript.event(0))
     charlie_view.advance_silence(10)
     assert render_view(charlie_view) == "[Silence 1.0 s]"
 
 
-def test_reveal_marker_index_space_is_view_local():
+def test_reveal_marker_keeps_transcript_index():
+    # le marqueur de révélation (aside_end invisible) porte l'index du
+    # transcript de l'événement, pas un index dense de la vue (A.21).
     transcript = make_transcript()
     aside_ids = frozenset({"alice", "benjamin"})
     transcript.add_event(
@@ -361,9 +478,10 @@ def test_reveal_marker_index_space_is_view_local():
         payload={"reveal_level": REVEAL_EVENT_ONLY},
     )
     view = ParticipantView(transcript, "david")
-    assert view.apply_event(0) is False
-    assert view.apply_event(1) is True
-    assert view.marker() == Marker(event_index=0, tick=0)
+    assert view.apply_event(0, transcript.event(0)) is False
+    assert view.apply_event(1, transcript.event(1)) is True
+    assert view.events == [None, transcript.event(1)]
+    assert view.marker() == Marker(event_index=1, tick=0)
 
 
 def test_view_text_grows_with_transcript_extension():
