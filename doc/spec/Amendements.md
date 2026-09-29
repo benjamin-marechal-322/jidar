@@ -268,6 +268,16 @@ consommé par la présentation par défaut en phase 1. Les données structurées
 d'une annotation (ex. `document_id` et `participants` pour un octroi de
 document) se portent dans son champ `payload`.
 
+## A.9 — Report de l'arbitrage du backend LLM (Partie III, doc d'inférence)
+
+Le document « Fonctionnement et optimisation de l'inférence LLM (synthèse
+Claude AI) » part de l'hypothèse **vLLM** (continuous batching, prefix
+caching, intégration LMCache). L'alternative **ninfer + Qwen 3.8** n'est pas
+écartée. L'arbitrage est **reporté à la phase 4** (participants LLM) : rien
+dans les phases 1 à 3 ne dépend du choix, les interfaces de génération
+(`SpeculativeParticipantInterface`, politique de pacing, convertisseur de
+nombres) sont conçues pour être branchées sur l'un ou l'autre backend.
+
 ## A.10 — Octroi et révocation de documents : des annotations (I.2, I.9)
 
 L'I.9 décrit l'octroi (`document_grant`) et la révocation (`document_revoke`)
@@ -284,16 +294,6 @@ aux participants de l'aparté.
 Les documents eux-mêmes restent des objets stockés à part
 (`Transcript.add_document`) et référencés par identifiant : ils ne sont pas
 dupliqués dans le transcript.
-
-## A.9 — Report de l'arbitrage du backend LLM (Partie III, doc d'inférence)
-
-Le document « Fonctionnement et optimisation de l'inférence LLM (synthèse
-Claude AI) » part de l'hypothèse **vLLM** (continuous batching, prefix
-caching, intégration LMCache). L'alternative **ninfer + Qwen 3.8** n'est pas
-écartée. L'arbitrage est **reporté à la phase 4** (participants LLM) : rien
-dans les phases 1 à 3 ne dépend du choix, les interfaces de génération
-(`SpeculativeParticipantInterface`, politique de pacing, convertisseur de
-nombres) sont conçues pour être branchées sur l'un ou l'autre backend.
 
 ## A.11 — Position dans le transcript : pas d'horodatage absolu stocké (I.1, I.5, III.2)
 
@@ -336,7 +336,7 @@ le présent.
 
 - `Transcript.add_locution` peut être appelée avec un texte **partiel** ; la
   dernière locution du transcript est ensuite prolongée par
-  `Transcript.extend_locution(event_index, raw_text)`. L'extension normalise
+  `Transcript.extend_locution(raw_text)`. L'extension normalise
   et découpe le **chunk seul**, greffé au texte normalisé existant — plus de
   base brute cumulée re-normalisée, plus de numéro coupé entre deux chunks
   (contrat de frontière de mot, A.17 §2) : le convertisseur de nombres
@@ -353,10 +353,10 @@ le présent.
   le moteur ne diffuse jamais un mot inachevé ; le différé de diffusion
   (un mot, un-deux mots) est un choix du moteur, la frontière de chunk
   étant toujours une borne de mot stable.
-- La `ParticipantView` détient une référence sur l'événement : elle grandit
-  automatiquement avec l'extension, et son présent avance par
-  `ParticipantView.extend_locution` — l'extension du transcript ne déplace
-  pas le présent de la vue.
+- **Rétracté (A.23, A.24)** : la `ParticipantView` détient une référence sur
+  l'événement : elle grandit automatiquement avec l'extension, et son présent
+  avance par `ParticipantView.extend_locution` — l'extension du transcript ne
+  déplace pas le présent de la vue.
 
 ## A.13 — Silences : durée accumulée par extensions, gel structurel (I.1, I.5, III.6)
 
@@ -364,29 +364,30 @@ Le silence est soumis au même principe que la locution (A.12) : il n'est pas
 construit en une fois. Son contenu est sa durée, qui s'accumule au fil du
 présent :
 
-- `Transcript.add_silence` crée le silence (durée 0 — A.15) ; le moteur
-  l'étend par `Transcript.extend_silence(event_index, ticks)` à mesure que
-  le présent traverse le silence (incrément strictement positif). Le silence
+- `Transcript.add_silence` crée le silence avec une durée initiale
+  strictement positive (A.19 rétractant le « durée 0 » de l'A.15) ; le
+  moteur l'étend par `Transcript.extend_silence(ticks)` à mesure que le
+  présent traverse le silence (incrément strictement positif). Le silence
   est **gelé** quand le présent le dépasse strictement (A.14/A.15) — même
   règle de gel que la locution.
 - `close_silence` est **supprimé** : plus de clôture explicite ni de durée
   imposée d'un coup — la durée est la somme des extensions, figée quand le
   présent dépasse strictement le silence (le « fixée à la clôture » de
   l'A.11 devient un gel au présent).
-- Un silence sans durée **ne peut précéder aucun événement** : les
-  événements anticipés qui le suivraient sont le produit d'une simulation
-  qui a dû fixer sa durée pour les positionner (leurs ticks absolus en
-  dépendent) — un silence sans durée au milieu de la spéculation serait
-  aussi incohérent qu'une locution sans texte. Le silence sans durée est
-  donc toujours le dernier événement du transcript (la frontière de
+- **Rétracté (A.19)** : un silence sans durée **ne peut précéder aucun
+  événement** : les événements anticipés qui le suivraient sont le produit
+  d'une simulation qui a dû fixer sa durée pour les positionner (leurs ticks
+  absolus en dépendent) — un silence sans durée au milieu de la spéculation
+  serait aussi incohérent qu'une locution sans texte. Le silence sans durée
+  est donc toujours le dernier événement du transcript (la frontière de
   production) ; la séquence ne peut être prolongée qu'après
   `extend_silence`. Le contrôle « un silence commité a une durée », qui
   vivait au commit (`Transcript.commit_to`), est **supprimé** : l'invariant
   est garanti à l'ajout, un silence sans durée ne peut jamais entrer dans
   le passé (A.15).
 - `Transcript.event_tick_count` sur un silence renvoie la durée **accumulée
-  à ce jour** (0 si aucune extension) : durée en cours pour le silence
-  courant, durée finale pour un silence gelé.
+  à ce jour** : durée en cours pour le silence courant, durée finale pour un
+  silence gelé.
 - **Rétracté (A.23, A.24)** : « le présent de la vue » et
   `ParticipantView.silence_elapsed_ticks`/`advance_silence` sont supprimés —
   la réplique n'a pas de présent (effet interne du transcript, A.23) : la
@@ -445,7 +446,7 @@ dont la part future est modifiable. Les opérations de la frontière :
 
 Le **moteur** (phase 2) produit le travail anticipé (génération des
 lots/segments, III.2–III.3) et le matérialise dans la zone spéculative du
-transcript ; `SpeculativeParticipantInterface` (`append_event`,
+transcript ; `SpeculativeParticipantInterface` (`add_event`,
 `extend_locution`, `delete_after`) opère de façon isomorphe côté
 participant. Chaque participant détient une **réplique** — une instance
 du cœur du transcript (A.24) — que le moteur met à jour par les
@@ -847,7 +848,7 @@ le préfixe gardé n'est jamais réécrit.
    et la présentation par défaut (A.5) sont inchangées par cet amendement —
    pas de nouvelle API sur le cœur, pas de gabarit d'état. Les hôtes de la
    phase 2 reçoivent l'état par les événements eux-mêmes (isomorphisme
-   A.14, A.21) : le `VIEW_UPDATE` porte `event.state` sans câblage
+   A.14, A.23) : le `APPEND` porte `event.state` sans câblage
    supplémentaire.
 6. **Correction de la démo** : la section 8 de la démo baissait la main de
    Benjamin, qui ne l'avait jamais levée — violation directe de l'I.7 que

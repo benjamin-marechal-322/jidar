@@ -12,33 +12,8 @@ Aucun test du filtrage ici — le filtrage est un point du moteur (A.24).
 
 import pytest
 
-from jidar.transcript.model import (
-    INITIAL_STATE,
-    AnnotationType,
-    EventType,
-    Marker,
-    Participant,
-    ParticipantRole,
-    Transcript,
-    TranscriptCore,
-)
-
-
-def make_participants():
-    return [
-        Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
-        Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
-        Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
-        Participant(id="david", name="David", role=ParticipantRole.PLAYER),
-    ]
-
-
-def make_transcript():
-    return Transcript(make_participants())
-
-
-def make_replica():
-    return TranscriptCore(make_participants())
+from jidar.transcript.model import INITIAL_STATE, AnnotationType, EventType, Marker, Transcript
+from test_jidar.test_transcript.helpers import make_replica, make_transcript
 
 
 def test_replica_is_dense_and_aligned_with_transcript_indices():

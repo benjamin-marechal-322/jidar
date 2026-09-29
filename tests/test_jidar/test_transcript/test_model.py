@@ -16,19 +16,7 @@ from jidar.transcript.model import (
     ParticipantRole,
     Transcript,
 )
-
-
-def make_participants():
-    return [
-        Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
-        Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
-        Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
-        Participant(id="david", name="David", role=ParticipantRole.PLAYER),
-    ]
-
-
-def make_transcript():
-    return Transcript(make_participants())
+from test_jidar.test_transcript.helpers import make_participants, make_transcript
 
 
 def test_requires_exactly_one_game_master():

@@ -1,4 +1,3 @@
-# généré par ClaudeAI
 import threading
 from collections import deque
 

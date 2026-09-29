@@ -1,8 +1,7 @@
-# généré par ClaudeAI
 import threading
 import time
 
-from jidar.misc.BatchQueue import BatchQueue
+from jidar.misc.batch_queue import BatchQueue
 
 
 def test_put_and_get_all():

@@ -13,24 +13,9 @@ from jidar.transcript.model import (
     Document,
     EventType,
     Marker,
-    Participant,
-    ParticipantRole,
-    TranscriptCore,
 )
 from jidar.transcript.presentation import TextFormat, display_name, render_view
-
-
-def make_participants():
-    return [
-        Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
-        Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
-        Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
-        Participant(id="david", name="David", role=ParticipantRole.PLAYER),
-    ]
-
-
-def make_replica():
-    return TranscriptCore(make_participants())
+from test_jidar.test_transcript.helpers import make_replica
 
 
 def scenario_i2_replica():

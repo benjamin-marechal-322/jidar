@@ -1,4 +1,4 @@
-from jidar.misc.BatchQueue import BatchQueue
+from jidar.misc.batch_queue import BatchQueue
 
 from .engine_message import EngineMessage
 from .participant_message import ParticipantMessage
