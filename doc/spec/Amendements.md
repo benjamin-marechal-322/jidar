@@ -784,7 +784,7 @@ prouvablement égale à l'état replié sur la séquence des événements — la
 validation garantit la cohérence, la discipline de pile (A.17) garantit que
 le préfixe gardé n'est jamais réécrit.
 
-1. **Snapshot `GameState`** (`src/jidar/transcript/model.py`) : un seul
+1. **Snapshot `GameState`** (`src/jidar/transcript/model/entities.py`) : un seul
    objet immuable — `hands_raised` (mains levées), `aside_requests`
    (demandes d'aparté en attente), `aside` (aparté en cours, ses
    participants), `documents` (accès, paires identifiant de document /
