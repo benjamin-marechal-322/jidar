@@ -121,6 +121,13 @@ conversion ci-dessus est rétractée. Le point 1 « la vue ne contient que les
 un slot par événement — l'événement visible, `None` s'il est invisible,
 l'événement d'un `aside_end` invisible à révélation non nulle.
 
+**Rétraction (A.23, A.24)** : la classe `ParticipantView`
+(`src/jidar/transcript/view.py`) est supprimée — la vue est la **réplique** :
+une instance du **cœur** du transcript (`TranscriptCore`), sans présent
+propre, mise à jour par les opérations du cœur filtrées par le moteur
+(A.23) ; la troncature du point 2 est la `delete_after` du cœur, au
+marqueur du transcript tel quel.
+
 La **présentation** est une couche séparée et interchangeable
 (`src/jidar/transcript/presentation.py`) qui transforme une vue structurelle
 en texte (ou en toute autre forme de sortie). Un autre consommateur — par
@@ -380,12 +387,13 @@ présent :
 - `Transcript.event_tick_count` sur un silence renvoie la durée **accumulée
   à ce jour** (0 si aucune extension) : durée en cours pour le silence
   courant, durée finale pour un silence gelé.
-- Le **présent** de la vue suit toujours le marqueur : le silence courant
-  (dernier événement projeté de la vue) affiche les ticks du présent
-  (`ParticipantView.silence_elapsed_ticks`), pas la durée accumulée —
-  l'extension du transcript ne déplace pas le présent (principe de l'A.12
-  conservé) ; un silence gelé affiche sa durée finale. Le moteur pilote
-  `extend_silence` et `advance_silence` en synchrone.
+- **Rétracté (A.23, A.24)** : « le présent de la vue » et
+  `ParticipantView.silence_elapsed_ticks`/`advance_silence` sont supprimés —
+  la réplique n'a pas de présent (effet interne du transcript, A.23) : la
+  présentation la rend en entier, la durée d'un silence est celle portée par
+  l'événement (A.19). La règle de fond est conservée : l'extension du
+  transcript ne déplace pas le présent partagé (principe de l'A.12
+  conservé).
 
 ## A.14 — Le présent comme frontière du transcript : passé, présent, futur anticipé (I.4, III.1, III.2, III.3)
 
@@ -399,7 +407,8 @@ ne recule pas).
 Si le présent est à `(événement i, tick t)` :
 
 - le **passé** = les événements avant `i`, entiers, + l'événement `i`
-  jusqu'au tick `t` : immuable, alimente prompts et vues — c'est ce préfixe
+  jusqu'au tick `t` : immuable, alimente prompts et répliques — c'est ce
+  préfixe
   commité que l'append-only de III.6 protège ;
 - le **futur anticipé** = l'événement `i` à partir du tick `t`, + les
   événements après `i` : la queue non diffusée de l'événement en cours et
@@ -438,11 +447,15 @@ Le **moteur** (phase 2) produit le travail anticipé (génération des
 lots/segments, III.2–III.3) et le matérialise dans la zone spéculative du
 transcript ; `SpeculativeParticipantInterface` (`append_event`,
 `extend_locution`, `delete_after`) opère de façon isomorphe côté
-participant. Les **vues** d'un participant humain ne reçoivent que du
-contenu commité : le présent partagé borne le présent de chaque
-participant ; leur API est inchangée. Le contexte d'un participant LLM
-inclut la zone spéculative et est construit par le moteur depuis le
-transcript (III.2–III.3, A.17 §4).
+participant. Chaque participant détient une **réplique** — une instance
+du cœur du transcript (A.24) — que le moteur met à jour par les
+opérations du cœur, filtrées par la visibilité et par le présent
+(A.23) : la voie humaine ne reçoit que du contenu commité (append-only,
+jamais de troncature), la voie LLM reçoit le contenu commité et
+spéculatif (append + troncature). **Rétraction** : le contexte d'un
+participant LLM n'est plus « construit par le moteur depuis le
+transcript » — c'est le rendu de sa réplique, mise à jour en continu par
+le protocole (A.23, A.24).
 
 **Couture** : rétracté par l'A.17 §2 — le concept de base brute
 disparaît avec la production par chunks à frontière de mot. Après un
@@ -471,10 +484,11 @@ on ne parle plus de « silence ouvert » (ni de « locution ouverte »).
 - **Annotation sur silence** : la position est bornée par la durée
   **accumulée** (on ne positionne pas à un instant pas encore arrivé) ;
   plus de borne absente pour un silence « ouvert ».
-- **`ParticipantView.silence_elapsed_ticks`** : la durée « finale » s'applique
-  quand le silence n'est plus le **dernier événement projeté de la vue** —
-  la spéculation non projetée du transcript ne fait pas basculer la vue ;
-  le présent de la vue suit le marqueur de la vue.
+- **Rétracté (A.23, A.24)** : « `ParticipantView.silence_elapsed_ticks` » et
+  le présent de la vue sont supprimés — la réplique n'a pas de présent
+  (A.23) : elle porte la part **commitée** du silence (append-only, A.23),
+  et la durée ne se fige que structurellement quand un événement succède
+  (A.13, A.17).
 - **Un silence sans durée est toujours le dernier événement du transcript**
   (la frontière de production) : on n'y ajoute pas d'événement tant qu'il
   n'a pas de durée (`add_event`, `add_locution` refusent) — la simulation
@@ -607,28 +621,33 @@ n'est re-normalisé** — le transcript ne stocke plus de base brute.
   écoulée la dépasse. À position égale, les annotations s'affichent par
   ordre d'auteur.
 
-### 4. Vues : contenu commité, annotations lues vivement
+### 4. Répliques : contenu filtré par le moteur, annotations lues vivement
 
-- La vue d'un participant humain ne reçoit que du contenu **commité** : le
-  présent partagé borne le présent de la vue (III.6, A.14). Le **contexte
-  d'un participant LLM** (construction de prompt) inclut la zone
-  spéculative et est construit par le moteur depuis le transcript
-  (III.2–III.3) — c'est une autre présentation, pas une autre vue.
-- La vue ne stocke plus de **snapshot d'annotations** à la projection : la
+- **Rétracté (A.23, A.24)** : la « vue » devient la **réplique** — une
+  instance du cœur du transcript (A.24), sans présent propre : le présent
+  est un effet interne du transcript qui décide ce que le moteur diffuse
+  (A.23). La voie humaine ne reçoit que du contenu **commité**
+  (append-only, jamais de troncature) ; la voie LLM reçoit le contenu
+  commité et spéculatif (append + troncature). Le **contexte d'un
+  participant LLM** (construction de prompt) est le rendu de sa réplique —
+  plus « construit par le moteur depuis le transcript » (III.2–III.3). Le
+  filtrage par visibilité est fait par le **moteur** avant d'appeler les
+  participants : événement porté → opération d'ajout, sinon `skip_event`
+  (slot vide).
+- La réplique ne stocke pas de **snapshot d'annotations** : la
   présentation lit la map vivante de l'événement, filtrée par la visibilité
   du participant **au moment du rendu** (A.4 : le filtrage par visibilité
-  est un passage de la projection à la présentation). Une annotation ajoutée
-  après la projection de l'événement apparaît dès que le présent de la vue
-  atteint le tick suivant. La projection reste append-only (KV cache,
-  III.6) ; `truncate_to` avance le marqueur de la vue, le texte et les
-  annotations étant tronqués par `delete_after` du transcript.
-- Le **présent de la vue démarre au tick 0 du projeté** (fail-closed) :
-  `apply_event` projette l'événement sans diffuser le moindre tick — la
-  présentation ne rend que les ticks diffusés. `extend_locution` et
-  `advance_silence` avancent le présent de la vue de façon **monotone** ;
-  `truncate_to` est la seule opération autorisée à reculer le présent de la
-  vue (coupure de locution, I.4). Les opérations de diffusion sur une vue
-  vide, et la troncature hors de la vue, sont refusées explicitement.
+  est un passage de la projection à la présentation). L'annotation
+  apparaît dès que la réplique la porte (opération du moteur). La mise à
+  jour de la réplique reste append-only à la queue (KV cache, III.6) ; la
+  troncature est la `delete_after` du cœur, au marqueur du transcript tel
+  quel (III.2, A.24).
+- **Rétracté (A.24)** : la réplique n'a plus de présent — le « présent de
+  la vue au tick 0 du projeté » (fail-closed), `apply_event`,
+  `extend_locution`/`advance_silence` du présent de la vue et `truncate_to`
+  disparaissent. La réplique est **totalement rendable** : la
+  présentation lit la réplique entière ; `locution_text_up_to` et
+  `silence_elapsed_ticks` sont supprimés.
 
 ## A.18 — Structure des ticks : pas de tick espace, unité « oe » (I.4, critère 3)
 
@@ -737,54 +756,22 @@ explicite et vérifiable.
 
 ## A.21 — La vue : transcript local du participant, un seul espace d'indices (I.1, I.4, I.8, A.4)
 
-La vue est le **transcript local du participant** : le transcript incomplet
-qu'il tient de la partie, avec son présent propre. C'est la moitié côté
-participant de l'isomorphisme de l'A.14 (`SpeculativeParticipantInterface`) —
-les opérations du moteur ont leur contrepartie sur la vue :
-`add_locution`/`add_silence`/`add_event` (événement visible par le
-participant) → `apply_event` ; la diffusion d'un tick →
-`extend_locution`/`advance_silence` ; `delete_after(marker)` →
-`truncate_to(marker)`.
-
-1. **Projection dense** : la vue stocke un slot par événement du transcript —
-   **la position est l'index du transcript** (pas d'index porté, pas de
-   trous) : l'événement s'il est visible par le participant, l'événement
-   d'un `aside_end` invisible à révélation non nulle (le `payload` porte la
-   révélation, I.8), sinon `None` — aucune donnée d'un événement invisible
-   n'est stockée. `apply_event(event_index, event)` reçoit l'événement comme
-   paramètre (le moteur passe l'information, la vue la stocke) et contrôle
-   que l'index suit le préfixe contigu de la vue (`event_index == len
-   (events)`) : la vue est toujours un préfixe du transcript, par
-   construction. Le `ProjectedEvent` de l'A.4 disparaît : son `projected_
-   ticks` est absorbé par le présent unique de la vue (point 2), son
-   `reveal_level` est le `payload` de l'événement.
-2. **Espace d'indices unique** : le marqueur du présent de la vue et tous
-   les index (troncature, lecture) sont exprimés dans l'espace du
-   transcript — le marqueur du moteur (III.2) s'applique à la vue tel quel,
-   sans conversion (rétracte le paragraphe « espace de la vue » de l'A.4).
-   Le présent de la vue est son marqueur unique : un événement avant le
-   marqueur se rend entier, celui du marqueur jusqu'à son tick, un
-   événement (locution ou silence) à 0 tick diffusé ne rend rien
-   (fail-closed, A.17) ; les événements instantanés se rendent dès leur
-   projection (leur tick unique est diffusé à la projection).
-3. **Troncature** : `truncate_to(marker)` reçoit le marqueur du moteur tel
-   quel. Le marqueur pointe sur le dernier slot de la vue (la coupure est à
-   la tête de la vue, I.4) : au-delà du préfixe de la vue, la troncature est
-   un no-op (la vue est entièrement avant la coupure) ; en deçà, elle est
-   refusée (la vue porterait du contenu au-delà de la coupure — incohérent),
-   comme sur une vue vide (A.17) ; si le dernier slot est vide (événement
-   invisible), elle est refusée explicitement — la vue n'a aucun contenu de
-   l'événement coupé. Le moteur ne tronque que les vues qui voient
-   l'événement coupé (A.17 §4 : la vue ne reçoit que du contenu commité).
-4. **Responsabilité** : la tenue des comptes de la vue est du **code du
-   hôte du participant**, pas du LLM — le LLM ne reçoit que le texte rendu
-   et renvoie des actions. Phase 1 : les tests et la démo jouent le rôle du
-   hôte (la vue garde des références aux événements du transcript — la
-   lecture vive des annotations de l'A.17 §4 est conservée) ; phase 2 : le
-   hôte du participant (socle `jidar.participant.reactive`) instancie la vue
-   et applique les messages `VIEW_UPDATE` du moteur avec des copies locales —
-   la classe et ses invariants (préfixe contigu, présent monotone,
-   fail-closed, troncature à la tête de la vue) sont testés.
+**Rétracté (A.23, A.24)** : la « vue » (`ParticipantView`) — classe
+dédiée, présent propre, `apply_event`, `extend_locution`/`advance_silence`,
+`truncate_to`, `is_visible` — est supprimée. Le transcript local du
+participant est désormais une **réplique** : une instance du **cœur du
+transcript** (`TranscriptCore`) — la structure et les opérations
+d'ajout/suppression, sans présent, sans validation, sans logique de
+visibilité. Le filtrage est fait par le **moteur** avant d'appeler les
+participants : l'événement visible (ou l'`ASIDE_END` invisible à
+révélation non nulle — le marqueur de révélation est porté par toutes les
+répliques, I.8) est transmis par l'opération d'ajout correspondante,
+sinon le slot est réservé vide (`skip_event`). Le présent est un effet
+interne du transcript (A.23) : il décide ce que le moteur diffuse, il ne
+se diffuse pas. Se conservent de l'A.21 : la **densité** — un slot par
+événement du transcript, la position est l'index du transcript — et
+l'**espace d'indices unique** : le marqueur du transcript (III.2)
+s'applique à la réplique tel quel, sans conversion. Voir A.24.
 
 ## A.22 — L'événement porte l'état du jeu, le transcript valide les actions (I.7, I.8, I.9, A.17)
 
@@ -850,12 +837,12 @@ le préfixe gardé n'est jamais réécrit.
    (omniscient) — une demande d'aparté secrète (visibilité {MJ, demandeur},
    I.7) et une main levée à visibilité restreinte mettent à jour l'état
    quand même. La visibilité est filtrée **à la consommation**
-   (présentation, construction de prompt — phase 2/4) : la vue (A.21) et la
-   présentation par défaut (A.5) sont inchangées par cet amendement — pas
-   de nouvelle API sur `ParticipantView`, pas de gabarit d'état. Les hôtes
-   de la phase 2 reçoivent l'état par les événements eux-mêmes
-   (isomorphisme A.14/A.21) : le `VIEW_UPDATE` porte `event.state` sans
-   câblage supplémentaire.
+   (présentation, construction de prompt — phase 2/4) : la réplique (A.24)
+   et la présentation par défaut (A.5) sont inchangées par cet amendement —
+   pas de nouvelle API sur le cœur, pas de gabarit d'état. Les hôtes de la
+   phase 2 reçoivent l'état par les événements eux-mêmes (isomorphisme
+   A.14, A.21) : le `VIEW_UPDATE` porte `event.state` sans câblage
+   supplémentaire.
 6. **Correction de la démo** : la section 8 de la démo baissait la main de
    Benjamin, qui ne l'avait jamais levée — violation directe de l'I.7 que
    l'ancien transcript acceptait. L'annotation concerne désormais David, qui
@@ -928,3 +915,66 @@ thread séparé) peut être invalidée par un `truncate` : le moteur doit la
 reconnaître (référence au marqueur / version du transcript) et la jeter.
 
 L'exemple détaillé est dans « Exemple d'échange moteur-participants.md ».
+
+## A.24 — Le scindage du transcript : le cœur, la couche moteur et la réplique (I.1, I.2, I.8, A.14, A.17, A.21, A.22, A.23)
+
+Le transcript est scindé en deux couches, et la réplique d'un participant
+est une instance pure de la première :
+
+- le **cœur** (`TranscriptCore`) : la structure — le répertoire des
+  participants, les slots denses des événements (un slot par événement,
+  **la position est l'index du transcript** ; la réplique porte `None` par
+  événement non diffusé, aucune donnée d'un événement non porté n'est
+  stockée), les documents, le convertisseur de nombres — et les opérations
+  de données : ajout en
+  queue (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
+  `add_document`), extension du dernier événement (`extend_locution`,
+  `extend_silence`), troncature (`delete_after`), réservation d'un slot
+  vide (`skip_event`). Les opérations d'ajout reçoivent l'état du jeu au
+  début de l'événement en paramètre (`state`), fourni par la couche qui le
+  porte. Le cœur ne porte **ni présent, ni état, ni validation** : il est
+  partagé par le transcript moteur et les répliques ;
+- la **couche moteur** (`Transcript`) : le cœur + le présent partagé
+  (`present`, `commit_to`, A.14) + l'état du jeu courant (`state`, A.22) +
+  la validation des actions contre l'état (A.22) + la monotonie du commit
+  (A.19) + le refus de supprimer du contenu commité (`delete_after`) + le
+  filtrage des événements par participant (`projects_to`). L'API publique
+  du `Transcript` est inchangée.
+
+La **réplique** d'un participant est une **instance du cœur** — la classe
+`ParticipantView` de l'A.21 est supprimée (rétracté) :
+
+1. **Dense** : un slot par événement du transcript — l'événement s'il est
+   porté, `None` sinon ; la position est l'index du transcript, le
+   marqueur de troncature du transcript (III.2) s'applique **tel quel**,
+   sans conversion (un marqueur au-delà de la queue de la réplique la
+   laisse inchangée : la réplique est entièrement avant la coupure).
+2. **Autonome** : la réplique est une copie locale — ses événements sont
+   des objets indépendants de ceux du transcript moteur (le moteur
+   transmet les opérations, pas les objets) ; elle ne référence jamais le
+   transcript moteur.
+3. **Sans présent, sans visibilité** : la réplique ne porte ni présent
+   (effet interne du transcript, A.23), ni identification de
+   participant, ni `is_visible` — le **moteur filtre avant d'appeler les
+   participants** : pour chaque événement, la réplique reçoit
+   l'opération d'ajout si elle le porte (événement visible, ou `ASIDE_END`
+   invisible à révélation non nulle — le marqueur de révélation est porté
+   par toutes les répliques, I.8), sinon `skip_event` (slot vide) ;
+   l'annotation est transmise si elle est visible du participant.
+4. **Mise à jour par les opérations du cœur** : la voie humaine reçoit le
+   contenu commité (append-only, jamais de troncature), la voie LLM le
+   contenu commité et spéculatif (append + `delete_after`) (A.23). Après
+   une coupure, la part commitée d'un événement tronqué est diffusée aux
+   répliques qui ne le portaient pas — append en queue, texte tronqué
+   comme base (A.14). Le **contexte d'un participant LLM est le rendu de
+   sa réplique** — rétracte le « contexte construit par le moteur depuis
+   le transcript » (A.14, A.17 §4).
+5. **Totalement rendable** : la présentation lit la réplique entière
+   (format A.5 inchangé) — plus de coupe au présent de la vue :
+   `locution_text_up_to` et `silence_elapsed_ticks` sont supprimés
+   (A.17 §4, A.21 rétractés).
+
+La position absolue des événements de la réplique (`start_tick`, A.19)
+suit la ligne de temps de la réplique elle-même — la somme des durées des
+événements portés : un slot vide ne porte aucune durée ; le
+positionnement absolu du monde est un point du transcript moteur.

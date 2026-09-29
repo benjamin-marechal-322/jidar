@@ -3,6 +3,8 @@ import pytest
 from jidar.transcript.cut_points import cut_points
 from jidar.transcript.model import (
     INITIAL_STATE,
+    REVEAL_EVENT_AND_PARTICIPANTS,
+    REVEAL_EVENT_ONLY,
     Annotation,
     AnnotationType,
     Document,
@@ -1229,3 +1231,45 @@ def test_state_is_world_state_regardless_of_visibility():
     )
     assert transcript.state.hands_raised == frozenset({"david"})
     assert transcript.state.aside_requests == frozenset({"benjamin"})
+
+
+def test_projects_to_visible_events_only():
+    # A.23/A.24 : le filtrage est un point du moteur (pas de la réplique) —
+    # la réplique ne porte que l'événement visible, le moteur réserve un
+    # slot vide (`skip_event`) sinon.
+    transcript = make_transcript()
+    event = transcript.add_locution(
+        "charlie", "Bonjour.", visibility=frozenset({"charlie", "alice"})
+    )
+    assert transcript.projects_to(event, "charlie")
+    assert transcript.projects_to(event, "alice")
+    assert not transcript.projects_to(event, "benjamin")
+    assert not transcript.projects_to(event, "david")
+
+
+def test_projects_to_invisible_aside_end_with_reveal():
+    # I.8 : l'`ASIDE_END` invisible est porté par toutes les répliques si la
+    # révélation est non nulle — le marqueur de révélation est porté par
+    # toutes les répliques.
+    transcript = make_transcript()
+    transcript.add_event(
+        EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
+    )
+    for reveal_level in (REVEAL_EVENT_ONLY, REVEAL_EVENT_AND_PARTICIPANTS):
+        end = transcript.add_event(
+            EventType.ASIDE_END,
+            visibility=frozenset({"alice", "benjamin"}),
+            payload={"reveal_level": reveal_level},
+        )
+        assert transcript.projects_to(end, "benjamin")
+        assert transcript.projects_to(end, "charlie")
+        # le prochain aparté suppose la fin du précédent.
+        transcript.add_event(
+            EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
+        )
+    end = transcript.add_event(
+        EventType.ASIDE_END, visibility=frozenset({"alice", "benjamin"})
+    )
+    # sans payload, la révélation est nulle : seuls les membres le portent.
+    assert transcript.projects_to(end, "benjamin")
+    assert not transcript.projects_to(end, "charlie")

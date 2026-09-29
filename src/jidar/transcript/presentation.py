@@ -10,17 +10,18 @@ from .model import (
     EventType,
     ParticipantRole,
     Transcript,
+    TranscriptCore,
 )
 from .pacing import SILENCE_TICK_DURATION
-from .view import ParticipantView
 
 
 @dataclass(frozen=True)
 class TextFormat:
-    """Marqueurs du format texte par défaut (specifiée dans doc/spec/Amendements.md).
+    """Marqueurs du format texte par défaut (spécifiée dans doc/spec/Amendements.md).
 
     La présentation est une couche interchangeable : un autre consommateur
-    (ex. construction de prompt LLM) fournira son propre TextFormat.
+    fournira son propre TextFormat. Le contexte d'un participant LLM est ce
+    même rendu de la réplique (A.24).
     """
 
     locution: str = "[{name} parle]"
@@ -39,27 +40,29 @@ class TextFormat:
     document_revoke: str = "[Le document \"{document}\" est retiré à : {names}]"
 
 
-def display_name(transcript: Transcript, participant_id: str) -> str:
-    participant = transcript.participant(participant_id)
+def display_name(source: Transcript | TranscriptCore, participant_id: str) -> str:
+    participant = source.participant(participant_id)
     if participant.role is ParticipantRole.GAME_MASTER:
         return f"MJ {participant.name}"
     return participant.name
 
 
-def _names(transcript: Transcript, participant_ids: list[str]) -> str:
-    return ", ".join(display_name(transcript, pid) for pid in participant_ids)
+def _names(source: Transcript | TranscriptCore, participant_ids: list[str]) -> str:
+    return ", ".join(display_name(source, pid) for pid in participant_ids)
 
 
-def _document_title(transcript: Transcript, payload: dict) -> str:
+def _document_title(source: Transcript | TranscriptCore, payload: dict) -> str:
     """Titre affiché du document référencé par `document_id` dans le payload
     de l'annotation (metadata["title"], sinon l'identifiant)."""
     document_id = payload.get("document_id", "")
-    document = transcript.document(document_id)
+    document = source.document(document_id)
     return document.metadata.get("title", document_id)
 
 
-def _annotation_text(annotation: Annotation, transcript: Transcript, fmt: TextFormat) -> str:
-    name = display_name(transcript, annotation.author)
+def _annotation_text(
+    annotation: Annotation, source: Transcript | TranscriptCore, fmt: TextFormat
+) -> str:
+    name = display_name(source, annotation.author)
     if annotation.type is AnnotationType.HAND_RAISE:
         return fmt.hand_raise.format(name=name)
     if annotation.type is AnnotationType.HAND_LOWER:
@@ -70,116 +73,109 @@ def _annotation_text(annotation: Annotation, transcript: Transcript, fmt: TextFo
         return fmt.aside_request_cancel.format(name=name)
     if annotation.type is AnnotationType.DOCUMENT_GRANT:
         return fmt.document_grant.format(
-            document=_document_title(transcript, annotation.payload),
-            names=_names(transcript, annotation.payload.get("participants", [])),
+            document=_document_title(source, annotation.payload),
+            names=_names(source, annotation.payload.get("participants", [])),
         )
     if annotation.type is AnnotationType.DOCUMENT_REVOKE:
         return fmt.document_revoke.format(
-            document=_document_title(transcript, annotation.payload),
-            names=_names(transcript, annotation.payload.get("participants", [])),
+            document=_document_title(source, annotation.payload),
+            names=_names(source, annotation.payload.get("participants", [])),
         )
     raise ValueError(f"annotation inconnue : {annotation.type}")
 
 
 def _splice(
-    view: ParticipantView,
+    source: Transcript | TranscriptCore,
     event: Event,
     text: str,
-    ticks_count: int,
-    transcript: Transcript,
+    participant_id: str,
     fmt: TextFormat,
 ) -> str:
+    """Splice les annotations visibles du participant dans le texte entier
+    d'une locution (I.2, A.4, A.17) : l'annotation est splicée à la borne
+    droite de son tick (A.20), les annotations visibles d'un même tick
+    ordonnées par auteur (A.17)."""
     pieces: list[str] = []
     prev = 0
     for position, annotations in event.annotations.items():
-        if position >= ticks_count:
-            break
-        # l'annotation est splicée à la borne droite de son tick (A.20)
         anchor = event.cuts[position]
         visible = sorted(
-            (a for a in annotations if view.is_visible(a.visibility)),
+            (a for a in annotations if participant_id in a.visibility),
             key=lambda a: a.author,
         )
         if not visible:
             continue
         pieces.append(text[prev:anchor].rstrip())
         for annotation in visible:
-            pieces.append(_annotation_text(annotation, transcript, fmt))
+            pieces.append(_annotation_text(annotation, source, fmt))
         prev = anchor
     pieces.append(text[prev:].lstrip())
     return " ".join(p for p in pieces if p)
 
 
-def _diffused_ticks(view: ParticipantView, index: int, event: Event) -> int:
-    """Ticks diffusés d'un événement de la vue : le présent (marqueur) si
-    l'événement le porte, la durée entière sinon (A.21)."""
-    marker = view.marker()
-    return marker.tick if index == marker.event_index else event.duration_ticks
-
-
-def _render_projected(
-    view: ParticipantView, index: int, event: Event, transcript: Transcript, fmt: TextFormat
+def _render_event(
+    source: Transcript | TranscriptCore,
+    event: Event,
+    participant_id: str,
+    fmt: TextFormat,
 ) -> str | None:
-    if not view.is_visible(event.visibility):
-        # Seul le cas de révélation est stocké (A.21) : un `aside_end`
-        # invisible à révélation non nulle rend son marqueur (I.8), inséré
-        # à la place de l'aparté tout entier.
+    """Rendu complet d'un événement porté par la réplique (A.5, A.24) : la
+    réplique est totalement rendable — plus de coupe au présent de la vue
+    (A.21 rétracté)."""
+    if participant_id not in event.visibility:
+        # Seul le cas de révélation est porté (I.8, A.24) : un `aside_end`
+        # invisible à révélation non nulle rend son marqueur, inséré à la
+        # place de l'aparté tout entier.
         if event.type is not EventType.ASIDE_END:
-            raise ValueError("événement invisible stocké sans révélation")
+            raise ValueError("événement invisible porté sans révélation")
         level = event.payload.get("reveal_level", REVEAL_NONE)
         if level == REVEAL_EVENT_ONLY:
             return fmt.reveal_event_only
         if level == REVEAL_EVENT_AND_PARTICIPANTS:
             return fmt.reveal_event_and_participants.format(
-                names=_names(transcript, event.payload.get("reveal_participants", []))
+                names=_names(source, event.payload.get("reveal_participants", []))
             )
         return None
     if event.type is EventType.LOCUTION:
-        ticks_count = _diffused_ticks(view, index, event)
-        if ticks_count == 0:
-            return None  # fail-closed : rien n'a été diffusé (A.17, A.21)
-        head = fmt.locution.format(name=display_name(transcript, event.speaker))
-        text = view.locution_text_up_to(index)
-        body = _splice(view, event, text, ticks_count, transcript, fmt)
+        head = fmt.locution.format(name=display_name(source, event.speaker))
+        body = _splice(source, event, event.text, participant_id, fmt)
         return f"{head} {body}".strip()
     if event.type is EventType.SILENCE:
-        elapsed = _diffused_ticks(view, index, event)
-        if elapsed == 0:
-            return None  # fail-closed : rien n'a été diffusé (A.17, A.21)
-        pieces = [fmt.silence.format(seconds=elapsed * SILENCE_TICK_DURATION)]
-        for position, annotations in event.annotations.items():
-            if position >= elapsed:
-                break
+        pieces = [fmt.silence.format(seconds=event.duration_ticks * SILENCE_TICK_DURATION)]
+        for annotations in event.annotations.values():
             for annotation in annotations:
-                if view.is_visible(annotation.visibility):
-                    pieces.append(_annotation_text(annotation, transcript, fmt))
+                if participant_id in annotation.visibility:
+                    pieces.append(_annotation_text(annotation, source, fmt))
         return " ".join(pieces)
-    # Les événements instantanés se rendent dès leur projection : leur tick
-    # unique est diffusé à la projection (A.21).
     if event.type is EventType.ASIDE_START:
-        names = _names(transcript, event.payload.get("participants", []))
+        names = _names(source, event.payload.get("participants", []))
         return fmt.aside_start.format(names=names)
     if event.type is EventType.ASIDE_ADD_PARTICIPANT:
-        name = display_name(transcript, event.payload.get("participant", ""))
+        name = display_name(source, event.payload.get("participant", ""))
         return fmt.aside_add.format(name=name)
     if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
-        name = display_name(transcript, event.payload.get("participant", ""))
+        name = display_name(source, event.payload.get("participant", ""))
         return fmt.aside_remove.format(name=name)
     if event.type is EventType.ASIDE_END:
         return fmt.aside_end
     raise ValueError(f"événement non rendu : {event.type}")
 
 
-def render_view(view: ParticipantView, fmt: TextFormat = TextFormat()) -> str:
-    """Rendu texte de la vue d'un participant (couche de présentation par
-    défaut). Les slots vides (événements invisibles) ne rendent rien, et la
-    position de chaque slot est l'index du transcript (A.21)."""
-    transcript = view.transcript
+def render_view(
+    replica: TranscriptCore, participant_id: str, fmt: TextFormat = TextFormat()
+) -> str:
+    """Rendu texte de la réplique d'un participant (couche de présentation
+    par défaut, A.5). La réplique est totalement rendable (A.24) : chaque
+    événement porté se rend entier, les slots vides (événements non portés)
+    ne rendent rien, et la position de chaque slot est l'index du
+    transcript. Le filtrage par visibilité est fait par le moteur avant
+    l'attachement à la réplique ; ici la présentation ne lit que la
+    réplique, pour le participant donné."""
     pieces = []
-    for index, event in enumerate(view.events):
+    for event in replica.events:
         if event is None:
             continue
-        piece = _render_projected(view, index, event, transcript, fmt)
+        piece = _render_event(replica, event, participant_id, fmt)
         if piece:
             pieces.append(piece)
     return " ".join(pieces)

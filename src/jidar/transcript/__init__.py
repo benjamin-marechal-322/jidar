@@ -14,6 +14,7 @@ from .model import (
     Participant,
     ParticipantRole,
     Transcript,
+    TranscriptCore,
 )
 from .normalization import (
     DEFAULT_SYMBOL_MAP,
@@ -29,7 +30,6 @@ from .pacing import (
     silence_ticks,
 )
 from .presentation import TextFormat, display_name, render_view
-from .view import ParticipantView
 from .vowel_sounds import word_vowel_sound_onsets
 
 __all__ = [
@@ -52,10 +52,10 @@ __all__ = [
     "REVEAL_NONE",
     "Participant",
     "ParticipantRole",
-    "ParticipantView",
     "SILENCE_TICK_DURATION",
     "TextFormat",
     "Transcript",
+    "TranscriptCore",
     "UniformPacing",
     "cut_points",
     "display_name",

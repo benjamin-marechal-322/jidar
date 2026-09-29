@@ -1,4 +1,13 @@
+"""Présentation : rendu complet de la réplique (I.1, I.2, A.5, A.24).
+
+La réplique est totalement rendable (A.24) : les tests construisent la
+réplique par les opérations du cœur (le test joue le moteur — le filtrage
+par visibilité est un point du moteur, A.24) et rendent la réplique pour
+un participant donné. Le format texte par défaut est inchangé (A.5).
+"""
+
 from jidar.transcript.model import (
+    INITIAL_STATE,
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
     AnnotationType,
@@ -7,251 +16,230 @@ from jidar.transcript.model import (
     Marker,
     Participant,
     ParticipantRole,
-    Transcript,
+    TranscriptCore,
 )
-from jidar.transcript.presentation import TextFormat, render_view
-from jidar.transcript.view import ParticipantView
+from jidar.transcript.presentation import TextFormat, display_name, render_view
 
 
-def make_transcript():
-    return Transcript(
-        [
-            Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
-            Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
-            Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
-            Participant(id="david", name="David", role=ParticipantRole.PLAYER),
-        ]
+def make_participants():
+    return [
+        Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
+        Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
+        Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
+        Participant(id="david", name="David", role=ParticipantRole.PLAYER),
+    ]
+
+
+def make_replica():
+    return TranscriptCore(make_participants())
+
+
+def scenario_i2_replica():
+    """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté
+    au MJ — la réplique rejoue les opérations du moteur (A.24)."""
+    replica = make_replica()
+    replica.add_locution("charlie", "J'accepte qu'on me bande les yeux", state=INITIAL_STATE)
+    replica.add_annotation(
+        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
     )
-
-
-def scenario_i2():
-    """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté au MJ."""
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST,
-        "benjamin",
-        frozenset({"benjamin", "alice"}),
-    )
-    transcript.extend_locution(" mais pas qu'on me lie les mains.")
-    return transcript
-
-
-def view_of(transcript, participant_id):
-    # la vue reçoit le premier événement et le diffuse entièrement : le
-    # présent démarre au tick 0 du projeté (fail-closed, A.17), la
-    # présentation ne rend que les ticks diffusés.
-    view = ParticipantView(transcript, participant_id)
-    view.apply_event(0, transcript.event(0))
-    event = transcript.event(0)
-    if event.type is EventType.LOCUTION:
-        view.extend_locution(len(event.ticks))
-    else:
-        view.advance_silence(event.duration_ticks)
-    return view
+    replica.extend_locution(" mais pas qu'on me lie les mains.")
+    return replica
 
 
 def test_spec_scenario_i2_requester_view():
-    transcript = scenario_i2()
+    replica = scenario_i2_replica()
     expected = (
         "[Charlie parle] J'accepte qu'on me bande les yeux "
         "[Benjamin demande un aparté] "
         "mais pas qu'on me lie les mains."
     )
-    assert render_view(view_of(transcript, "benjamin")) == expected
+    assert render_view(replica, "benjamin") == expected
 
 
 def test_spec_scenario_i2_game_master_view():
-    transcript = scenario_i2()
+    replica = scenario_i2_replica()
     expected = (
         "[Charlie parle] J'accepte qu'on me bande les yeux "
         "[Benjamin demande un aparté] "
         "mais pas qu'on me lie les mains."
     )
-    assert render_view(view_of(transcript, "alice")) == expected
+    assert render_view(replica, "alice") == expected
 
 
 def test_spec_scenario_i2_other_participants_view():
-    transcript = scenario_i2()
+    replica = scenario_i2_replica()
     expected = "[Charlie parle] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains."
-    assert render_view(view_of(transcript, "charlie")) == expected
-    assert render_view(view_of(transcript, "david")) == expected
+    assert render_view(replica, "charlie") == expected
+    assert render_view(replica, "david") == expected
 
 
 def test_game_master_locution_head():
-    transcript = make_transcript()
-    transcript.add_locution("alice", "Tu arrives enfin.")
-    view = view_of(transcript, "charlie")
-    assert render_view(view) == "[MJ Alice parle] Tu arrives enfin."
+    replica = make_replica()
+    replica.add_locution("alice", "Tu arrives enfin.", state=INITIAL_STATE)
+    assert render_view(replica, "charlie") == "[MJ Alice parle] Tu arrives enfin."
 
 
 def test_player_locution_head():
-    transcript = make_transcript()
-    transcript.add_locution("benjamin", "Je reste.")
-    view = view_of(transcript, "charlie")
-    assert render_view(view) == "[Benjamin parle] Je reste."
+    replica = make_replica()
+    replica.add_locution("benjamin", "Je reste.", state=INITIAL_STATE)
+    assert render_view(replica, "charlie") == "[Benjamin parle] Je reste."
 
 
 def test_silence_marker():
-    transcript = make_transcript()
-    transcript.add_silence(41)
-    view = view_of(transcript, "charlie")
-    assert render_view(view) == "[Silence 4.1 s]"
+    replica = make_replica()
+    replica.add_silence(41, state=INITIAL_STATE)
+    assert render_view(replica, "charlie") == "[Silence 4.1 s]"
 
 
-def test_silence_marker_grows_with_present():
-    # flux synchrone (A.13) : le moteur pilote extend_silence et
-    # advance_silence en même temps.
-    transcript = make_transcript()
-    transcript.add_silence(1)
-    view = view_of(transcript, "charlie")
-    transcript.extend_silence(3)
-    view.advance_silence(1)
-    assert render_view(view) == "[Silence 0.1 s]"
-    view.advance_silence(3)
-    assert render_view(view) == "[Silence 0.3 s]"
+def test_silence_marker_grows_with_extension():
+    # la réplique est totalement rendable : le silence se rend sur sa durée
+    # accumulée, qui croît par `extend_silence` (A.13, A.24).
+    replica = make_replica()
+    replica.add_silence(1, state=INITIAL_STATE)
+    assert render_view(replica, "charlie") == "[Silence 0.1 s]"
+    replica.extend_silence(3)
+    assert render_view(replica, "charlie") == "[Silence 0.4 s]"
 
 
 def test_silence_annotation_marker():
-    # le segment est généré (durée + annotation du dernier tick) puis
-    # projeté ; l'annotation s'affiche quand le présent du silence la
-    # dépasse (A.17).
-    transcript = make_transcript()
-    transcript.add_silence(3)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE,
-        "david",
-        transcript.all_participant_ids,
+    replica = make_replica()
+    replica.add_silence(3, state=INITIAL_STATE)
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
     )  # dernier tick dérivé du silence : 2
-    view = view_of(transcript, "david")
-    view.advance_silence(3)
-    assert render_view(view) == "[Silence 0.3 s] [David lève la main]"
+    assert render_view(replica, "david") == "[Silence 0.3 s] [David lève la main]"
+    assert render_view(replica, "charlie") == "[Silence 0.3 s]"
 
 
 def test_hand_raise_annotation():
-    # l'action invalide tout ce qui suit : la main est levée au dernier tick
-    # diffusé, la locution se prolonge après (I.4, A.17).
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "Un")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE,
-        "david",
-        transcript.all_participant_ids,
+    # l'action invalide tout ce qui suit : la main est levée au dernier
+    # tick de la base, la locution se prolonge après (I.4, A.17).
+    replica = make_replica()
+    replica.add_locution("charlie", "Un", state=INITIAL_STATE)
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "david", frozenset({"david", "benjamin", "charlie", "alice"})
     )  # dernier tick dérivé de « Un » : 0
-    transcript.extend_locution(" long discours.")
-    view = view_of(transcript, "david")
-    assert render_view(view) == "[Charlie parle] Un [David lève la main] long discours."
+    replica.extend_locution(" long discours.")
+    assert (
+        render_view(replica, "david")
+        == "[Charlie parle] Un [David lève la main] long discours."
+    )
 
 
 def test_hand_lower_annotation():
     # I.7, A.22 : la main ne se baisse que levée — le lever précède le
     # baisser, les deux rattachés au même tick.
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "Un")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE,
-        "david",
-        transcript.all_participant_ids,
-    )
-    transcript.add_annotation(
-        AnnotationType.HAND_LOWER,
-        "david",
-        transcript.all_participant_ids,
-    )  # dernier tick dérivé de « Un » : 0
-    transcript.extend_locution(" long discours.")
-    view = view_of(transcript, "david")
+    replica = make_replica()
+    replica.add_locution("charlie", "Un", state=INITIAL_STATE)
+    all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
+    replica.add_annotation(AnnotationType.HAND_RAISE, "david", all_ids)
+    replica.add_annotation(AnnotationType.HAND_LOWER, "david", all_ids)
+    replica.extend_locution(" long discours.")
     assert (
-        render_view(view)
+        render_view(replica, "david")
         == "[Charlie parle] Un [David lève la main] [David baisse la main] long discours."
     )
 
 
 def test_aside_events_rendering():
-    transcript = make_transcript()
+    # Le moteur filtre avant d'appeler les participants (A.24) : la
+    # réplique d'Alice porte l'aparté entier, celle de Charlie ne porte
+    # que le marqueur de révélation (I.8).
+    alice_replica = make_replica()
     aside_ids = frozenset({"alice", "benjamin"})
-    transcript.add_event(
+    alice_replica.add_event(
         EventType.ASIDE_START,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
+        state=INITIAL_STATE,
     )
-    transcript.add_event(
+    alice_replica.add_event(
         EventType.ASIDE_REMOVE_PARTICIPANT,
         visibility=aside_ids,
         payload={"participant": "benjamin"},
+        state=INITIAL_STATE,
     )
-    transcript.add_event(
+    alice_replica.add_event(
         EventType.ASIDE_END,
         visibility=aside_ids,
         payload={
             "reveal_level": REVEAL_EVENT_ONLY,
             "reveal_participants": ["alice", "benjamin"],
         },
+        state=INITIAL_STATE,
     )
-
-    alice_view = ParticipantView(transcript, "alice")
-    for index in range(3):
-        alice_view.apply_event(index, transcript.event(index))
     assert (
-        render_view(alice_view)
+        render_view(alice_replica, "alice")
         == "[Aparté : MJ Alice, Benjamin] [Benjamin quitte l'aparté] [Fin d'aparté]"
     )
-
-    charlie_view = ParticipantView(transcript, "charlie")
-    for index in range(3):
-        charlie_view.apply_event(index, transcript.event(index))
-    assert render_view(charlie_view) == "[Un aparté a eu lieu]"
-
-
-def test_aside_revelation_with_participants():
-    transcript = make_transcript()
-    aside_ids = frozenset({"alice", "benjamin"})
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=aside_ids,
-        payload={"participants": ["alice", "benjamin"]},
-    )
-    transcript.add_event(
+    charlie_replica = make_replica()
+    charlie_replica.skip_event()  # ASIDE_START non porté
+    charlie_replica.skip_event()  # ASIDE_REMOVE_PARTICIPANT non porté
+    charlie_replica.add_event(
         EventType.ASIDE_END,
         visibility=aside_ids,
         payload={
-            "reveal_level": REVEAL_EVENT_AND_PARTICIPANTS,
-            "reveal_participants": ["alice", "benjamin", "charlie"],
+            "reveal_level": REVEAL_EVENT_ONLY,
+            "reveal_participants": ["alice", "benjamin"],
         },
+        state=INITIAL_STATE,
     )
-    charlie_view = ParticipantView(transcript, "charlie")
-    charlie_view.apply_event(0, transcript.event(0))  # invisible : slot vide
-    charlie_view.apply_event(1, transcript.event(1))  # révélation : slot porté
-    assert render_view(charlie_view) == "[Un aparté a eu lieu avec : MJ Alice, Benjamin, Charlie]"
+    assert render_view(charlie_replica, "charlie") == "[Un aparté a eu lieu]"
+
+
+def test_aside_revelation_with_participants():
+    alice_replica = make_replica()
+    charlie_replica = make_replica()
+    aside_ids = frozenset({"alice", "benjamin"})
+    alice_replica.add_event(
+        EventType.ASIDE_START,
+        visibility=aside_ids,
+        payload={"participants": ["alice", "benjamin"]},
+        state=INITIAL_STATE,
+    )
+    charlie_replica.skip_event()  # ASIDE_START non porté par la réplique de Charlie
+    for replica in (alice_replica, charlie_replica):
+        replica.add_event(
+            EventType.ASIDE_END,
+            visibility=aside_ids,
+            payload={
+                "reveal_level": REVEAL_EVENT_AND_PARTICIPANTS,
+                "reveal_participants": ["alice", "benjamin", "charlie"],
+            },
+            state=INITIAL_STATE,
+        )
+    assert render_view(alice_replica, "alice") == "[Aparté : MJ Alice, Benjamin] [Fin d'aparté]"
+    assert (
+        render_view(charlie_replica, "charlie")
+        == "[Un aparté a eu lieu avec : MJ Alice, Benjamin, Charlie]"
+    )
 
 
 def test_document_annotations_rendering():
     # octroi et révocation : annotations sur l'événement principal en cours
-    transcript = make_transcript()
-    transcript.add_document(
+    # — la réplique porte ses propres documents (copies locales, A.24).
+    replica = make_replica()
+    replica.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
-    transcript.add_locution("alice", "Voici la lettre")
-    transcript.add_annotation(
+    replica.add_locution("alice", "Voici la lettre", state=INITIAL_STATE)
+    all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
+    replica.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
         "alice",
-        transcript.all_participant_ids,
+        all_ids,
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
-    transcript.extend_locution(" du port.")
-    transcript.add_silence(6)
-    transcript.add_annotation(
+    replica.extend_locution(" du port.")
+    replica.add_silence(6, state=INITIAL_STATE)
+    replica.add_annotation(
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
-        transcript.all_participant_ids,
+        all_ids,
         payload={"document_id": "lettre", "participants": ["david"]},
     )  # dernier tick dérivé de la durée : 5
-    transcript.extend_silence(4)
-    view = ParticipantView(transcript, "charlie")
-    view.apply_event(0, transcript.event(0))
-    view.extend_locution(len(transcript.event(0).ticks))
-    view.apply_event(1, transcript.event(1))
-    view.advance_silence(10)
-    rendered = render_view(view)
+    replica.extend_silence(4)
+    rendered = render_view(replica, "charlie")
     assert rendered.startswith("[MJ Alice parle]")
     assert '[Le document "Lettre du port" est remis à : Charlie, David]' in rendered
     assert '[Le document "Lettre du port" est retiré à : David]' in rendered
@@ -259,54 +247,43 @@ def test_document_annotations_rendering():
 
 
 def test_presentation_is_swappable():
-    transcript = make_transcript()
-    transcript.add_silence(41)
-    view = view_of(transcript, "charlie")
+    replica = make_replica()
+    replica.add_silence(41, state=INITIAL_STATE)
     custom = TextFormat(silence="[silence {seconds:.1f} s]")
-    assert render_view(view, custom) == "[silence 4.1 s]"
+    assert render_view(replica, "charlie", custom) == "[silence 4.1 s]"
 
 
-def test_truncated_locution_renders_only_projected_part():
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons")
-    view = view_of(transcript, "david")
-    view.truncate_to(Marker(event_index=0, tick=2))  # coupure (I.4)
-    assert render_view(view) == "[Charlie parle] J'aime"
+def test_truncated_locution_renders_truncated_text():
+    # la troncature (I.4) tronque la donnée : la réplique rend le texte
+    # tronqué, entier (A.24).
+    replica = make_replica()
+    replica.add_locution("charlie", "J'aime les chatons", state=INITIAL_STATE)
+    replica.delete_after(Marker(event_index=0, tick=2))
+    assert render_view(replica, "david") == "[Charlie parle] J'aime"
 
 
-def test_projected_event_renders_nothing_at_tick_zero():
-    # fail-closed (A.17, A.21) : un événement projeté mais sans tick diffusé
-    # ne rend rien — avant la refonte A.21, le texte complet était rendu
-    # (cas latent de `cuts[-1]` au tick 0).
-    transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons")
-    view = ParticipantView(transcript, "david")
-    view.apply_event(0, transcript.event(0))
-    assert render_view(view) == ""
-
-
-def test_absent_participant_view_frozen_during_aside():
-    # un absent d'un aparté ne perçoit rien en temps réel (I.8) : les slots
-    # vides de l'aparté ne rendent rien, et le marqueur de révélation
-    # s'insère à la place de l'aparté tout entier (A.21) — l'événement
-    # suivant, projeté mais non diffusé, ne rend rien non plus (fail-closed).
-    transcript = make_transcript()
+def test_absent_participant_replica_renders_revelation_marker():
+    # un absent d'un aparté ne perçoit rien en temps réel (I.8) : les
+    # slots vides de l'aparté ne rendent rien, et le marqueur de
+    # révélation s'insère à la place de l'aparté tout entier (A.24).
+    replica = make_replica()
     aside_ids = frozenset({"alice", "benjamin"})
-    transcript.add_locution("charlie", "Bonjour.")
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=aside_ids,
-        payload={"participants": ["alice", "benjamin"]},
-    )
-    transcript.add_event(
+    replica.add_locution("charlie", "Bonjour.", state=INITIAL_STATE)
+    replica.skip_event()  # ASIDE_START non porté : slot vide
+    replica.add_event(
         EventType.ASIDE_END,
         visibility=aside_ids,
         payload={"reveal_level": REVEAL_EVENT_ONLY},
+        state=INITIAL_STATE,
     )
-    transcript.add_locution("david", "Et vous ?")
-    view = ParticipantView(transcript, "david")
-    view.apply_event(0, transcript.event(0))
-    view.extend_locution(len(transcript.event(0).ticks))
-    for index in (1, 2, 3):
-        view.apply_event(index, transcript.event(index))
-    assert render_view(view) == "[Charlie parle] Bonjour. [Un aparté a eu lieu]"
+    replica.add_locution("david", "Et vous ?", state=INITIAL_STATE)
+    assert (
+        render_view(replica, "david")
+        == "[Charlie parle] Bonjour. [Un aparté a eu lieu] [David parle] Et vous ?"
+    )
+
+
+def test_display_name_from_replica():
+    replica = make_replica()
+    assert display_name(replica, "alice") == "MJ Alice"
+    assert display_name(replica, "charlie") == "Charlie"

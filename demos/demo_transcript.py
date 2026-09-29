@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from jidar.transcript import (
+    INITIAL_STATE,
     SILENCE_TICK_DURATION,
     AnnotationType,
     Document,
@@ -22,8 +23,8 @@ from jidar.transcript import (
     Marker,
     Participant,
     ParticipantRole,
-    ParticipantView,
     Transcript,
+    TranscriptCore,
     UniformPacing,
     display_name,
     elapsed_seconds,
@@ -116,10 +117,22 @@ def main() -> None:
     # Le convertisseur de nombres est pluggable (I.3) ; l'implémentation
     # factice lit les chiffres un à un — l'implémentation LLM contextuelle
     # sera branchée en phase 4.
-    transcript = Transcript(participants, number_converter=FakeNumberConverter())
+    converter = FakeNumberConverter()
+    transcript = Transcript(participants, number_converter=converter)
     print(f"participants : {', '.join(p.name for p in transcript.participants.values())}")
     print(f"MJ : {transcript.game_master().name}")
     afficher(transcript, "transcript initial")
+    # Les répliques des participants (I.1, III.6, A.23, A.24) : une
+    # instance du cœur du transcript par participant — un slot par
+    # événement du transcript (la position est l'index du transcript),
+    # aucun présent, aucune logique de visibilité. Le moteur est l'unique
+    # écrivain : il filtre avant d'appeler les participants (événement
+    # porté → opération d'ajout, événement non porté → `skip_event`) et ne
+    # diffuse aux humains que le contenu commité (append-only, jamais de
+    # troncature). Les sections suivantes jouent ce rôle du moteur.
+    replicas = {
+        p.id: TranscriptCore(participants, number_converter=converter) for p in participants
+    }
 
     section(2, "Locution : normalisation, points de coupure, ticks (I.2, A.1)")
     event = transcript.add_locution("charlie", "  J'aime les chatons  ")
@@ -136,6 +149,9 @@ def main() -> None:
     # Le tick absolu est stocké sur l'événement à l'insertion (somme des
     # durées précédentes, A.19).
     print(f"tick absolu de l'événement 1 : {transcript.absolute_tick(1)}")
+    # Le présent est toujours à (-1, 0) : les locutions sont spéculatives —
+    # les répliques humaines ne reçoivent que le contenu commité (A.23) :
+    # rien à diffuser pour l'instant.
     afficher(transcript, "après les deux locutions")
 
     section(3, "Production incrémentale des locutions (A.12, A.17)")
@@ -225,57 +241,59 @@ def main() -> None:
     )
     afficher(transcript, "présent à l'intérieur du silence")
 
-    section(6, "Vues par participant : projection append-only (I.1, III.6)")
-    # La vue est le transcript local du participant : un slot par événement
-    # du transcript (la position est l'index du transcript), le présent est
-    # son marqueur — le moteur passe l'événement, la vue le stocke (A.21).
-    views = {}
+    section(6, "Les répliques : copies locales denses, filtrage moteur (I.1, III.6, A.23, A.24)")
+    # Le présent a commité les événements 0 à 3 et 20 ticks du silence
+    # (présent (4, 20), §5) : le moteur diffuse ce préfixe commité aux
+    # répliques humaines — append-only, jamais de troncature (A.23). La
+    # diffusion tick par tick est un effet interne du transcript (A.23) :
+    # la réplique est mise à jour par les opérations du cœur, et la
+    # présentation la rend entièrement (A.24). L'état au début de ces
+    # événements est l'état initial : l'annotation du silence (main de
+    # David, §4) n'a pas d'effet sur les snapshots des événements.
+    for replica in replicas.values():
+        replica.add_locution("charlie", "  J'aime les chatons  ", state=INITIAL_STATE)
+        replica.add_locution("david", "Le code est 1234", state=INITIAL_STATE)
+        replica.add_locution("charlie", "Il va", state=INITIAL_STATE)
+        replica.extend_locution(" partir")
+        replica.add_locution("benjamin", "J'ai", state=INITIAL_STATE)
+        replica.extend_locution(" 1234")
+        replica.add_silence(20, state=INITIAL_STATE)  # la part commitée du silence
     for participant_id in ("alice", "benjamin", "charlie", "david"):
-        view = ParticipantView(transcript, participant_id)
-        view.apply_event(0, transcript.event(0))
-        views[participant_id] = view
-    view = views["david"]
-    # La diffusion de la locution est progressive (III.1) : la vue avance
-    # tick par tick ; l'extension du transcript ne déplace pas son présent.
-    # Le présent démarre au tick 0 du projeté (fail-closed, A.17) : la
-    # présentation ne rend que les ticks diffusés.
-    view.extend_locution(3)
-    print(f"diffusion partielle : « {view.locution_text_up_to(0)} »")
-    for other in views.values():
-        other.extend_locution(7)
-    print(f"diffusion complète : « {view.locution_text_up_to(0)} »")
-    # Le moteur diffuse dans l'ordre : projeter puis diffuser, événement par
-    # événement (A.17) — la vue ne diffuse que son dernier événement projeté.
-    for other in views.values():
-        other.apply_event(1, transcript.event(1))
-        other.extend_locution(12)  # ev1
-        other.apply_event(2, transcript.event(2))
-        other.extend_locution(6)  # ev2
-        other.apply_event(3, transcript.event(3))
-        other.extend_locution(9)  # ev3
-        other.apply_event(4, transcript.event(4))  # ev4 (silence)
-    # Le présent de la vue suit le marqueur de la vue, pas la durée accumulée
-    # du transcript (A.13).
-    view = views["david"]
-    view.advance_silence(3)
-    print(f"ticks de silence écoulés (vue de David) : {view.silence_elapsed_ticks(4)}")
-    transcript.extend_silence(5)  # le transcript passe à 46 ticks
-    print(
-        "après extension du transcript (46 ticks) :",
-        view.silence_elapsed_ticks(4),
-        "— le présent de la vue ne bouge pas",
-    )
+        replica = replicas[participant_id]
+        print(
+            f"  {participant_id} : {len(replica)} événements portés — "
+            f"slots : {[e is not None for e in replica.events]}"
+        )
+    # L'annotation du silence (main de David, posée au tick 20, §4) n'est
+    # pas encore commitée : le présent est au tick 20, le tick 20 n'est pas
+    # diffusé — les répliques ne la reçoivent pas encore (A.23).
+    print("  rendu de la réplique de David :")
+    print(f"    {render_view(replicas['david'], 'david')}")
 
-    section(7, "Présentation : format texte par défaut (I.1, I.2, A.5, A.17)")
-    # Les vues ne reçoivent que du contenu commité (III.6) : le présent
-    # partagé commit d'abord le silence entier — le présent d'une vue ne peut
-    # pas aller au-delà du présent partagé (A.14). Le contexte d'un
-    # participant LLM inclurait la zone spéculative, construit par le moteur
-    # depuis le transcript (III.2–III.3, A.17).
+    section(7, "Présentation : rendu complet des répliques (I.1, I.2, A.5, A.24)")
+    # Les répliques humaines ne reçoivent que du contenu commité
+    # (III.6, A.23) : le présent partagé commit le silence entier — le
+    # tick 20, où est posée l'annotation (main de David, §4), est diffusé :
+    # la réplique reçoit d'abord le prolongement du silence d'un tick,
+    # puis l'annotation (filtrée par visibilité : David et le MJ), puis le
+    # reste du silence.
     transcript.commit_to(Marker(event_index=4, tick=transcript.event(4).duration_ticks))
-    # Charlie continue de parler (production incrémentale, A.17) ; au dernier
-    # tick diffusé, Benjamin demande un aparté secret au MJ (scénario I.2) —
-    # l'annotation n'est visible que de Benjamin et d'Alice.
+    for replica in replicas.values():
+        replica.extend_silence(1)  # le tick 20 (l'annotation)
+    for replica in (replicas["david"], replicas["alice"]):
+        replica.add_annotation(
+            AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        )
+    for replica in replicas.values():
+        replica.extend_silence(20)  # 21 -> 41
+    # Charlie continue de parler (production incrémentale, A.17) ; au
+    # dernier tick, Benjamin demande un aparté secret au MJ (scénario I.2) —
+    # l'annotation n'est visible que de Benjamin et d'Alice. Le présent
+    # commit la locution entière : le moteur la diffuse ensuite aux
+    # répliques (append-only), dans l'ordre du moteur (ajout, annotation,
+    # extension — la position de l'annotation est celle du dernier tick de
+    # la base, avant l'extension).
+    etat = transcript.state  # main de David levée (§4, commitée)
     transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
     transcript.add_annotation(
         AnnotationType.ASIDE_REQUEST,
@@ -283,16 +301,22 @@ def main() -> None:
         frozenset({"benjamin", "alice"}),
     )
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
-    for view in views.values():
-        # Le dernier événement projeté est le silence : le moteur le diffuse
-        # entièrement avant de projeter la locution suivante (A.17).
-        view.advance_silence(46)  # ev4
-        view.apply_event(5, transcript.event(5))
-        view.extend_locution(27)  # ev5
-    print("vue de chaque participant sur la scène complète :")
+    transcript.commit_to(Marker(event_index=5, tick=len(transcript.event(5).ticks)))
+    for replica in replicas.values():
+        replica.add_locution("charlie", "J'accepte qu'on me bande les yeux", state=etat)
+    for replica in (replicas["benjamin"], replicas["alice"]):
+        replica.add_annotation(
+            AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
+        )
+    for replica in replicas.values():
+        replica.extend_locution(" mais pas qu'on me lie les mains.")
+    # La réplique est totalement rendable (A.24) : la présentation la rend
+    # en entier — le contexte d'un participant LLM serait le même rendu de
+    # sa réplique (A.14 : plus de « contexte construit par le moteur »).
+    print("rendu de la réplique de chaque participant sur la scène complète :")
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         print(f"  {participant_id} :")
-        print(f"    {render_view(views[participant_id])}")
+        print(f"    {render_view(replicas[participant_id], participant_id)}")
 
     section(8, "Interruption et jet de la spéculation (I.4, III.3, A.17)")
     # Le présent atteint la fin de la locution 5 ; Charlie commence une
@@ -321,12 +345,40 @@ def main() -> None:
         lambda: transcript.delete_after(Marker(event_index=3, tick=1)),
     )
     transcript.delete_after(Marker(event_index=6, tick=2))
+    # Les répliques humaines n'ont jamais reçu la spéculation (contenu
+    # commité seulement) : le marqueur du moteur est au-delà de leur queue —
+    # la troncature est un no-op (A.24), jamais une troncature subie
+    # (A.23 : append-only). Les répliques LLM, elles, reçoivent
+    # `truncate(marqueur)` (A.23, demo_speculation).
+    for replica in replicas.values():
+        replica.delete_after(Marker(event_index=6, tick=2))  # no-op
     afficher(transcript, "après l'interruption")
+    # La coupure a jeté la spéculation : la part commitée de la locution
+    # tronquée est diffusée aux répliques qui ne la portaient pas — append
+    # en queue, texte tronqué comme base (A.24). Le snapshot de l'événement
+    # tronqué : le baisser de main est jeté avec la coupure, l'état est
+    # replié — la main de David est de nouveau levée (A.22).
+    tronquee = transcript.event(6)
     print(
-        f"locution tronquée : « {transcript.event(6).text} »",
-        f"(annotations : {transcript.event(6).annotations} — celle du dernier tick est jetée)",
+        f"locution tronquée : « {tronquee.text} »",
+        f"(annotations : {tronquee.annotations} — celle du dernier tick est jetée)",
     )
+    for replica in replicas.values():
+        replica.add_locution("charlie", tronquee.text, state=tronquee.state)
+    # David prend la parole : le moteur commit la locution et la diffuse aux
+    # répliques (append-only), qui portent alors la même séquence dense que
+    # le transcript moteur — la position est l'index du transcript (A.24).
+    etat = transcript.state
     transcript.add_locution("david", "Attendez, j'ai une idée.")
+    transcript.commit_to(Marker(event_index=7, tick=len(transcript.event(7).ticks)))
+    for replica in replicas.values():
+        replica.add_locution("david", "Attendez, j'ai une idée.", state=etat)
+    for participant_id in ("alice", "benjamin", "charlie", "david"):
+        replica = replicas[participant_id]
+        print(
+            f"  {participant_id} : {len(replica)} événements portés — "
+            f"slots : {[e is not None for e in replica.events]}"
+        )
     afficher(transcript, "après la prise de parole de David")
 
     section(9, "Pacing : durées dérivées des ticks (I.3, A.6, A.16)")
@@ -478,7 +530,7 @@ def main() -> None:
     print(f"  re-lever accepté : {afficher_etat(coupure, coupure.state)}")
     print()
     print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")
-    print("production incrémentale, commit du présent, interruptions, projections.")
+    print("production incrémentale, commit du présent, interruptions, répliques.")
 
 
 if __name__ == "__main__":
