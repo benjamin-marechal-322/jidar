@@ -213,7 +213,7 @@ def main() -> None:
         replica = replicas[participant_id]
         print(
             f"  {participant_id} : {len(replica)} événements portés — "
-            f"slots : {[e is not None for e in replica.events]}"
+            f"slots : {[e.type is not EventType.SKIP for e in replica.events]}"
         )
     # L'annotation du silence (main de David, posée au tick 20, §4) n'est
     # pas encore commitée : le présent est au tick 20, le tick 20 n'est pas
@@ -327,7 +327,7 @@ def main() -> None:
         replica = replicas[participant_id]
         print(
             f"  {participant_id} : {len(replica)} événements portés — "
-            f"slots : {[e is not None for e in replica.events]}"
+            f"slots : {[e.type is not EventType.SKIP for e in replica.events]}"
         )
     afficher(transcript, "après la prise de parole de David")
 

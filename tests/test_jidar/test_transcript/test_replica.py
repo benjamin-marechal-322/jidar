@@ -18,7 +18,7 @@ from test_jidar.test_transcript.helpers import make_replica, make_transcript
 
 def test_replica_is_dense_and_aligned_with_transcript_indices():
     # densité : un slot par événement du transcript, la position est
-    # l'index du transcript — `None` pour l'événement non porté (A.24).
+    # l'index du transcript — slot SKIP pour l'événement non porté (A.24).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
@@ -29,7 +29,11 @@ def test_replica_is_dense_and_aligned_with_transcript_indices():
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")  # ev2 : porté
     replica.add_locution("david", "Et vous ?")
-    assert [e is not None for e in replica.events] == [True, False, True]
+    assert [e.type is not EventType.SKIP for e in replica.events] == [
+        True,
+        False,
+        True,
+    ]
     assert len(replica) == 3
     # l'alignement des index : la réplique porte l'événement 2 du
     # transcript au slot 2, avec le même contenu.
@@ -216,9 +220,10 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
 
 
 def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
-    # le marqueur pointe sur un slot vide à la fin de sa durée : le slot
-    # vide est conservé (il occupe le temps de l'événement), la suite est
-    # supprimée (A.24).
+    # le marqueur pointe sur un slot SKIP (durée 0) : le slot est conservé
+    # (aucun contenu à tronquer), la suite est supprimée (A.24) — la borne
+    # de tick du marqueur, valide sur le transcript moteur (l'aparté est un
+    # tick), est sautée pour le slot SKIP.
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
@@ -232,12 +237,12 @@ def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
     transcript.add_locution("david", "Et vous ?")
     replica.add_locution("david", "Et vous ?")
     # coupure à la fin de l'événement 1 (un tick : événement instantané) :
-    # le slot vide est gardé, l'événement 2 est supprimé.
+    # le slot SKIP est gardé, l'événement 2 est supprimé.
     transcript.delete_after(Marker(event_index=1, tick=1))
     replica.delete_after(Marker(event_index=1, tick=1))
     assert len(replica) == 2
-    assert replica.events[0] is not None
-    assert replica.events[1] is None
+    assert replica.events[0].type is EventType.LOCUTION
+    assert replica.events[1].type is EventType.SKIP
 
 
 def test_replica_truncation_rejects_marker_beyond_event_content():
@@ -343,3 +348,129 @@ def test_replica_event_state_snapshot_is_replica_state_at_insertion():
     assert replica.event(1).state.hands_raised == frozenset({"david"})
     assert first.state == replica.event(1).state
     assert first.state != INITIAL_STATE
+
+
+def test_replica_state_at_traverses_the_skip_hole():
+    # A.24/A.25 : le slot SKIP porte l'état perçu du préfixe — `state_at`
+    # est total sur la frontière du trou (i, 0) et refuse le tick
+    # fantôme (i, t > 0) : la durée du slot est 0 (A.19).
+    transcript = make_transcript()
+    replica = make_replica()
+    transcript.add_silence(2)
+    replica.add_silence(2)
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+    )
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+    )
+    # l'événement 1 n'est pas porté par la réplique : slot SKIP portant
+    # l'état perçu (main de David levée).
+    transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"participants": ["alice", "benjamin"]},
+    )
+    replica.skip_event()
+    assert replica.event(1).type is EventType.SKIP
+    assert replica.event(1).duration_ticks == 0
+    assert replica.event(1).state.hands_raised == frozenset({"david"})
+    # la frontière du trou : l'état perçu du préfixe porté.
+    assert replica.state_at(Marker(event_index=1, tick=0)).hands_raised == frozenset(
+        {"david"}
+    )
+    # un tick dans le trou : pas d'espace de marqueur au-delà de la
+    # frontière (durée 0).
+    with pytest.raises(ValueError):
+        replica.state_at(Marker(event_index=1, tick=1))
+    # au-delà de la queue : le refus existant est conservé.
+    with pytest.raises(ValueError):
+        replica.state_at(Marker(event_index=3, tick=0))
+
+
+def test_replica_delete_after_on_skip_slot():
+    # A.24 : la sémantique delete_after est un miroir slot-par-slot —
+    # Marker(i, 0) supprime le slot SKIP et la suite ; Marker(i, t > 0)
+    # garde le slot (aucun contenu à tronquer) et supprime la suite : la
+    # borne de tick du marqueur est sautée pour le slot SKIP.
+    transcript = make_transcript()
+    replica = make_replica()
+    transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
+    replica.add_locution("charlie", "Bonjour.")
+    transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"participants": ["alice", "benjamin"]},
+    )  # ev1 : SKIP
+    replica.skip_event()
+    transcript.add_locution("david", "Et vous ?")  # ev2 : porté
+    replica.add_locution("david", "Et vous ?")
+    # un marqueur au-delà de la durée de l'événement du transcript
+    # (événement instantané) : valide sur la réplique dont le slot est
+    # SKIP — le slot est gardé, la suite est supprimée, aucune exception.
+    replica.delete_after(Marker(event_index=1, tick=3))
+    assert len(replica) == 2
+    assert replica.events[1].type is EventType.SKIP
+    # marqueur à la tête du slot : le slot et la suite sont supprimés.
+    replica2 = make_replica()
+    replica2.add_locution("charlie", "Bonjour.")
+    replica2.skip_event()
+    replica2.add_locution("david", "Et vous ?")
+    replica2.delete_after(Marker(event_index=1, tick=0))
+    assert len(replica2) == 1
+    assert replica2.events[0].text == "Bonjour."
+
+
+def test_replica_skip_slot_density_and_timeline():
+    # A.24 : la réplique reste dense — le slot SKIP occupe son index du
+    # transcript et ne contribue à aucune durée : le `start_tick` de
+    # l'événement après le trou est la somme des durées portées.
+    transcript = make_transcript()
+    replica = make_replica()
+    transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
+    replica.add_locution("charlie", "Bonjour.")
+    transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"participants": ["alice", "benjamin"]},
+    )  # 1 tick, non porté
+    replica.skip_event()
+    transcript.add_locution("david", "Et vous ?")
+    replica.add_locution("david", "Et vous ?")
+    assert len(replica) == len(transcript) == 3
+    assert [event.type for event in replica.events] == [
+        EventType.LOCUTION,
+        EventType.SKIP,
+        EventType.LOCUTION,
+    ]
+    # la ligne de temps est celle de la réplique : le trou ne contribue
+    # à aucune durée.
+    assert replica.absolute_tick(0) == 0
+    assert replica.absolute_tick(1) == 3
+    assert replica.absolute_tick(2) == 3
+
+
+def test_replica_delete_after_state_rollback_traverses_skip_slot():
+    # A.24/A.25 : le repli d'état de `delete_after` se fait depuis le
+    # dernier slot gardé — un slot SKIP porte l'état perçu du préfixe :
+    # une coupure posée après le trou replie sur l'état porté par le
+    # slot, pas sur l'état spéculatif jeté.
+    replica = make_replica()
+    replica.add_locution("alice", "Allons au marché.")
+    # l'événement suivant n'est pas porté par la réplique : slot SKIP.
+    replica.skip_event()
+    # spéculation : un silence portant la main levée de Charlie — la
+    # réplique ne valide pas, le moteur a validé avant de diffuser.
+    replica.add_silence(10)
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "charlie", frozenset({"charlie", "alice"})
+    )
+    assert replica.state.hands_raised == frozenset({"charlie"})
+    # le pari est raté : la coupure à la tête du silence — le dernier
+    # slot gardé est le slot SKIP : l'état replié est l'état perçu
+    # snapshoté par le slot (la main n'est plus levée).
+    replica.delete_after(Marker(event_index=2, tick=0))
+    assert len(replica) == 2
+    assert replica.events[1].type is EventType.SKIP
+    assert replica.events[1].state == INITIAL_STATE
+    assert replica.state == INITIAL_STATE

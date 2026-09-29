@@ -166,14 +166,14 @@ def render_view(
 ) -> str:
     """Rendu texte de la réplique d'un participant (couche de présentation
     par défaut, A.5). La réplique est totalement rendable (A.24) : chaque
-    événement porté se rend entier, les slots vides (événements non portés)
+    événement porté se rend entier, les slots SKIP (événements non portés)
     ne rendent rien, et la position de chaque slot est l'index du
     transcript. Le filtrage par visibilité est fait par le moteur avant
     l'attachement à la réplique ; ici la présentation ne lit que la
     réplique, pour le participant donné."""
     pieces = []
     for event in replica.events:
-        if event is None:
+        if event.type is EventType.SKIP:
             continue
         piece = _render_event(replica, event, participant_id, fmt)
         if piece:

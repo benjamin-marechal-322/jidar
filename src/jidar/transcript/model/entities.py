@@ -26,6 +26,7 @@ class EventType(Enum):
     ASIDE_END = "aside_end"
     ASIDE_ADD_PARTICIPANT = "aside_add_participant"
     ASIDE_REMOVE_PARTICIPANT = "aside_remove_participant"
+    SKIP = "skip"
 
 
 class AnnotationType(Enum):
@@ -104,9 +105,10 @@ class Marker:
     du transcript s'applique à la réplique tel quel, sans conversion.
 
     L'ordre total est lexicographique sur (event_index, tick) (A.19) :
-    chaque événement ayant une durée d'au moins un tick, un marqueur
+    chaque événement ayant une durée d'au moins zéro tick — le slot SKIP
+    (A.24) étant le cas d'égalité de frontière documenté — un marqueur
     strictement avant (lexicographiquement) n'a jamais un tick absolu
-    supérieur — le seul cas de tick absolu égal est la face précédente de la
+    supérieur ; le seul cas de tick absolu égal est la face précédente de la
     même frontière.
     """
 
@@ -130,7 +132,11 @@ class Event:
     supprime la suite ; `duration_ticks` est sa durée en ticks, unifiée pour
     tous les types : locution = nombre de ticks (= `len(cuts)`, A.20),
     silence = durée accumulée (strictement positive dès la création, A.19),
-    événement instantané = un tick. Le tick absolu d'un marqueur
+    événement instantané = un tick. Exception documentée (A.19, A.24) : le
+    slot SKIP de la réplique (événement non porté) porte une durée de 0 —
+    il n'est pas un contenu de partie, il n'entre pas dans la durée
+    strictement positive et sa durée n'occupe pas la ligne de temps de la
+    réplique. Le tick absolu d'un marqueur
     (event_index, tick) est `start_tick + tick` (`Transcript.absolute_tick`
     renvoie le `start_tick` de l'événement). Pour une locution, `cuts` sont
     les **bornes des ticks fermés** (A.20) : la dernière coupure est la fin

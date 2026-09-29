@@ -1261,3 +1261,81 @@ def test_projects_to_invisible_aside_end_with_reveal():
     # sans payload, la révélation est nulle : seuls les membres le portent.
     assert transcript.projects_to(end, "benjamin")
     assert not transcript.projects_to(end, "charlie")
+
+
+def test_state_at_marker_is_the_prefix_state():
+    # A.22, A.25 : l'état du monde au marqueur — l'état du préfixe jusqu'au
+    # marqueur : les événements complets avant le marqueur (effet de
+    # l'événement + annotations, à l'ordre des ticks) et les annotations
+    # des ticks strictement antérieurs au marqueur sur l'événement qui le
+    # contient. La base de la pré-validation du moteur (A.25 §3).
+    transcript = make_transcript()
+    assert transcript.state_at(Marker(event_index=-1, tick=0)) is INITIAL_STATE
+
+    # Une locution n'a pas d'effet propre : l'état à n'importe lequel de
+    # ses ticks est l'état initial.
+    transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
+    assert transcript.state_at(Marker(event_index=0, tick=1)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=0, tick=10)) is INITIAL_STATE
+
+    # La main levée en fin de locution (tick 9) : absente de l'état avant
+    # son tick, présente dans l'état de queue.
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
+    )
+    assert transcript.state_at(Marker(event_index=0, tick=9)) is INITIAL_STATE
+    tail = transcript.state_at(Marker(event_index=0, tick=10))
+    assert tail.hands_raised == frozenset({"charlie"})
+
+    # L'effet de l'événement d'aparté n'est appliqué qu'à sa fin : l'état
+    # au début de l'événement (la queue de l'événement précédent) ne
+    # l'inclut pas.
+    transcript.add_event(
+        EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
+    )
+    before = transcript.state_at(Marker(event_index=1, tick=0))
+    assert before.aside == frozenset()
+    assert before.hands_raised == frozenset({"charlie"})
+    after = transcript.state_at(Marker(event_index=1, tick=1))
+    assert after.aside == frozenset({"alice", "benjamin"})
+    assert after.hands_raised == frozenset({"charlie"})
+
+
+def test_state_at_rejects_malformed_negative_markers():
+    # Fail-fast : `INITIAL_STATE` n'est renvoyé que pour le marqueur de
+    # départ `(-1, 0)` — un marqueur négatif mal formé est refusé comme
+    # tout autre marqueur hors du transcript (convention ValueError du
+    # module).
+    transcript = make_transcript()
+    assert transcript.state_at(Marker(event_index=-1, tick=0)) is INITIAL_STATE
+    for marker in (
+        Marker(event_index=-1, tick=5),
+        Marker(event_index=-7, tick=0),
+        Marker(event_index=-2, tick=1),
+    ):
+        with pytest.raises(ValueError):
+            transcript.state_at(marker)
+
+
+def test_state_at_rejects_markers_beyond_the_tail():
+    # Le domaine de marqueur est celui du reste de l'API (`commit_to`,
+    # `delete_after`, A.19) : l'index dans `[-1, len)` — le marqueur
+    # pointe dans le contenu ; `Marker(len, ·)` pointe sur un événement
+    # qui n'existe pas et est refusé (la fin du contenu s'exprime sur la
+    # face arrière `(i, durée)` ; l'« état après tout » est la propriété
+    # `state`).
+    transcript = make_transcript()
+    transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
+    length = len(transcript)
+    for marker in (
+        Marker(event_index=length, tick=0),
+        Marker(event_index=length, tick=1),
+        Marker(event_index=length + 1, tick=0),
+    ):
+        with pytest.raises(ValueError):
+            transcript.state_at(marker)
+    # Le départ et la face arrière de la fin du contenu restent des
+    # marqueurs légitimes : l'état après tout est celui du cœur.
+    assert transcript.state_at(Marker(event_index=0, tick=0)) is INITIAL_STATE
+    duration = transcript.event(0).duration_ticks
+    assert transcript.state_at(Marker(event_index=0, tick=duration)) is INITIAL_STATE

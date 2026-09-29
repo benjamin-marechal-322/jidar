@@ -260,6 +260,33 @@ def test_absent_participant_replica_renders_revelation_marker():
     )
 
 
+def test_replica_skip_slot_renders_nothing():
+    # A.24 : le slot SKIP ne rend rien — la réplique avec le trou rend le
+    # même texte que la réplique équivalente sans le trou.
+    gapped = make_replica()
+    gapped.add_locution("charlie", "Bonjour.")
+    gapped.skip_event()  # ASIDE_START non porté : slot SKIP
+    gapped.add_event(
+        EventType.ASIDE_END,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"reveal_level": REVEAL_EVENT_ONLY},
+    )
+    gapped.add_locution("david", "Et vous ?")
+    dense = make_replica()
+    dense.add_locution("charlie", "Bonjour.")
+    dense.add_event(
+        EventType.ASIDE_END,
+        visibility=frozenset({"alice", "benjamin"}),
+        payload={"reveal_level": REVEAL_EVENT_ONLY},
+    )
+    dense.add_locution("david", "Et vous ?")
+    assert render_view(gapped, "david") == render_view(dense, "david")
+    assert (
+        render_view(gapped, "david")
+        == "[Charlie parle] Bonjour. [Un aparté a eu lieu] [David parle] Et vous ?"
+    )
+
+
 def test_display_name_from_replica():
     replica = make_replica()
     assert display_name(replica, "alice") == "MJ Alice"

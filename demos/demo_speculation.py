@@ -250,7 +250,7 @@ def main() -> None:
     # les répliques de Benjamin et Yoko portent des slots vides aux indices
     # 3 et 4 (l'aparté invisible), et le marqueur de révélation à l'index 5.
     for participant_id in ("alice", "benjamin", "zorro", "yoko"):
-        slots = [e is not None for e in replicas[participant_id].events]
+        slots = [e.type is not EventType.SKIP for e in replicas[participant_id].events]
         print(f"  réplique de {display_name(scene, participant_id)} : slots {slots}")
     afficher(scene, "scène — aparté terminé, révélation commitée")
     perspectives()

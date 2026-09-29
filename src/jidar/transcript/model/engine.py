@@ -46,6 +46,9 @@ class Transcript:
     validation des actions contre l'état (A.22), la monotonie du commit
     (A.19), le refus de supprimer du contenu commité (`delete_after`).
     Les répliques des participants sont des instances pures du cœur.
+    Le transcript moteur ne contient jamais de slot SKIP : `skip_event`
+    est une opération du cœur, réservée aux répliques (A.24) — la couche
+    moteur n'y expose pas l'opération.
     """
 
     def __init__(
@@ -76,6 +79,12 @@ class Transcript:
         Porté par le cœur (A.25) — l'état du monde : le transcript moteur
         porte tous ses événements. `INITIAL_STATE` s'il est vide."""
         return self._core.state
+
+    def state_at(self, marker: Marker) -> GameState:
+        """L'état du monde au marqueur (A.22, A.25) : l'état du préfixe
+        jusqu'au marqueur — la base de la pré-validation du moteur
+        (A.25 §3). Voir `TranscriptCore.state_at`."""
+        return self._core.state_at(marker)
 
     @property
     def participants(self) -> dict[str, Participant]:
@@ -118,7 +127,7 @@ class Transcript:
         porte-t-elle l'événement — l'événement visible, ou l'`ASIDE_END`
         invisible à révélation non nulle (le marqueur de révélation est
         porté par toutes les répliques, I.8) ? Sinon le moteur réserve un
-        slot vide sur la réplique (`skip_event`)."""
+        slot SKIP sur la réplique (`skip_event`)."""
         if participant_id in event.visibility:
             return True
         if event.type is EventType.ASIDE_END:

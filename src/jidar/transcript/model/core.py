@@ -86,13 +86,14 @@ class TranscriptCore:
     transcript** —, les documents, le convertisseur de nombres. Le
     transcript moteur porte tous ses
     événements ; la réplique d'un participant ne porte que ceux que le
-    moteur lui diffuse, un slot `None` par événement non porté
-    (`skip_event`) — aucune donnée d'un événement non porté n'est stockée.
+    moteur lui diffuse, un slot SKIP par événement non porté
+    (`skip_event`) : durée 0, aucune donnée de l'événement non porté,
+    l'état perçu du préfixe snapshoté à l'insertion (A.25).
 
     Les opérations de données : ajout en queue (`add_event`,
     `add_locution`, `add_silence`, `add_annotation`, `add_document`),
     extension du dernier événement (`extend_locution`, `extend_silence`),
-    troncature (`delete_after`), réservation d'un slot vide
+    troncature (`delete_after`), réservation d'un slot SKIP
     (`skip_event`). La discipline de pile (A.17) est structurelle : toute
     mutation ne touche que le dernier événement, ou tronque le dernier
     événement gardé et supprime la suite ; le préfixe gardé est invariant.
@@ -115,7 +116,7 @@ class TranscriptCore:
         number_converter: NumberConverter | None = None,
     ):
         self._participants: dict[str, Participant] = {p.id: p for p in participants}
-        self._events: list[Event | None] = []
+        self._events: list[Event] = []
         self._documents: dict[str, Document] = {}
         self._number_converter = number_converter
         self._state: GameState = INITIAL_STATE
@@ -138,7 +139,7 @@ class TranscriptCore:
         return frozenset(self._participants)
 
     @property
-    def events(self) -> list[Event | None]:
+    def events(self) -> list[Event]:
         return list(self._events)
 
     def event(self, event_index: int) -> Event:
@@ -152,13 +153,64 @@ class TranscriptCore:
         événement."""
         return self._state
 
+    def state_at(self, marker: Marker) -> GameState:
+        """L'état du monde au marqueur (A.22, A.25) : l'état du préfixe
+        jusqu'au marqueur — les événements complets avant le marqueur
+        (effet de l'événement + annotations, à l'ordre des ticks) et les
+        annotations des ticks strictement antérieurs au marqueur sur
+        l'événement qui le contient. Le domaine de marqueur est celui du
+        reste de l'API (`commit_to`, `delete_after`) : l'index dans
+        `[-1, len)` — le marqueur pointe dans le contenu ; la fin du
+        contenu s'exprime sur la face arrière `(i, durée)`, jamais en
+        `(len, 0)` (l'« état après tout » est la propriété `state`).
+        Les états de bord : `(-1, 0)` et `(0, 0)` → `INITIAL_STATE` (le
+        départ), `(i, 0)` → l'état de tête de l'événement (`event.state`,
+        A.25), `(i, durée)` → la queue de l'événement (son effet + ses
+        annotations).
+
+        La base de la pré-validation du moteur (A.25 §3) : l'action LLM
+        se joue au point de coupure (l'état du point, pas l'état de
+        queue — la spéculation après le point ne la concerne pas),
+        l'action humaine se joue au présent (l'état du préfixe commité).
+        Le transcript re-valide à l'effet, sur l'état replié par la
+        coupure : la pré-validation et la re-validation coïncident.
+
+        Le slot SKIP est total sur sa frontière : `Marker(i, 0)` sur un
+        slot renvoie l'état perçu du préfixe — l'état de tête du slot,
+        son snapshot `state` (A.25). `Marker(i, t > 0)` sur un slot lève
+        `ValueError` : l'espace de marqueurs d'un slot est la frontière
+        uniquement — sa durée est 0, pas de tick fantôme (A.19).
+        """
+        i, t = marker.event_index, marker.tick
+        if i < -1 or (i == -1 and t != 0):
+            raise ValueError("marqueur hors du transcript")
+        if i < 0:
+            return INITIAL_STATE
+        if i == 0 and t == 0:
+            return INITIAL_STATE
+        if i >= len(self._events):
+            raise ValueError("marqueur hors du transcript")
+        event = self._events[i]
+        if t == 0:
+            return event.state
+        if t > event.duration_ticks:
+            raise ValueError("marqueur au-delà du contenu de l'événement")
+        if t == event.duration_ticks:
+            return _event_tail_state(event)
+        state = event.state
+        for tick in range(t):
+            for annotation in event.annotations.get(tick, []):
+                state = _apply_annotation_state(state, annotation)
+        return state
+
     def __len__(self) -> int:
         return len(self._events)
 
     def event_tick_count(self, event: Event) -> int:
         """Nombre de ticks occupés par un événement : sa durée stockée
         (A.19) — locution : nombre de ticks, silence : durée accumulée,
-        autres types : un tick. O(1)."""
+        autres types : un tick (exception documentée (A.19, A.24) : le
+        slot SKIP de la réplique porte une durée de 0). O(1)."""
         return event.duration_ticks
 
     def absolute_tick(self, event_index: int) -> int:
@@ -174,13 +226,11 @@ class TranscriptCore:
     def _next_start_tick(self) -> int:
         """Tick absolu du début du prochain événement ajouté (A.19) : la
         somme des durées des événements portés avant lui — 0 si le cœur est
-        vide. Un slot vide (événement non porté, A.24) ne porte pas de
-        durée : sur la réplique, la ligne de temps est celle de la
-        réplique."""
-        for slot in reversed(self._events):
-            if slot is not None:
-                return slot.start_tick + slot.duration_ticks
-        return 0
+        vide. Le slot SKIP (événement non porté, A.24) porte une durée de 0
+        : sur la réplique, la ligne de temps est celle de la réplique."""
+        if not self._events:
+            return 0
+        return self._events[-1].start_tick + self._events[-1].duration_ticks
 
     def add_event(
         self,
@@ -278,7 +328,7 @@ class TranscriptCore:
         if not raw_text.startswith(" "):
             raise ValueError("le texte d'extension doit commencer par un espace")
         event = self._events[-1]
-        if event is None or event.type is not EventType.LOCUTION:
+        if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
         chunk = normalize_chunk(
             raw_text, number_converter=self._number_converter, context=event.text
@@ -339,17 +389,32 @@ class TranscriptCore:
         if ticks <= 0:
             raise ValueError("l'incrément de durée doit être strictement positif")
         event = self._events[-1]
-        if event is None or event.type is not EventType.SILENCE:
+        if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
         event.duration_ticks += ticks
 
     def skip_event(self) -> None:
         """Réserve le slot d'un événement que le cœur ne porte pas
-        (événement invisible de la réplique, A.24) : la réplique reste
-        dense — la position est l'index du transcript, le marqueur de
-        troncature du transcript (III.2) s'applique tel quel. Aucun
-        contenu n'est stocké."""
-        self._events.append(None)
+        (événement non porté de la réplique, A.24) : un événement
+        `EventType.SKIP` — durée 0 (le slot n'est pas un contenu de partie,
+        il n'entre pas dans la ligne de temps de la réplique, somme des
+        durées portées), pas de speaker, de texte, de coupures ni de
+        payload, visibilité vide — et l'état perçu du préfixe snapshoté
+        depuis l'état du cœur (A.25) : même mécanisme que les événements
+        portés. La réplique reste dense — la position est l'index du
+        transcript, le marqueur de troncature du transcript (III.2)
+        s'applique tel quel. Le transcript moteur ne contient jamais de
+        SKIP : l'opération est celle du cœur, non exposée par la couche
+        moteur."""
+        self._events.append(
+            Event(
+                type=EventType.SKIP,
+                visibility=frozenset(),
+                start_tick=self._next_start_tick(),
+                duration_ticks=0,
+                state=self._state,
+            )
+        )
 
     def add_annotation(
         self,
@@ -373,7 +438,7 @@ class TranscriptCore:
         if not self._events:
             raise ValueError("le transcript est vide")
         event = self._events[-1]
-        if event is None or event.type not in (EventType.LOCUTION, EventType.SILENCE):
+        if event.type not in (EventType.LOCUTION, EventType.SILENCE):
             raise ValueError("une annotation ne se rattache qu'à une locution ou à un silence")
         position = event.duration_ticks - 1
         annotation = Annotation(
@@ -398,7 +463,9 @@ class TranscriptCore:
         Le marqueur est celui du transcript (III.2) : il s'applique tel
         quel à la réplique (A.24) — un marqueur au-delà de la queue du cœur
         le laisse inchangé (le cœur est entièrement avant la coupure), un
-        marqueur sur un slot vide tronque la suite sans toucher au slot.
+        marqueur sur un slot SKIP tronque la suite sans toucher au slot
+        (aucun contenu à tronquer : le slot est gardé si le marqueur n'est
+        pas à sa tête).
         Les bornes absolues sont contrôlées avant le no-op de queue : un
         marqueur mal formé au-delà de la queue est toujours refusé.
         """
@@ -416,14 +483,13 @@ class TranscriptCore:
                 self._truncate_event_to_tick(index, tick)
                 kept_from = index + 1
         self._events = self._events[:kept_from]
-        # l'état est replié une fois, depuis le dernier événement porté
-        # gardé (annotations déjà filtrées par la troncature) — un slot
-        # vide ne porte pas d'état (A.25).
-        for slot in reversed(self._events):
-            if slot is not None:
-                self._state = _event_tail_state(slot)
-                return
-        self._state = INITIAL_STATE
+        # l'état est replié une fois, depuis le dernier slot gardé
+        # (annotations déjà filtrées par la troncature) — un slot SKIP à la
+        # queue porte l'état perçu du préfixe (A.24, A.25).
+        if self._events:
+            self._state = _event_tail_state(self._events[-1])
+        else:
+            self._state = INITIAL_STATE
 
     def _truncate_event_to_tick(self, event_index: int, tick: int) -> None:
         """Tronque un événement au tick donné : texte et coupures d'une
@@ -431,10 +497,11 @@ class TranscriptCore:
         et au-delà sont jetées : une annotation est conservée si et seulement
         si son tick k est strictement inférieur au nombre de ticks gardés.
         La durée gardée reste strictement positive (tick 0 supprime
-        l'événement entier, A.19). Un slot vide n'a rien à tronquer :
-        no-op."""
+        l'événement entier, A.19). Un slot SKIP n'a aucun contenu à
+        tronquer : no-op explicite (la borne de tick du marqueur est sautée
+        pour les slots SKIP, `_validate_marker`)."""
         event = self._events[event_index]
-        if event is None:
+        if event.type is EventType.SKIP:
             return
         if event.type is EventType.LOCUTION:
             # tick 1..duration (tick 0 supprime l'événement) ; la borne du
@@ -459,15 +526,16 @@ class TranscriptCore:
 
 def _validate_marker(marker: Marker, core: TranscriptCore) -> None:
     """Contrôle de portée d'un marqueur (A.19) : l'index dans
-    `[-1, len)`, le tick dans la durée de l'événement porté. Un slot vide
-    (`None`) ne porte pas de durée : le marqueur du transcript, valide sur
-    le transcript moteur, s'applique à la réplique tel quel (III.2, A.24)."""
+    `[-1, len)`, le tick dans la durée de l'événement — sauf pour les slots
+    SKIP (durée 0) : le marqueur du transcript, valide sur le transcript
+    moteur, s'applique à la réplique tel quel (III.2, A.24) — le slot SKIP
+    n'a aucun contenu à tronquer, la borne de tick est sautée."""
     if marker.tick < 0 or marker.event_index < -1 or marker.event_index >= len(core):
         raise ValueError("marqueur hors du transcript")
     if marker.event_index == -1 and marker.tick != 0:
         raise ValueError("marqueur hors du transcript")
     if marker.event_index >= 0:
         event = core.event(marker.event_index)
-        if event is not None and marker.tick > event.duration_ticks:
+        if event.type is not EventType.SKIP and marker.tick > event.duration_ticks:
             raise ValueError("marqueur au-delà du contenu de l'événement")
 
