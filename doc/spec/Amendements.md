@@ -800,7 +800,9 @@ le préfixe gardé n'est jamais réécrit.
    l'événement i+1 est l'état après les effets complets de l'événement i —
    son effet propre (apartés) puis ses annotations à l'ordre des ticks. Les
    annotations ajoutées à un événement ne modifient pas son snapshot (état
-   de début).
+   de début). **Affiné par l'A.25** : le snapshot est posé par le **cœur**
+   (`TranscriptCore`) depuis son état courant — plus de paramètre `state`
+   fourni par la couche.
 3. **État courant** : `Transcript.state` — l'état après le dernier
    événement et ses annotations, l'état auquel la prochaine action s'exerce.
    Maintenu en O(1) à chaque opération : `add_event` / `add_locution` /
@@ -810,7 +812,11 @@ le préfixe gardé n'est jamais réécrit.
    est replié une fois, depuis le snapshot du dernier événement gardé dont
    les annotations sont déjà filtrées par la troncature). Une action jetée
    par la coupure perd son effet : la main redevient levable (I.4 : une
-   coupure invalide tout ce qui suit).
+   coupure invalide tout ce qui suit). **Affiné par l'A.25** : cet état est
+   porté par le **cœur** (`TranscriptCore.state`) — l'algorithme (effets en
+   O(1), rollback en O(1) à la troncature) est inchangé, déporté dans le
+   cœur : le transcript moteur et chaque réplique le maintiennent chacun
+   sur la séquence qu'ils portent.
 4. **Validation** : le transcript refuse les actions qui contredisent
    l'état courant (`ValueError` explicite). L'arbitrage des actions
    concurrentes (I.6) reste un point du moteur — le transcript valide
@@ -930,16 +936,18 @@ est une instance pure de la première :
   queue (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
   `add_document`), extension du dernier événement (`extend_locution`,
   `extend_silence`), troncature (`delete_after`), réservation d'un slot
-  vide (`skip_event`). Les opérations d'ajout reçoivent l'état du jeu au
-  début de l'événement en paramètre (`state`), fourni par la couche qui le
-  porte. Le cœur ne porte **ni présent, ni état, ni validation** : il est
-  partagé par le transcript moteur et les répliques ;
+  vide (`skip_event`). **Rétracté (A.25)** : « les opérations d'ajout
+  reçoivent l'état du jeu en paramètre (`state`) » — l'état est porté par
+  le cœur lui-même, chaque événement le snapshot à son insertion (A.25). Le
+  cœur ne porte **ni présent, ni validation** (il porte l'état de ses
+  événements depuis l'A.25) : il est partagé par le transcript moteur et
+  les répliques ;
 - la **couche moteur** (`Transcript`) : le cœur + le présent partagé
-  (`present`, `commit_to`, A.14) + l'état du jeu courant (`state`, A.22) +
-  la validation des actions contre l'état (A.22) + la monotonie du commit
-  (A.19) + le refus de supprimer du contenu commité (`delete_after`) + le
-  filtrage des événements par participant (`projects_to`). L'API publique
-  du `Transcript` est inchangée.
+  (`present`, `commit_to`, A.14) + la validation des actions contre l'état
+  (A.22, A.25) + la monotonie du commit (A.19) + le refus de supprimer du
+  contenu commité (`delete_after`) + le filtrage des événements par
+  participant (`projects_to`). L'API publique du `Transcript` est
+  inchangée.
 
 La **réplique** d'un participant est une **instance du cœur** — la classe
 `ParticipantView` de l'A.21 est supprimée (rétracté) :
@@ -978,3 +986,36 @@ La position absolue des événements de la réplique (`start_tick`, A.19)
 suit la ligne de temps de la réplique elle-même — la somme des durées des
 événements portés : un slot vide ne porte aucune durée ; le
 positionnement absolu du monde est un point du transcript moteur.
+
+## A.25 — L'état porté par le cœur (I.7, A.14, A.22, A.24)
+
+L'état du jeu n'est plus porté par la couche moteur : le **cœur**
+(`TranscriptCore`) en est le porteur — chaque instance calcule l'état des
+événements qu'elle porte, et le paramètre `state` des opérations d'ajout
+de l'A.24 est **rétracté** :
+
+1. **Le cœur porte l'état de ses événements** : `TranscriptCore.state` —
+   l'état après le dernier événement porté et ses annotations, maintenu en
+   O(1) à chaque opération (effet propre des apartés, effet de
+   l'annotation, **rollback en O(1)** à la troncature depuis le dernier
+   événement **porté** gardé — les slots vides ne portent pas d'état,
+   A.24). L'algorithme est celui de l'A.22 (mémoïsation de la déduction
+   de l'I.7) ; seul le porteur change. Chaque événement snapshot **l'état
+   du cœur** à son insertion — la discipline de pile (A.17) garantit
+   l'invariance du snapshot ensuite.
+2. **L'état de la réplique est l'état perçu** : la réplique ne porte que
+   le contenu diffusé par le moteur (A.23, A.24) — sa voie humaine
+   (append-only, contenu commité) porte l'état au présent partagé (A.14),
+   sa voie LLM (append + troncature) porte l'état commité **et
+   spéculatif**, replié par la `delete_after` de la réplique quand le pari
+   est raté (III.3). Les annotations non visibles ne sont pas portées par
+   la réplique : leur effet n'entre pas dans son état.
+3. **Le participant lit son propre état** : un participant qui se demande
+   s'il peut agir (lever sa main, I.7) lit l'état de sa réplique — la
+   réplique est autonome (A.24), la réponse ne dépend d'aucun appel au
+   moteur. Le moteur reste l'unique écrivain et valide chaque action
+   contre son propre état — l'état **du monde** (omniscient, A.22) : le
+   transcript moteur porte tous ses événements, son état est entier.
+4. **La validation ne change pas** : elle s'exerce sur l'état du moteur
+   (A.22) ; la réplique ne valide pas — le moteur a validé avant de
+   diffuser.

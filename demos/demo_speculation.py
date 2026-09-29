@@ -109,16 +109,17 @@ def perspectives() -> None:
     print(f"  état du monde : {afficher_etat(scene, scene.state)}")
 
 
-def diffuser(voies, operation, state) -> None:
+def diffuser(voies, operation) -> None:
     """Le moteur filtre avant d'appeler les participants (A.23, A.24) : pour
     l'événement en cours (le dernier du transcript), chaque réplique reçoit
     soit l'opération d'ajout (événement porté — visible, ou révélation
     d'aparté, I.8), soit `skip_event` (slot vide : la réplique reste
-    dense, la position est l'index du transcript)."""
+    dense, la position est l'index du transcript). Chaque réplique
+    snapshot l'état de ses événements par elle-même (A.25)."""
     for participant_id in voies:
         replica = replicas[participant_id]
         if scene.projects_to(scene.event(len(scene) - 1), participant_id):
-            operation(replica, state)
+            operation(replica)
         else:
             replica.skip_event()
 
@@ -144,19 +145,10 @@ def main() -> None:
     # La MJ prend la parole : le moteur ajoute la locution — les répliques
     # LLM la reçoivent dès l'ajout (anticipation, A.23) ; le moteur commit
     # puis diffuse aux répliques humaines (append-only, A.23).
-    etat = scene.state
     e0 = scene.add_locution("alice", "Allons au marché.")
-    diffuser(
-        LLMS,
-        lambda r, s: r.add_locution("alice", "Allons au marché.", state=s),
-        etat,
-    )
+    diffuser(LLMS, lambda r: r.add_locution("alice", "Allons au marché."))
     scene.commit_to(Marker(event_index=0, tick=len(e0.ticks)))
-    diffuser(
-        HUMAINS,
-        lambda r, s: r.add_locution("alice", "Allons au marché.", state=s),
-        etat,
-    )
+    diffuser(HUMAINS, lambda r: r.add_locution("alice", "Allons au marché."))
     afficher(scene, "scène — locution commitée")
     perspectives()
 
@@ -171,21 +163,14 @@ def main() -> None:
     # la simulation. Les répliques LLM reçoivent tout dès l'ajout (A.23) ;
     # les répliques humaines, rien : le présent est à mi-locution, rien de
     # complet n'est commité au-delà de l'événement 0.
-    etat_e1 = scene.state
     scene.add_locution("yoko", "Bonne idée, j'y vais.")
-    diffuser(
-        LLMS,
-        lambda r, s: r.add_locution("yoko", "Bonne idée, j'y vais.", state=s),
-        etat_e1,
-    )
+    diffuser(LLMS, lambda r: r.add_locution("yoko", "Bonne idée, j'y vais."))
     # La diffusion réelle a avancé de 3 ticks dans la locution de Yoko :
     # le présent partagé est à mi-locution — l'événement frontalier
     # chevauche la frontière (A.14).
     scene.commit_to(Marker(event_index=1, tick=3))
-    etat = scene.state
     scene.add_silence(10)
-    diffuser(LLMS, lambda r, s: r.add_silence(10, state=s), etat)
-    etat = scene.state
+    diffuser(LLMS, lambda r: r.add_silence(10))
     scene.add_annotation(AnnotationType.HAND_RAISE, "zorro", scene.all_participant_ids)
     for participant_id in LLMS:
         replicas[participant_id].add_annotation(
@@ -216,10 +201,11 @@ def main() -> None:
     # La coupure commit la part diffusée de la locution de Yoko — le passé
     # immuable (A.14) : le moteur la diffuse aux répliques humaines qui ne
     # la portaient pas encore — append en queue (append-only, A.23), avec
-    # le texte tronqué comme base (A.14).
+    # le texte tronqué comme base (A.14) ; la réplique snapshot l'état de
+    # ses événements par elle-même (A.25).
     tronquee = scene.event(1)
     for participant_id in HUMAINS:
-        replicas[participant_id].add_locution("yoko", tronquee.text, state=etat_e1)
+        replicas[participant_id].add_locution("yoko", tronquee.text)
     # La main de Benjamin est ancrée au présent : commitée, elle est
     # diffusée à toutes les répliques (append-only).
     scene.add_annotation(AnnotationType.HAND_RAISE, "benjamin", scene.all_participant_ids)
@@ -237,11 +223,10 @@ def main() -> None:
     # La suite de Yoko serait régénérée par le moteur dans un nouveau
     # segment avec l'annotation en contexte (latence sèche, III.3) —
     # travail LLM, phase 4.
-    etat = scene.state
     e3 = scene.add_locution("benjamin", "Un instant.")
-    diffuser(LLMS, lambda r, s: r.add_locution("benjamin", "Un instant.", state=s), etat)
+    diffuser(LLMS, lambda r: r.add_locution("benjamin", "Un instant."))
     scene.commit_to(Marker(event_index=2, tick=len(e3.ticks)))
-    diffuser(HUMAINS, lambda r, s: r.add_locution("benjamin", "Un instant.", state=s), etat)
+    diffuser(HUMAINS, lambda r: r.add_locution("benjamin", "Un instant."))
     scene.add_annotation(AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids)
     for participant_id, replica in replicas.items():
         replica.add_annotation(
@@ -260,43 +245,36 @@ def main() -> None:
     # de l'aparté au fil de la diffusion.
     aside_ids = frozenset({"alice", "zorro"})
     aside_payload = {"participants": ["alice", "zorro"]}
-    etat = scene.state
     scene.add_event(
         EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
     )
     diffuser(
         LLMS,
-        lambda r, s: r.add_event(
-            EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload, state=s
+        lambda r: r.add_event(
+            EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
         ),
-        etat,
     )
     scene.commit_to(Marker(event_index=3, tick=1))
     diffuser(
         HUMAINS,
-        lambda r, s: r.add_event(
-            EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload, state=s
+        lambda r: r.add_event(
+            EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
         ),
-        etat,
     )
-    etat = scene.state
     scene.add_locution("alice", "Zorro, couvre-toi la tête.", visibility=aside_ids)
     diffuser(
         LLMS,
-        lambda r, s: r.add_locution(
-            "alice", "Zorro, couvre-toi la tête.", visibility=aside_ids, state=s
+        lambda r: r.add_locution(
+            "alice", "Zorro, couvre-toi la tête.", visibility=aside_ids
         ),
-        etat,
     )
     scene.commit_to(Marker(event_index=4, tick=len(scene.event(4).ticks)))
     diffuser(
         HUMAINS,
-        lambda r, s: r.add_locution(
-            "alice", "Zorro, couvre-toi la tête.", visibility=aside_ids, state=s
+        lambda r: r.add_locution(
+            "alice", "Zorro, couvre-toi la tête.", visibility=aside_ids
         ),
-        etat,
     )
-    etat = scene.state
     scene.add_event(
         EventType.ASIDE_END,
         visibility=aside_ids,
@@ -304,24 +282,20 @@ def main() -> None:
     )
     diffuser(
         LLMS,
-        lambda r, s: r.add_event(
+        lambda r: r.add_event(
             EventType.ASIDE_END,
             visibility=aside_ids,
             payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
-            state=s,
         ),
-        etat,
     )
     scene.commit_to(Marker(event_index=5, tick=1))
     diffuser(
         HUMAINS,
-        lambda r, s: r.add_event(
+        lambda r: r.add_event(
             EventType.ASIDE_END,
             visibility=aside_ids,
             payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
-            state=s,
         ),
-        etat,
     )
     # Densité des répliques : les index des slots sont ceux du transcript —
     # les répliques de Benjamin et Yoko portent des slots vides aux indices

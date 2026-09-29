@@ -144,11 +144,10 @@ class Event:
     l'insertion (une annotation se place sur le dernier tick, A.17), le
     dictionnaire est donc ordonné par position sans tri.
 
-    `state` est l'état du jeu au début de l'événement (A.22) : posé à
-    l'insertion par la couche qui porte l'état (le moteur, A.24), il est
-    invariable ensuite —
-    la discipline de pile (A.17) n'écrit qu'au dernier événement ou ne
-    tronque pas la suite. C'est la mémoïsation de la déduction de l'I.7
+    `state` est l'état du jeu au début de l'événement (A.22, A.25) : posé
+    à l'insertion par le cœur depuis son état courant, il est invariable
+    ensuite — la discipline de pile (A.17) n'écrit qu'au dernier
+    événement ou ne tronque pas la suite. C'est la mémoïsation de la déduction de l'I.7
     (« l'état … est déduit de la succession de ces événements ») : la
     validation des actions (A.22) et l'invariance par troncature la rendent
     prouvablement égale à l'état replié sur la séquence des événements.
@@ -251,14 +250,16 @@ class TranscriptCore:
     mutation ne touche que le dernier événement, ou tronque le dernier
     événement gardé et supprime la suite ; le préfixe gardé est invariant.
 
-    Le cœur ne porte **ni présent, ni état, ni validation** : le présent
-    partagé (`commit_to`, A.14), la validation des actions contre l'état
-    (A.22) et la monotonie du commit (A.19) sont la couche moteur
-    (`Transcript`) ; l'état du jeu au début de chaque événement est passé
-    en paramètre (`state`) par la couche qui le porte. La réplique ne
-    porte pas non plus d'identification de participant ni de logique de
-    visibilité : le moteur filtre avant d'appeler les participants
-    (A.23, A.24).
+    Le cœur ne porte **ni présent, ni validation** : le présent partagé
+    (`commit_to`, A.14), la validation des actions contre l'état (A.22)
+    et la monotonie du commit (A.19) sont la couche moteur (`Transcript`).
+    Le cœur porte **l'état de ses événements** (A.25) : l'état courant
+    (`state`) est le repli O(1) des événements portés — sur le transcript
+    moteur c'est l'état du monde (A.22), sur la réplique c'est l'état
+    perçu par le participant (la part diffusée) ; chaque événement
+    snapshot cet état à son insertion. La réplique ne porte pas non plus
+    d'identification de participant ni de logique de visibilité : le
+    moteur filtre avant d'appeler les participants (A.23, A.24).
     """
 
     def __init__(
@@ -270,6 +271,7 @@ class TranscriptCore:
         self._events: list[Event | None] = []
         self._documents: dict[str, Document] = {}
         self._number_converter = number_converter
+        self._state: GameState = INITIAL_STATE
 
     @property
     def participants(self) -> dict[str, Participant]:
@@ -294,6 +296,14 @@ class TranscriptCore:
 
     def event(self, event_index: int) -> Event:
         return self._events[event_index]
+
+    @property
+    def state(self) -> GameState:
+        """État du jeu courant porté par le cœur — l'état de ses
+        événements (A.25) : après le dernier événement porté et ses
+        annotations. `INITIAL_STATE` si le cœur ne porte aucun
+        événement."""
+        return self._state
 
     def __len__(self) -> int:
         return len(self._events)
@@ -331,7 +341,6 @@ class TranscriptCore:
         *,
         visibility: frozenset[str] | None = None,
         payload: dict[str, Any] | None = None,
-        state: GameState,
     ) -> Event:
         """Ajoute un événement principal instantané (apartés) à données
         plates.
@@ -340,9 +349,9 @@ class TranscriptCore:
         normalisation et le calcul des points de coupure. Les silences
         passent par `add_silence` (durée initiale strictement positive,
         A.19) : un événement sans durée est inexprimable. L'état du jeu au
-        début de l'événement est passé en paramètre (`state`) — la couche
-        qui le porte le fournit (le moteur, A.24) ; la validation de
-        l'état (I.8, A.22) est un point de la couche moteur.
+        début de l'événement est snapshot depuis l'état du cœur (A.25) ;
+        la validation de l'état (I.8, A.22) est un point de la couche
+        moteur.
         """
         if type is EventType.SILENCE:
             raise ValueError(
@@ -354,9 +363,10 @@ class TranscriptCore:
             start_tick=self._next_start_tick(),
             duration_ticks=1,
             payload=dict(payload or {}),
-            state=state,
+            state=self._state,
         )
         self._events.append(event)
+        self._state = _apply_event_state(self._state, event)
         return event
 
     def add_locution(
@@ -365,7 +375,6 @@ class TranscriptCore:
         raw_text: str,
         *,
         visibility: frozenset[str] | None = None,
-        state: GameState,
     ) -> Event:
         """Ajoute une locution : normalise le texte et calcule les bornes
         des ticks fermés (A.20) — les points de coupure de la famille
@@ -374,9 +383,9 @@ class TranscriptCore:
         est le dernier événement du cœur (production incrémentale,
         A.12/A.14/A.17).
 
-        Le locuteur et l'état au début de l'événement sont validés/fournis
-        par la couche qui les porte (le moteur, A.24) ; la normalisation et
-        les coupures sont la donnée.
+        Le locuteur est validé par la couche qui le porte (le moteur,
+        A.24) ; l'état au début de l'événement est snapshot depuis l'état
+        du cœur (A.25) ; la normalisation et les coupures sont la donnée.
         """
         text = normalize(raw_text, number_converter=self._number_converter)
         if not text:
@@ -390,9 +399,10 @@ class TranscriptCore:
             speaker=speaker,
             text=text,
             cuts=cuts,
-            state=state,
+            state=self._state,
         )
         self._events.append(event)
+        self._state = _apply_event_state(self._state, event)
         return event
 
     def extend_locution(self, raw_text: str) -> None:
@@ -446,15 +456,14 @@ class TranscriptCore:
         ticks: int,
         *,
         visibility: frozenset[str] | None = None,
-        state: GameState,
     ) -> Event:
         """Ajoute un silence de durée initiale `ticks`, strictement positive
         (A.19) : la durée est le contenu de l'événement, comme le texte
         d'une locution — pas de silence sans durée, pas de « silence
         ouvert ». Elle s'accumule par `extend_silence` tant que
         l'événement est le dernier du cœur, figée ensuite
-        (A.13/A.14/A.17). L'état au début de l'événement est passé en
-        paramètre (`state`) (le moteur, A.24)."""
+        (A.13/A.14/A.17). L'état au début de l'événement est snapshot
+        depuis l'état du cœur (A.25)."""
         if ticks <= 0:
             raise ValueError("la durée initiale d'un silence doit être strictement positive")
         event = Event(
@@ -462,9 +471,10 @@ class TranscriptCore:
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
             duration_ticks=ticks,
-            state=state,
+            state=self._state,
         )
         self._events.append(event)
+        self._state = _apply_event_state(self._state, event)
         return event
 
     def extend_silence(self, ticks: int) -> None:
@@ -511,7 +521,7 @@ class TranscriptCore:
         strictement positive, A.19) : la clé de la map `annotations`.
         La validation de l'état (I.7, I.9, A.22), le contrôle de la
         visibilité et la référence de document sont des points de la couche
-        moteur ; l'attachement est la donnée.
+        moteur ; l'attachement et l'effet d'état (A.25) sont la donnée.
         """
         if not self._events:
             raise ValueError("le transcript est vide")
@@ -527,6 +537,7 @@ class TranscriptCore:
             payload=dict(payload or {}),
         )
         event.annotations.setdefault(position, []).append(annotation)
+        self._state = _apply_annotation_state(self._state, annotation)
         return annotation
 
     def delete_after(self, marker: Marker) -> None:
@@ -558,6 +569,14 @@ class TranscriptCore:
                 self._truncate_event_to_tick(index, tick)
                 kept_from = index + 1
         self._events = self._events[:kept_from]
+        # l'état est replié une fois, depuis le dernier événement porté
+        # gardé (annotations déjà filtrées par la troncature) — un slot
+        # vide ne porte pas d'état (A.25).
+        for slot in reversed(self._events):
+            if slot is not None:
+                self._state = _event_tail_state(slot)
+                return
+        self._state = INITIAL_STATE
 
     def _truncate_event_to_tick(self, event_index: int, tick: int) -> None:
         """Tronque un événement au tick donné : texte et coupures d'une
@@ -619,16 +638,17 @@ class Transcript:
     de l'ordre lexicographique des marqueurs, A.19). Chaque événement porte
     son tick absolu de début (`start_tick`) et sa durée (`duration_ticks`,
     strictement positive), tous deux stockés à l'insertion et invariants par
-    la discipline de pile (A.17/A.19). Le transcript porte aussi l'état du
-    jeu courant (`state`, A.22) : chaque événement snapshot l'état à son
-    début, et la validation des actions (A.22) s'exerce sur l'état courant.
+    la discipline de pile (A.17/A.19). Le transcript porte l'état du jeu
+    courant (`state`, A.22, A.25) — le repli de ses événements, porté par
+    le cœur : chaque événement snapshot l'état à son début, et la
+    validation des actions (A.22) s'exerce sur l'état courant.
 
-    La structure et les opérations de données sont le **cœur**
-    (`TranscriptCore`, A.24) : la couche moteur y ajoute le présent
-    partagé, l'état du jeu et les validations — la validation des actions
-    contre l'état (A.22), la monotonie du commit (A.19), le refus de
-    supprimer du contenu commité (`delete_after`). Les répliques des
-    participants sont des instances pures du cœur.
+    La structure, les opérations de données et l'état porté par les
+    événements (A.25) sont le **cœur** (`TranscriptCore`, A.24) : la
+    couche moteur y ajoute le présent partagé et les validations — la
+    validation des actions contre l'état (A.22), la monotonie du commit
+    (A.19), le refus de supprimer du contenu commité (`delete_after`).
+    Les répliques des participants sont des instances pures du cœur.
     """
 
     def __init__(
@@ -644,7 +664,6 @@ class Transcript:
             raise ValueError("chaque partie possède exactement un MJ")
         self._core = TranscriptCore(participants, number_converter)
         self._present: Marker = Marker(event_index=-1, tick=0)
-        self._state: GameState = INITIAL_STATE
 
     @property
     def present(self) -> Marker:
@@ -657,8 +676,9 @@ class Transcript:
     def state(self) -> GameState:
         """État du jeu courant — après le dernier événement et ses
         annotations (A.22) : l'état auquel la prochaine action s'exerce.
-        `INITIAL_STATE` si le transcript est vide."""
-        return self._state
+        Porté par le cœur (A.25) — l'état du monde : le transcript moteur
+        porte tous ses événements. `INITIAL_STATE` s'il est vide."""
+        return self._core.state
 
     @property
     def participants(self) -> dict[str, Participant]:
@@ -711,22 +731,12 @@ class Transcript:
             )
         return False
 
-    def _recompute_state(self) -> None:
-        """Repli de l'état courant après troncature (A.22) : les snapshots du
-        préfixe gardé sont invariants (A.17) — l'état courant est replié une
-        fois, depuis le snapshot du dernier événement gardé plus ses effets
-        (annotations déjà filtrées par la troncature)."""
-        if len(self._core) == 0:
-            self._state = INITIAL_STATE
-            return
-        self._state = _event_tail_state(self._core.event(len(self._core) - 1))
-
     def _validate_aside_start(self, payload: dict[str, Any]) -> None:
         """Contrôles d'un `ASIDE_START` (I.8, A.22) : pas d'aparté en cours
         (les apartés ne s'imbriquent pas), payload `participants` non vide,
         sans doublon, connu et incluant le MJ — le pilote fait partie de
         l'aparté qu'il déclenche."""
-        if self._state.aside:
+        if self.state.aside:
             raise ValueError(
                 "un aparté est déjà en cours (les apartés ne s'imbriquent pas)"
             )
@@ -748,14 +758,14 @@ class Transcript:
         `ASIDE_REMOVE_PARTICIPANT` (I.8, A.22) : aparté en cours, payload
         `participant` connu — non membre à l'ajout, membre au retrait (et
         non le MJ : il ne peut pas se retirer de l'aparté qu'il pilote)."""
-        if not self._state.aside:
+        if not self.state.aside:
             raise ValueError("aucun aparté en cours")
         participant_id = payload.get("participant")
         if not participant_id:
             raise ValueError("participant manquant dans le payload de l'aparté")
         if participant_id not in self.participants:
             raise ValueError(f"participant inconnu : {participant_id}")
-        in_aside = participant_id in self._state.aside
+        in_aside = participant_id in self.state.aside
         if adding == in_aside:
             message = (
                 "le participant est déjà dans l'aparté"
@@ -777,7 +787,7 @@ class Transcript:
         se fait pas en double, une révocation suppose l'accès (les
         destinataires sont présents, non vides et connus). L'arbitrage des
         actions concurrentes (I.6) reste un point du moteur."""
-        state = self._state
+        state = self.state
         if type is AnnotationType.HAND_RAISE:
             if author in state.hands_raised:
                 raise ValueError("la main est déjà levée")
@@ -830,8 +840,8 @@ class Transcript:
         ajout ou un retrait suppose un aparté en cours et un payload
         `participant` connu — non membre à l'ajout, membre au retrait (et
         non le MJ : il ne peut pas se retirer de l'aparté qu'il pilote) ; un
-        `ASIDE_END` suppose un aparté en cours. Le cœur reçoit l'état
-        courant (`state`, A.24) et effectue l'ajout.
+        `ASIDE_END` suppose un aparté en cours. Le cœur effectue l'ajout
+        et snapshot l'état courant (A.25).
         """
         payload = dict(payload or {})
         if type is EventType.ASIDE_START:
@@ -841,13 +851,11 @@ class Transcript:
         elif type is EventType.ASIDE_REMOVE_PARTICIPANT:
             self._validate_aside_member(payload, adding=False)
         elif type is EventType.ASIDE_END:
-            if not self._state.aside:
+            if not self.state.aside:
                 raise ValueError("aucun aparté en cours")
-        event = self._core.add_event(
-            type, visibility=visibility, payload=payload, state=self._state
+        return self._core.add_event(
+            type, visibility=visibility, payload=payload
         )
-        self._state = _apply_event_state(self._state, event)
-        return event
 
     def add_locution(
         self,
@@ -861,13 +869,13 @@ class Transcript:
         plus la fin du texte — avant insertion. Le texte peut être partiel :
         l'événement se prolonge par `extend_locution` tant qu'il est le
         dernier événement du transcript (production incrémentale,
-        A.12/A.14/A.17). Le cœur reçoit l'état courant (`state`, A.24) et
-        effectue la normalisation et l'ajout."""
+        A.12/A.14/A.17). Le cœur effectue la normalisation et l'ajout et
+        snapshot l'état courant (A.25)."""
         if speaker not in self.participants:
             raise ValueError(f"participant inconnu : {speaker}")
-        event = self._core.add_locution(speaker, raw_text, visibility=visibility, state=self._state)
-        self._state = _apply_event_state(self._state, event)
-        return event
+        return self._core.add_locution(
+            speaker, raw_text, visibility=visibility
+        )
 
     def extend_locution(self, raw_text: str) -> None:
         """Prolonge la dernière locution du transcript en cours de production
@@ -898,10 +906,8 @@ class Transcript:
         locution — pas de silence sans durée, pas de « silence ouvert ».
         Elle s'accumule par `extend_silence` tant que l'événement est le
         dernier du transcript, figée ensuite (A.13/A.14/A.17). Le cœur
-        reçoit l'état courant (`state`, A.24) et effectue l'ajout."""
-        event = self._core.add_silence(ticks, visibility=visibility, state=self._state)
-        self._state = _apply_event_state(self._state, event)
-        return event
+        effectue l'ajout et snapshot l'état courant (A.25)."""
+        return self._core.add_silence(ticks, visibility=visibility)
 
     def extend_silence(self, ticks: int) -> None:
         """Accumule des ticks dans le dernier silence du transcript (A.13,
@@ -963,7 +969,6 @@ class Transcript:
                 if end >= 0
                 else Marker(event_index=-1, tick=0)
             )
-        self._recompute_state()
 
     def add_annotation(
         self,
@@ -1017,11 +1022,9 @@ class Transcript:
             if (payload or {}).get("document_id") not in self._core.documents:
                 raise ValueError("document_id manquant ou document non enregistré")
         self._validate_annotation_state(type, author, dict(payload or {}))
-        annotation = self._core.add_annotation(
+        return self._core.add_annotation(
             type, author, visibility, content=content, payload=payload
         )
-        self._state = _apply_annotation_state(self._state, annotation)
-        return annotation
 
     def add_document(self, document: Document) -> None:
         self._core.add_document(document)

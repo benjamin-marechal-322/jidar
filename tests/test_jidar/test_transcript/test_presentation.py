@@ -7,7 +7,6 @@ un participant donné. Le format texte par défaut est inchangé (A.5).
 """
 
 from jidar.transcript.model import (
-    INITIAL_STATE,
     REVEAL_EVENT_AND_PARTICIPANTS,
     REVEAL_EVENT_ONLY,
     AnnotationType,
@@ -38,7 +37,7 @@ def scenario_i2_replica():
     """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté
     au MJ — la réplique rejoue les opérations du moteur (A.24)."""
     replica = make_replica()
-    replica.add_locution("charlie", "J'accepte qu'on me bande les yeux", state=INITIAL_STATE)
+    replica.add_locution("charlie", "J'accepte qu'on me bande les yeux")
     replica.add_annotation(
         AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
     )
@@ -75,19 +74,19 @@ def test_spec_scenario_i2_other_participants_view():
 
 def test_game_master_locution_head():
     replica = make_replica()
-    replica.add_locution("alice", "Tu arrives enfin.", state=INITIAL_STATE)
+    replica.add_locution("alice", "Tu arrives enfin.")
     assert render_view(replica, "charlie") == "[MJ Alice parle] Tu arrives enfin."
 
 
 def test_player_locution_head():
     replica = make_replica()
-    replica.add_locution("benjamin", "Je reste.", state=INITIAL_STATE)
+    replica.add_locution("benjamin", "Je reste.")
     assert render_view(replica, "charlie") == "[Benjamin parle] Je reste."
 
 
 def test_silence_marker():
     replica = make_replica()
-    replica.add_silence(41, state=INITIAL_STATE)
+    replica.add_silence(41)
     assert render_view(replica, "charlie") == "[Silence 4.1 s]"
 
 
@@ -95,7 +94,7 @@ def test_silence_marker_grows_with_extension():
     # la réplique est totalement rendable : le silence se rend sur sa durée
     # accumulée, qui croît par `extend_silence` (A.13, A.24).
     replica = make_replica()
-    replica.add_silence(1, state=INITIAL_STATE)
+    replica.add_silence(1)
     assert render_view(replica, "charlie") == "[Silence 0.1 s]"
     replica.extend_silence(3)
     assert render_view(replica, "charlie") == "[Silence 0.4 s]"
@@ -103,7 +102,7 @@ def test_silence_marker_grows_with_extension():
 
 def test_silence_annotation_marker():
     replica = make_replica()
-    replica.add_silence(3, state=INITIAL_STATE)
+    replica.add_silence(3)
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
     )  # dernier tick dérivé du silence : 2
@@ -115,7 +114,7 @@ def test_hand_raise_annotation():
     # l'action invalide tout ce qui suit : la main est levée au dernier
     # tick de la base, la locution se prolonge après (I.4, A.17).
     replica = make_replica()
-    replica.add_locution("charlie", "Un", state=INITIAL_STATE)
+    replica.add_locution("charlie", "Un")
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "david", frozenset({"david", "benjamin", "charlie", "alice"})
     )  # dernier tick dérivé de « Un » : 0
@@ -130,7 +129,7 @@ def test_hand_lower_annotation():
     # I.7, A.22 : la main ne se baisse que levée — le lever précède le
     # baisser, les deux rattachés au même tick.
     replica = make_replica()
-    replica.add_locution("charlie", "Un", state=INITIAL_STATE)
+    replica.add_locution("charlie", "Un")
     all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
     replica.add_annotation(AnnotationType.HAND_RAISE, "david", all_ids)
     replica.add_annotation(AnnotationType.HAND_LOWER, "david", all_ids)
@@ -151,13 +150,11 @@ def test_aside_events_rendering():
         EventType.ASIDE_START,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
-        state=INITIAL_STATE,
     )
     alice_replica.add_event(
         EventType.ASIDE_REMOVE_PARTICIPANT,
         visibility=aside_ids,
         payload={"participant": "benjamin"},
-        state=INITIAL_STATE,
     )
     alice_replica.add_event(
         EventType.ASIDE_END,
@@ -166,7 +163,6 @@ def test_aside_events_rendering():
             "reveal_level": REVEAL_EVENT_ONLY,
             "reveal_participants": ["alice", "benjamin"],
         },
-        state=INITIAL_STATE,
     )
     assert (
         render_view(alice_replica, "alice")
@@ -182,7 +178,6 @@ def test_aside_events_rendering():
             "reveal_level": REVEAL_EVENT_ONLY,
             "reveal_participants": ["alice", "benjamin"],
         },
-        state=INITIAL_STATE,
     )
     assert render_view(charlie_replica, "charlie") == "[Un aparté a eu lieu]"
 
@@ -195,7 +190,6 @@ def test_aside_revelation_with_participants():
         EventType.ASIDE_START,
         visibility=aside_ids,
         payload={"participants": ["alice", "benjamin"]},
-        state=INITIAL_STATE,
     )
     charlie_replica.skip_event()  # ASIDE_START non porté par la réplique de Charlie
     for replica in (alice_replica, charlie_replica):
@@ -206,7 +200,6 @@ def test_aside_revelation_with_participants():
                 "reveal_level": REVEAL_EVENT_AND_PARTICIPANTS,
                 "reveal_participants": ["alice", "benjamin", "charlie"],
             },
-            state=INITIAL_STATE,
         )
     assert render_view(alice_replica, "alice") == "[Aparté : MJ Alice, Benjamin] [Fin d'aparté]"
     assert (
@@ -222,7 +215,7 @@ def test_document_annotations_rendering():
     replica.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
-    replica.add_locution("alice", "Voici la lettre", state=INITIAL_STATE)
+    replica.add_locution("alice", "Voici la lettre")
     all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
     replica.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
@@ -231,7 +224,7 @@ def test_document_annotations_rendering():
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
     replica.extend_locution(" du port.")
-    replica.add_silence(6, state=INITIAL_STATE)
+    replica.add_silence(6)
     replica.add_annotation(
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
@@ -248,7 +241,7 @@ def test_document_annotations_rendering():
 
 def test_presentation_is_swappable():
     replica = make_replica()
-    replica.add_silence(41, state=INITIAL_STATE)
+    replica.add_silence(41)
     custom = TextFormat(silence="[silence {seconds:.1f} s]")
     assert render_view(replica, "charlie", custom) == "[silence 4.1 s]"
 
@@ -257,7 +250,7 @@ def test_truncated_locution_renders_truncated_text():
     # la troncature (I.4) tronque la donnée : la réplique rend le texte
     # tronqué, entier (A.24).
     replica = make_replica()
-    replica.add_locution("charlie", "J'aime les chatons", state=INITIAL_STATE)
+    replica.add_locution("charlie", "J'aime les chatons")
     replica.delete_after(Marker(event_index=0, tick=2))
     assert render_view(replica, "david") == "[Charlie parle] J'aime"
 
@@ -268,15 +261,14 @@ def test_absent_participant_replica_renders_revelation_marker():
     # révélation s'insère à la place de l'aparté tout entier (A.24).
     replica = make_replica()
     aside_ids = frozenset({"alice", "benjamin"})
-    replica.add_locution("charlie", "Bonjour.", state=INITIAL_STATE)
+    replica.add_locution("charlie", "Bonjour.")
     replica.skip_event()  # ASIDE_START non porté : slot vide
     replica.add_event(
         EventType.ASIDE_END,
         visibility=aside_ids,
         payload={"reveal_level": REVEAL_EVENT_ONLY},
-        state=INITIAL_STATE,
     )
-    replica.add_locution("david", "Et vous ?", state=INITIAL_STATE)
+    replica.add_locution("david", "Et vous ?")
     assert (
         render_view(replica, "david")
         == "[Charlie parle] Bonjour. [Un aparté a eu lieu] [David parle] Et vous ?"

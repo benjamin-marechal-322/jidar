@@ -13,7 +13,6 @@ import sys
 from collections.abc import Callable, Sequence
 
 from jidar.transcript import (
-    INITIAL_STATE,
     SILENCE_TICK_DURATION,
     AnnotationType,
     Document,
@@ -248,16 +247,17 @@ def main() -> None:
     # diffusion tick par tick est un effet interne du transcript (A.23) :
     # la réplique est mise à jour par les opérations du cœur, et la
     # présentation la rend entièrement (A.24). L'état au début de ces
-    # événements est l'état initial : l'annotation du silence (main de
-    # David, §4) n'a pas d'effet sur les snapshots des événements.
+    # événements est l'état initial, dérivé par la réplique (A.25) :
+    # l'annotation du silence (main de David, §4) n'a pas d'effet sur les
+    # snapshots des événements.
     for replica in replicas.values():
-        replica.add_locution("charlie", "  J'aime les chatons  ", state=INITIAL_STATE)
-        replica.add_locution("david", "Le code est 1234", state=INITIAL_STATE)
-        replica.add_locution("charlie", "Il va", state=INITIAL_STATE)
+        replica.add_locution("charlie", "  J'aime les chatons  ")
+        replica.add_locution("david", "Le code est 1234")
+        replica.add_locution("charlie", "Il va")
         replica.extend_locution(" partir")
-        replica.add_locution("benjamin", "J'ai", state=INITIAL_STATE)
+        replica.add_locution("benjamin", "J'ai")
         replica.extend_locution(" 1234")
-        replica.add_silence(20, state=INITIAL_STATE)  # la part commitée du silence
+        replica.add_silence(20)  # la part commitée du silence
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         replica = replicas[participant_id]
         print(
@@ -292,8 +292,8 @@ def main() -> None:
     # commit la locution entière : le moteur la diffuse ensuite aux
     # répliques (append-only), dans l'ordre du moteur (ajout, annotation,
     # extension — la position de l'annotation est celle du dernier tick de
-    # la base, avant l'extension).
-    etat = transcript.state  # main de David levée (§4, commitée)
+    # la base, avant l'extension). Le snapshot de la locution — la main de
+    # David levée (§4, commitée) — est dérivé par chaque réplique (A.25).
     transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
     transcript.add_annotation(
         AnnotationType.ASIDE_REQUEST,
@@ -303,7 +303,7 @@ def main() -> None:
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
     transcript.commit_to(Marker(event_index=5, tick=len(transcript.event(5).ticks)))
     for replica in replicas.values():
-        replica.add_locution("charlie", "J'accepte qu'on me bande les yeux", state=etat)
+        replica.add_locution("charlie", "J'accepte qu'on me bande les yeux")
     for replica in (replicas["benjamin"], replicas["alice"]):
         replica.add_annotation(
             AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
@@ -355,24 +355,23 @@ def main() -> None:
     afficher(transcript, "après l'interruption")
     # La coupure a jeté la spéculation : la part commitée de la locution
     # tronquée est diffusée aux répliques qui ne la portaient pas — append
-    # en queue, texte tronqué comme base (A.24). Le snapshot de l'événement
-    # tronqué : le baisser de main est jeté avec la coupure, l'état est
-    # replié — la main de David est de nouveau levée (A.22).
+    # en queue, texte tronqué comme base (A.24). Le baisser de main est jeté
+    # avec la coupure : l'état de chaque réplique est replié — la main de
+    # David est de nouveau levée (A.22, A.25).
     tronquee = transcript.event(6)
     print(
         f"locution tronquée : « {tronquee.text} »",
         f"(annotations : {tronquee.annotations} — celle du dernier tick est jetée)",
     )
     for replica in replicas.values():
-        replica.add_locution("charlie", tronquee.text, state=tronquee.state)
+        replica.add_locution("charlie", tronquee.text)
     # David prend la parole : le moteur commit la locution et la diffuse aux
     # répliques (append-only), qui portent alors la même séquence dense que
     # le transcript moteur — la position est l'index du transcript (A.24).
-    etat = transcript.state
     transcript.add_locution("david", "Attendez, j'ai une idée.")
     transcript.commit_to(Marker(event_index=7, tick=len(transcript.event(7).ticks)))
     for replica in replicas.values():
-        replica.add_locution("david", "Attendez, j'ai une idée.", state=etat)
+        replica.add_locution("david", "Attendez, j'ai une idée.")
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         replica = replicas[participant_id]
         print(
