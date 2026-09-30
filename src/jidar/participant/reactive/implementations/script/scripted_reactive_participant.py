@@ -25,8 +25,9 @@ from jidar.participant.operation import (
 )
 from jidar.transcript import Marker, Participant, TranscriptCore
 
-from .engine_message import EngineMessageType
-from .participant_message import ParticipantMessage
+from ...interface.engine_message import EngineMessageType
+from ...interface.participant_message import ParticipantMessage
+from ...interface.reactive_participant_relay import ReactiveParticipantRelay
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,7 @@ class ScriptedReactiveParticipant:
 
     def __init__(
         self,
-        relay,
+        relay: ReactiveParticipantRelay,
         participant_id: str,
         participants: list[Participant],
         script: Sequence[HumanScriptStep] = (),
@@ -102,7 +103,7 @@ class ScriptedReactiveParticipant:
         self._floors = 0
 
     @property
-    def relay(self):
+    def relay(self) -> ReactiveParticipantRelay:
         """Le relais du participant (le canal unique moteur ↔
         participant, A.23)."""
         return self._relay

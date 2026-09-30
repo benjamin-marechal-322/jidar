@@ -1,9 +1,10 @@
 from jidar.participant.operation import ReplicaOperationKind
-from jidar.participant.reactive import ReactiveParticipantRelay
-from jidar.participant.reactive.engine_message import EngineMessage, EngineMessageType
-from jidar.participant.reactive.participant_message import (
+from jidar.participant.reactive import (
+    EngineMessage,
+    EngineMessageType,
     ParticipantMessage,
     ParticipantMessageType,
+    ReactiveParticipantRelay,
 )
 
 
