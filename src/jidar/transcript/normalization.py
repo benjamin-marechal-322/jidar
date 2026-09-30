@@ -89,6 +89,8 @@ def normalize(
     - apostrophes typographiques -> apostrophe simple,
     - symboles écrits en toutes lettres (table configurable, plus long d'abord),
     - plages numériques passées au convertisseur fourni (optionnel),
-    - doubles espaces supprimés.
+    - doubles espaces (U+0020) supprimés ; l'insécable (U+00A0) est
+      préservé en interne (il soude les caractères qu'il entoure), retiré
+      aux bordures comme tout espace de bordure.
     """
     return normalize_chunk(text, number_converter=number_converter, symbol_map=symbol_map)

@@ -4,7 +4,8 @@ validation des actions (A.22) et le filtrage moteur `projects_to`
 
 from typing import Any
 
-from ..normalization import NumberConverter
+from ..cut_points import cut_points
+from ..normalization import NumberConverter, normalize, normalize_chunk
 from .core import TranscriptCore, _validate_marker
 from .entities import (
     REVEAL_EVENT_AND_PARTICIPANTS,
@@ -62,7 +63,8 @@ class Transcript:
         game_masters = [p for p in participants if p.role is ParticipantRole.GAME_MASTER]
         if len(game_masters) != 1:
             raise ValueError("chaque partie possède exactement un MJ")
-        self._core = TranscriptCore(participants, number_converter)
+        self._number_converter = number_converter
+        self._core = TranscriptCore(participants)
         self._present: Marker = Marker(event_index=-1, tick=0)
 
     @property
@@ -270,22 +272,22 @@ class Transcript:
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute une locution : normalise le texte et calcule les bornes des
-        ticks fermés (A.20) — les points de coupure de la famille complète
-        plus la fin du texte — avant insertion. Le texte peut être partiel :
-        l'événement se prolonge par `extend_locution` tant qu'il est le
-        dernier événement du transcript (production incrémentale,
-        A.12/A.14/A.17). Le cœur effectue la normalisation et l'ajout et
-        snapshot l'état courant (A.25)."""
+        """Ajoute une locution : normalise le texte brut et calcule les
+        bornes des ticks fermés (A.20) — les points de coupure de la
+        famille complète plus la fin du texte — avant insertion. Le texte
+        peut être partiel : l'événement se prolonge par `extend_locution`
+        tant qu'il est le dernier événement du transcript (production
+        incrémentale, A.12/A.14/A.17). Le cœur effectue l'ajout avec le
+        contenu canonique (A.24) et snapshot l'état courant (A.25)."""
         if speaker not in self.participants:
             raise ValueError(f"participant inconnu : {speaker}")
-        return self._core.add_locution(
-            speaker, raw_text, visibility=visibility
-        )
+        text = normalize(raw_text, number_converter=self._number_converter)
+        cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
+        return self._core.add_locution(speaker, text, cuts, visibility=visibility)
 
-    def extend_locution(self, raw_text: str) -> None:
-        """Prolonge la dernière locution du transcript en cours de production
-        incrémentale (A.12, A.17).
+    def extend_locution(self, raw_text: str) -> tuple[str, tuple[int, ...]]:
+        """Prolonge la dernière locution du transcript en cours de
+        production incrémentale (A.12, A.17).
 
         Pas d'index d'événement : l'opération porte structurellement sur le
         dernier événement du transcript — opérer sur un événement non dernier
@@ -294,17 +296,35 @@ class Transcript:
         commence par un espace — les chunks sont séparés sur des frontières
         de mot, un chunk ne se termine jamais sur un mot ou un numéro
         incomplet (le moteur tamponne le mot incomplet, phase 2). L'extension
-        ne calcule que le nouveau chunk : le chunk normalisé est ajouté au
-        texte normalisé, les points de coupure du chunk (décalés de la
-        longueur du texte précédent) sont ajoutés aux coupures existantes,
-        qui sont invariantes. Plus de base brute : rien n'est re-normalisé.
-        Un texte tronqué ne finit jamais par un espace (aucun tick n'est un
-        espace seul, A.18) : pas de cas de couture particulier. Les coupures
-        sont seulement ajoutées (A.17) : la coupure finale de l'ancienne base
-        (A.20) devient une coupure interne, et une nouvelle coupure finale
-        ferme le nouveau dernier tick.
-        """
-        self._core.extend_locution(raw_text)
+        ne calcule que le nouveau chunk : le chunk est normalisé avec le
+        texte normalisé précédent comme contexte, et ses points de coupure
+        (A.20) sont calculés sur la partie normalisée — le cœur reçoit le
+        contenu canonique (A.24) et greffe la partie, sans recalcul. Plus de
+        base brute : rien n'est re-normalisé. Un texte tronqué ne finit
+        jamais par un espace (aucun tick n'est un espace seul, A.18) : pas
+        de cas de couture particulier.
+
+        Renvoie la partie canonique appliquée `(texte, coupures)` — le
+        contenu exact que le moteur diffuse aux répliques (A.24). Les
+        coupures de la partie sont strictement positives dans l'espace de
+        tête de la partie (convention des bornes, A.20) : la borne de tête
+        est la coupure finale de la base, pas une coupure de la partie."""
+        if len(self._core) == 0:
+            raise ValueError("le transcript est vide")
+        if not raw_text.startswith(" "):
+            raise ValueError("le texte d'extension doit commencer par un espace")
+        event = self._core.event(len(self._core) - 1)
+        if event.type is not EventType.LOCUTION:
+            raise ValueError("l'événement n'est pas une locution")
+        chunk = normalize_chunk(
+            raw_text, number_converter=self._number_converter, context=event.text
+        )
+        if not chunk:
+            raise ValueError("le texte doit être non vide")
+        part = " " + chunk
+        cuts = tuple(c.position for c in cut_points(part)) + (len(part),)
+        self._core.extend_locution(part, cuts)
+        return part, cuts
 
     def add_silence(self, ticks: int, visibility: frozenset[str] | None = None) -> Event:
         """Ajoute un silence de durée initiale `ticks`, strictement positive

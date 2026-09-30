@@ -52,9 +52,23 @@ def test_space_before_word():
     assert [c.position for c in cut_points("mot suiveur") if not c.secondary] == [3]
 
 
-def test_space_before_punctuation_is_not_a_cut():
-    # la coupure est APRÈS la virgule
+def test_space_after_punctuation_shares_the_punctuation_cut():
+    # la coupure est APRÈS la virgule : l'espace qui suit partage la
+    # position de la coupure de ponctuation (I.4, critères 1 et 2).
     assert [c.position for c in cut_points("mot, suiveur") if not c.secondary] == [4]
+
+
+def test_space_before_punctuation_is_a_cut():
+    # I.4, critère 2 : un espace sécable devant un caractère non espace est
+    # un point de coupure — la ponctuation fait un tick isolé.
+    assert [c.position for c in cut_points("Bonjour !") if not c.secondary] == [7]
+    assert ticks("Bonjour !", Family.FULL) == ["B", "onj", "our", " !"]
+
+
+def test_non_breaking_space_glues():
+    # l'insécable n'est jamais un point de coupure : il soude (I.4, A.7).
+    assert [c.position for c in cut_points("Bonjour\u00a0!") if not c.secondary] == []
+    assert ticks("Bonjour\u00a0!", Family.FULL) == ["B", "onj", "our\u00a0!"]
 
 
 def test_space_before_apostrophe_word():
@@ -119,8 +133,9 @@ def test_aime_oeil_ticks():
 
 
 def test_space_ticks_removed_only_for_secondary_cuts():
-    # les points primaires (espaces précédant un mot) sont inchangés :
-    # l'espace reste le point de coupure de la famille restreinte.
+    # les points primaires (espaces sécables précédant un caractère non
+    # espace) sont inchangés : l'espace reste le point de coupure de la
+    # famille restreinte.
     points = cut_points("aime oeil")
     assert [c.position for c in points if not c.secondary] == [4]
 

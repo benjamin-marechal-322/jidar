@@ -22,7 +22,7 @@ du moteur est réappliquée à la réplique au même marqueur du transcript
 Exécution : uv run python demos/demo_speculation.py
 """
 
-from demo_helpers import afficher, afficher_etat, section
+from demo_helpers import afficher, afficher_etat, canonique, section
 
 from jidar.transcript import (
     REVEAL_EVENT_ONLY,
@@ -95,9 +95,9 @@ def main() -> None:
     # LLM la reçoivent dès l'ajout (anticipation, A.23) ; le moteur commit
     # puis diffuse aux répliques humaines (append-only, A.23).
     e0 = scene.add_locution("alice", "Allons au marché.")
-    diffuser(LLMS, lambda r: r.add_locution("alice", "Allons au marché."))
+    diffuser(LLMS, lambda r: r.add_locution("alice", *canonique("Allons au marché.")))
     scene.commit_to(Marker(event_index=0, tick=len(e0.ticks)))
-    diffuser(HUMAINS, lambda r: r.add_locution("alice", "Allons au marché."))
+    diffuser(HUMAINS, lambda r: r.add_locution("alice", *canonique("Allons au marché.")))
     afficher(scene, "scène — locution commitée")
     perspectives()
 
@@ -113,7 +113,7 @@ def main() -> None:
     # les répliques humaines, rien : le présent est à mi-locution, rien de
     # complet n'est commité au-delà de l'événement 0.
     scene.add_locution("yoko", "Bonne idée, j'y vais.")
-    diffuser(LLMS, lambda r: r.add_locution("yoko", "Bonne idée, j'y vais."))
+    diffuser(LLMS, lambda r: r.add_locution("yoko", *canonique("Bonne idée, j'y vais.")))
     # La diffusion réelle a avancé de 3 ticks dans la locution de Yoko :
     # le présent partagé est à mi-locution — l'événement frontalier
     # chevauche la frontière (A.14).
@@ -154,7 +154,7 @@ def main() -> None:
     # ses événements par elle-même (A.25).
     tronquee = scene.event(1)
     for participant_id in HUMAINS:
-        replicas[participant_id].add_locution("yoko", tronquee.text)
+        replicas[participant_id].add_locution("yoko", tronquee.text, tronquee.cuts)
     # La main de Benjamin est ancrée au présent : commitée, elle est
     # diffusée à toutes les répliques (append-only).
     scene.add_annotation(AnnotationType.HAND_RAISE, "benjamin", scene.all_participant_ids)
@@ -173,9 +173,9 @@ def main() -> None:
     # segment avec l'annotation en contexte (latence sèche, III.3) —
     # travail LLM, phase 4.
     e3 = scene.add_locution("benjamin", "Un instant.")
-    diffuser(LLMS, lambda r: r.add_locution("benjamin", "Un instant."))
+    diffuser(LLMS, lambda r: r.add_locution("benjamin", *canonique("Un instant.")))
     scene.commit_to(Marker(event_index=2, tick=len(e3.ticks)))
-    diffuser(HUMAINS, lambda r: r.add_locution("benjamin", "Un instant."))
+    diffuser(HUMAINS, lambda r: r.add_locution("benjamin", *canonique("Un instant.")))
     scene.add_annotation(AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids)
     for participant_id, replica in replicas.items():
         replica.add_annotation(
@@ -214,14 +214,14 @@ def main() -> None:
     diffuser(
         LLMS,
         lambda r: r.add_locution(
-            "alice", "Zorro, couvre-toi la tête.", visibility=aside_ids
+            "alice", *canonique("Zorro, couvre-toi la tête."), visibility=aside_ids
         ),
     )
     scene.commit_to(Marker(event_index=4, tick=len(scene.event(4).ticks)))
     diffuser(
         HUMAINS,
         lambda r: r.add_locution(
-            "alice", "Zorro, couvre-toi la tête.", visibility=aside_ids
+            "alice", *canonique("Zorro, couvre-toi la tête."), visibility=aside_ids
         ),
     )
     scene.add_event(

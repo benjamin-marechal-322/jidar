@@ -13,7 +13,12 @@ Aucun test du filtrage ici — le filtrage est un point du moteur (A.24).
 import pytest
 
 from jidar.transcript.model import INITIAL_STATE, AnnotationType, EventType, Marker, Transcript
-from test_jidar.test_transcript.helpers import make_replica, make_transcript
+from test_jidar.test_transcript.helpers import (
+    extension_content,
+    locution_content,
+    make_replica,
+    make_transcript,
+)
 
 
 def test_replica_is_dense_and_aligned_with_transcript_indices():
@@ -22,13 +27,13 @@ def test_replica_is_dense_and_aligned_with_transcript_indices():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_locution(
         "charlie", "Un secret.", visibility=frozenset({"charlie", "alice"})
     )  # ev1 : non porté par la réplique
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")  # ev2 : porté
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     assert [e.type is not EventType.SKIP for e in replica.events] == [
         True,
         False,
@@ -49,11 +54,11 @@ def test_replica_holds_local_copies():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "J'aime")
-    replica.add_locution("charlie", "J'aime")
+    replica.add_locution("charlie", *locution_content("J'aime"))
     assert replica.event(0) is not transcript.event(0)
     transcript.extend_locution(" les chatons")
     assert replica.event(0).text == "J'aime"
-    replica.extend_locution(" les chatons")
+    replica.extend_locution(*extension_content(" les chatons", "J'aime"))
     assert replica.event(0).text == "J'aime les chatons"
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
@@ -71,7 +76,7 @@ def test_replica_has_no_reference_to_engine_transcript():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     assert all(not isinstance(value, Transcript) for value in vars(replica).values())
 
 
@@ -96,11 +101,11 @@ def test_replica_add_and_extend_operations():
     # les opérations du cœur sur la réplique : ajout en queue, extension du
     # dernier événement, annotation sur le dernier tick (A.24).
     replica = make_replica()
-    event = replica.add_locution("charlie", "J'aime les chatons")
+    event = replica.add_locution("charlie", *locution_content("J'aime les chatons"))
     assert event.text == "J'aime les chatons"
     assert event.duration_ticks == 7
     assert event.visibility == replica.all_participant_ids
-    replica.extend_locution(" et les chats")
+    replica.extend_locution(*extension_content(" et les chats", "J'aime les chatons"))
     assert replica.event(0).text == "J'aime les chatons et les chats"
     silence = replica.add_silence(3)
     assert silence.duration_ticks == 3
@@ -119,15 +124,84 @@ def test_replica_add_and_extend_operations():
     assert replica.event(2).type is EventType.ASIDE_START
 
 
+def test_core_add_locution_rejects_malformed_cuts():
+    # Invariants structurels (A.20) : le cœur reçoit le texte normalisé et
+    # les bornes des ticks fermés — les bornes sont non vides, strictement
+    # croissantes, la première dans le texte (pas de tick vide en tête),
+    # la dernière ferme le texte. Le contenu (bornes == cut_points du
+    # texte) est la responsabilité de la couche (A.17, A.24) : le cœur ne
+    # recalcule rien.
+    replica = make_replica()
+    for cuts in ((), (3, 5), (5, 3), (0, 7), (8,), ()):
+        with pytest.raises(ValueError):
+            replica.add_locution("alice", "Bonjour", cuts)
+    with pytest.raises(ValueError):
+        replica.add_locution("alice", "", (0,))
+    # La forme canonique est acceptée : (7,) = un seul tick, (2, 7) = deux.
+    event = replica.add_locution("alice", "Bonjour", (7,))
+    assert event.duration_ticks == 1
+    assert replica.add_locution("benjamin", "Bonjour", (2, 7)).duration_ticks == 2
+    assert replica.event(0).cuts == (7,)
+
+
+def test_core_extend_locution_rejects_malformed_input():
+    # La partie d'extension porte l'espace de tête (A.17) et ses bornes de
+    # coupures (A.20) : sans espace de tête ce n'est pas une extension,
+    # des bornes non croissantes ou ne fermant pas le texte sont refusées.
+    replica = make_replica()
+    with pytest.raises(ValueError):
+        replica.extend_locution("Bonjour", (7,))
+    replica.add_locution("alice", "Bonjour", (7,))
+    for text, cuts in (
+        (" et", (4,)),
+        (" et", (1, 0)),
+        (" et", (0, 3)),
+        ("et", (2,)),
+        ("", ()),
+    ):
+        with pytest.raises(ValueError):
+            replica.extend_locution(text, cuts)
+    # un dernier événement non locution, ou un cœur vide : refusé.
+    replica.add_silence(2)
+    with pytest.raises(ValueError):
+        replica.extend_locution(" et", (0, 3))
+    with pytest.raises(ValueError):
+        make_replica().extend_locution(" et", (0, 3))
+
+
+def test_core_extend_locution_shifts_chunk_cuts():
+    # La partie porte l'espace de tête et ses coupures (A.17, A.20) : les
+    # coupures de la partie sont strictement positives dans son espace de
+    # tête — sa borne de tête n'est pas une coupure de la partie, c'est la
+    # coupure finale de la base qui la couvre (convention des bornes,
+    # A.20) — et le cœur les décale de la longueur de la base : la coupure
+    # finale de la base devient coupure interne, la nouvelle coupure
+    # finale ferme le nouveau dernier tick. Aucun recalcul de coupure
+    # (A.24).
+    replica = make_replica()
+    replica.add_locution("alice", "Bonjour", (7,))
+    replica.extend_locution(" et", (3,))
+    event = replica.event(0)
+    assert event.text == "Bonjour et"
+    assert event.cuts == (7, 10)
+    assert event.duration_ticks == 2
+    # une deuxième extension décale de la nouvelle longueur.
+    replica.extend_locution(" allez", (4, 6))
+    assert replica.event(0).text == "Bonjour et allez"
+    assert replica.event(0).cuts == (7, 10, 14, 16)
+    assert replica.event(0).duration_ticks == 4
+
+
 def test_replica_data_checks():
     # les contrôles de données du cœur (pas de validation d'état) : durée
-    # strictement positive, frontière de mot, rattachement aux seuls
-    # événements locution/silence, transcript non vide.
+    # strictement positive, contenu canonique de la locution (A.20),
+    # rattachement aux seuls événements locution/silence, transcript non
+    # vide.
     replica = make_replica()
     with pytest.raises(ValueError):
         replica.add_silence(0)
     with pytest.raises(ValueError):
-        replica.extend_locution("sans espace de tête")
+        replica.extend_locution(" sans espace", (1, 2))
     with pytest.raises(ValueError):
         replica.add_annotation(
             AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
@@ -137,7 +211,9 @@ def test_replica_data_checks():
     with pytest.raises(ValueError):
         silence.extend_silence(0)
     locution = make_replica()
-    locution.add_locution("charlie", "Bonjour.")
+    locution.add_locution("charlie", *locution_content("Bonjour."))
+    with pytest.raises(ValueError):
+        locution.extend_locution("et les chats", (0, 10))
     with pytest.raises(ValueError):
         locution.extend_silence(1)
 
@@ -148,7 +224,7 @@ def test_replica_truncation_applies_transcript_marker_as_is():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "J'aime les chatons")
-    replica.add_locution("charlie", "J'aime les chatons")
+    replica.add_locution("charlie", *locution_content("J'aime les chatons"))
     transcript.delete_after(Marker(event_index=0, tick=2))
     replica.delete_after(Marker(event_index=0, tick=2))
     assert replica.event(0).text == "J'aime"
@@ -166,11 +242,11 @@ def test_replica_truncation_drops_annotations_beyond_cut():
         AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
     )
     transcript.extend_locution(" les chatons")
-    replica.add_locution("charlie", "J'aime")
+    replica.add_locution("charlie", *locution_content("J'aime"))
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
     )
-    replica.extend_locution(" les chatons")
+    replica.extend_locution(*extension_content(" les chatons", "J'aime"))
     assert len(replica.event(0).annotations) == 1
     transcript.delete_after(Marker(event_index=0, tick=1))
     replica.delete_after(Marker(event_index=0, tick=1))
@@ -185,7 +261,7 @@ def test_replica_truncation_beyond_replica_is_noop():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_locution("david", "Salut.")  # ev1 : non porté
     # coupure sur l'événement 1 (au-delà de la queue de la réplique) :
     # le transcript tronque sa locution, la réplique n'a rien à tronquer.
@@ -202,7 +278,7 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_event(
         EventType.ASIDE_START,
         visibility=frozenset({"alice", "benjamin"}),
@@ -210,7 +286,7 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
     )  # ev1 : non porté
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")  # ev2 : porté
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     # coupure au début de l'événement 1 (slot vide) : tout ce qui suit la
     # coupure est supprimé de part et d'autre.
     transcript.delete_after(Marker(event_index=1, tick=0))
@@ -227,7 +303,7 @@ def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_event(
         EventType.ASIDE_START,
         visibility=frozenset({"alice", "benjamin"}),
@@ -235,7 +311,7 @@ def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
     )
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     # coupure à la fin de l'événement 1 (un tick : événement instantané) :
     # le slot SKIP est gardé, l'événement 2 est supprimé.
     transcript.delete_after(Marker(event_index=1, tick=1))
@@ -251,7 +327,7 @@ def test_replica_truncation_rejects_marker_beyond_event_content():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     with pytest.raises(ValueError):
         replica.delete_after(Marker(event_index=0, tick=99))
 
@@ -263,7 +339,7 @@ def test_replica_start_tick_follows_replica_timeline():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_event(
         EventType.ASIDE_START,
         visibility=frozenset({"alice", "benjamin"}),
@@ -271,7 +347,7 @@ def test_replica_start_tick_follows_replica_timeline():
     )  # 1 tick, non porté
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     assert replica.absolute_tick(0) == 0
     # l'événement 2 de la réplique démarre après l'événement 0 porté : le
     # slot vide n'ajoute pas de durée.
@@ -311,7 +387,7 @@ def test_replica_state_includes_speculation_and_rolls_back():
     # son état inclut les effets spéculatifs, et la troncature de la
     # réplique (pari raté, III.3) replie son état.
     replica = make_replica()
-    replica.add_locution("alice", "Allons au marché.")
+    replica.add_locution("alice", *locution_content("Allons au marché."))
     # spéculation : un silence anticipé portant la main levée de Charlie —
     # la réplique ne valide pas, le moteur a validé avant de diffuser.
     replica.add_silence(10)
@@ -342,7 +418,7 @@ def test_replica_event_state_snapshot_is_replica_state_at_insertion():
     # la locution ajoutée ensuite snapshot l'état de la réplique AVANT
     # elle (main de David levée), et ce snapshot est invariant.
     transcript.add_locution("charlie", "Bonsoir.")
-    first = replica.add_locution("charlie", "Bonsoir.")
+    first = replica.add_locution("charlie", *locution_content("Bonsoir."))
     assert first.state.hands_raised == frozenset({"david"})
     replica.add_silence(1)
     assert replica.event(1).state.hands_raised == frozenset({"david"})
@@ -396,7 +472,7 @@ def test_replica_delete_after_on_skip_slot():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_event(
         EventType.ASIDE_START,
         visibility=frozenset({"alice", "benjamin"}),
@@ -404,7 +480,7 @@ def test_replica_delete_after_on_skip_slot():
     )  # ev1 : SKIP
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")  # ev2 : porté
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     # un marqueur au-delà de la durée de l'événement du transcript
     # (événement instantané) : valide sur la réplique dont le slot est
     # SKIP — le slot est gardé, la suite est supprimée, aucune exception.
@@ -413,9 +489,9 @@ def test_replica_delete_after_on_skip_slot():
     assert replica.events[1].type is EventType.SKIP
     # marqueur à la tête du slot : le slot et la suite sont supprimés.
     replica2 = make_replica()
-    replica2.add_locution("charlie", "Bonjour.")
+    replica2.add_locution("charlie", *locution_content("Bonjour."))
     replica2.skip_event()
-    replica2.add_locution("david", "Et vous ?")
+    replica2.add_locution("david", *locution_content("Et vous ?"))
     replica2.delete_after(Marker(event_index=1, tick=0))
     assert len(replica2) == 1
     assert replica2.events[0].text == "Bonjour."
@@ -428,7 +504,7 @@ def test_replica_skip_slot_density_and_timeline():
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     transcript.add_event(
         EventType.ASIDE_START,
         visibility=frozenset({"alice", "benjamin"}),
@@ -436,7 +512,7 @@ def test_replica_skip_slot_density_and_timeline():
     )  # 1 tick, non porté
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     assert len(replica) == len(transcript) == 3
     assert [event.type for event in replica.events] == [
         EventType.LOCUTION,
@@ -456,7 +532,7 @@ def test_replica_delete_after_state_rollback_traverses_skip_slot():
     # une coupure posée après le trou replie sur l'état porté par le
     # slot, pas sur l'état spéculatif jeté.
     replica = make_replica()
-    replica.add_locution("alice", "Allons au marché.")
+    replica.add_locution("alice", *locution_content("Allons au marché."))
     # l'événement suivant n'est pas porté par la réplique : slot SKIP.
     replica.skip_event()
     # spéculation : un silence portant la main levée de Charlie — la

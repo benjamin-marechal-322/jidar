@@ -45,6 +45,13 @@ def test_surrounding_whitespace_stripped():
     assert normalize("  bonjour  ") == "bonjour"
 
 
+def test_non_breaking_space_preserved():
+    # A.7 : l'insécable est préservé en interne (il soude les caractères
+    # qu'il entoure), retiré aux bordures comme tout espace de bordure.
+    assert normalize("Bonjour\u00a0!") == "Bonjour\u00a0!"
+    assert normalize(" a \xa0b ") == "a \xa0b"
+
+
 def test_symbol_map_is_configurable():
     custom = {"€": "euro ancien"}
     assert normalize("5 €", symbol_map=custom) == "5 euro ancien"

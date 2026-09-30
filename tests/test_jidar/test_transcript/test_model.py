@@ -697,16 +697,47 @@ def test_locution_cuts_are_closed_tick_boundaries():
 def test_extend_locution_seam_at_punctuation_uses_trailing_cut():
     # A.20 (rétracte A.17 §2a) : texte précédent terminé par une ponctuation
     # et chunk commençant par une ponctuation — la borne de couture est la
-    # coupure finale existante, plus de cas particulier.
+    # coupure finale existante, plus de cas particulier. L'espace sécable
+    # de tête du chunk est un point de coupure (I.4, critère 2) : la
+    # coupure finale de la base est exactement la coupure que le
+    # single-shot émet à la même position — l'incrémental et le
+    # single-shot produisent des coupures identiques (A.12).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Bonjour.")
     seam = locution.cuts[-1]
     assert seam == len(locution.text)
     transcript.extend_locution(" !")
     assert transcript.event(0).text == "Bonjour. !"
+    assert transcript.event(0).cuts == (1, 4, 8, 10)
     assert seam in transcript.event(0).cuts
     assert "".join(transcript.event(0).ticks) == "Bonjour. !"
     assert transcript.event(0).cuts[-1] == len(transcript.event(0).text)
+    single = make_transcript().add_locution("charlie", "Bonjour. !")
+    assert single.cuts == transcript.event(0).cuts
+
+
+def test_extend_locution_converges_with_single_shot():
+    # A.12 : l'incrémental et le single-shot produisent des coupures
+    # identiques — la coupure finale de la base est la coupure que le
+    # single-shot émet à l'espace séparateur (I.4, critère 2).
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour")
+    part, part_cuts = transcript.extend_locution(" !")
+    assert part == " !"
+    assert part_cuts == (2,)  # strictement positives : pas de coupure de tête
+    assert transcript.event(0).cuts == (1, 4, 7, 9)
+    assert transcript.event(0).ticks == ["B", "onj", "our", " !"]
+    single = make_transcript().add_locution("charlie", "Bonjour !")
+    assert single.cuts == transcript.event(0).cuts
+    assert single.ticks == transcript.event(0).ticks
+
+
+def test_non_breaking_space_glues_in_locution():
+    # A.7 : le participant qui veut souder écrit l'insécable — « Bonjour ! »
+    # d'un seul tenant, aucun tick isolé.
+    event = make_transcript().add_locution("charlie", "Bonjour\u00a0!")
+    assert event.cuts == (1, 4, 9)
+    assert event.ticks == ["B", "onj", "our\u00a0!"]
 
 
 def test_annotation_position_closes_tick_at_its_boundary():
@@ -1278,13 +1309,13 @@ def test_state_at_marker_is_the_prefix_state():
     assert transcript.state_at(Marker(event_index=0, tick=1)) is INITIAL_STATE
     assert transcript.state_at(Marker(event_index=0, tick=10)) is INITIAL_STATE
 
-    # La main levée en fin de locution (tick 9) : absente de l'état avant
+    # La main levée en fin de locution (tick 11) : absente de l'état avant
     # son tick, présente dans l'état de queue.
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
     )
-    assert transcript.state_at(Marker(event_index=0, tick=9)) is INITIAL_STATE
-    tail = transcript.state_at(Marker(event_index=0, tick=10))
+    assert transcript.state_at(Marker(event_index=0, tick=11)) is INITIAL_STATE
+    tail = transcript.state_at(Marker(event_index=0, tick=12))
     assert tail.hands_raised == frozenset({"charlie"})
 
     # L'effet de l'événement d'aparté n'est appliqué qu'à sa fin : l'état

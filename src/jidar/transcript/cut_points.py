@@ -48,15 +48,6 @@ def _runs(text: str, is_member) -> list[tuple[int, int]]:
     return runs
 
 
-def _space_before_word(text: str, i: int) -> bool:
-    if i + 1 >= len(text):
-        return False
-    c = text[i + 1]
-    if c.isalpha() or c.isdigit():
-        return True
-    return c == "'" and i + 2 < len(text) and text[i + 2].isalpha()
-
-
 def cut_points(text: str) -> list[CutPoint]:
     """Une seule passe sur le texte : tous les points de coupure INTERNES
     (0 < position < len(texte)), triés par position — la borne finale du
@@ -65,8 +56,14 @@ def cut_points(text: str) -> list[CutPoint]:
 
     Points primaires (critères 1 et 2 de I.4, valides pour les deux familles) :
     après une suite de ponctuation non suivie directement d'une autre
-    ponctuation, et à n'importe quel espace précédant un mot. Points
-    secondaires (critère 3, famille complète uniquement) : avant le début de
+    ponctuation, et à chaque espace sécable (U+0020) précédant un caractère
+    non espace, hors tête de texte — l'espace insécable (U+00A0) n'en est
+    jamais un (il soude les caractères qu'il entoure). L'espace de tête d'une
+    partie d'extension (A.17) est la couture : sa coupure est la coupure
+    finale de la base (A.20), jamais un point de la partie.
+
+    Points secondaires (critère 3,
+    famille complète uniquement) : avant le début de
     chaque son voyelle — sauf en début de mot, où le son se coupe après
     l'espace qui précède le mot : un tick est une unité de parole, jamais un
     espace seul, et aucun tick ne finit par un espace (A.18). La famille
@@ -78,7 +75,7 @@ def cut_points(text: str) -> list[CutPoint]:
         if b < len(text):
             primary.add(b)
     for i, ch in enumerate(text):
-        if ch == " " and _space_before_word(text, i):
+        if ch == " " and i > 0 and i + 1 < len(text) and text[i + 1] != " ":
             primary.add(i)
     secondary: set[int] = set()
     for start, end in _runs(text, _is_letter):

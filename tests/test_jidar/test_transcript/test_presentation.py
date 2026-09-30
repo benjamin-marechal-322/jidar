@@ -15,18 +15,24 @@ from jidar.transcript.model import (
     Marker,
 )
 from jidar.transcript.presentation import TextFormat, display_name, render_view
-from test_jidar.test_transcript.helpers import make_replica
+from test_jidar.test_transcript.helpers import (
+    extension_content,
+    locution_content,
+    make_replica,
+)
 
 
 def scenario_i2_replica():
     """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté
     au MJ — la réplique rejoue les opérations du moteur (A.24)."""
     replica = make_replica()
-    replica.add_locution("charlie", "J'accepte qu'on me bande les yeux")
+    replica.add_locution("charlie", *locution_content("J'accepte qu'on me bande les yeux"))
     replica.add_annotation(
         AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
     )
-    replica.extend_locution(" mais pas qu'on me lie les mains.")
+    replica.extend_locution(
+        *extension_content(" mais pas qu'on me lie les mains.", "J'accepte qu'on me bande les yeux")
+    )
     return replica
 
 
@@ -59,13 +65,13 @@ def test_spec_scenario_i2_other_participants_view():
 
 def test_game_master_locution_head():
     replica = make_replica()
-    replica.add_locution("alice", "Tu arrives enfin.")
+    replica.add_locution("alice", *locution_content("Tu arrives enfin."))
     assert render_view(replica, "charlie") == "[MJ Alice parle] Tu arrives enfin."
 
 
 def test_player_locution_head():
     replica = make_replica()
-    replica.add_locution("benjamin", "Je reste.")
+    replica.add_locution("benjamin", *locution_content("Je reste."))
     assert render_view(replica, "charlie") == "[Benjamin parle] Je reste."
 
 
@@ -99,11 +105,11 @@ def test_hand_raise_annotation():
     # l'action invalide tout ce qui suit : la main est levée au dernier
     # tick de la base, la locution se prolonge après (I.4, A.17).
     replica = make_replica()
-    replica.add_locution("charlie", "Un")
+    replica.add_locution("charlie", *locution_content("Un"))
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "david", frozenset({"david", "benjamin", "charlie", "alice"})
     )  # dernier tick dérivé de « Un » : 0
-    replica.extend_locution(" long discours.")
+    replica.extend_locution(*extension_content(" long discours.", "Un"))
     assert (
         render_view(replica, "david")
         == "[Charlie parle] Un [David lève la main] long discours."
@@ -114,11 +120,11 @@ def test_hand_lower_annotation():
     # I.7, A.22 : la main ne se baisse que levée — le lever précède le
     # baisser, les deux rattachés au même tick.
     replica = make_replica()
-    replica.add_locution("charlie", "Un")
+    replica.add_locution("charlie", *locution_content("Un"))
     all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
     replica.add_annotation(AnnotationType.HAND_RAISE, "david", all_ids)
     replica.add_annotation(AnnotationType.HAND_LOWER, "david", all_ids)
-    replica.extend_locution(" long discours.")
+    replica.extend_locution(*extension_content(" long discours.", "Un"))
     assert (
         render_view(replica, "david")
         == "[Charlie parle] Un [David lève la main] [David baisse la main] long discours."
@@ -200,7 +206,7 @@ def test_document_annotations_rendering():
     replica.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
-    replica.add_locution("alice", "Voici la lettre")
+    replica.add_locution("alice", *locution_content("Voici la lettre"))
     all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
     replica.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
@@ -208,7 +214,7 @@ def test_document_annotations_rendering():
         all_ids,
         payload={"document_id": "lettre", "participants": ["charlie", "david"]},
     )
-    replica.extend_locution(" du port.")
+    replica.extend_locution(*extension_content(" du port.", "Voici la lettre"))
     replica.add_silence(6)
     replica.add_annotation(
         AnnotationType.DOCUMENT_REVOKE,
@@ -235,7 +241,7 @@ def test_truncated_locution_renders_truncated_text():
     # la troncature (I.4) tronque la donnée : la réplique rend le texte
     # tronqué, entier (A.24).
     replica = make_replica()
-    replica.add_locution("charlie", "J'aime les chatons")
+    replica.add_locution("charlie", *locution_content("J'aime les chatons"))
     replica.delete_after(Marker(event_index=0, tick=2))
     assert render_view(replica, "david") == "[Charlie parle] J'aime"
 
@@ -246,14 +252,14 @@ def test_absent_participant_replica_renders_revelation_marker():
     # révélation s'insère à la place de l'aparté tout entier (A.24).
     replica = make_replica()
     aside_ids = frozenset({"alice", "benjamin"})
-    replica.add_locution("charlie", "Bonjour.")
+    replica.add_locution("charlie", *locution_content("Bonjour."))
     replica.skip_event()  # ASIDE_START non porté : slot vide
     replica.add_event(
         EventType.ASIDE_END,
         visibility=aside_ids,
         payload={"reveal_level": REVEAL_EVENT_ONLY},
     )
-    replica.add_locution("david", "Et vous ?")
+    replica.add_locution("david", *locution_content("Et vous ?"))
     assert (
         render_view(replica, "david")
         == "[Charlie parle] Bonjour. [Un aparté a eu lieu] [David parle] Et vous ?"
@@ -264,22 +270,22 @@ def test_replica_skip_slot_renders_nothing():
     # A.24 : le slot SKIP ne rend rien — la réplique avec le trou rend le
     # même texte que la réplique équivalente sans le trou.
     gapped = make_replica()
-    gapped.add_locution("charlie", "Bonjour.")
+    gapped.add_locution("charlie", *locution_content("Bonjour."))
     gapped.skip_event()  # ASIDE_START non porté : slot SKIP
     gapped.add_event(
         EventType.ASIDE_END,
         visibility=frozenset({"alice", "benjamin"}),
         payload={"reveal_level": REVEAL_EVENT_ONLY},
     )
-    gapped.add_locution("david", "Et vous ?")
+    gapped.add_locution("david", *locution_content("Et vous ?"))
     dense = make_replica()
-    dense.add_locution("charlie", "Bonjour.")
+    dense.add_locution("charlie", *locution_content("Bonjour."))
     dense.add_event(
         EventType.ASIDE_END,
         visibility=frozenset({"alice", "benjamin"}),
         payload={"reveal_level": REVEAL_EVENT_ONLY},
     )
-    dense.add_locution("david", "Et vous ?")
+    dense.add_locution("david", *locution_content("Et vous ?"))
     assert render_view(gapped, "david") == render_view(dense, "david")
     assert (
         render_view(gapped, "david")

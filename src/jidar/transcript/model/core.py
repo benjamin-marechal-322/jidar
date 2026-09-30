@@ -5,8 +5,6 @@ contrôle de portée des marqueurs (A.19)."""
 from dataclasses import replace
 from typing import Any
 
-from ..cut_points import cut_points
-from ..normalization import NumberConverter, normalize, normalize_chunk
 from .entities import (
     INITIAL_STATE,
     Annotation,
@@ -76,6 +74,23 @@ def _event_tail_state(event: Event) -> GameState:
     return state
 
 
+def _check_locution_cuts(cuts: tuple[int, ...], text: str) -> None:
+    """Invariants structurels des bornes de ticks fermés (A.20) : non
+    vides, strictement croissantes, première borne dans le texte (>= 1 —
+    chaque coupure est la fin d'un tick : jamais une coupure à 0, ni pour
+    une locution ni pour une partie, A.20), et dernière qui ferme le texte.
+    Le contenu (bornes == `cut_points` du texte) est la responsabilité de
+    la couche (A.17, A.24) : le cœur ne recalcule rien."""
+    if not cuts:
+        raise ValueError("les coupures d'une locution doivent être non vides")
+    if not all(a < b for a, b in zip(cuts, cuts[1:])):
+        raise ValueError("les coupures doivent être strictement croissantes")
+    if cuts[0] < 1:
+        raise ValueError("la première coupure doit être dans le texte")
+    if cuts[-1] != len(text):
+        raise ValueError("la coupure finale doit fermer le texte (A.20)")
+
+
 class TranscriptCore:
     """Cœur du transcript (A.24) : la structure et les opérations
     d'ajout/suppression, portées par le transcript moteur (`Transcript`)
@@ -83,7 +98,7 @@ class TranscriptCore:
 
     La structure : le répertoire des participants, les slots denses des
     événements — un slot par événement, **la position est l'index du
-    transcript** —, les documents, le convertisseur de nombres. Le
+    transcript** —, les documents. Le
     transcript moteur porte tous ses
     événements ; la réplique d'un participant ne porte que ceux que le
     moteur lui diffuse, un slot SKIP par événement non porté
@@ -94,7 +109,12 @@ class TranscriptCore:
     `add_locution`, `add_silence`, `add_annotation`, `add_document`),
     extension du dernier événement (`extend_locution`, `extend_silence`),
     troncature (`delete_after`), réservation d'un slot SKIP
-    (`skip_event`). La discipline de pile (A.17) est structurelle : toute
+    (`skip_event`). Les opérations de locution reçoivent le contenu
+    canonique — le texte normalisé et les bornes des ticks fermés
+    (A.17, A.20) : la normalisation et le découpage en ticks sont la
+    couche qui reçoit le texte brut (le moteur), le cœur ne recalcule
+    rien (la réplique re-exécute l'opération telle quelle, A.24). La
+    discipline de pile (A.17) est structurelle : toute
     mutation ne touche que le dernier événement, ou tronque le dernier
     événement gardé et supprime la suite ; le préfixe gardé est invariant.
 
@@ -110,15 +130,10 @@ class TranscriptCore:
     moteur filtre avant d'appeler les participants (A.23, A.24).
     """
 
-    def __init__(
-        self,
-        participants: list[Participant],
-        number_converter: NumberConverter | None = None,
-    ):
+    def __init__(self, participants: list[Participant]):
         self._participants: dict[str, Participant] = {p.id: p for p in participants}
         self._events: list[Event] = []
         self._documents: dict[str, Document] = {}
-        self._number_converter = number_converter
         self._state: GameState = INITIAL_STATE
 
     @property
@@ -269,25 +284,30 @@ class TranscriptCore:
     def add_locution(
         self,
         speaker: str,
-        raw_text: str,
+        text: str,
+        cuts: tuple[int, ...],
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute une locution : normalise le texte et calcule les bornes
-        des ticks fermés (A.20) — les points de coupure de la famille
-        complète plus la fin du texte — avant insertion. Le texte peut être
-        partiel : l'événement se prolonge par `extend_locution` tant qu'il
-        est le dernier événement du cœur (production incrémentale,
+        """Ajoute une locution : le texte normalisé et les bornes des
+        ticks fermés (A.20) — les points de coupure de la famille
+        complète plus la fin du texte — avant insertion. Le contenu
+        canonique est la responsabilité de la couche qui reçoit le texte
+        brut (le moteur, A.17, A.24) : le cœur ne normalise ni ne recalcule
+        les coupures — la réplique re-exécute l'opération telle quelle.
+        Invariants structurels contrôlés ici : texte non vide, bornes non
+        vides, strictement croissantes, première borne dans le texte,
+        dernière qui ferme le texte (A.20). Le texte peut être partiel :
+        l'événement se prolonge par `extend_locution` tant qu'il est le
+        dernier événement du cœur (production incrémentale,
         A.12/A.14/A.17).
 
         Le locuteur est validé par la couche qui le porte (le moteur,
         A.24) ; l'état au début de l'événement est snapshot depuis l'état
-        du cœur (A.25) ; la normalisation et les coupures sont la donnée.
-        """
-        text = normalize(raw_text, number_converter=self._number_converter)
+        du cœur (A.25)."""
         if not text:
             raise ValueError("le texte doit être non vide")
-        cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
+        _check_locution_cuts(cuts, text)
         event = Event(
             type=EventType.LOCUTION,
             visibility=self._resolve_visibility(visibility),
@@ -302,50 +322,48 @@ class TranscriptCore:
         self._state = _apply_event_state(self._state, event)
         return event
 
-    def extend_locution(self, raw_text: str) -> None:
+    def extend_locution(self, text: str, cuts: tuple[int, ...]) -> None:
         """Prolonge la dernière locution en cours de production
         incrémentale (A.12, A.17).
 
         Pas d'index d'événement : l'opération porte structurellement sur le
         dernier événement du cœur — opérer sur un événement non dernier est
         inexprimable (le moteur supprime d'abord le contenu qui suit,
-        `delete_after`). Contrat de frontière de mot (A.17) : le texte brut
-        commence par un espace — les chunks sont séparés sur des frontières
-        de mot, un chunk ne se termine jamais sur un mot ou un numéro
-        incomplet (le moteur tamponne le mot incomplet, phase 2). L'extension
-        ne calcule que le nouveau chunk : le chunk normalisé est ajouté au
-        texte normalisé, les points de coupure du chunk (décalés de la
-        longueur du texte précédent) sont ajoutés aux coupures existantes,
-        qui sont invariantes. Plus de base brute : rien n'est re-normalisé.
-        Un texte tronqué ne finit jamais par un espace (aucun tick n'est un
-        espace seul, A.18) : pas de cas de couture particulier. Les coupures
-        sont seulement ajoutées (A.17) : la coupure finale de l'ancienne base
-        (A.20) devient une coupure interne, et une nouvelle coupure finale
-        ferme le nouveau dernier tick.
+        `delete_after`). La partie est le chunk normalisé avec son espace
+        de tête et ses bornes de coupures (A.17, A.20) : la normalisation
+        et le découpage sont la responsabilité de la couche qui reçoit le
+        texte brut (le moteur, A.24) — le cœur ne recalcule rien. L'espace
+        de tête est l'invariant de la couture : les chunks sont séparés sur
+        des frontières de mot, un chunk ne se termine jamais sur un mot ou
+        un numéro incomplet (le moteur tamponne le mot incomplet, phase
+        2). L'extension ne touche que le nouveau chunk : les coupures de
+        la base sont invariantes, la coupure finale de l'ancienne base
+        (A.20) devient une coupure interne, et les coupures de la partie
+        — strictement positives dans son espace de tête : sa borne de tête
+        n'est pas une coupure de la partie, c'est la coupure finale de la
+        base qui la couvre (convention des bornes, A.20) — sont ajoutées
+        décalées de la longueur de la base. Un texte tronqué ne finit
+        jamais par un espace (aucun tick n'est un espace seul, A.18) :
+        pas de cas de couture particulier.
         """
         if not self._events:
             raise ValueError("le transcript est vide")
-        if not raw_text.startswith(" "):
+        if not text:
+            raise ValueError("le texte doit être non vide")
+        if not text.startswith(" "):
             raise ValueError("le texte d'extension doit commencer par un espace")
         event = self._events[-1]
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
-        chunk = normalize_chunk(
-            raw_text, number_converter=self._number_converter, context=event.text
-        )
-        if not chunk:
-            raise ValueError("le texte doit être non vide")
-        new_part = " " + chunk
+        _check_locution_cuts(cuts, text)
         end = len(event.text)
         # la coupure finale existante (à `end`, A.20) couvre le point de
-        # couture : on n'ajoute que les coupures du chunk strictement après
-        # elle, puis la nouvelle coupure finale — le cas particulier
-        # « texte précédent se termine par une ponctuation » de l'A.17 §2a
-        # est couvert par la coupure finale (rétracté).
-        positions = {end + point.position for point in cut_points(new_part) if point.position > 0}
-        positions.add(end + len(new_part))
-        event.cuts = event.cuts + tuple(sorted(positions))
-        event.text = event.text + new_part
+        # couture : la borne de tête de la partie n'est pas une coupure de
+        # la partie — les coupures de la partie, strictement positives dans
+        # son espace de tête, sont ajoutées décalées, puis la nouvelle
+        # coupure finale ferme le nouveau dernier tick.
+        event.cuts = event.cuts + tuple(end + p for p in cuts)
+        event.text = event.text + text
         event.duration_ticks = len(event.cuts)
 
     def add_silence(

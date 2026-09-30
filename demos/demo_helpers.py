@@ -1,6 +1,15 @@
 import sys
 
-from jidar.transcript import EventType, GameState, Transcript, display_name
+from jidar.transcript import (
+    EventType,
+    GameState,
+    NumberConverter,
+    Transcript,
+    cut_points,
+    display_name,
+    normalize,
+    normalize_chunk,
+)
 
 # Le terminal Windows peut être en page de code locale (cp1252) : on force
 # UTF-8 pour l'affichage des accents et guillemets typographiques.
@@ -50,3 +59,26 @@ def afficher_etat(transcript: Transcript, state: GameState) -> str:
         f"mains : {mains or '—'} | demandes : {demandes or '—'} "
         f"| aparté : {aparte or 'aucun'} | documents : {documents or '—'}"
     )
+
+
+def canonique(
+    raw_text: str, converter: NumberConverter | None = None
+) -> tuple[str, tuple[int, ...]]:
+    """Le contenu canonique d'une locution (A.17, A.20, A.24) : le texte
+    normalisé et les bornes des ticks fermés — la forme que la couche
+    moteur calcule sur le texte brut et que le cœur de la réplique reçoit
+    (les démos jouent le moteur)."""
+    text = normalize(raw_text, number_converter=converter)
+    return text, tuple(c.position for c in cut_points(text)) + (len(text),)
+
+
+def extension(
+    raw_text: str,
+    context: str,
+    converter: NumberConverter | None = None,
+) -> tuple[str, tuple[int, ...]]:
+    """La partie canonique d'une extension (A.17, A.24) : la partie
+    normalisée (espace de tête) et ses bornes de coupures — le chunk est
+    normalisé avec le texte précédent comme contexte."""
+    part = " " + normalize_chunk(raw_text, number_converter=converter, context=context)
+    return part, tuple(c.position for c in cut_points(part)) + (len(part),)

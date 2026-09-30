@@ -1,4 +1,11 @@
-from jidar.transcript.model import Participant, ParticipantRole, Transcript, TranscriptCore
+from jidar.transcript.cut_points import cut_points
+from jidar.transcript.model import (
+    Participant,
+    ParticipantRole,
+    Transcript,
+    TranscriptCore,
+)
+from jidar.transcript.normalization import normalize, normalize_chunk
 
 
 def make_participants():
@@ -16,3 +23,19 @@ def make_transcript():
 
 def make_replica():
     return TranscriptCore(make_participants())
+
+
+def locution_content(raw_text):
+    """Le contenu canonique d'une locution (A.17, A.20, A.24) : le texte
+    normalisé et les bornes des ticks fermés — la forme que la couche
+    moteur calcule sur le texte brut et diffuse au cœur de la réplique."""
+    text = normalize(raw_text)
+    return text, tuple(c.position for c in cut_points(text)) + (len(text),)
+
+
+def extension_content(raw_text, context):
+    """La partie canonique d'une extension (A.17, A.24) : la partie
+    normalisée (espace de tête) et ses bornes de coupures — le chunk est
+    normalisé avec le texte précédent comme contexte."""
+    part = " " + normalize_chunk(raw_text, context=context)
+    return part, tuple(c.position for c in cut_points(part)) + (len(part),)

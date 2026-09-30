@@ -11,7 +11,7 @@ Exécution : uv run python demos/demo_transcript.py
 
 from collections.abc import Callable, Sequence
 
-from demo_helpers import afficher, afficher_etat, section
+from demo_helpers import afficher, afficher_etat, canonique, extension, section
 
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
@@ -80,9 +80,7 @@ def main() -> None:
     # porté → opération d'ajout, événement non porté → `skip_event`) et ne
     # diffuse aux humains que le contenu commité (append-only, jamais de
     # troncature). Les sections suivantes jouent ce rôle du moteur.
-    replicas = {
-        p.id: TranscriptCore(participants, number_converter=converter) for p in participants
-    }
+    replicas = {p.id: TranscriptCore(participants) for p in participants}
 
     section(2, "Locution : normalisation, points de coupure, ticks (I.2, A.1)")
     event = transcript.add_locution("charlie", "  J'aime les chatons  ")
@@ -202,12 +200,12 @@ def main() -> None:
     # l'annotation du silence (main de David, §4) n'a pas d'effet sur les
     # snapshots des événements.
     for replica in replicas.values():
-        replica.add_locution("charlie", "  J'aime les chatons  ")
-        replica.add_locution("david", "Le code est 1234")
-        replica.add_locution("charlie", "Il va")
-        replica.extend_locution(" partir")
-        replica.add_locution("benjamin", "J'ai")
-        replica.extend_locution(" 1234")
+        replica.add_locution("charlie", *canonique("  J'aime les chatons  ", converter))
+        replica.add_locution("david", *canonique("Le code est 1234", converter))
+        replica.add_locution("charlie", *canonique("Il va", converter))
+        replica.extend_locution(*extension(" partir", "Il va", converter))
+        replica.add_locution("benjamin", *canonique("J'ai", converter))
+        replica.extend_locution(*extension(" 1234", "J'ai", converter))
         replica.add_silence(20)  # la part commitée du silence
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         replica = replicas[participant_id]
@@ -254,13 +252,21 @@ def main() -> None:
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
     transcript.commit_to(Marker(event_index=5, tick=len(transcript.event(5).ticks)))
     for replica in replicas.values():
-        replica.add_locution("charlie", "J'accepte qu'on me bande les yeux")
+        replica.add_locution(
+            "charlie", *canonique("J'accepte qu'on me bande les yeux", converter)
+        )
     for replica in (replicas["benjamin"], replicas["alice"]):
         replica.add_annotation(
             AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
         )
     for replica in replicas.values():
-        replica.extend_locution(" mais pas qu'on me lie les mains.")
+        replica.extend_locution(
+            *extension(
+                " mais pas qu'on me lie les mains.",
+                "J'accepte qu'on me bande les yeux",
+                converter,
+            )
+        )
     # La réplique est totalement rendable (A.24) : la présentation la rend
     # en entier — le contexte d'un participant LLM serait le même rendu de
     # sa réplique (A.14 : plus de « contexte construit par le moteur »).
@@ -315,14 +321,14 @@ def main() -> None:
         f"(annotations : {tronquee.annotations} — celle du dernier tick est jetée)",
     )
     for replica in replicas.values():
-        replica.add_locution("charlie", tronquee.text)
+        replica.add_locution("charlie", tronquee.text, tronquee.cuts)
     # David prend la parole : le moteur commit la locution et la diffuse aux
     # répliques (append-only), qui portent alors la même séquence dense que
     # le transcript moteur — la position est l'index du transcript (A.24).
     transcript.add_locution("david", "Attendez, j'ai une idée.")
     transcript.commit_to(Marker(event_index=7, tick=len(transcript.event(7).ticks)))
     for replica in replicas.values():
-        replica.add_locution("david", "Attendez, j'ai une idée.")
+        replica.add_locution("david", *canonique("Attendez, j'ai une idée.", converter))
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         replica = replicas[participant_id]
         print(

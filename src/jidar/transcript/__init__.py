@@ -21,6 +21,7 @@ from .normalization import (
     FakeNumberConverter,
     NumberConverter,
     normalize,
+    normalize_chunk,
 )
 from .pacing import (
     SILENCE_TICK_DURATION,
@@ -61,6 +62,7 @@ __all__ = [
     "display_name",
     "elapsed_seconds",
     "normalize",
+    "normalize_chunk",
     "render_view",
     "silence_ticks",
     "ticks",
