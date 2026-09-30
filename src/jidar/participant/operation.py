@@ -11,8 +11,8 @@ from jidar.transcript.model import Marker, TranscriptCore
 
 class ReplicaOperationKind(Enum):
     """Opérations appliquées au cœur de la réplique (A.24) : l'append à la
-    queue (`add_event`, `add_locution`, `add_silence`, `add_annotation`),
-    l'extension du dernier événement (`extend_locution`,
+    queue (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
+    `add_document`), l'extension du dernier événement (`extend_locution`,
     `extend_silence`), la réservation d'un slot SKIP (`skip_event`) et la
     troncature (`delete_after`) — la dernière n'est portée que par la voie
     LLM (la voie humaine est append-only, jamais de troncature, A.23)."""
@@ -23,6 +23,7 @@ class ReplicaOperationKind(Enum):
     EXTEND_LOCUTION = "extend_locution"
     EXTEND_SILENCE = "extend_silence"
     ADD_ANNOTATION = "add_annotation"
+    ADD_DOCUMENT = "add_document"
     SKIP_EVENT = "skip_event"
     TRUNCATE = "truncate"
 
@@ -44,6 +45,7 @@ class ReplicaOperation:
       (A.20) ;
     - EXTEND_SILENCE : `(ticks,)` — incrément strictement positif ;
     - ADD_ANNOTATION : `(type, author, visibility, content, payload)` ;
+    - ADD_DOCUMENT : `(document,)` — le document déclaré (I.9) ;
     - SKIP_EVENT : `()` — slot SKIP (événement non porté, A.24) ;
     - TRUNCATE : `()` — le marqueur (espace du transcript, III.2) est dans
       `marker` et s'applique tel quel à la réplique (A.24).
@@ -89,6 +91,9 @@ def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
         core.add_annotation(
             annotation_type, author, visibility, content=content, payload=payload
         )
+    elif kind is ReplicaOperationKind.ADD_DOCUMENT:
+        (document,) = data
+        core.add_document(document)
     elif kind is ReplicaOperationKind.SKIP_EVENT:
         core.skip_event()
     else:
