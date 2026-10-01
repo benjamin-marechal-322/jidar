@@ -22,7 +22,7 @@ du moteur est réappliquée à la réplique au même marqueur du transcript
 Exécution : uv run python demos/demo_speculation.py
 """
 
-from demo_helpers import afficher, afficher_etat, canonique, section
+from demo_helpers import canonical_content, section, show, show_state
 
 from jidar.transcript import (
     REVEAL_EVENT_ONLY,
@@ -37,7 +37,7 @@ from jidar.transcript import (
     render_view,
 )
 
-HUMAINS = ("alice", "benjamin")
+HUMANS = ("alice", "benjamin")
 LLMS = ("zorro", "yoko")
 
 
@@ -51,21 +51,21 @@ def perspectives() -> None:
     present = scene.present
     print(f"présent partagé : ({present.event_index}, {present.tick}) — perspectives :")
     for participant_id in ("alice", "benjamin", "zorro", "yoko"):
-        nom = display_name(scene, participant_id)
-        voie = "humain, commité" if participant_id in HUMAINS else "LLM, commité + spéculatif"
-        rendu = render_view(replicas[participant_id], participant_id)
-        print(f"  {nom} ({voie}) : {rendu or '—'}")
-    print(f"  état du monde : {afficher_etat(scene, scene.state)}")
+        name = display_name(scene, participant_id)
+        lane = "humain, commité" if participant_id in HUMANS else "LLM, commité + spéculatif"
+        rendered = render_view(replicas[participant_id], participant_id)
+        print(f"  {name} ({lane}) : {rendered or '—'}")
+    print(f"  état du monde : {show_state(scene, scene.state)}")
 
 
-def diffuser(voies, operation) -> None:
+def diffuse(lanes, operation) -> None:
     """Le moteur filtre avant d'appeler les participants (A.23, A.24) : pour
     l'événement en cours (le dernier du transcript), chaque réplique reçoit
     soit l'opération d'ajout (événement porté — visible, ou révélation
     d'aparté, I.8), soit `skip_event` (slot vide : la réplique reste
     dense, la position est l'index du transcript). Chaque réplique
     snapshot l'état de ses événements par elle-même (A.25)."""
-    for participant_id in voies:
+    for participant_id in lanes:
         replica = replicas[participant_id]
         if scene.projects_to(scene.event(len(scene) - 1), participant_id):
             operation(replica)
@@ -95,10 +95,10 @@ def main() -> None:
     # LLM la reçoivent dès l'ajout (anticipation, A.23) ; le moteur commit
     # puis diffuse aux répliques humaines (append-only, A.23).
     e0 = scene.add_locution("alice", "Allons au marché.")
-    diffuser(LLMS, lambda r: r.add_locution("alice", *canonique("Allons au marché.")))
+    diffuse(LLMS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
     scene.commit_to(Marker(event_index=0, tick=len(e0.ticks)))
-    diffuser(HUMAINS, lambda r: r.add_locution("alice", *canonique("Allons au marché.")))
-    afficher(scene, "scène — locution commitée")
+    diffuse(HUMANS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
+    show(scene, "scène — locution commitée")
     perspectives()
 
     section(
@@ -113,19 +113,19 @@ def main() -> None:
     # les répliques humaines, rien : le présent est à mi-locution, rien de
     # complet n'est commité au-delà de l'événement 0.
     scene.add_locution("yoko", "Bonne idée, j'y vais.")
-    diffuser(LLMS, lambda r: r.add_locution("yoko", *canonique("Bonne idée, j'y vais.")))
+    diffuse(LLMS, lambda r: r.add_locution("yoko", *canonical_content("Bonne idée, j'y vais.")))
     # La diffusion réelle a avancé de 3 ticks dans la locution de Yoko :
     # le présent partagé est à mi-locution — l'événement frontalier
     # chevauche la frontière (A.14).
     scene.commit_to(Marker(event_index=1, tick=3))
     scene.add_silence(10)
-    diffuser(LLMS, lambda r: r.add_silence(10))
+    diffuse(LLMS, lambda r: r.add_silence(10))
     scene.add_annotation(AnnotationType.HAND_RAISE, "zorro", scene.all_participant_ids)
     for participant_id in LLMS:
         replicas[participant_id].add_annotation(
             AnnotationType.HAND_RAISE, "zorro", scene.all_participant_ids
         )
-    afficher(scene, "scène — présent à mi-locution de Yoko, la queue est spéculative")
+    show(scene, "scène — présent à mi-locution de Yoko, la queue est spéculative")
     perspectives()
 
     section(
@@ -136,25 +136,25 @@ def main() -> None:
     # (II.2 — il ne coupe pas directement, il lève la main). Le moteur jette
     # tout le travail anticipé en aval (III.3) et ancre l'action humaine au
     # présent (I.4, A.17).
-    print(f"  état avant coupure : {afficher_etat(scene, scene.state)}")
-    marqueur = scene.present
-    scene.delete_after(marqueur)
+    print(f"  état avant coupure : {show_state(scene, scene.state)}")
+    marker = scene.present
+    scene.delete_after(marker)
     # La troncature du moteur est réappliquée aux répliques au même marqueur
     # du transcript, tel quel (III.2, A.24) : la locution de Yoko est
     # tronquée au présent, le silence spéculatif (avec la main de Zorro)
     # est jeté. Les répliques humaines ne l'ont jamais reçu — le marqueur
     # est au-delà de leur queue : no-op (append-only, A.23).
     for replica in replicas.values():
-        replica.delete_after(marqueur)
-    print(f"  état après coupure (rollback A.22) : {afficher_etat(scene, scene.state)}")
+        replica.delete_after(marker)
+    print(f"  état après coupure (rollback A.22) : {show_state(scene, scene.state)}")
     # La coupure commit la part diffusée de la locution de Yoko — le passé
     # immuable (A.14) : le moteur la diffuse aux répliques humaines qui ne
     # la portaient pas encore — append en queue (append-only, A.23), avec
     # le texte tronqué comme base (A.14) ; la réplique snapshot l'état de
     # ses événements par elle-même (A.25).
-    tronquee = scene.event(1)
-    for participant_id in HUMAINS:
-        replicas[participant_id].add_locution("yoko", tronquee.text, tronquee.cuts)
+    truncated = scene.event(1)
+    for participant_id in HUMANS:
+        replicas[participant_id].add_locution("yoko", truncated.text, truncated.cuts)
     # La main de Benjamin est ancrée au présent : commitée, elle est
     # diffusée à toutes les répliques (append-only).
     scene.add_annotation(AnnotationType.HAND_RAISE, "benjamin", scene.all_participant_ids)
@@ -162,8 +162,8 @@ def main() -> None:
         replica.add_annotation(
             AnnotationType.HAND_RAISE, "benjamin", scene.all_participant_ids
         )
-    print(f"  état après annotation : {afficher_etat(scene, scene.state)}")
-    afficher(scene, "scène — Yoko tronquée au présent, spéculation jetée")
+    print(f"  état après annotation : {show_state(scene, scene.state)}")
+    show(scene, "scène — Yoko tronquée au présent, spéculation jetée")
     perspectives()
 
     section(4, "Consécration : la parole humaine réelle, données convergées (II.2, I.7)")
@@ -173,15 +173,15 @@ def main() -> None:
     # segment avec l'annotation en contexte (latence sèche, III.3) —
     # travail LLM, phase 4.
     e3 = scene.add_locution("benjamin", "Un instant.")
-    diffuser(LLMS, lambda r: r.add_locution("benjamin", *canonique("Un instant.")))
+    diffuse(LLMS, lambda r: r.add_locution("benjamin", *canonical_content("Un instant.")))
     scene.commit_to(Marker(event_index=2, tick=len(e3.ticks)))
-    diffuser(HUMAINS, lambda r: r.add_locution("benjamin", *canonique("Un instant.")))
+    diffuse(HUMANS, lambda r: r.add_locution("benjamin", *canonical_content("Un instant.")))
     scene.add_annotation(AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids)
     for participant_id, replica in replicas.items():
         replica.add_annotation(
             AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids
         )
-    afficher(scene, "scène finale — tout est commité")
+    show(scene, "scène finale — tout est commité")
     perspectives()
 
     section(5, "L'aparté : slots vides et révélation (I.8, A.24)")
@@ -197,31 +197,31 @@ def main() -> None:
     scene.add_event(
         EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
     )
-    diffuser(
+    diffuse(
         LLMS,
         lambda r: r.add_event(
             EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
         ),
     )
     scene.commit_to(Marker(event_index=3, tick=1))
-    diffuser(
-        HUMAINS,
+    diffuse(
+        HUMANS,
         lambda r: r.add_event(
             EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
         ),
     )
     scene.add_locution("alice", "Zorro, couvre-toi la tête.", visibility=aside_ids)
-    diffuser(
+    diffuse(
         LLMS,
         lambda r: r.add_locution(
-            "alice", *canonique("Zorro, couvre-toi la tête."), visibility=aside_ids
+            "alice", *canonical_content("Zorro, couvre-toi la tête."), visibility=aside_ids
         ),
     )
     scene.commit_to(Marker(event_index=4, tick=len(scene.event(4).ticks)))
-    diffuser(
-        HUMAINS,
+    diffuse(
+        HUMANS,
         lambda r: r.add_locution(
-            "alice", *canonique("Zorro, couvre-toi la tête."), visibility=aside_ids
+            "alice", *canonical_content("Zorro, couvre-toi la tête."), visibility=aside_ids
         ),
     )
     scene.add_event(
@@ -229,7 +229,7 @@ def main() -> None:
         visibility=aside_ids,
         payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
     )
-    diffuser(
+    diffuse(
         LLMS,
         lambda r: r.add_event(
             EventType.ASIDE_END,
@@ -238,8 +238,8 @@ def main() -> None:
         ),
     )
     scene.commit_to(Marker(event_index=5, tick=1))
-    diffuser(
-        HUMAINS,
+    diffuse(
+        HUMANS,
         lambda r: r.add_event(
             EventType.ASIDE_END,
             visibility=aside_ids,
@@ -252,7 +252,7 @@ def main() -> None:
     for participant_id in ("alice", "benjamin", "zorro", "yoko"):
         slots = [e.type is not EventType.SKIP for e in replicas[participant_id].events]
         print(f"  réplique de {display_name(scene, participant_id)} : slots {slots}")
-    afficher(scene, "scène — aparté terminé, révélation commitée")
+    show(scene, "scène — aparté terminé, révélation commitée")
     perspectives()
     print()
     print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")
