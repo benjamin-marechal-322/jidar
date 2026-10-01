@@ -115,13 +115,18 @@ def test_no_space_ticks():
         "et 'aime",
         "aime oeil",
         "Je vois un oeil bleu.",
+        "a\u00a0o",
+        "mot\u00a0œil",
+        "a \u00a0o",
+        "a \u00a0 b",
+        "a\u00a0 b",
     ]
     for text in phrases:
         for family in (Family.FULL, Family.RESTRICTED):
             result = ticks(text, family)
             assert " " not in result
-            assert all(tick != " " for tick in result)
-            assert not any(tick.endswith(" ") for tick in result)
+            assert all(tick.strip(" \u00a0") != "" for tick in result)
+            assert not any(tick[-1].isspace() for tick in result)
             assert "".join(result) == text
 
 
@@ -130,6 +135,24 @@ def test_aime_oeil_ticks():
     # le son de début de mot est supprimée — l'espace est la coupure.
     assert ticks("aime oeil", Family.FULL) == ["aime", " oe", "il"]
     assert ticks("aime oeil", Family.RESTRICTED) == ["aime", " oeil"]
+
+
+def test_non_breaking_space_glues_word_initial_vowel_sound():
+    # A.7/A.18 : l'insécable (U+00A0) soude les caractères qu'il entoure —
+    # le son voyelle en tête de mot précédé d'un insécable ne se coupe pas :
+    # aucun tick ne finit par un espace (sécable ou insécable).
+    assert ticks("a\u00a0o", Family.FULL) == ["a\u00a0o"]
+    assert ticks("mot\u00a0œil", Family.FULL) == ["m", "ot\u00a0œ", "il"]
+    assert ticks("mot\u00a0œil", Family.RESTRICTED) == ["mot\u00a0œil"]
+
+
+def test_non_breaking_space_never_creates_space_ticks():
+    # A.18 : jamais un tick composé d'espaces seuls, et jamais un tick qui
+    # finit par un espace — les deux côtés d'un espace sécable (U+0020)
+    # doivent être des caractères non espace, « espace » incluant l'insécable.
+    assert ticks("a \u00a0o", Family.FULL) == ["a \u00a0o"]
+    assert ticks("a \u00a0 b", Family.FULL) == ["a \u00a0 b"]
+    assert ticks("a\u00a0 b", Family.FULL) == ["a\u00a0 b"]
 
 
 def test_space_ticks_removed_only_for_secondary_cuts():

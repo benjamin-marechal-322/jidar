@@ -95,11 +95,12 @@ La **normalisation** d'une locution consiste à :
 
 * supprimer les doubles espaces,  
 * écrire les nombres et les symboles en toutes lettres.
+* l'espace insécable (U+00A0) est préservé : il n'est ni converti ni plié, il soude les caractères qu'il entoure (le participant qui veut « Bonjour ! » d'un seul tenant écrit « Bonjour\u00a0! ») ; il est retiré aux bordures comme tout espace de bordure.
 
 Une locution est **découpée en ticks**. Les points de coupure sont les points satisfaisant au moins un des trois critères suivants :
 
 1. après une ponctuation non suivie directement d'une autre ponctuation (point, virgule, point-virgule, deux-points, point d'exclamation/interrogation, tiret, guillemets, points de suspension, parenthèses, ou toute combinaison telle que ???, ?\!) ;  
-2. à n'importe quel espace précédant un mot ;  
+2. à n'importe quel espace sécable (U+0020) précédé et suivi d'un caractère non espace — « espace » incluant l'insécable (U+00A0), qui n'en est jamais un lui-même (il soude les caractères qu'il entoure) ;  
 3. avant un son voyelle.
 
 Cet ensemble de points de coupure, qui correspond par définition aux ticks de la locution, est appelé **famille complète** de points de coupure d'une locution.
@@ -146,7 +147,7 @@ Actions disponibles :
 * **Ne pas interrompre** — action par défaut, qui se manifeste soit comme « ne rien faire », soit comme « continuer à parler » pour l'auteur d'une locution en cours.  
 * **Demander un aparté** (`aside_request`) — joueur uniquement, annulable (`aside_request_cancel`). Visible uniquement du MJ et du demandeur. Famille restreinte uniquement.
 
-Les actions propres au pilotage d'un aparté (déclencher, ajouter/retirer un participant, terminer) sont détaillées en I.9.
+Les actions propres au pilotage d'un aparté (déclencher, ajouter/retirer un participant, terminer) sont détaillées en I.8.
 
 Certaines de ces actions ne sont pas exerçables par tout participant quelle que soit son implémentation ; ces restrictions relèvent des Parties II et III et ne sont pas rappelées ligne par ligne ci-dessous.
 
