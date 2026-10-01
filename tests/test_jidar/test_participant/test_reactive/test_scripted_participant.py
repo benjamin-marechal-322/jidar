@@ -12,7 +12,7 @@ par `test_engine_core`).
 
 import pytest
 
-from jidar.participant.operation import ReplicaOperationKind
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 from jidar.participant.reactive import (
     EngineMessage,
     EngineMessageType,
@@ -54,8 +54,11 @@ def participant(script=()) -> ScriptedReactiveParticipant:
 def push_locution(relay: ReactiveParticipantRelay) -> None:
     relay.put_engine_message(
         EngineMessage(
-            type=EngineMessageType.ADD_LOCUTION,
-            data=("alice", LOCUTION_TEXT, LOCUTION_CUTS, None),
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(
+                ReplicaOperationKind.ADD_LOCUTION,
+                ("alice", LOCUTION_TEXT, LOCUTION_CUTS, None),
+            ),
         )
     )
 
@@ -85,11 +88,17 @@ def test_engine_operations_are_applied_and_traced():
     push_locution(relay)
     relay.put_engine_message(
         EngineMessage(
-            type=EngineMessageType.EXTEND_LOCUTION, data=(EXTENSION_PART, EXTENSION_CUTS)
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(
+                ReplicaOperationKind.EXTEND_LOCUTION, (EXTENSION_PART, EXTENSION_CUTS)
+            ),
         )
     )
     relay.put_engine_message(
-        EngineMessage(type=EngineMessageType.ADD_SILENCE, data=(10, None))
+        EngineMessage(
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (10, None)),
+        )
     )
     part.step()
 
@@ -111,7 +120,10 @@ def test_skip_slot_is_dense_and_zero_duration():
     relay = part.relay
     push_locution(relay)
     relay.put_engine_message(
-        EngineMessage(type=EngineMessageType.SKIP_EVENT, data=())
+        EngineMessage(
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(ReplicaOperationKind.SKIP_EVENT),
+        )
     )
     part.step()
     assert len(part.replica) == 2
@@ -201,7 +213,12 @@ def test_a_marker_on_a_skip_slot_with_ticks_is_never_due():
     )
     relay = part.relay
     push_locution(relay)
-    relay.put_engine_message(EngineMessage(type=EngineMessageType.SKIP_EVENT, data=()))
+    relay.put_engine_message(
+        EngineMessage(
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(ReplicaOperationKind.SKIP_EVENT),
+        )
+    )
     part.step()
     assert relay.get_participant_messages() == []
     assert not part.script_exhausted

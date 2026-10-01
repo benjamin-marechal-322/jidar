@@ -12,8 +12,10 @@ laissés de côté.
 ## Déroulé
 
 1. La partie commence. La parole est à Alice (MJ, par défaut).
-2. Le moteur demande à Alice ce qu'elle veut dire.
-3. Alice répond « Bonjour ! » et n'a pas signifié la fin de sa parole.
+2. Le moteur envoie le signal `HAS_FLOOR` (« tu as la parole ») à Alice et
+   attend son texte.
+3. Alice répond « Bonjour ! » (la fin de sa parole sera un message
+   `stop_speaking` explicite — pas un attribut du dernier chunk).
 4. Le moteur ajoute la locution « B|onj|our !| » (évènement 0, longueur 3) et
    garde le présent à (0, 0).
 5. Le moteur fournit l'évènement 0 (les 3 ticks) aux participants LLM.
@@ -39,7 +41,7 @@ laissés de côté.
 13. À la diffusion aux humains : le moteur fournit le tick « ain| » puis
     l'annotation.
 14. Avant d'avoir vu la main levée de Zorro, Alice avait déjà envoyé
-    « se présente. » en signifiant la fin de la locution.
+    « se présente. » puis le message `stop_speaking` (fin de la locution).
 15. Le moteur reçoit « se présente. » d'un coup (simplification) : il fournit
     « s|e| pr|és|ente.| » aux LLM et leur demande s'ils souhaitent agir. Ils
     ne souhaitent pas agir. Le moteur continue l'anticipation.
@@ -66,7 +68,8 @@ laissés de côté.
     LLM de supprimer tout ce qui suit « és| ». (Le présent est à « és| » :
     tout ce qui suit — « ente. », le silence, la locution de Zorro — est
     l'anticipation, jetée.)
-25. Le moteur attend ensuite la parole de Benjamin.
+25. Le moteur envoie le signal `HAS_FLOOR` à Benjamin et attend ensuite sa
+    parole.
 
 ## Règles dégagées
 

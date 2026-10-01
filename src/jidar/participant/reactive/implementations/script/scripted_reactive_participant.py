@@ -20,7 +20,6 @@ from dataclasses import dataclass
 
 from jidar.participant.operation import (
     ReplicaOperation,
-    ReplicaOperationKind,
     apply_to_core,
 )
 from jidar.transcript import Marker, Participant, TranscriptCore
@@ -144,12 +143,12 @@ class ScriptedReactiveParticipant:
         avant le premier pas moteur, puis après chaque pas moteur :
 
         1) consomme les messages moteur du relais : `HAS_FLOOR` est
-           compté (`floors`) ; tout autre message est une opération du
-           cœur (mêmes noms et payloads que la `ReplicaOperation`
-           correspondante) — appliquée à la réplique via
-           `apply_to_core`, avec trace dans `received`. Le contrat
-           append-only est structurel : l'enum de messages moteur ne
-           porte pas de troncature (A.23) ;
+           compté (`floors`) ; tout autre message (`OPERATION`) porte
+           l'opération du cœur elle-même (miroir A.24 — le même objet que
+           la voie LLM) — appliquée à la réplique via `apply_to_core`,
+           avec trace dans `received`. Le contrat append-only est
+           structurel : le constructeur de `EngineMessage` rejette
+           fail-fast une troncature (A.23) ;
         2) émet sur la queue participants du relais les étapes du script
            dont le marqueur est couvert par la réplique — consommées une
            seule fois, dans l'ordre du script."""
@@ -157,9 +156,7 @@ class ScriptedReactiveParticipant:
             if message.type is EngineMessageType.HAS_FLOOR:
                 self._floors += 1
             else:
-                operation = ReplicaOperation(
-                    ReplicaOperationKind(message.type.value), data=message.data
-                )
+                operation = message.data
                 apply_to_core(self._replica, operation)
                 self._received.append(operation)
         while self._script and self._covers(self._script[0].at):

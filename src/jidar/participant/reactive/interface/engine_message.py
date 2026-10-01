@@ -1,33 +1,29 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 
 
 class EngineMessageType(Enum):
-    """Opérations moteur → participant de la voie réactive (A.23) : le
-    miroir des opérations de données du cœur du transcript — mêmes noms et
-    mêmes payloads que le `data` de la `ReplicaOperation` correspondante
-    (`add_event`, `add_locution`, `extend_locution`, `add_silence`,
-    `extend_silence`, `add_annotation`, `add_document`, `skip_event`) —
-    plus `HAS_FLOOR` (« tu as la parole ») : le participant réactif envoie
-    alors un ou plusieurs messages de texte (`locution`).
+    """Opérations moteur → participant de la voie réactive (A.23) : deux
+    espèces de messages.
 
-    Pas de `TRUNCATE` : le participant réactif ne revient pas en arrière —
-    la voie est append-only, jamais de troncature (A.23). Pas d'`ASK` :
-    le participant réactif prend l'initiative pour les interruptions —
-    le moteur valide contre son propre état sans demander, et n'est pas
-    obligé d'accepter (I.7). Pas de `GENERATE` : remplacé par
-    `HAS_FLOOR`. Le moteur n'émet que ces messages, et uniquement sur le
-    `ReactiveParticipantRelay`."""
+    `OPERATION` : le transcript a changé — `data` porte la
+    `ReplicaOperation` du cœur elle-même (miroir A.24 — le même objet que
+    la voie LLM : même opération, mêmes payloads, même contenu canonique).
+    `HAS_FLOOR` : « tu as la parole » — `data` est `None` (message sans
+    donnée) : le participant réactif envoie alors un ou plusieurs messages
+    de texte (`locution`).
 
-    ADD_EVENT = "add_event"
-    ADD_LOCUTION = "add_locution"
-    EXTEND_LOCUTION = "extend_locution"
-    ADD_SILENCE = "add_silence"
-    EXTEND_SILENCE = "extend_silence"
-    ADD_ANNOTATION = "add_annotation"
-    ADD_DOCUMENT = "add_document"
-    SKIP_EVENT = "skip_event"
+    Le contrat append-only de la voie réactive est garanti au construit
+    (voir `EngineMessage`) : la voie ne reçoit jamais de troncature
+    (A.23). Pas d'`ASK` : le participant réactif prend l'initiative pour
+    les interruptions — le moteur valide contre son propre état sans
+    demander, et n'est pas obligé d'accepter (I.7). Pas de `GENERATE` :
+    remplacé par `HAS_FLOOR`. Le moteur n'émet que ces messages, et
+    uniquement sur le `ReactiveParticipantRelay`."""
+
+    OPERATION = "operation"
     HAS_FLOOR = "has_floor"
 
 
@@ -35,9 +31,31 @@ class EngineMessageType(Enum):
 class EngineMessage:
     """Message du moteur vers un participant réactif (A.23).
 
-    `data` est le payload de l'opération du cœur correspondante (identique
-    au `data` de la `ReplicaOperation` de même nom) ; `None` pour
-    `HAS_FLOOR` (sans donnée — « tu as la parole »)."""
+    `data` porte la `ReplicaOperation` du cœur (miroir A.24 — le même
+    objet que la voie LLM) pour `OPERATION` ; `None` pour `HAS_FLOOR`
+    (message sans donnée — « tu as la parole »).
+
+    Contrat append-only (A.23) : la voie réactive ne reçoit jamais de
+    troncature — le constructeur rejette fail-fast un `OPERATION` sans
+    `ReplicaOperation`, un `OPERATION` portant une opération de kind
+    `TRUNCATE`, et un `HAS_FLOOR` portant une donnée."""
 
     type: EngineMessageType
-    data: Any
+    data: ReplicaOperation | None
+
+    def __post_init__(self) -> None:
+        if self.type is EngineMessageType.HAS_FLOOR:
+            if self.data is not None:
+                raise ValueError(
+                    "un message HAS_FLOOR ne porte pas de donnée (A.23)"
+                )
+            return
+        if not isinstance(self.data, ReplicaOperation):
+            raise ValueError(
+                "un message OPERATION porte une ReplicaOperation (A.24)"
+            )
+        if self.data.kind is ReplicaOperationKind.TRUNCATE:
+            raise ValueError(
+                "la voie réactive est append-only : jamais de "
+                "troncature (A.23)"
+            )

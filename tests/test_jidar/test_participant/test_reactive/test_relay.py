@@ -1,4 +1,6 @@
-from jidar.participant.operation import ReplicaOperationKind
+import pytest
+
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 from jidar.participant.reactive import (
     EngineMessage,
     EngineMessageType,
@@ -11,8 +13,11 @@ from jidar.participant.reactive import (
 def test_get_engine_messages_reads_engine_queue():
     relay = ReactiveParticipantRelay()
     engine_message = EngineMessage(
-        type=EngineMessageType.ADD_LOCUTION,
-        data=("alice", "Bonjour", (1, 4, 7), frozenset()),
+        type=EngineMessageType.OPERATION,
+        data=ReplicaOperation(
+            ReplicaOperationKind.ADD_LOCUTION,
+            ("alice", "Bonjour", (1, 4, 7), frozenset()),
+        ),
     )
     participant_message = ParticipantMessage(
         type=ParticipantMessageType.LOCUTION, data="participant"
@@ -39,15 +44,19 @@ def test_get_participant_messages_reads_participant_queue():
 
 def test_queues_are_isolated():
     relay = ReactiveParticipantRelay()
+    operation = ReplicaOperation(
+        ReplicaOperationKind.ADD_LOCUTION,
+        ("alice", "Bonjour", (1, 4, 7), frozenset()),
+    )
     relay.put_engine_message(
-        EngineMessage(type=EngineMessageType.ADD_LOCUTION, data="a")
+        EngineMessage(type=EngineMessageType.OPERATION, data=operation)
     )
     relay.put_participant_message(
         ParticipantMessage(type=ParticipantMessageType.TAKE_FLOOR, data=None)
     )
 
     assert relay.get_engine_messages() == [
-        EngineMessage(type=EngineMessageType.ADD_LOCUTION, data="a")
+        EngineMessage(type=EngineMessageType.OPERATION, data=operation)
     ]
     assert relay.get_participant_messages() == [
         ParticipantMessage(type=ParticipantMessageType.TAKE_FLOOR, data=None)
@@ -62,7 +71,10 @@ def test_cancel_aside_request_message_round_trip():
     )
     relay.put_engine_message(
         EngineMessage(
-            type=EngineMessageType.EXTEND_LOCUTION, data=(" suite", (2,))
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(
+                ReplicaOperationKind.EXTEND_LOCUTION, (" suite", (2,))
+            ),
         )
     )
 
@@ -70,16 +82,51 @@ def test_cancel_aside_request_message_round_trip():
         ParticipantMessage(type=ParticipantMessageType.CANCEL_ASIDE_REQUEST, data=None)
     ]
     assert relay.get_engine_messages() == [
-        EngineMessage(type=EngineMessageType.EXTEND_LOCUTION, data=(" suite", (2,)))
+        EngineMessage(
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(
+                ReplicaOperationKind.EXTEND_LOCUTION, (" suite", (2,))
+            ),
+        )
     ]
 
 
-def test_engine_message_values_mirror_the_replica_operations():
-    """Le miroir moteur → réplique repose sur la correspondance des
-    valeurs (A.23, A.24) : chaque opération du cœur diffusée par le
-    moteur porte un nom et une valeur existants dans
-    `ReplicaOperationKind` — `HAS_FLOOR` est propre au moteur."""
-    for engine_type in EngineMessageType:
-        if engine_type is EngineMessageType.HAS_FLOOR:
+def test_operation_message_carries_the_replica_operation():
+    """Le message OPERATION porte la `ReplicaOperation` du cœur elle-même
+    (A.23, A.24) — chaque opération du cœur hormis la troncature est
+    constructible, et l'opération est transportée telle quelle (le même
+    objet que la voie LLM)."""
+    for kind in ReplicaOperationKind:
+        if kind is ReplicaOperationKind.TRUNCATE:
             continue
-        assert ReplicaOperationKind(engine_type.value).value == engine_type.value
+        operation = ReplicaOperation(kind)
+        message = EngineMessage(type=EngineMessageType.OPERATION, data=operation)
+        assert message.data is operation
+
+
+def test_truncate_is_rejected_on_the_reactive_lane():
+    """Contrat append-only (A.23) : la voie réactive ne reçoit jamais de
+    troncature — le constructeur rejette fail-fast une
+    `ReplicaOperation` de kind `TRUNCATE`."""
+    with pytest.raises(ValueError, match="append-only"):
+        EngineMessage(
+            type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(ReplicaOperationKind.TRUNCATE),
+        )
+
+
+def test_operation_message_requires_an_operation():
+    # Un OPERATION sans opération est rejeté fail-fast (A.24).
+    with pytest.raises(ValueError):
+        EngineMessage(type=EngineMessageType.OPERATION, data=None)
+
+
+def test_has_floor_message_is_bare():
+    """`HAS_FLOOR` ne porte pas de donnée (A.23) : `data` est `None`, et
+    un `HAS_FLOOR` portant une donnée est rejeté fail-fast."""
+    assert EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None).data is None
+    with pytest.raises(ValueError):
+        EngineMessage(
+            type=EngineMessageType.HAS_FLOOR,
+            data=ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (10, None)),
+        )

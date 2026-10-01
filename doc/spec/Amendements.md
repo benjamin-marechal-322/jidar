@@ -57,8 +57,10 @@ qui coince en jeu s'ajoute au corpus — c'est le contrat d'extensibilité
 remplaçant un analyseur phonétique externe.
 
 Les points de coupure sont calculés en **une seule passe** sur le texte
-(`cut_points`) : des **points primaires** (ponctuation, espaces précédant
-un mot — valides pour les deux familles) et des **points secondaires**
+(`cut_points`) : des **points primaires** (ponctuation, espaces sécables
+précédés et suivis d'un caractère non espace — « espace » incluant
+l'insécable, U+00A0 — valides pour les deux familles) et des
+**points secondaires**
 (sons voyelles — famille complète uniquement) ; la famille restreinte est
 exactement l'ensemble des points primaires.
 
@@ -216,7 +218,7 @@ La normalisation I.4 (« supprimer les doubles espaces, écrire les nombres et
 les symboles en toutes lettres ») est précisée en pipeline :
 
 1. **Règles mécaniques** (déterministes, sans réseau) :
-   - suppression des espaces multiples et de bordure ;
+   - suppression des espaces multiples (U+0020) et de bordure ; l'espace insécable (U+00A0) est préservé en interne (il soude les caractères qu'il entoure), retiré aux bordures comme tout espace de bordure ;
    - apostrophes droite/chevron remplacées par `'` ;
    - symboles écrits en toutes lettres selon un **tableau configurable**
      (`DEFAULT_SYMBOL_MAP` : lettres grecques, `€`, `%`, …) ;
@@ -275,7 +277,7 @@ Claude AI) » part de l'hypothèse **vLLM** (continuous batching, prefix
 caching, intégration LMCache). L'alternative **ninfer + Qwen 3.8** n'est pas
 écartée. L'arbitrage est **reporté à la phase 4** (participants LLM) : rien
 dans les phases 1 à 3 ne dépend du choix, les interfaces de génération
-(`SpeculativeParticipantInterface`, politique de pacing, convertisseur de
+(`SpeculativeParticipant`, politique de pacing, convertisseur de
 nombres) sont conçues pour être branchées sur l'un ou l'autre backend.
 
 ## A.10 — Octroi et révocation de documents : des annotations (I.2, I.9)
@@ -446,9 +448,13 @@ dont la part future est modifiable. Les opérations de la frontière :
 
 Le **moteur** (phase 2) produit le travail anticipé (génération des
 lots/segments, III.2–III.3) et le matérialise dans la zone spéculative du
-transcript ; `SpeculativeParticipantInterface` (`add_event`,
-`extend_locution`, `delete_after`) opère de façon isomorphe côté
-participant. Chaque participant détient une **réplique** — une instance
+transcript ; côté participant, l'interface est le protocole
+`SpeculativeParticipant` : la réplique re-exécute les opérations du cœur
+par `apply(ReplicaOperation)` (append + troncature, A.24), la locution
+est générée par segments par `generate()` (III.1), et les interruptions
+sont portées par `ask()` / `poll_responses()` (réponse asynchrone,
+versionnée, A.23). Chaque participant détient une **réplique** — une
+instance
 du cœur du transcript (A.24) — que le moteur met à jour par les
 opérations du cœur, filtrées par la visibilité et par le présent
 (A.23) : la voie humaine ne reçoit que du contenu commité (append-only,
@@ -581,8 +587,11 @@ n'est re-normalisé** — le transcript ne stocke plus de base brute.
   ; sont ajoutées (a) la coupure de frontière si le texte précédent se
   termine par une ponctuation — **rétracté par l'A.20** : la coupure finale
   de la base (A.20) couvre ce cas — et (b) les coupures du chunk, décalées
-  de la longueur du texte précédent. L'espace qui précède une ponctuation
-  finale n'est pas un point de coupure (comportement de l'A.2 inchangé).
+  de la longueur du texte précédent. L'espace de tête du chunk, quand il
+  précède une ponctuation, est un point de coupure (I.4, critère 2) dans
+  le texte complet — jamais une coupure de la partie (tête de texte) :
+  c'est exactement la coupure finale de la base — le single-shot et
+  l'incrémental convergent.
 - **Troncature** : après `delete_after`, le texte tronqué normalisé est la
   nouvelle base — la phrase de couture de l'A.14 (re-normalisation de la
   base brute) est **rétractée** : plus de base brute, plus de couture.
@@ -660,11 +669,14 @@ jamais un tick qui finit par un espace :
    de I.4, après le recul d'apostrophe de l'A.1) : si le caractère
    immédiatement précédant le son est un espace, la coupure se fait
    **après** cet espace, pas avant la lettre. Points primaires inchangés —
-   l'espace précédant un mot reste le point de coupure de la famille
+   l'espace sécable précédé et suivi d'un caractère non espace (« espace »
+   incluant l'insécable, U+00A0) reste le point de coupure de la famille
    restreinte. Avant, « aime oeil » produisait `aime | (espace seul) | o |
    eil` : un tick composé d'un espace seul, et la couture de l'A.17 (§2 :
    « base finissant par un espace » dans `extend_locution`) n'était que la
-   conséquence de ce tick. Maintenant : `aime | oe | il`. Conséquence : un
+   conséquence de ce tick. Maintenant : `aime | oe | il` — les ticks sont
+   `aime`, ` oe`, `il` (l'espace de tête est porté par le tick suivant).
+   Conséquence : un
    texte tronqué (`delete_after`) ne finit **jamais** par un espace — le
    cas particulier « base finissant par un espace » est retiré de
    `extend_locution` : structurellement impossible.
@@ -696,7 +708,8 @@ Deux champs sont désormais **stockés** sur `Event`, et invariants :
   O(1), API publique conservée.
 - **`duration_ticks`** : **unifié** en `int` pour tous les types —
   locution : nombre de ticks (= `len(cuts)` — les cuts sont les bornes des
-  ticks fermés, A.20), silence : la durée donnée, événement instantané : 1.
+  ticks fermés, A.20), silence : la durée donnée, événement instantané : 1,
+  slot SKIP de la réplique : 0 (A.24).
   `Transcript.event_tick_count` renvoie la durée stockée (O(1), plus de
   matérialisation des ticks).
 
@@ -709,18 +722,22 @@ dès la création », le rejet « on n'ajoute pas d'événement après un silenc
 sans durée » et le rejet « un silence sans durée ne peut pas porter
 d'annotation » disparaissent — l'invariant **`duration_ticks ≥ 1` sur tout
 événement** est garanti à la création, comme le texte non vide d'une
-locution. La troncature d'un silence garde une durée ≥ 1 (tick 0 supprime
+locution — le slot SKIP de la réplique (A.24) en est l'exception
+documentée : il n'est pas un contenu de partie, sa durée est 0. La
+troncature d'un silence garde une durée ≥ 1 (tick 0 supprime
 l'événement entier).
 
 **Ordre lexicographique des marqueurs** : `Marker` porte un ordre total
 lexicographique sur `(event_index, tick)` (`@total_ordering`).
 `commit_to` et `delete_after` contrôlent la monotonie par comparaison
 lexicographique (`marker < present`) ; `Transcript._absolute` est
-**supprimé**. Sémantique : chaque événement ayant une durée d'au moins un
-tick, une position strictement avant (lexicographiquement) n'a jamais un
-tick absolu supérieur au présent — le présent ne recule jamais. Le seul
-cas de tick absolu égal est la **ré-expression du présent en arrière de la
-même frontière** (la face précédente de l'instant) : elle est rejetée.
+**supprimé**. Sémantique : chaque événement ayant une durée d'au moins
+zéro tick — le slot SKIP (A.24) étant le cas d'égalité de frontière
+documenté, même famille que la « face précédente » — une position
+strictement avant (lexicographiquement) n'a jamais un tick absolu
+supérieur au présent — le présent ne recule jamais. Le seul cas de tick
+absolu égal est la **ré-expression du présent en arrière de la même
+frontière** (la face précédente de l'instant) : elle est rejetée.
 
 Code supprimé : `Transcript._absolute`, `Transcript._reject_append_after_zero_silence`,
 le contrôle `position < 0` de `add_annotation`, la branche « base finissant
@@ -737,6 +754,14 @@ re-normalisation, A.17) — le dernier tick d'une locution partielle est donc
 déjà entier et ne sera pas remis en cause ; la coupure finale rend cela
 explicite et vérifiable.
 
+- **Convention des bornes** : chaque coupure est la **fin d'un tick** —
+  autant de coupures que de ticks — et la liste ne commence **jamais** par
+  0 (`cuts[0] >= 1` pour `add_locution` comme pour `extend_locution`) :
+  une coupure à 0 serait un tick vide. Les coupures d'une partie
+  (`extend_locution`) sont strictement positives dans l'espace de tête de la
+  partie : sa borne de tête n'est pas une coupure de la partie, c'est la
+  coupure finale de la base qui la couvre et qui devient coupure interne de
+  la locution finale (A.17 §2).
 - Les ticks de la locution sont les segments entre bornes consécutives
   `[0, *cuts]` (plus de borne implicite `len(text)` dans les calculs) ;
   `duration_ticks == len(cuts)` (plus de `+ 1` implicite).
@@ -750,7 +775,12 @@ explicite et vérifiable.
   couvre le cas « texte précédent se termine par une ponctuation » — le cas
   particulier **(a)** de l'A.17 §2 (« coupures invariantes ») est
   **rétracté** : seules les coupures du chunk strictement après l'ancienne
-  coupure finale y sont ajoutées, puis la nouvelle coupure finale.
+  coupure finale y sont ajoutées, puis la nouvelle coupure finale. Dans le
+  texte complet, l'espace de tête du chunk est un point de coupure
+  (I.4, critère 2) — jamais une coupure de la partie (tête de texte) :
+  c'est la coupure finale de la base qui le porte, à la position même où
+  le single-shot émet sa coupure — l'incrémental et le single-shot
+  produisent des coupures identiques (invariance de chunking, A.12).
 - `cut_points()` (I.4) est **inchangé** : il ne produit que des coupures
   internes (0 < position < len) ; la borne finale est un concept du modèle
   `Event`, pas un point de coupure du texte.
@@ -899,23 +929,55 @@ décide ce que le moteur diffuse à qui.
    (aléatoire, priorité MJ, dernier orateur, …), conformément à l'invariant
    I.6.
 
-**Protocole (quatre directions).**
+**Protocole (quatre directions).** Les noms de messages sont en anglais
+(raffinement de phase 2 documenté : cohérence avec la voie LLM — le
+catalogue I.7/I.8 y est suivi, à 4 valeurs près : `request_aside`,
+`cancel_aside_request`, `aside_add`, `aside_remove` sont les noms de
+filage des actions `aside_request`, `aside_request_cancel`,
+`aside_add_participant`, `aside_remove_participant` de l'I.7/I.8) ; le
+`ReactiveParticipantRelay` est le canal unique moteur ↔
+participant humain. Les deux voies portent le **même catalogue
+d'actions** participant → moteur (les actions interruptives de l'I.7 et
+du pilotage d'un aparté de l'I.8 — `take_floor`, `raise_hand`,
+`lower_hand`, `request_aside`, `cancel_aside_request`, `aside_start`,
+`aside_end`, `aside_add`, `aside_remove`), porté par un unique type
+partagé (`ParticipantActionKind`, raffinement de phase 2 documenté) :
+la voie humaine y ajoute le canal texte (`locution`, `stop_speaking`),
+et la voie LLM n'y ajoute rien — le texte LLM passe par la génération
+par segments (III.1), pas par ce catalogue.
 
-- **Moteur → LLM** : `append(événement)` (contenu par blocs, dès l'ajout),
-  `truncate(marqueur)`, `ask(événement, ticks[a,b[))` (« veux-tu agir ? »),
+- **Moteur → LLM** : les opérations du cœur par blocs (miroir, dès
+  l'ajout — commité et spéculatif, A.24), `truncate(marqueur)`,
+  `ask(événement, ticks[a,b[), version)` (« veux-tu agir ? », versionné),
   `generate()` (« que veux-tu dire ? »).
-- **LLM → Moteur** : `action(tick, type)` ou « ne pas agir »,
-  `locution(contenu, fin?)`.
-- **Moteur → Humain** : `append(contenu)` (commité, tick par tick ou par
-  lots ; **append-only, jamais de `truncate`**), `generate()`.
-- **Humain → Moteur** : `locution(contenu, fin?)`, `prendre_parole`,
-  `lever_main`.
+- **LLM → Moteur** : `action(tick, type, version)` ou « ne pas agir »
+  (le `type` couvre le catalogue complet — `cancel_aside_request`
+  inclus ; réponse asynchrone, marquée de la version du transcript au
+  moment de la question), `locution(segment, final)` (la génération par
+  segments, III.1).
+- **Moteur → Humain** : les opérations du cœur commitées (miroir,
+  tick par tick ou par lots ; **append-only, jamais de `truncate`**), et
+  le signal `HAS_FLOOR` (« tu as la parole »).
+- **Humain → Moteur** : `locution(texte)` (le drapeau de fin est retiré :
+  la fin de parole est un message explicite), `stop_speaking`,
+  `take_floor`, `raise_hand`, `lower_hand`, `request_aside`,
+  `cancel_aside_request`, et le pilotage d'un aparté par un MJ humain
+  (un participant humain peut être le MJ) : `aside_start(participants)`,
+  `aside_end(reveal_level)`, `aside_add(participant)`,
+  `aside_remove(participant)` — mêmes payloads que l'action LLM (I.8),
+  validés contre l'état du présent (I.7).
 
 **Asymétries.**
 
 1. **Prendre la parole** : le LLM le *propose* à un tick futur (zone
-   d'anticipation) ; l'humain le fait *immédiatement* à présent.
+   d'anticipation, réponse versionnée) ; l'humain le fait *immédiatement*
+   au présent — l'initiative est humaine, sans `ask` : le moteur valide
+   contre son propre état au présent (I.7), sans être obligé de l'accepter.
 2. **`truncate`** : reçu par les LLM, jamais par les humains (append-only).
+3. **Le contenu** : le moteur ne « demande pas » de texte à l'humain (pas
+   de `generate()` vers l'humain) — il signale `HAS_FLOOR` et l'humain
+   émet quand il est prêt ; la fin de parole est un message explicite
+   (`stop_speaking`), pas un attribut du dernier chunk.
 
 **Réponses obsolètes.** Une réponse LLM (calculée asynchronement, dans un
 thread séparé) peut être invalidée par un `truncate` : le moteur doit la
@@ -930,45 +992,60 @@ est une instance pure de la première :
 
 - le **cœur** (`TranscriptCore`) : la structure — le répertoire des
   participants, les slots denses des événements (un slot par événement,
-  **la position est l'index du transcript** ; la réplique porte `None` par
-  événement non diffusé, aucune donnée d'un événement non porté n'est
-  stockée), les documents, le convertisseur de nombres — et les opérations
-  de données : ajout en
+  **la position est l'index du transcript** ; la réplique porte un slot
+  `SKIP` par événement non diffusé : durée 0, aucune donnée de
+  l'événement non porté, l'état perçu du préfixe snapshoté à l'insertion,
+  A.25), les documents — et les opérations de données : ajout en
   queue (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
   `add_document`), extension du dernier événement (`extend_locution`,
   `extend_silence`), troncature (`delete_after`), réservation d'un slot
-  vide (`skip_event`). **Rétracté (A.25)** : « les opérations d'ajout
+  SKIP (`skip_event`). Les opérations de locution reçoivent le
+  **contenu canonique** — le texte normalisé et les bornes des ticks
+  fermés (A.17, A.20) : la normalisation et le découpage en ticks sont la
+  responsabilité de la couche qui reçoit le texte brut (le moteur), le
+  cœur ne recalcule rien. **Rétracté (A.25)** : « les opérations d'ajout
   reçoivent l'état du jeu en paramètre (`state`) » — l'état est porté par
   le cœur lui-même, chaque événement le snapshot à son insertion (A.25). Le
   cœur ne porte **ni présent, ni validation** (il porte l'état de ses
   événements depuis l'A.25) : il est partagé par le transcript moteur et
   les répliques ;
-- la **couche moteur** (`Transcript`) : le cœur + le présent partagé
-  (`present`, `commit_to`, A.14) + la validation des actions contre l'état
-  (A.22, A.25) + la monotonie du commit (A.19) + le refus de supprimer du
-  contenu commité (`delete_after`) + le filtrage des événements par
-  participant (`projects_to`). L'API publique du `Transcript` est
-  inchangée.
+- la **couche moteur** (`Transcript`) : le cœur + le convertisseur de
+  nombres (I.3) + le présent partagé (`present`, `commit_to`, A.14) + la
+  validation des actions contre l'état (A.22, A.25) + la monotonie du
+  commit (A.19) + le refus de supprimer du contenu commité
+  (`delete_after`) + le filtrage des événements par participant
+  (`projects_to`) — elle normalise le texte brut et calcule les bornes des
+  ticks (A.17, A.20) avant d'appeler le cœur. L'API publique du
+  `Transcript` est inchangée à une exception : `extend_locution` renvoie
+  désormais la partie canonique `(texte, coupures)` — le contenu exact que
+  le moteur diffuse aux répliques (A.24). Les coupures de la partie sont
+  strictement positives dans l'espace de tête de la partie (convention des
+  bornes, A.20) : la borne de tête est la coupure finale de la base, pas une
+  coupure de la partie.
 
 La **réplique** d'un participant est une **instance du cœur** — la classe
 `ParticipantView` de l'A.21 est supprimée (rétracté) :
 
 1. **Dense** : un slot par événement du transcript — l'événement s'il est
-   porté, `None` sinon ; la position est l'index du transcript, le
-   marqueur de troncature du transcript (III.2) s'applique **tel quel**,
+   porté, un slot `SKIP` sinon (événement `EventType.SKIP` de durée 0 :
+   aucune donnée de l'événement non porté, l'état perçu du préfixe
+   snapshoté à l'insertion, A.25) ; la position est l'index du transcript,
+   le marqueur de troncature du transcript (III.2) s'applique **tel quel**,
    sans conversion (un marqueur au-delà de la queue de la réplique la
    laisse inchangée : la réplique est entièrement avant la coupure).
 2. **Autonome** : la réplique est une copie locale — ses événements sont
    des objets indépendants de ceux du transcript moteur (le moteur
    transmet les opérations, pas les objets) ; elle ne référence jamais le
-   transcript moteur.
+   transcript moteur. L'opération porte le **contenu canonique** (texte
+   normalisé, bornes des ticks fermés — A.17, A.20) : la réplique
+   re-exécute l'opération sur son cœur tel quel, sans recalcul.
 3. **Sans présent, sans visibilité** : la réplique ne porte ni présent
    (effet interne du transcript, A.23), ni identification de
    participant, ni `is_visible` — le **moteur filtre avant d'appeler les
    participants** : pour chaque événement, la réplique reçoit
    l'opération d'ajout si elle le porte (événement visible, ou `ASIDE_END`
    invisible à révélation non nulle — le marqueur de révélation est porté
-   par toutes les répliques, I.8), sinon `skip_event` (slot vide) ;
+   par toutes les répliques, I.8), sinon `skip_event` (slot SKIP) ;
    l'annotation est transmise si elle est visible du participant.
 4. **Mise à jour par les opérations du cœur** : la voie humaine reçoit le
    contenu commité (append-only, jamais de troncature), la voie LLM le
@@ -985,7 +1062,7 @@ La **réplique** d'un participant est une **instance du cœur** — la classe
 
 La position absolue des événements de la réplique (`start_tick`, A.19)
 suit la ligne de temps de la réplique elle-même — la somme des durées des
-événements portés : un slot vide ne porte aucune durée ; le
+événements portés : un slot SKIP ne porte aucune durée ; le
 positionnement absolu du monde est un point du transcript moteur.
 
 ## A.25 — L'état porté par le cœur (I.7, A.14, A.22, A.24)
@@ -999,8 +1076,11 @@ de l'A.24 est **rétracté** :
    l'état après le dernier événement porté et ses annotations, maintenu en
    O(1) à chaque opération (effet propre des apartés, effet de
    l'annotation, **rollback en O(1)** à la troncature depuis le dernier
-   événement **porté** gardé — les slots vides ne portent pas d'état,
-   A.24). L'algorithme est celui de l'A.22 (mémoïsation de la déduction
+   **slot** gardé). **Rétracté** : « les slots vides ne portent pas
+   d'état, A.24 » — le slot SKIP snapshot l'état perçu du préfixe à son
+   insertion (même mécanisme que les événements portés) : un slot gardé à
+   la queue porte l'état replié, et le rollback s'en déduit en O(1).
+   L'algorithme est celui de l'A.22 (mémoïsation de la déduction
    de l'I.7) ; seul le porteur change. Chaque événement snapshot **l'état
    du cœur** à son insertion — la discipline de pile (A.17) garantit
    l'invariance du snapshot ensuite.

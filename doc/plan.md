@@ -35,7 +35,7 @@ Livrables :
   silence paramétré du moteur (A.23 §7) ; anticipation
   inter-lots/inter-segments (III.3) et interruption simulée (III.2).
 - Participants scriptés (humain et LLM) derrière les interfaces de la
-  phase 1 (`participant/reactive`, `participant/llm`) : comportements
+  phase 1 (`participant/reactive`, `participant/speculative`) : comportements
   déterministes qui honorent le protocole — valident bout-en-bout
   l'échange moteur/participants.
 
@@ -72,7 +72,7 @@ atteint la taille maximale, le participant n'est plus fonctionnel** —
 c'est la borne de la phase ; la gestion du contexte arrive en 4b.
 
 Livrables :
-- Implémentation de `SpeculativeParticipantInterface` : génération par
+- Implémentation de `SpeculativeParticipant` : génération par
   segments de N tokens + `<STOP>` (III.1) ; lots de M ticks, score et
   résolution d'interruption (III.2) ; anticipation (III.3) ; pensée
   (III.4) ; appels asynchrones + rejet des réponses obsolètes (A.23).
