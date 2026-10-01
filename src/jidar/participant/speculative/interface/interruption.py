@@ -2,29 +2,19 @@
 tick du transcript — raffinement de phase 2 du squelette de phase 1 (le
 squelette déclarait un enum vide : l'action porte désormais le tick qu'elle
 suit, son espèce et son payload, et la réponse de l'ask est asynchrone,
-marquée de la version du transcript)."""
+marquée de la version du transcript).
+
+La voie LLM porte exactement le catalogue partagé des actions
+participant → moteur (`ParticipantActionKind`, I.7, I.8) :
+`InterruptionKind` en est l'alias — pas d'enum séparé (le texte LLM ne
+passe pas par ce canal : la génération par segments, III.1)."""
 
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import Any
 
+from jidar.participant.action import ParticipantActionKind
 
-class InterruptionKind(Enum):
-    """Espèces d'actions interruptives (I.7, A.23) : prendre la parole,
-    lever / baisser la main, demander un aparté (joueur), et les actions
-    propres au pilotage d'un aparté par un MJ agent (I.8) : déclencher,
-    terminer, ajouter / retirer un participant. Noms en anglais,
-    cohérents avec le catalogue I.7 et la voie réactive
-    (`ParticipantMessageType`, A.23)."""
-
-    TAKE_FLOOR = "take_floor"
-    RAISE_HAND = "raise_hand"
-    LOWER_HAND = "lower_hand"
-    REQUEST_ASIDE = "request_aside"
-    ASIDE_START = "aside_start"
-    ASIDE_END = "aside_end"
-    ASIDE_ADD = "aside_add"
-    ASIDE_REMOVE = "aside_remove"
+InterruptionKind = ParticipantActionKind
 
 
 @dataclass(frozen=True)
