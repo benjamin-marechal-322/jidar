@@ -1,10 +1,17 @@
 """`ParticipantActionKind` (I.7, I.8, A.23) : le catalogue des actions
 participant → moteur partagé par les deux voies — la voie LLM le porte
-tel quel (alias), la voie humaine y ajoute le canal texte (les 9
-valeurs partagées réfèrent au catalogue, source unique)."""
+tel quel (alias), la voie humaine y ajoute le canal texte et le porte
+dans le message `ACTION` (`ParticipantAction` — espèce + payload)."""
 
-from jidar.participant import ParticipantActionKind
-from jidar.participant.reactive import ParticipantMessageType
+from dataclasses import FrozenInstanceError
+
+import pytest
+
+from jidar.participant import ParticipantAction, ParticipantActionKind
+from jidar.participant.reactive import (
+    ParticipantMessage,
+    ParticipantMessageType,
+)
 from jidar.participant.speculative import InterruptionKind
 
 SHARED_VALUES = (
@@ -30,24 +37,82 @@ def test_llm_lane_is_the_shared_catalog_itself():
     assert tuple(member.value for member in InterruptionKind) == SHARED_VALUES
 
 
-def test_human_lane_is_shared_catalog_plus_text_channel():
-    shared = {member.name: member.value for member in ParticipantActionKind}
-    human = {member.name: member.value for member in ParticipantMessageType}
-    assert human == {
-        **shared,
-        "LOCUTION": "locution",
-        "STOP_SPEAKING": "stop_speaking",
-    }
+def test_human_lane_is_text_channel_plus_action():
+    # trois espèces de messages (A.23) : le canal texte et le message
+    # `ACTION` portant le catalogue partagé — miroir du `OPERATION` de la
+    # voie moteur
+    assert [member.value for member in ParticipantMessageType] == [
+        "locution",
+        "stop_speaking",
+        "action",
+    ]
 
 
-def test_human_lane_values_reference_the_catalog():
-    # source unique des valeurs partagées : pas de dérive possible
+def test_participant_action_carries_the_kind_and_payload():
+    # miroir de l'`Interruption` de la voie LLM, sans le tick : l'humain
+    # agit immédiatement au présent ; le payload est vide par défaut
+    # (I.8)
+    action = ParticipantAction(ParticipantActionKind.TAKE_FLOOR)
+    assert action.kind is ParticipantActionKind.TAKE_FLOOR
+    assert action.payload == {}
+    payload = {"participants": ["benjamin"]}
+    aside = ParticipantAction(ParticipantActionKind.ASIDE_START, payload)
+    assert aside.payload is payload
+    with pytest.raises(FrozenInstanceError):
+        aside.payload = {}
+
+
+def test_stop_speaking_message_is_bare():
+    """`STOP_SPEAKING` ne porte pas de donnée (A.23) : `data` est `None`,
+    et un `STOP_SPEAKING` portant une donnée est rejeté fail-fast."""
+    message = ParticipantMessage(type=ParticipantMessageType.STOP_SPEAKING, data=None)
+    assert message.data is None
+    with pytest.raises(ValueError, match="STOP_SPEAKING"):
+        ParticipantMessage(
+            type=ParticipantMessageType.STOP_SPEAKING,
+            data=ParticipantAction(ParticipantActionKind.TAKE_FLOOR),
+        )
+
+
+def test_locution_message_carries_the_chunk_text():
+    """`LOCUTION` porte le texte du chunk (A.23, I.4) : le `str` vide est
+    permis (la locution vide est un fail-soft moteur, I.4), toute autre
+    donnée est rejetée fail-fast."""
+    message = ParticipantMessage(type=ParticipantMessageType.LOCUTION, data="Bonjour !")
+    assert message.data == "Bonjour !"
+    assert (
+        ParticipantMessage(type=ParticipantMessageType.LOCUTION, data="").data == ""
+    )
+    with pytest.raises(ValueError, match="LOCUTION"):
+        ParticipantMessage(type=ParticipantMessageType.LOCUTION, data=None)
+    with pytest.raises(ValueError, match="LOCUTION"):
+        ParticipantMessage(
+            type=ParticipantMessageType.LOCUTION,
+            data=ParticipantAction(ParticipantActionKind.TAKE_FLOOR),
+        )
+
+
+def test_action_message_carries_a_catalog_action():
+    """`ACTION` porte une `ParticipantAction` du catalogue (I.7, I.8) —
+    le payload d'aparté voyage avec l'espèce (I.8) ; un `ACTION` sans
+    action est rejeté fail-fast."""
     for member in ParticipantActionKind:
-        assert ParticipantMessageType[member.name].value == member.value
-
-
-def test_values_resolve_on_every_lane():
-    assert ParticipantMessageType("take_floor") is ParticipantMessageType.TAKE_FLOOR
-    assert InterruptionKind("aside_start") is ParticipantActionKind.ASIDE_START
-    assert ParticipantMessageType("locution") is ParticipantMessageType.LOCUTION
-    assert ParticipantMessageType("stop_speaking") is ParticipantMessageType.STOP_SPEAKING
+        message = ParticipantMessage(
+            type=ParticipantMessageType.ACTION,
+            data=ParticipantAction(member),
+        )
+        assert message.data.kind is member
+        assert message.data.payload == {}
+    payload = {"participants": ["benjamin"]}
+    message = ParticipantMessage(
+        type=ParticipantMessageType.ACTION,
+        data=ParticipantAction(ParticipantActionKind.ASIDE_START, payload),
+    )
+    assert message.data.payload is payload
+    with pytest.raises(ValueError, match="ACTION"):
+        ParticipantMessage(type=ParticipantMessageType.ACTION, data=None)
+    with pytest.raises(ValueError, match="ACTION"):
+        ParticipantMessage(
+            type=ParticipantMessageType.ACTION,
+            data={"participants": ["benjamin"]},
+        )

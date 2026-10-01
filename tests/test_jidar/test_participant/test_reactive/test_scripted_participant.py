@@ -12,6 +12,7 @@ par `test_engine_core`).
 
 import pytest
 
+from jidar.participant import ParticipantAction, ParticipantActionKind
 from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 from jidar.participant.reactive import (
     EngineMessage,
@@ -39,6 +40,12 @@ EXTENSION_PART, EXTENSION_CUTS = extension_content(" Comment allez-vous ?", LOCU
 
 def message(type: ParticipantMessageType, text: str | None = None) -> ParticipantMessage:
     return ParticipantMessage(type=type, data=text)
+
+
+def action_message(kind: ParticipantActionKind) -> ParticipantMessage:
+    return ParticipantMessage(
+        type=ParticipantMessageType.ACTION, data=ParticipantAction(kind)
+    )
 
 
 def locution_step(at: Marker, text: str) -> HumanScriptStep:
@@ -187,15 +194,15 @@ def test_steps_due_at_the_same_marker_go_out_in_script_order():
     marker = Marker(event_index=0, tick=1)
     part = participant(
         [
-            HumanScriptStep(at=marker, message=message(ParticipantMessageType.RAISE_HAND)),
-            HumanScriptStep(at=marker, message=message(ParticipantMessageType.LOWER_HAND)),
+            HumanScriptStep(at=marker, message=action_message(ParticipantActionKind.RAISE_HAND)),
+            HumanScriptStep(at=marker, message=action_message(ParticipantActionKind.LOWER_HAND)),
         ]
     )
     push_locution(part.relay)
     part.step()
     assert part.relay.get_participant_messages() == [
-        message(ParticipantMessageType.RAISE_HAND),
-        message(ParticipantMessageType.LOWER_HAND),
+        action_message(ParticipantActionKind.RAISE_HAND),
+        action_message(ParticipantActionKind.LOWER_HAND),
     ]
 
 
@@ -207,7 +214,7 @@ def test_a_marker_on_a_skip_slot_with_ticks_is_never_due():
         [
             HumanScriptStep(
                 at=Marker(event_index=1, tick=1),
-                message=message(ParticipantMessageType.LOWER_HAND),
+                message=action_message(ParticipantActionKind.LOWER_HAND),
             ),
         ]
     )
@@ -231,7 +238,7 @@ def test_a_marker_ahead_of_the_replica_is_never_due():
         [
             HumanScriptStep(
                 at=Marker(event_index=5, tick=0),
-                message=message(ParticipantMessageType.LOWER_HAND),
+                message=action_message(ParticipantActionKind.LOWER_HAND),
             ),
         ]
     )
@@ -253,7 +260,7 @@ def test_marker_outside_the_domain_is_rejected():
         Marker(event_index=0, tick=-1),
     ):
         with pytest.raises(ValueError):
-            HumanScriptStep(at=marker, message=message(ParticipantMessageType.LOWER_HAND))
+            HumanScriptStep(at=marker, message=action_message(ParticipantActionKind.LOWER_HAND))
 
 
 def test_a_decreasing_script_is_rejected():
@@ -262,8 +269,14 @@ def test_a_decreasing_script_is_rejected():
     with pytest.raises(ValueError):
         participant(
             [
-                HumanScriptStep(at=later, message=message(ParticipantMessageType.LOWER_HAND)),
-                HumanScriptStep(at=marker, message=message(ParticipantMessageType.RAISE_HAND)),
+                HumanScriptStep(
+                    at=later,
+                    message=action_message(ParticipantActionKind.LOWER_HAND),
+                ),
+                HumanScriptStep(
+                    at=marker,
+                    message=action_message(ParticipantActionKind.RAISE_HAND),
+                ),
             ]
         )
     # Le repli d'événement (un index postérieur revient en arrière) aussi.
@@ -272,11 +285,11 @@ def test_a_decreasing_script_is_rejected():
             [
                 HumanScriptStep(
                     at=Marker(event_index=1, tick=0),
-                    message=message(ParticipantMessageType.LOWER_HAND),
+                    message=action_message(ParticipantActionKind.LOWER_HAND),
                 ),
                 HumanScriptStep(
                     at=Marker(event_index=0, tick=9),
-                    message=message(ParticipantMessageType.RAISE_HAND),
+                    message=action_message(ParticipantActionKind.RAISE_HAND),
                 ),
             ]
         )

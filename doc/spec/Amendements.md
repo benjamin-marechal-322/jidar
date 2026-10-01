@@ -942,9 +942,11 @@ du pilotage d'un aparté de l'I.8 — `take_floor`, `raise_hand`,
 `lower_hand`, `request_aside`, `cancel_aside_request`, `aside_start`,
 `aside_end`, `aside_add`, `aside_remove`), porté par un unique type
 partagé (`ParticipantActionKind`, raffinement de phase 2 documenté) :
-la voie humaine y ajoute le canal texte (`locution`, `stop_speaking`),
-et la voie LLM n'y ajoute rien — le texte LLM passe par la génération
-par segments (III.1), pas par ce catalogue.
+la voie humaine y ajoute le canal texte (`locution`, `stop_speaking`) —
+le catalogue y est porté par le message `action` (l'espèce est le champ
+`kind` de l'action, pas un membre de l'enum de voie) — et la voie LLM
+n'y ajoute rien : le texte LLM passe par la génération par segments
+(III.1), pas par ce catalogue.
 
 - **Moteur → LLM** : les opérations du cœur par blocs (miroir, dès
   l'ajout — commité et spéculatif, A.24), `truncate(marqueur)`,
@@ -958,10 +960,12 @@ par segments (III.1), pas par ce catalogue.
 - **Moteur → Humain** : les opérations du cœur commitées (miroir,
   tick par tick ou par lots ; **append-only, jamais de `truncate`**), et
   le signal `HAS_FLOOR` (« tu as la parole »).
-- **Humain → Moteur** : `locution(texte)` (le drapeau de fin est retiré :
-  la fin de parole est un message explicite), `stop_speaking`,
-  `take_floor`, `raise_hand`, `lower_hand`, `request_aside`,
-  `cancel_aside_request`, et le pilotage d'un aparté par un MJ humain
+- **Humain → Moteur** : trois espèces de messages (miroir de la voie
+  moteur) : `locution(texte)` (le drapeau de fin est retiré : la fin de
+  parole est un message explicite), `stop_speaking` (message sans
+  donnée), et `action` portant le catalogue partagé (`take_floor`,
+  `raise_hand`, `lower_hand`, `request_aside`,
+  `cancel_aside_request`) et le pilotage d'un aparté par un MJ humain
   (un participant humain peut être le MJ) : `aside_start(participants)`,
   `aside_end(reveal_level)`, `aside_add(participant)`,
   `aside_remove(participant)` — mêmes payloads que l'action LLM (I.8),

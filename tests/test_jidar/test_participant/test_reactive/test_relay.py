@@ -1,5 +1,6 @@
 import pytest
 
+from jidar.participant import ParticipantAction, ParticipantActionKind
 from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 from jidar.participant.reactive import (
     EngineMessage,
@@ -52,14 +53,20 @@ def test_queues_are_isolated():
         EngineMessage(type=EngineMessageType.OPERATION, data=operation)
     )
     relay.put_participant_message(
-        ParticipantMessage(type=ParticipantMessageType.TAKE_FLOOR, data=None)
+        ParticipantMessage(
+            type=ParticipantMessageType.ACTION,
+            data=ParticipantAction(ParticipantActionKind.TAKE_FLOOR),
+        )
     )
 
     assert relay.get_engine_messages() == [
         EngineMessage(type=EngineMessageType.OPERATION, data=operation)
     ]
     assert relay.get_participant_messages() == [
-        ParticipantMessage(type=ParticipantMessageType.TAKE_FLOOR, data=None)
+        ParticipantMessage(
+            type=ParticipantMessageType.ACTION,
+            data=ParticipantAction(ParticipantActionKind.TAKE_FLOOR),
+        )
     ]
     assert relay.get_participant_messages() == []
 
@@ -67,7 +74,10 @@ def test_queues_are_isolated():
 def test_cancel_aside_request_message_round_trip():
     relay = ReactiveParticipantRelay()
     relay.put_participant_message(
-        ParticipantMessage(type=ParticipantMessageType.CANCEL_ASIDE_REQUEST, data=None)
+        ParticipantMessage(
+            type=ParticipantMessageType.ACTION,
+            data=ParticipantAction(ParticipantActionKind.CANCEL_ASIDE_REQUEST),
+        )
     )
     relay.put_engine_message(
         EngineMessage(
@@ -79,7 +89,10 @@ def test_cancel_aside_request_message_round_trip():
     )
 
     assert relay.get_participant_messages() == [
-        ParticipantMessage(type=ParticipantMessageType.CANCEL_ASIDE_REQUEST, data=None)
+        ParticipantMessage(
+            type=ParticipantMessageType.ACTION,
+            data=ParticipantAction(ParticipantActionKind.CANCEL_ASIDE_REQUEST),
+        )
     ]
     assert relay.get_engine_messages() == [
         EngineMessage(

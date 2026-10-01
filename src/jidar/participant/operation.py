@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from jidar.transcript.model import Marker, TranscriptCore
+from jidar.transcript.model import TranscriptCore
 
 
 class ReplicaOperationKind(Enum):
@@ -47,13 +47,12 @@ class ReplicaOperation:
     - ADD_ANNOTATION : `(type, author, visibility, content, payload)` ;
     - ADD_DOCUMENT : `(document,)` — le document déclaré (I.9) ;
     - SKIP_EVENT : `()` — slot SKIP (événement non porté, A.24) ;
-    - TRUNCATE : `()` — le marqueur (espace du transcript, III.2) est dans
-      `marker` et s'applique tel quel à la réplique (A.24).
+    - TRUNCATE : `(marqueur,)` — le marqueur (espace du transcript,
+      III.2) s'applique tel quel à la réplique (A.24).
     """
 
     kind: ReplicaOperationKind
     data: tuple[Any, ...] = ()
-    marker: Marker | None = None
 
 
 def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
@@ -68,9 +67,9 @@ def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
     kind = operation.kind
     data = operation.data
     if kind is ReplicaOperationKind.TRUNCATE:
-        if operation.marker is None:
-            raise ValueError("l'opération TRUNCATE porte un marqueur (III.2)")
-        core.delete_after(operation.marker)
+        if len(data) != 1:
+            raise ValueError("l'opération TRUNCATE porte le marqueur (III.2)")
+        core.delete_after(data[0])
     elif kind is ReplicaOperationKind.ADD_EVENT:
         event_type, visibility, payload = data
         core.add_event(event_type, visibility=visibility, payload=payload)

@@ -27,8 +27,10 @@ class Interruption:
     local dans l'événement (l'intervalle de l'ask est [start, end[ en
     ticks de l'événement), pas un tick absolu : le moteur le positionne
     avec le tick absolu de l'événement (A.19). `payload` porte les données
-    structurées de l'action (apartés : `participants`, `participant`,
-    `reveal_level`, `reveal_participants` — I.8).
+    structurées de l'action (clés filaires des apartés, I.8 :
+    `participants`, `reveal_level`, `participant`) — `reveal_participants`
+    n'est pas une clé du payload : le moteur la remplit sur l'événement
+    `ASIDE_END` (historique de l'aparté, I.8, A.22).
     """
 
     tick: int

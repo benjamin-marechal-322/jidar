@@ -84,7 +84,7 @@ def test_apply_truncate_rolls_back_the_speculative_state():
     llm.apply(
         ReplicaOperation(
             kind=ReplicaOperationKind.TRUNCATE,
-            marker=Marker(event_index=0, tick=4),
+            data=(Marker(event_index=0, tick=4),),
         )
     )
 
