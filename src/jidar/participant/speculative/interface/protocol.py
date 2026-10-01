@@ -24,19 +24,19 @@ from .interruption import InterruptionKind, LlmResponse
 @dataclass(frozen=True)
 class LlmSegment:
     """Segment de génération (III.1) : le texte produit par un appel, et
-    s'il signe la fin de la locution (`fin`) — le token `<STOP>` de
+    s'il signe la fin de la locution (`final`) — le token `<STOP>` de
     l'interface de phase 1. La locution s'interrompt par un silence dès
     qu'un segment fini a été intégré (III.1).
 
     Contrat : un segment non fini doit émettre du texte à la naissance
     d'une locution (ouverture, prise de parole, reprise après aparté) —
-    un segment vide signe la fin de la locution (`fin=True`, A.17 §2) ;
+    un segment vide signe la fin de la locution (`final=True`, A.17 §2) ;
     le moteur refuse l'inverse fail-fast (`ValueError`) : sans émission
     la locution ne naît pas, le présent ne avance pas et le flux serait
     abandonné sans trace."""
 
     text: str
-    fin: bool
+    final: bool
 
 
 class SpeculativeParticipant(Protocol):
@@ -62,7 +62,7 @@ class SpeculativeParticipant(Protocol):
         """Le segment suivant de la locution (« que veux-tu dire ? »,
         A.23, III.1). Contrat : le segment non fini émet du texte à la
         naissance d'une locution (frontière de mot) — un segment vide
-        signe la fin de la locution (`fin=True`) ; le moteur refuse
+        signe la fin de la locution (`final=True`) ; le moteur refuse
         l'inverse fail-fast (`ValueError`, `LlmSegment`)."""
         ...
 

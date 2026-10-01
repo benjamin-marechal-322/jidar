@@ -12,7 +12,7 @@ sa propre latence asynchrone. Le script de segments respecte le contrat de
 `LlmSegment` : un segment non fini émet du texte à la naissance d'une
 locution (frontière de mot) — le segment vide non fini est refusé par le
 moteur (fail-fast, `ValueError`) ; le vide signe la fin de la locution
-(`fin=True`)."""
+(`final=True`)."""
 
 from collections import deque
 
@@ -37,7 +37,7 @@ class ScriptedSpeculativeParticipant:
     segment non fini émet du texte à la naissance d'une locution
     (frontière de mot) — le segment vide non fini est refusé par le
     moteur (fail-fast, `ValueError`) ; le vide signe la fin de la
-    locution (`fin=True`).
+    locution (`final=True`).
     """
 
     def __init__(
@@ -49,7 +49,7 @@ class ScriptedSpeculativeParticipant:
         delay_responses: int = 0,
     ):
         """`segments` : la locution du participant, segment par segment
-        `(texte, fin)` — chaque `generate()` consomme le suivant (III.1) ;
+        `(texte, final)` — chaque `generate()` consomme le suivant (III.1) ;
         par la première génération (ouverture, continuation inter-
         segments, reprise — le script doit en porter autant que de
         générations du déroulé). `actions` : les actions interruptives
@@ -150,9 +150,9 @@ class ScriptedSpeculativeParticipant:
                 "que dans le script — chaque prise de parole matérialisée "
                 "en consomme un (les reprises incluses)"
             )
-        text, fin = self._segments.popleft()
+        text, final = self._segments.popleft()
         self._generates += 1
-        return LlmSegment(text=text, fin=fin)
+        return LlmSegment(text=text, final=final)
 
     def ask(self, event_index: int, start: int, end: int, version: int) -> None:
         """« Veux-tu agir ? » (A.23) : les actions scriptées de

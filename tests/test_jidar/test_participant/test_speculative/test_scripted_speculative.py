@@ -119,8 +119,8 @@ def test_generate_returns_segments_in_order_and_fails_when_exhausted():
 
     first = llm.generate()
     second = llm.generate()
-    assert first == LlmSegment(text=" Je m'appelle Zorro,", fin=False)
-    assert second == LlmSegment(text=" je suis un LLM et ", fin=True)
+    assert first == LlmSegment(text=" Je m'appelle Zorro,", final=False)
+    assert second == LlmSegment(text=" je suis un LLM et ", final=True)
     assert llm.generates == 2
 
     try:
