@@ -452,8 +452,9 @@ transcript ; côté participant, l'interface est le protocole
 `SpeculativeParticipant` : la réplique re-exécute les opérations du cœur
 par `apply(ReplicaOperation)` (append + troncature, A.24), la locution
 est générée par segments par `generate()` (III.1), et les interruptions
-sont portées par `ask()` / `poll_responses()` (réponse asynchrone,
-versionnée, A.23). Chaque participant détient une **réplique** — une
+sont portées par `ask()` (synchrones, sans version — une coupure du
+transcript invalide les actions en attente, le moteur les purge à la
+coupure, A.23). Chaque participant détient une **réplique** — une
 instance
 du cœur du transcript (A.24) — que le moteur met à jour par les
 opérations du cœur, filtrées par la visibilité et par le présent
@@ -950,13 +951,14 @@ n'y ajoute rien : le texte LLM passe par la génération par segments
 
 - **Moteur → LLM** : les opérations du cœur par blocs (miroir, dès
   l'ajout — commité et spéculatif, A.24), `truncate(marqueur)`,
-  `ask(événement, ticks[a,b[), version)` (« veux-tu agir ? », versionné),
+  `ask(événement, ticks[a,b[))` (« veux-tu agir ? », synchrone),
   `generate()` (« que veux-tu dire ? »).
-- **LLM → Moteur** : `action(tick, type, version)` ou « ne pas agir »
-  (le `type` couvre le catalogue complet — `cancel_aside_request`
-  inclus ; réponse asynchrone, marquée de la version du transcript au
-  moment de la question), `locution(segment, final)` (la génération par
-  segments, III.1).
+- **LLM → Moteur** : `action(tick, type)` ou « ne pas agir » (la réponse
+  est immédiate — le `type` couvre le catalogue complet,
+  `cancel_aside_request` inclus) ; toute coupure du transcript depuis la
+  question invalide les actions en attente, le moteur les purge à la
+  coupure (A.23), `locution(segment, final)` (la génération par segments,
+  III.1).
 - **Moteur → Humain** : les opérations du cœur commitées (miroir,
   tick par tick ou par lots ; **append-only, jamais de `truncate`**), et
   le signal `HAS_FLOOR` (« tu as la parole »).
@@ -974,7 +976,7 @@ n'y ajoute rien : le texte LLM passe par la génération par segments
 **Asymétries.**
 
 1. **Prendre la parole** : le LLM le *propose* à un tick futur (zone
-   d'anticipation, réponse versionnée) ; l'humain le fait *immédiatement*
+   d'anticipation, réponse synchrone) ; l'humain le fait *immédiatement*
    au présent — l'initiative est humaine, sans `ask` : le moteur valide
    contre son propre état au présent (I.7), sans être obligé de l'accepter.
 2. **`truncate`** : reçu par les LLM, jamais par les humains (append-only).
@@ -983,9 +985,12 @@ n'y ajoute rien : le texte LLM passe par la génération par segments
    émet quand il est prêt ; la fin de parole est un message explicite
    (`stop_speaking`), pas un attribut du dernier chunk.
 
-**Réponses obsolètes.** Une réponse LLM (calculée asynchronement, dans un
-thread séparé) peut être invalidée par un `truncate` : le moteur doit la
-reconnaître (référence au marqueur / version du transcript) et la jeter.
+**Actions obsolètes.** Une action LLM en attente dans le moteur (réponse
+d'un `ask`, non encore matérialisée) est invalidée par toute coupure du
+transcript : le moteur la purge à la coupure (jeté avec motif, A.23) — le
+versionnage de réponse est retiré (phase 2 : `ask` est synchrone, comme
+`generate` ; l'asynchronat réel — latence réseau — sera introduit en
+phase 4a, uniformément pour `generate` et `ask`).
 
 L'exemple détaillé est dans « Exemple d'échange moteur-participants.md ».
 

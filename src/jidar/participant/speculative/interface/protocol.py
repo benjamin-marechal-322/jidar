@@ -5,20 +5,22 @@ moteur (A.23).
 Raffinement de phase 2 du squelette de phase 1, documenté ici : la réplique
 est mise à jour par les **opérations de réplique** (A.24) — append +
 troncature, contenus commité et spéculatif dès l'ajout — plutôt que par des
-objets d'événements ; la réponse de l'ask est **asynchrone** et marquée de
-la version du transcript (les réponses obsolètes sont rejetées par le
-moteur, A.23) ; la génération renvoie un segment avec son drapeau de fin
-(III.1) plutôt qu'une chaîne seule. La réalisation scriptée de phase 2 est
-dans `implementations/script` ; le vrai LLM (phase 4a) branchera ce même
-protocole avec sa propre latence asynchrone — le moteur est typé contre ce
-protocole."""
+objets d'événements ; l'ask est **synchrone** et renvoie directement les
+actions de l'événement interrogé (la liste vide signe « ne pas agir ») —
+une coupure du transcript rend les actions en attente obsolètes et le
+moteur les purge (A.23) ; la génération renvoie un segment avec son drapeau
+de fin (III.1) plutôt qu'une chaîne seule. La réalisation scriptée de phase
+2 est dans `implementations/script` ; le vrai LLM (phase 4a) branchera ce
+même protocole — l'asynchronat réel (latence réseau, réponse non encore
+arrivée) est une préoccupation de cette phase, à introduire uniformément
+pour `generate` et `ask`. Le moteur est typé contre ce protocole."""
 
 from dataclasses import dataclass
 from typing import Protocol
 
 from jidar.participant.operation import ReplicaOperation
 
-from .interruption import InterruptionKind, LlmResponse
+from .interruption import Interruption, InterruptionKind
 
 
 @dataclass(frozen=True)
@@ -43,14 +45,16 @@ class SpeculativeParticipant(Protocol):
     """Protocole du participant LLM (phase 2, A.23) — la voie LLM : la
     réplique est mise à jour par les opérations du moteur (append +
     troncature, contenus commité et spéculatif dès l'ajout), la locution
-    est générée par segments (`generate()`, III.1), et le moteur
-    interroge sur les interruptions (`ask`, marqué de la version du
-    transcript) — la réponse est asynchrone (`poll_responses`) et rejetée
-    par le moteur si le transcript a changé depuis la question (A.23).
+    est générée par segments (`generate()`, III.1), et le moteur interroge
+    sur les interruptions (`ask`, synchrone) — la réponse est immédiate
+    (liste d'actions, la liste vide signant « ne pas agir ») ; une coupure
+    du transcript rend les actions en attente obsolètes et le moteur les
+    purge (A.23).
 
     `ScriptedSpeculativeParticipant` est la réalisation de phase 2 ; le
-    vrai LLM (phase 4a) branchera le même protocole avec sa propre
-    latence asynchrone."""
+    vrai LLM (phase 4a) branchera le même protocole — l'asynchronat réel
+    (latence réseau) est une préoccupation de cette phase, à introduire
+    uniformément pour `generate` et `ask`."""
 
     participant_id: str
 
@@ -66,23 +70,17 @@ class SpeculativeParticipant(Protocol):
         l'inverse fail-fast (`ValueError`, `LlmSegment`)."""
         ...
 
-    def ask(self, event_index: int, start: int, end: int, version: int) -> None:
-        """« Veux-tu agir ? » (A.23) : les ticks `[start, end[` de
-        l'événement, marqués de la version du transcript."""
-        ...
-
-    def poll_responses(self) -> list[LlmResponse]:
-        """Collecte les réponses prêtes (A.23)."""
-        ...
-
-    @property
-    def pending(self) -> bool:
-        """Une réponse d'ask est en attente de collecte (latence
-        asynchrone, A.23)."""
+    def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
+        """« Veux-tu agir ? » (A.23) : renvoie les actions interruptives
+        des ticks `[start, end[` de l'événement interrogé — la liste vide
+        signe « ne pas agir ». L'appel est synchrone (comme `generate`) :
+        l'action est immédiate et vise un tick futur du transcript — toute
+        coupure depuis la question la rend obsolète (le moteur la purge à
+        la coupure, A.23)."""
         ...
 
     @property
     def remaining_actions(self) -> list[tuple[int, int, InterruptionKind, dict]]:
-        """Les actions scriptées jamais couvertes par un ask (la
-        condition de fin de session de l'adaptateur temps réel)."""
+        """Les actions jamais couvertes par un ask (la condition de fin de
+        session de l'adaptateur temps réel)."""
         ...

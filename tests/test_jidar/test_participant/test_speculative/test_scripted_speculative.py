@@ -2,7 +2,6 @@ from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 from jidar.participant.speculative import (
     Interruption,
     InterruptionKind,
-    LlmResponse,
     LlmSegment,
     ScriptedSpeculativeParticipant,
 )
@@ -15,13 +14,12 @@ from test_jidar.test_transcript.helpers import (
 )
 
 
-def make_llm(participant_id="charlie", segments=(), actions=(), delay_responses=0):
+def make_llm(participant_id="charlie", segments=(), actions=()):
     return ScriptedSpeculativeParticipant(
         participant_id,
         make_participants(),
         segments=list(segments),
         actions=[list(a) for a in actions],
-        delay_responses=delay_responses,
     )
 
 
@@ -139,39 +137,20 @@ def test_ask_returns_scripted_actions_of_the_event_in_the_batch():
         ]
     )
 
-    llm.ask(event_index=1, start=0, end=10, version=7)
-    responses = llm.poll_responses()
-    assert len(responses) == 1
-    response = responses[0]
-    assert response == LlmResponse(
-        version=7,
-        event_index=1,
-        actions=(
-            Interruption(tick=6, kind=InterruptionKind.TAKE_FLOOR),
-            Interruption(tick=9, kind=InterruptionKind.RAISE_HAND),
-        ),
-    )
-    assert llm.poll_responses() == []
+    actions = llm.ask(event_index=1, start=0, end=10)
+    assert actions == [
+        Interruption(tick=6, kind=InterruptionKind.TAKE_FLOOR),
+        Interruption(tick=9, kind=InterruptionKind.RAISE_HAND),
+    ]
+    # une action est proposée une seule fois : la seconde ask du même
+    # intervalle est vide
+    assert llm.ask(event_index=1, start=0, end=10) == []
 
 
 def test_ask_batch_filters_actions_outside_the_interval():
     llm = make_llm(actions=[[1, 6, InterruptionKind.TAKE_FLOOR, {}]])
 
-    llm.ask(event_index=1, start=7, end=10, version=1)
-    (response,) = llm.poll_responses()
-    assert response.actions == ()
-
-
-def test_ask_response_is_tagged_with_the_version_and_delayed():
-    llm = make_llm(
-        actions=[[1, 6, InterruptionKind.TAKE_FLOOR, {}]], delay_responses=1
-    )
-
-    llm.ask(event_index=1, start=0, end=10, version=3)
-    assert llm.poll_responses() == []
-    (response,) = llm.poll_responses()
-    assert response.version == 3
-    assert response.event_index == 1
+    assert llm.ask(event_index=1, start=7, end=10) == []
 
 
 def test_two_scripted_participants_are_deterministic():
@@ -185,8 +164,7 @@ def test_two_scripted_participants_are_deterministic():
                 kind=ReplicaOperationKind.ADD_SILENCE, data=(10, frozenset())
             )
         )
-        llm.ask(event_index=0, start=0, end=10, version=1)
-        response = llm.poll_responses()[0]
-        return llm.generate(), response
+        actions = llm.ask(event_index=0, start=0, end=10)
+        return llm.generate(), actions
 
     assert run() == run()

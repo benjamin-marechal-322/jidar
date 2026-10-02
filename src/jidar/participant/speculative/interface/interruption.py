@@ -1,8 +1,7 @@
 """Interruptions LLM (A.23, I.7) : les actions qu'un LLM propose sur un
 tick du transcript — raffinement de phase 2 du squelette de phase 1 (le
 squelette déclarait un enum vide : l'action porte désormais le tick qu'elle
-suit, son espèce et son payload, et la réponse de l'ask est asynchrone,
-marquée de la version du transcript).
+suit, son espèce et son payload).
 
 La voie LLM porte exactement le catalogue partagé des actions
 participant → moteur (`ParticipantActionKind`, I.7, I.8) :
@@ -36,20 +35,3 @@ class Interruption:
     tick: int
     kind: InterruptionKind
     payload: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class LlmResponse:
-    """Réponse d'un LLM au `ask` du moteur (A.23) : les actions
-    interruptives de l'événement interrogé, marquées de la version du
-    transcript au moment de la question.
-
-    La réponse est asynchrone (le LLM répond dans un thread séparé,
-    A.23) : le moteur la collecte (`poll_responses`) et la **rejette si le
-    transcript a changé depuis la question** (réponse obsolète, A.23) —
-    le contrôle est la version, pas un marqueur à reconstruire.
-    """
-
-    version: int
-    event_index: int
-    actions: tuple[Interruption, ...] = ()
