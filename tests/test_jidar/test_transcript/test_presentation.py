@@ -242,7 +242,7 @@ def test_truncated_locution_renders_truncated_text():
     # tronqué, entier (A.24).
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("J'aime les chatons"))
-    replica.delete_after(Marker(event_index=0, tick=2))
+    replica.delete_after(Marker(event_index=0, boundary=2))
     assert render_view(replica, "david") == "[Charlie parle] J'aime"
 
 

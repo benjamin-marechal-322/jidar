@@ -97,28 +97,37 @@ INITIAL_STATE = GameState()
 @dataclass(frozen=True)
 @total_ordering
 class Marker:
-    """Marqueur du présent : index d'événement et tick.
+    """Marqueur : une frontière d'un événement du transcript — le présent,
+    le marqueur d'anticipation, un point de coupure.
+
+    Vocabulaire : un **tick** est une portion atomique d'un événement,
+    numérotée à partir de 0 ; une **frontière** est le moment entre deux
+    ticks successifs, numérotée de 0 à la durée de l'événement — la
+    frontière b est entre le tick b - 1 et le tick b (0 : le début de
+    l'événement, `duration_ticks` : sa fin). `Marker(i, b)` est la
+    frontière b de l'événement i : b ticks de l'événement i sont avant
+    lui. Le marqueur de départ est `Marker(-1, 0)`.
 
     L'index est toujours exprimé dans l'espace du transcript : la réplique
     d'un participant est un préfixe dense du transcript (A.24) — un slot
     par événement, la position est l'index du transcript — et le marqueur
     du transcript s'applique à la réplique tel quel, sans conversion.
 
-    L'ordre total est lexicographique sur (event_index, tick) (A.19) :
+    L'ordre total est lexicographique sur (event_index, boundary) (A.19) :
     chaque événement ayant une durée d'au moins zéro tick — le slot SKIP
     (A.24) étant le cas d'égalité de frontière documenté — un marqueur
     strictement avant (lexicographiquement) n'a jamais un tick absolu
     supérieur ; le seul cas de tick absolu égal est la face précédente de la
-    même frontière.
+    même frontière (fin de l'événement i et début de l'événement i + 1).
     """
 
     event_index: int
-    tick: int
+    boundary: int
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Marker):
             return NotImplemented
-        return (self.event_index, self.tick) < (other.event_index, other.tick)
+        return (self.event_index, self.boundary) < (other.event_index, other.boundary)
 
 
 @dataclass
@@ -137,7 +146,7 @@ class Event:
     il n'est pas un contenu de partie, il n'entre pas dans la durée
     strictement positive et sa durée n'occupe pas la ligne de temps de la
     réplique. Le tick absolu d'un marqueur
-    (event_index, tick) est `start_tick + tick` (`Transcript.absolute_tick`
+    (event_index, boundary) est `start_tick + boundary` (`Transcript.absolute_tick`
     renvoie le `start_tick` de l'événement). Pour une locution, `cuts` sont
     les **bornes des ticks fermés** (A.20) : la dernière coupure est la fin
     du texte (`cuts[-1] == len(text)`, invariant) — un tick est fermé car

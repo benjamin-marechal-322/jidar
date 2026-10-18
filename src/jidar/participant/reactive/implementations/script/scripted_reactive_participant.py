@@ -45,18 +45,18 @@ class HumanScriptStep:
 
     Le domaine du marqueur est `(-1, 0)` ou `i >= 0, t >= 0` — fail-fast
     au construit (`ValueError`). Le script est non décroissant en
-    `(event_index, tick)` (les égalités sont permises : les étapes dues
+    `(event_index, boundary)` (les égalités sont permises : les étapes dues
     au même marqueur partent dans l'ordre du script)."""
 
     at: Marker
     message: ParticipantMessage
 
     def __post_init__(self) -> None:
-        if self.at.event_index < -1 or self.at.tick < 0:
+        if self.at.event_index < -1 or self.at.boundary < 0:
             raise ValueError(
                 "le marqueur est hors du domaine ((-1, 0) ou i >= 0, t >= 0)"
             )
-        if self.at.event_index == -1 and self.at.tick != 0:
+        if self.at.event_index == -1 and self.at.boundary != 0:
             raise ValueError("le marqueur du départ est (-1, 0)")
 
 
@@ -91,7 +91,7 @@ class ScriptedReactiveParticipant:
         for previous, current in zip(script, script[1:]):
             if current.at < previous.at:
                 raise ValueError(
-                    "le script doit être non décroissant en (event_index, tick) "
+                    "le script doit être non décroissant en (event_index, boundary) "
                     "(les étapes partent dans l'ordre du script)"
                 )
         self._relay = relay
@@ -173,4 +173,4 @@ class ScriptedReactiveParticipant:
             return len(self._replica) == 0
         if marker.event_index >= len(self._replica):
             return False
-        return self._replica.event(marker.event_index).duration_ticks >= marker.tick
+        return self._replica.event(marker.event_index).duration_ticks >= marker.boundary

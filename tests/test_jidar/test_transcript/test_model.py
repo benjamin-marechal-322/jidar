@@ -315,16 +315,16 @@ def test_absolute_tick_is_stored_prefix_sum():
 def test_marker_lexicographic_order():
     # A.19 : ordre total lexicographique sur (event_index, tick) — il reflète
     # l'ordre absolu des positions, chaque événement ayant une durée >= 1.
-    assert Marker(event_index=-1, tick=0) < Marker(event_index=0, tick=0)
-    assert Marker(event_index=0, tick=0) < Marker(event_index=0, tick=3)
-    assert Marker(event_index=0, tick=3) < Marker(event_index=1, tick=0)
-    assert Marker(event_index=0, tick=3) <= Marker(event_index=0, tick=3)
-    assert not (Marker(event_index=0, tick=3) < Marker(event_index=0, tick=3))
-    assert Marker(event_index=0, tick=3) > Marker(event_index=-1, tick=0)
-    assert Marker(event_index=0, tick=3) != Marker(event_index=0, tick=4)
-    assert hash(Marker(event_index=0, tick=3)) == hash(Marker(event_index=0, tick=3))
+    assert Marker(event_index=-1, boundary=0) < Marker(event_index=0, boundary=0)
+    assert Marker(event_index=0, boundary=0) < Marker(event_index=0, boundary=3)
+    assert Marker(event_index=0, boundary=3) < Marker(event_index=1, boundary=0)
+    assert Marker(event_index=0, boundary=3) <= Marker(event_index=0, boundary=3)
+    assert not (Marker(event_index=0, boundary=3) < Marker(event_index=0, boundary=3))
+    assert Marker(event_index=0, boundary=3) > Marker(event_index=-1, boundary=0)
+    assert Marker(event_index=0, boundary=3) != Marker(event_index=0, boundary=4)
+    assert hash(Marker(event_index=0, boundary=3)) == hash(Marker(event_index=0, boundary=3))
     with pytest.raises(TypeError):
-        Marker(event_index=0, tick=0) < (0, 0)  # hors Marker
+        Marker(event_index=0, boundary=0) < (0, 0)  # hors Marker
 
 
 def test_duration_ticks_invariant_positive():
@@ -339,7 +339,7 @@ def test_duration_ticks_invariant_positive():
     aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     assert silence.duration_ticks == 10
     assert aside.duration_ticks == 1
-    transcript.delete_after(Marker(event_index=1, tick=4))
+    transcript.delete_after(Marker(event_index=1, boundary=4))
     assert silence.duration_ticks == 4
     for event in transcript.events:
         assert event.duration_ticks >= 1
@@ -353,7 +353,7 @@ def test_locution_duration_ticks_synced_with_ticks():
     assert locution.duration_ticks == len(locution.ticks)
     transcript.extend_locution(" les chatons")
     assert locution.duration_ticks == len(locution.ticks)
-    transcript.delete_after(Marker(event_index=0, tick=2))
+    transcript.delete_after(Marker(event_index=0, boundary=2))
     assert locution.duration_ticks == len(locution.ticks) == 2
 
 
@@ -376,13 +376,13 @@ def test_start_tick_invariant_across_mutations():
     assert second.start_tick == len(first.ticks) + silence.duration_ticks
     # troncature d'un événement intermédiaire : la suite est supprimée, les
     # start_ticks restants valent toujours la somme préfixe
-    transcript.delete_after(Marker(event_index=1, tick=4))
+    transcript.delete_after(Marker(event_index=1, boundary=4))
     assert len(transcript) == 2
     assert silence.duration_ticks == 4
     assert silence.start_tick == len(transcript.event(0).ticks)
     assert transcript.absolute_tick(1) == silence.start_tick
     # troncature du premier événement : tout le reste est supprimé
-    transcript.delete_after(Marker(event_index=0, tick=2))
+    transcript.delete_after(Marker(event_index=0, boundary=2))
     assert len(transcript) == 1
     assert first.start_tick == 0
     assert first.duration_ticks == 2
@@ -404,46 +404,46 @@ def test_event_tick_count_by_type():
 
 def test_present_starts_before_first_event():
     transcript = make_transcript()
-    assert transcript.present == Marker(event_index=-1, tick=0)
+    assert transcript.present == Marker(event_index=-1, boundary=0)
 
 
 def test_commit_to_advances_present():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.commit_to(Marker(event_index=0, tick=3))
-    assert transcript.present == Marker(event_index=0, tick=3)
+    transcript.commit_to(Marker(event_index=0, boundary=3))
+    assert transcript.present == Marker(event_index=0, boundary=3)
 
 
 def test_commit_to_is_monotonic():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.commit_to(Marker(event_index=0, tick=3))
+    transcript.commit_to(Marker(event_index=0, boundary=3))
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=0, tick=1))  # reculer
+        transcript.commit_to(Marker(event_index=0, boundary=1))  # reculer
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=-1, tick=0))  # reculer au début
+        transcript.commit_to(Marker(event_index=-1, boundary=0))  # reculer au début
 
 
 def test_commit_to_rejects_marker_outside_content():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=5, tick=0))  # événement inconnu
+        transcript.commit_to(Marker(event_index=5, boundary=0))  # événement inconnu
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=0, tick=99))  # au-delà du contenu
+        transcript.commit_to(Marker(event_index=0, boundary=99))  # au-delà du contenu
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=0, tick=-1))  # tick négatif
+        transcript.commit_to(Marker(event_index=0, boundary=-1))  # tick négatif
 
 
 def test_commit_to_inside_silence_bounded_by_accumulated_duration():
     transcript = make_transcript()
     transcript.add_silence(5)
-    transcript.commit_to(Marker(event_index=0, tick=5))
+    transcript.commit_to(Marker(event_index=0, boundary=5))
     with pytest.raises(ValueError):
-        transcript.commit_to(Marker(event_index=0, tick=7))  # au-delà de l'accumulé
+        transcript.commit_to(Marker(event_index=0, boundary=7))  # au-delà de l'accumulé
     # présent à la frontière exacte : la durée peut encore croître (A.15)
     transcript.extend_silence(3)
-    transcript.commit_to(Marker(event_index=0, tick=8))
+    transcript.commit_to(Marker(event_index=0, boundary=8))
 
 
 def test_delete_after_truncates_containing_event_and_drops_tail():
@@ -451,7 +451,7 @@ def test_delete_after_truncates_containing_event_and_drops_tail():
     transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_locution("david", "J'aime les chiens")
     transcript.add_locution("alice", "J'aime les chats")
-    transcript.delete_after(Marker(event_index=1, tick=2))
+    transcript.delete_after(Marker(event_index=1, boundary=2))
     assert len(transcript) == 2
     assert transcript.event(0).text == "J'aime les chatons"
     assert transcript.event(1).text == "J'aime"
@@ -463,10 +463,10 @@ def test_delete_after_marker_at_event_start_drops_the_event():
     transcript.add_locution("charlie", "Bonjour.")
     transcript.add_locution("david", "Salut.")
     transcript.add_locution("alice", "Bonsoir.")
-    transcript.delete_after(Marker(event_index=1, tick=0))
+    transcript.delete_after(Marker(event_index=1, boundary=0))
     assert len(transcript) == 1
     assert transcript.event(0).text == "Bonjour."
-    assert transcript.present == Marker(event_index=-1, tick=0)
+    assert transcript.present == Marker(event_index=-1, boundary=0)
 
 
 def test_delete_after_keeps_annotations_before_cut():
@@ -481,7 +481,7 @@ def test_delete_after_keeps_annotations_before_cut():
     )  # dernier tick dérivé de « J'aime » : 1
     transcript.extend_locution(" les chatons")
     assert transcript.event(0).annotations == {1: [annotation]}
-    transcript.delete_after(Marker(event_index=0, tick=2))
+    transcript.delete_after(Marker(event_index=0, boundary=2))
     assert transcript.event(0).text == "J'aime"
     assert transcript.event(0).annotations == {1: [annotation]}
 
@@ -496,7 +496,7 @@ def test_delete_after_drops_annotations_beyond_cut():
         "david",
         frozenset({"david", "alice"}),
     )  # dernier tick dérivé : 6
-    transcript.delete_after(Marker(event_index=0, tick=1))
+    transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.event(0).text == "J"
     assert transcript.event(0).annotations == {}
 
@@ -505,7 +505,7 @@ def test_delete_after_truncates_silence_duration():
     transcript = make_transcript()
     transcript.add_silence(10)
     transcript.add_locution("charlie", "Bonjour.")
-    transcript.delete_after(Marker(event_index=0, tick=4))
+    transcript.delete_after(Marker(event_index=0, boundary=4))
     assert transcript.event(0).duration_ticks == 4
     assert len(transcript) == 1
 
@@ -515,20 +515,20 @@ def test_delete_after_truncation_of_silence_keeps_positive_duration_or_drops():
     # supprime l'événement (tick 0) — jamais un silence sans durée.
     transcript = make_transcript()
     transcript.add_silence(5)
-    transcript.delete_after(Marker(event_index=0, tick=1))
+    transcript.delete_after(Marker(event_index=0, boundary=1))
     assert len(transcript) == 1
     assert transcript.event(0).duration_ticks == 1
-    transcript.delete_after(Marker(event_index=0, tick=0))
+    transcript.delete_after(Marker(event_index=0, boundary=0))
     assert len(transcript) == 0
 
 
 def test_delete_after_rejects_committed_content():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.commit_to(Marker(event_index=0, tick=3))
+    transcript.commit_to(Marker(event_index=0, boundary=3))
     with pytest.raises(ValueError):
-        transcript.delete_after(Marker(event_index=0, tick=1))  # avant le présent
-    transcript.delete_after(Marker(event_index=0, tick=3))  # au présent : autorisé
+        transcript.delete_after(Marker(event_index=0, boundary=1))  # avant le présent
+    transcript.delete_after(Marker(event_index=0, boundary=3))  # au présent : autorisé
     assert transcript.event(0).text == "J'aime l"
 
 
@@ -539,19 +539,19 @@ def test_delete_after_normalizes_present_when_boundary_event_dropped():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     transcript.add_locution("david", "Salut.")
-    transcript.commit_to(Marker(event_index=0, tick=3))  # "Bonjour." : 3 ticks
-    transcript.delete_after(Marker(event_index=1, tick=0))
+    transcript.commit_to(Marker(event_index=0, boundary=3))  # "Bonjour." : 3 ticks
+    transcript.delete_after(Marker(event_index=1, boundary=0))
     assert len(transcript) == 1
-    assert transcript.present == Marker(event_index=0, tick=3)
+    assert transcript.present == Marker(event_index=0, boundary=3)
 
 
 def test_delete_after_drops_entire_speculation():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
     transcript.add_silence(5)
-    transcript.delete_after(Marker(event_index=-1, tick=0))
+    transcript.delete_after(Marker(event_index=-1, boundary=0))
     assert len(transcript) == 0
-    assert transcript.present == Marker(event_index=-1, tick=0)
+    assert transcript.present == Marker(event_index=-1, boundary=0)
 
 
 def test_extend_locution_recomputes_text_and_cuts():
@@ -653,7 +653,7 @@ def test_extend_locution_at_present_boundary_still_allowed():
     # la génération continue (III.1, A.15, A.17).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Bonjour.")
-    transcript.commit_to(Marker(event_index=0, tick=len(locution.ticks)))
+    transcript.commit_to(Marker(event_index=0, boundary=len(locution.ticks)))
     transcript.extend_locution(" tout le monde")
     assert transcript.event(0).text == "Bonjour. tout le monde"
 
@@ -665,7 +665,7 @@ def test_extend_locution_after_truncation_at_word_boundary():
     # frontière de mot : « aime oeil » tronqué au tick 1 repart sur « aime ».
     transcript = make_transcript()
     transcript.add_locution("charlie", "aime oeil")
-    transcript.delete_after(Marker(event_index=0, tick=1))
+    transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.event(0).text == "aime"
     assert transcript.event(0).cuts == (4,)  # la coupure finale ferme « aime » (A.20)
     transcript.extend_locution(" fin")
@@ -689,7 +689,7 @@ def test_locution_cuts_are_closed_tick_boundaries():
     transcript.extend_locution(" les chatons")
     assert locution.cuts[-1] == len(locution.text)
     assert locution.duration_ticks == len(locution.cuts) == len(locution.ticks)
-    transcript.delete_after(Marker(event_index=0, tick=3))
+    transcript.delete_after(Marker(event_index=0, boundary=3))
     assert locution.cuts[-1] == len(locution.text)
     assert locution.duration_ticks == len(locution.cuts) == len(locution.ticks) == 3
 
@@ -1191,7 +1191,7 @@ def test_delete_after_rolls_back_annotation_effect():
         AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
     )
     assert transcript.state.hands_raised == frozenset({"david"})
-    transcript.delete_after(Marker(event_index=0, tick=1))
+    transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.state == INITIAL_STATE
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
@@ -1210,7 +1210,7 @@ def test_delete_after_rolls_back_ongoing_aside():
     )
     assert transcript.state.aside == frozenset({"alice", "benjamin"})
     snapshot = transcript.event(0).state
-    transcript.delete_after(Marker(event_index=0, tick=1))
+    transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.state == INITIAL_STATE
     assert transcript.event(0) is first
     assert transcript.event(0).state == snapshot
@@ -1226,7 +1226,7 @@ def test_delete_after_all_restores_initial_state():
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
     )
-    transcript.delete_after(Marker(event_index=-1, tick=0))
+    transcript.delete_after(Marker(event_index=-1, boundary=0))
     assert len(transcript) == 0
     assert transcript.state == INITIAL_STATE
     transcript.add_silence(1)
@@ -1301,21 +1301,21 @@ def test_state_at_marker_is_the_prefix_state():
     # des ticks strictement antérieurs au marqueur sur l'événement qui le
     # contient. La base de la pré-validation du moteur (A.25 §3).
     transcript = make_transcript()
-    assert transcript.state_at(Marker(event_index=-1, tick=0)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=-1, boundary=0)) is INITIAL_STATE
 
     # Une locution n'a pas d'effet propre : l'état à n'importe lequel de
     # ses ticks est l'état initial.
     transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
-    assert transcript.state_at(Marker(event_index=0, tick=1)) is INITIAL_STATE
-    assert transcript.state_at(Marker(event_index=0, tick=10)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=0, boundary=1)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=0, boundary=10)) is INITIAL_STATE
 
     # La main levée en fin de locution (tick 11) : absente de l'état avant
     # son tick, présente dans l'état de queue.
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
     )
-    assert transcript.state_at(Marker(event_index=0, tick=11)) is INITIAL_STATE
-    tail = transcript.state_at(Marker(event_index=0, tick=12))
+    assert transcript.state_at(Marker(event_index=0, boundary=11)) is INITIAL_STATE
+    tail = transcript.state_at(Marker(event_index=0, boundary=12))
     assert tail.hands_raised == frozenset({"charlie"})
 
     # L'effet de l'événement d'aparté n'est appliqué qu'à sa fin : l'état
@@ -1324,10 +1324,10 @@ def test_state_at_marker_is_the_prefix_state():
     transcript.add_event(
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
-    before = transcript.state_at(Marker(event_index=1, tick=0))
+    before = transcript.state_at(Marker(event_index=1, boundary=0))
     assert before.aside == frozenset()
     assert before.hands_raised == frozenset({"charlie"})
-    after = transcript.state_at(Marker(event_index=1, tick=1))
+    after = transcript.state_at(Marker(event_index=1, boundary=1))
     assert after.aside == frozenset({"alice", "benjamin"})
     assert after.hands_raised == frozenset({"charlie"})
 
@@ -1338,11 +1338,11 @@ def test_state_at_rejects_malformed_negative_markers():
     # tout autre marqueur hors du transcript (convention ValueError du
     # module).
     transcript = make_transcript()
-    assert transcript.state_at(Marker(event_index=-1, tick=0)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=-1, boundary=0)) is INITIAL_STATE
     for marker in (
-        Marker(event_index=-1, tick=5),
-        Marker(event_index=-7, tick=0),
-        Marker(event_index=-2, tick=1),
+        Marker(event_index=-1, boundary=5),
+        Marker(event_index=-7, boundary=0),
+        Marker(event_index=-2, boundary=1),
     ):
         with pytest.raises(ValueError):
             transcript.state_at(marker)
@@ -1359,14 +1359,14 @@ def test_state_at_rejects_markers_beyond_the_tail():
     transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
     length = len(transcript)
     for marker in (
-        Marker(event_index=length, tick=0),
-        Marker(event_index=length, tick=1),
-        Marker(event_index=length + 1, tick=0),
+        Marker(event_index=length, boundary=0),
+        Marker(event_index=length, boundary=1),
+        Marker(event_index=length + 1, boundary=0),
     ):
         with pytest.raises(ValueError):
             transcript.state_at(marker)
     # Le départ et la face arrière de la fin du contenu restent des
     # marqueurs légitimes : l'état après tout est celui du cœur.
-    assert transcript.state_at(Marker(event_index=0, tick=0)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=0, boundary=0)) is INITIAL_STATE
     duration = transcript.event(0).duration_ticks
-    assert transcript.state_at(Marker(event_index=0, tick=duration)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=0, boundary=duration)) is INITIAL_STATE

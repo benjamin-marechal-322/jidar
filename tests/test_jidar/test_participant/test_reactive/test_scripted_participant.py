@@ -146,7 +146,7 @@ def test_skip_slot_is_dense_and_zero_duration():
 def test_start_marker_is_due_only_on_an_empty_replica():
     part = participant(
         [
-            locution_step(Marker(event_index=-1, tick=0), "Bonjour !"),
+            locution_step(Marker(event_index=-1, boundary=0), "Bonjour !"),
         ]
     )
     relay = part.relay
@@ -157,7 +157,7 @@ def test_start_marker_is_due_only_on_an_empty_replica():
     assert relay.get_participant_messages() == []
     assert not part.script_exhausted
 
-    fresh = participant([locution_step(Marker(event_index=-1, tick=0), "Bonjour !")])
+    fresh = participant([locution_step(Marker(event_index=-1, boundary=0), "Bonjour !")])
     fresh.step()
     assert fresh.relay.get_participant_messages() == [
         message(ParticipantMessageType.LOCUTION, "Bonjour !")
@@ -166,7 +166,7 @@ def test_start_marker_is_due_only_on_an_empty_replica():
 
 
 def test_step_is_emitted_once_when_the_marker_is_covered():
-    stop = Marker(event_index=0, tick=LOCUTION_CUTS[-1] // 2)
+    stop = Marker(event_index=0, boundary=LOCUTION_CUTS[-1] // 2)
     part = participant(
         [
             HumanScriptStep(
@@ -191,7 +191,7 @@ def test_step_is_emitted_once_when_the_marker_is_covered():
 
 
 def test_steps_due_at_the_same_marker_go_out_in_script_order():
-    marker = Marker(event_index=0, tick=1)
+    marker = Marker(event_index=0, boundary=1)
     part = participant(
         [
             HumanScriptStep(at=marker, message=action_message(ParticipantActionKind.RAISE_HAND)),
@@ -213,7 +213,7 @@ def test_a_marker_on_a_skip_slot_with_ticks_is_never_due():
     part = participant(
         [
             HumanScriptStep(
-                at=Marker(event_index=1, tick=1),
+                at=Marker(event_index=1, boundary=1),
                 message=action_message(ParticipantActionKind.LOWER_HAND),
             ),
         ]
@@ -237,7 +237,7 @@ def test_a_marker_ahead_of_the_replica_is_never_due():
     part = participant(
         [
             HumanScriptStep(
-                at=Marker(event_index=5, tick=0),
+                at=Marker(event_index=5, boundary=0),
                 message=action_message(ParticipantActionKind.LOWER_HAND),
             ),
         ]
@@ -255,17 +255,17 @@ def test_a_marker_ahead_of_the_replica_is_never_due():
 
 def test_marker_outside_the_domain_is_rejected():
     for marker in (
-        Marker(event_index=-1, tick=1),
-        Marker(event_index=-2, tick=0),
-        Marker(event_index=0, tick=-1),
+        Marker(event_index=-1, boundary=1),
+        Marker(event_index=-2, boundary=0),
+        Marker(event_index=0, boundary=-1),
     ):
         with pytest.raises(ValueError):
             HumanScriptStep(at=marker, message=action_message(ParticipantActionKind.LOWER_HAND))
 
 
 def test_a_decreasing_script_is_rejected():
-    marker = Marker(event_index=0, tick=1)
-    later = Marker(event_index=0, tick=2)
+    marker = Marker(event_index=0, boundary=1)
+    later = Marker(event_index=0, boundary=2)
     with pytest.raises(ValueError):
         participant(
             [
@@ -284,11 +284,11 @@ def test_a_decreasing_script_is_rejected():
         participant(
             [
                 HumanScriptStep(
-                    at=Marker(event_index=1, tick=0),
+                    at=Marker(event_index=1, boundary=0),
                     message=action_message(ParticipantActionKind.LOWER_HAND),
                 ),
                 HumanScriptStep(
-                    at=Marker(event_index=0, tick=9),
+                    at=Marker(event_index=0, boundary=9),
                     message=action_message(ParticipantActionKind.RAISE_HAND),
                 ),
             ]

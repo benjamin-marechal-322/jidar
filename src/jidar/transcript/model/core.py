@@ -196,7 +196,7 @@ class TranscriptCore:
         `ValueError` : l'espace de marqueurs d'un slot est la frontière
         uniquement — sa durée est 0, pas de tick fantôme (A.19).
         """
-        i, t = marker.event_index, marker.tick
+        i, t = marker.event_index, marker.boundary
         if i < -1 or (i == -1 and t != 0):
             raise ValueError("marqueur hors du transcript")
         if i < 0:
@@ -329,14 +329,16 @@ class TranscriptCore:
         Pas d'index d'événement : l'opération porte structurellement sur le
         dernier événement du cœur — opérer sur un événement non dernier est
         inexprimable (le moteur supprime d'abord le contenu qui suit,
-        `delete_after`). La partie est le chunk normalisé avec son espace
-        de tête et ses bornes de coupures (A.17, A.20) : la normalisation
+        `delete_after`). La partie est du contenu canonique — un texte
+        normalisé et ses bornes de coupures (A.17, A.20) : la normalisation
         et le découpage sont la responsabilité de la couche qui reçoit le
-        texte brut (le moteur, A.24) — le cœur ne recalcule rien. L'espace
-        de tête est l'invariant de la couture : les chunks sont séparés sur
-        des frontières de mot, un chunk ne se termine jamais sur un mot ou
-        un numéro incomplet (le moteur tamponne le mot incomplet, phase
-        2). L'extension ne touche que le nouveau chunk : les coupures de
+        texte brut (le moteur, A.24) — le cœur ne recalcule rien. Le
+        contrat de frontière de mot (le chunk brut commence par un espace,
+        A.17 §2) porte sur le texte brut et vit dans la couche moteur
+        (`Transcript.extend_locution`) : le cœur accepte toute partie
+        canonique, y compris une partie intra-mot — la diffusion tick par
+        tick à la voie réactive prolonge la réplique d'un tick à la fois
+        (`B|`, puis `onj|`, …). L'extension ne touche que la partie : les coupures de
         la base sont invariantes, la coupure finale de l'ancienne base
         (A.20) devient une coupure interne, et les coupures de la partie
         — strictement positives dans son espace de tête : sa borne de tête
@@ -350,8 +352,6 @@ class TranscriptCore:
             raise ValueError("le transcript est vide")
         if not text:
             raise ValueError("le texte doit être non vide")
-        if not text.startswith(" "):
-            raise ValueError("le texte d'extension doit commencer par un espace")
         event = self._events[-1]
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
@@ -487,14 +487,14 @@ class TranscriptCore:
         Les bornes absolues sont contrôlées avant le no-op de queue : un
         marqueur mal formé au-delà de la queue est toujours refusé.
         """
-        if marker.tick < 0 or marker.event_index < -1:
+        if marker.boundary < 0 or marker.event_index < -1:
             raise ValueError("marqueur hors du transcript")
-        if marker.event_index == -1 and marker.tick != 0:
+        if marker.event_index == -1 and marker.boundary != 0:
             raise ValueError("marqueur hors du transcript")
         if marker.event_index >= len(self._events):
             return
         _validate_marker(marker, self)
-        index, tick = marker.event_index, marker.tick
+        index, tick = marker.event_index, marker.boundary
         kept_from = 0 if index == -1 else index
         if index >= 0:
             if tick > 0:
@@ -548,12 +548,12 @@ def _validate_marker(marker: Marker, core: TranscriptCore) -> None:
     SKIP (durée 0) : le marqueur du transcript, valide sur le transcript
     moteur, s'applique à la réplique tel quel (III.2, A.24) — le slot SKIP
     n'a aucun contenu à tronquer, la borne de tick est sautée."""
-    if marker.tick < 0 or marker.event_index < -1 or marker.event_index >= len(core):
+    if marker.boundary < 0 or marker.event_index < -1 or marker.event_index >= len(core):
         raise ValueError("marqueur hors du transcript")
-    if marker.event_index == -1 and marker.tick != 0:
+    if marker.event_index == -1 and marker.boundary != 0:
         raise ValueError("marqueur hors du transcript")
     if marker.event_index >= 0:
         event = core.event(marker.event_index)
-        if event.type is not EventType.SKIP and marker.tick > event.duration_ticks:
+        if event.type is not EventType.SKIP and marker.boundary > event.duration_ticks:
             raise ValueError("marqueur au-delà du contenu de l'événement")
 

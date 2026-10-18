@@ -11,16 +11,17 @@ une coupure du transcript rend les actions en attente obsolètes et le
 moteur les purge (A.23) ; la génération renvoie un segment avec son drapeau
 de fin (III.1) plutôt qu'une chaîne seule. La réalisation scriptée de phase
 2 est dans `implementations/script` ; le vrai LLM (phase 4a) branchera ce
-même protocole — l'asynchronat réel (latence réseau, réponse non encore
-arrivée) est une préoccupation de cette phase, à introduire uniformément
-pour `generate` et `ask`. Le moteur est typé contre ce protocole."""
+même protocole. Les méthodes sont **synchrones** et le restent : un appel
+bloque le temps de la réponse (latence réseau comprise). L'asynchronat est
+une couche du moteur (son pilote temps réel), pas du participant. Le
+moteur est typé contre ce protocole."""
 
 from dataclasses import dataclass
 from typing import Protocol
 
 from jidar.participant.operation import ReplicaOperation
 
-from .interruption import Interruption, InterruptionKind
+from .interruption import Interruption
 
 
 @dataclass(frozen=True)
@@ -52,9 +53,9 @@ class SpeculativeParticipant(Protocol):
     purge (A.23).
 
     `ScriptedSpeculativeParticipant` est la réalisation de phase 2 ; le
-    vrai LLM (phase 4a) branchera le même protocole — l'asynchronat réel
-    (latence réseau) est une préoccupation de cette phase, à introduire
-    uniformément pour `generate` et `ask`."""
+    vrai LLM (phase 4a) branchera le même protocole. Les méthodes sont
+    synchrones : l'asynchronat (appels concurrents, réponses ignorées
+    après une coupure) est une couche du moteur, pas du participant."""
 
     participant_id: str
 
@@ -72,15 +73,10 @@ class SpeculativeParticipant(Protocol):
 
     def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
         """« Veux-tu agir ? » (A.23) : renvoie les actions interruptives
-        des ticks `[start, end[` de l'événement interrogé — la liste vide
-        signe « ne pas agir ». L'appel est synchrone (comme `generate`) :
-        l'action est immédiate et vise un tick futur du transcript — toute
-        coupure depuis la question la rend obsolète (le moteur la purge à
-        la coupure, A.23)."""
-        ...
-
-    @property
-    def remaining_actions(self) -> list[tuple[int, int, InterruptionKind, dict]]:
-        """Les actions jamais couvertes par un ask (la condition de fin de
-        session de l'adaptateur temps réel)."""
+        sur le lot des ticks `[start, end[` de l'événement interrogé —
+        chaque action porte sa frontière dans `]start, end]` (elle suit
+        un tick du lot) ; la liste vide signe « ne pas agir ». L'appel
+        est synchrone (comme `generate`) : l'asynchronat est une couche
+        du moteur, pas du participant — une coupure du transcript depuis
+        la question rend la réponse obsolète (le moteur l'ignore)."""
         ...

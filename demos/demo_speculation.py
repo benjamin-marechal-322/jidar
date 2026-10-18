@@ -49,7 +49,7 @@ def perspectives() -> None:
     troncature). Le contexte d'un participant LLM est le rendu de sa
     propre réplique (A.14 rétracté)."""
     present = scene.present
-    print(f"présent partagé : ({present.event_index}, {present.tick}) — perspectives :")
+    print(f"présent partagé : ({present.event_index}, {present.boundary}) — perspectives :")
     for participant_id in ("alice", "benjamin", "zorro", "yoko"):
         name = display_name(scene, participant_id)
         lane = "humain, commité" if participant_id in HUMANS else "LLM, commité + spéculatif"
@@ -96,7 +96,7 @@ def main() -> None:
     # puis diffuse aux répliques humaines (append-only, A.23).
     e0 = scene.add_locution("alice", "Allons au marché.")
     diffuse(LLMS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
-    scene.commit_to(Marker(event_index=0, tick=len(e0.ticks)))
+    scene.commit_to(Marker(event_index=0, boundary=len(e0.ticks)))
     diffuse(HUMANS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
     show(scene, "scène — locution commitée")
     perspectives()
@@ -117,7 +117,7 @@ def main() -> None:
     # La diffusion réelle a avancé de 3 ticks dans la locution de Yoko :
     # le présent partagé est à mi-locution — l'événement frontalier
     # chevauche la frontière (A.14).
-    scene.commit_to(Marker(event_index=1, tick=3))
+    scene.commit_to(Marker(event_index=1, boundary=3))
     scene.add_silence(10)
     diffuse(LLMS, lambda r: r.add_silence(10))
     scene.add_annotation(AnnotationType.HAND_RAISE, "zorro", scene.all_participant_ids)
@@ -174,7 +174,7 @@ def main() -> None:
     # travail LLM, phase 4.
     e3 = scene.add_locution("benjamin", "Un instant.")
     diffuse(LLMS, lambda r: r.add_locution("benjamin", *canonical_content("Un instant.")))
-    scene.commit_to(Marker(event_index=2, tick=len(e3.ticks)))
+    scene.commit_to(Marker(event_index=2, boundary=len(e3.ticks)))
     diffuse(HUMANS, lambda r: r.add_locution("benjamin", *canonical_content("Un instant.")))
     scene.add_annotation(AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids)
     for participant_id, replica in replicas.items():
@@ -203,7 +203,7 @@ def main() -> None:
             EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
         ),
     )
-    scene.commit_to(Marker(event_index=3, tick=1))
+    scene.commit_to(Marker(event_index=3, boundary=1))
     diffuse(
         HUMANS,
         lambda r: r.add_event(
@@ -217,7 +217,7 @@ def main() -> None:
             "alice", *canonical_content("Zorro, couvre-toi la tête."), visibility=aside_ids
         ),
     )
-    scene.commit_to(Marker(event_index=4, tick=len(scene.event(4).ticks)))
+    scene.commit_to(Marker(event_index=4, boundary=len(scene.event(4).ticks)))
     diffuse(
         HUMANS,
         lambda r: r.add_locution(
@@ -237,7 +237,7 @@ def main() -> None:
             payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
         ),
     )
-    scene.commit_to(Marker(event_index=5, tick=1))
+    scene.commit_to(Marker(event_index=5, boundary=1))
     diffuse(
         HUMANS,
         lambda r: r.add_event(

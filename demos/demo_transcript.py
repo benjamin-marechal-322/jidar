@@ -150,15 +150,15 @@ def main() -> None:
     section(5, "Le présent partagé et le commit (A.14, A.17)")
     # Le présent avance par commit_to : tout ce qui précède devient le passé
     # immuable — c'est ce préfixe commité que l'append-only protège (III.6).
-    transcript.commit_to(Marker(event_index=1, tick=1))
+    transcript.commit_to(Marker(event_index=1, boundary=1))
     present = transcript.present
     print(
-        f"présent : ({present.event_index}, {present.tick}) — passé commité :",
+        f"présent : ({present.event_index}, {present.boundary}) — passé commité :",
         "événement 0 entier + événement 1 jusqu'au tick 1",
     )
     expect_rejection(
         "faire reculer le présent",
-        lambda: transcript.commit_to(Marker(event_index=0, tick=3)),
+        lambda: transcript.commit_to(Marker(event_index=0, boundary=3)),
     )
     # Discipline de pile (A.17) : l'API ne porte que sur le dernier
     # événement — pour intervenir sur une locution dépassée, le moteur
@@ -172,19 +172,19 @@ def main() -> None:
     # jusqu'à la fin du contenu généré et la génération continue (III.1).
     frontier = Transcript(participants)
     frontier_locution = frontier.add_locution("charlie", "Bonjour.")
-    frontier.commit_to(Marker(event_index=0, tick=len(frontier_locution.ticks)))
+    frontier.commit_to(Marker(event_index=0, boundary=len(frontier_locution.ticks)))
     frontier.extend_locution(" tout le monde")
     print(f"extension à la frontière : « {frontier.event(0).text} »")
     # Le présent traverse le silence : le marqueur est borné par la durée
     # accumulée.
     expect_rejection(
         "marqueur au-delà de la durée du silence",
-        lambda: transcript.commit_to(Marker(event_index=4, tick=99)),
+        lambda: transcript.commit_to(Marker(event_index=4, boundary=99)),
     )
-    transcript.commit_to(Marker(event_index=4, tick=20))
+    transcript.commit_to(Marker(event_index=4, boundary=20))
     present = transcript.present
     print(
-        f"présent dans le silence : ({present.event_index}, {present.tick})",
+        f"présent dans le silence : ({present.event_index}, {present.boundary})",
         "— 20 ticks écoulés sur 41",
     )
     show(transcript, "présent à l'intérieur du silence")
@@ -226,7 +226,7 @@ def main() -> None:
     # la réplique reçoit d'abord le prolongement du silence d'un tick,
     # puis l'annotation (filtrée par visibilité : David et le MJ), puis le
     # reste du silence.
-    transcript.commit_to(Marker(event_index=4, tick=transcript.event(4).duration_ticks))
+    transcript.commit_to(Marker(event_index=4, boundary=transcript.event(4).duration_ticks))
     for replica in replicas.values():
         replica.extend_silence(1)  # le tick 20 (l'annotation)
     for replica in (replicas["david"], replicas["alice"]):
@@ -250,7 +250,7 @@ def main() -> None:
         frozenset({"benjamin", "alice"}),
     )
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
-    transcript.commit_to(Marker(event_index=5, tick=len(transcript.event(5).ticks)))
+    transcript.commit_to(Marker(event_index=5, boundary=len(transcript.event(5).ticks)))
     for replica in replicas.values():
         replica.add_locution(
             "charlie", *canonical_content("J'accepte qu'on me bande les yeux", converter)
@@ -279,7 +279,7 @@ def main() -> None:
     # Le présent atteint la fin de la locution 5 ; Charlie commence une
     # nouvelle locution, et le moteur anticipe la suite en supposant que les
     # humains restent silencieux (III.3).
-    transcript.commit_to(Marker(event_index=5, tick=len(transcript.event(5).ticks)))
+    transcript.commit_to(Marker(event_index=5, boundary=len(transcript.event(5).ticks)))
     transcript.add_locution("charlie", "Et si on partait à la plage")
     # L'annotation se place structurellement sur le dernier tick de la
     # locution (A.17) — au-delà de la zone qui sera diffusée : elle sera
@@ -293,22 +293,22 @@ def main() -> None:
     transcript.add_locution("benjamin", "Bonne idée.")  # spéculation (III.3)
     show(transcript, "spéculation en file")
     # Le présent avance dans la locution de Charlie (2 ticks : « Et s »)...
-    transcript.commit_to(Marker(event_index=6, tick=2))
+    transcript.commit_to(Marker(event_index=6, boundary=2))
     # ...et David coupe la parole : delete_after tronque la locution au
     # présent et jette la spéculation — l'opération unique qui unifie I.4
     # (interruption) et III.3 (jet du travail anticipé).
     expect_rejection(
         "supprimer du contenu commité",
-        lambda: transcript.delete_after(Marker(event_index=3, tick=1)),
+        lambda: transcript.delete_after(Marker(event_index=3, boundary=1)),
     )
-    transcript.delete_after(Marker(event_index=6, tick=2))
+    transcript.delete_after(Marker(event_index=6, boundary=2))
     # Les répliques humaines n'ont jamais reçu la spéculation (contenu
     # commité seulement) : le marqueur du moteur est au-delà de leur queue —
     # la troncature est un no-op (A.24), jamais une troncature subie
     # (A.23 : append-only). Les répliques LLM, elles, reçoivent
     # `truncate(marqueur)` (A.23, demo_speculation).
     for replica in replicas.values():
-        replica.delete_after(Marker(event_index=6, tick=2))  # no-op
+        replica.delete_after(Marker(event_index=6, boundary=2))  # no-op
     show(transcript, "après l'interruption")
     # La coupure a jeté la spéculation : la part commitée de la locution
     # tronquée est diffusée aux répliques qui ne la portaient pas — append
@@ -326,7 +326,7 @@ def main() -> None:
     # répliques (append-only), qui portent alors la même séquence dense que
     # le transcript moteur — la position est l'index du transcript (A.24).
     transcript.add_locution("david", "Attendez, j'ai une idée.")
-    transcript.commit_to(Marker(event_index=7, tick=len(transcript.event(7).ticks)))
+    transcript.commit_to(Marker(event_index=7, boundary=len(transcript.event(7).ticks)))
     for replica in replicas.values():
         replica.add_locution("david", *canonical_content("Attendez, j'ai une idée.", converter))
     for participant_id in ("alice", "benjamin", "charlie", "david"):
@@ -478,7 +478,7 @@ def main() -> None:
         AnnotationType.HAND_RAISE, "david", cut.all_participant_ids
     )
     print(f"  avant coupure : {show_state(cut, cut.state)}")
-    cut.delete_after(Marker(event_index=0, tick=1))
+    cut.delete_after(Marker(event_index=0, boundary=1))
     print(f"  après coupure : {show_state(cut, cut.state)}")
     cut.add_annotation(
         AnnotationType.HAND_RAISE, "david", cut.all_participant_ids

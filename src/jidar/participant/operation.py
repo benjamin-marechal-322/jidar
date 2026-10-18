@@ -40,9 +40,10 @@ class ReplicaOperation:
     - ADD_LOCUTION : `(speaker, text, cuts, visibility)` — le texte
       normalisé et les bornes des ticks fermés (A.17, A.20) ;
     - ADD_SILENCE : `(ticks, visibility)` ;
-    - EXTEND_LOCUTION : `(text, cuts)` — la partie normalisée (espace de
-      tête, contrat de frontière de mot A.17) et ses bornes de coupures
-      (A.20) ;
+    - EXTEND_LOCUTION : `(text, cuts)` — la partie normalisée et ses
+      bornes de coupures (A.20) : un chunk entier (voie spéculative) ou un
+      seul tick, intra-mot compris (diffusion tick par tick de la voie
+      réactive) ;
     - EXTEND_SILENCE : `(ticks,)` — incrément strictement positif ;
     - ADD_ANNOTATION : `(type, author, visibility, content, payload)` ;
     - ADD_DOCUMENT : `(document,)` — le document déclaré (I.9) ;

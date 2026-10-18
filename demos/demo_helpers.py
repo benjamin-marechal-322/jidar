@@ -40,9 +40,9 @@ def show(transcript: Transcript, title: str) -> None:
     absolute_tick = (
         0
         if present.event_index == -1
-        else transcript.absolute_tick(present.event_index) + present.tick
+        else transcript.absolute_tick(present.event_index) + present.boundary
     )
-    print(f"  présent : ({present.event_index}, {present.tick}) — tick absolu {absolute_tick}")
+    print(f"  présent : ({present.event_index}, {present.boundary}) — tick absolu {absolute_tick}")
 
 
 def show_state(transcript: Transcript, state: GameState) -> str:

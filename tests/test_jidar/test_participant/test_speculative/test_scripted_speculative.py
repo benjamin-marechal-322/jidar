@@ -82,7 +82,7 @@ def test_apply_truncate_rolls_back_the_speculative_state():
     llm.apply(
         ReplicaOperation(
             kind=ReplicaOperationKind.TRUNCATE,
-            data=(Marker(event_index=0, tick=4),),
+            data=(Marker(event_index=0, boundary=4),),
         )
     )
 
@@ -139,8 +139,8 @@ def test_ask_returns_scripted_actions_of_the_event_in_the_batch():
 
     actions = llm.ask(event_index=1, start=0, end=10)
     assert actions == [
-        Interruption(tick=6, kind=InterruptionKind.TAKE_FLOOR),
-        Interruption(tick=9, kind=InterruptionKind.RAISE_HAND),
+        Interruption(boundary=6, kind=InterruptionKind.TAKE_FLOOR),
+        Interruption(boundary=9, kind=InterruptionKind.RAISE_HAND),
     ]
     # une action est proposée une seule fois : la seconde ask du même
     # intervalle est vide
@@ -151,6 +151,25 @@ def test_ask_batch_filters_actions_outside_the_interval():
     llm = make_llm(actions=[[1, 6, InterruptionKind.TAKE_FLOOR, {}]])
 
     assert llm.ask(event_index=1, start=7, end=10) == []
+
+
+def test_ask_batch_covers_the_boundaries_after_its_ticks():
+    # Le lot des ticks [start, end[ couvre les frontières ]start, end] :
+    # la frontière start (avant le premier tick du lot) appartient au lot
+    # précédent, la frontière end (après le dernier tick) à ce lot.
+    llm = make_llm(
+        actions=[
+            [1, 3, InterruptionKind.RAISE_HAND, {}],
+            [1, 6, InterruptionKind.TAKE_FLOOR, {}],
+        ]
+    )
+
+    assert llm.ask(event_index=1, start=3, end=6) == [
+        Interruption(boundary=6, kind=InterruptionKind.TAKE_FLOOR)
+    ]
+    assert llm.ask(event_index=1, start=0, end=3) == [
+        Interruption(boundary=3, kind=InterruptionKind.RAISE_HAND)
+    ]
 
 
 def test_two_scripted_participants_are_deterministic():

@@ -65,7 +65,7 @@ class Transcript:
             raise ValueError("chaque partie possède exactement un MJ")
         self._number_converter = number_converter
         self._core = TranscriptCore(participants)
-        self._present: Marker = Marker(event_index=-1, tick=0)
+        self._present: Marker = Marker(event_index=-1, boundary=0)
 
     @property
     def present(self) -> Marker:
@@ -363,7 +363,7 @@ class Transcript:
         _validate_marker(marker, self._core)
         if marker < self._present:
             raise ValueError("le présent ne recule pas")
-        self._present = Marker(marker.event_index, marker.tick)
+        self._present = Marker(marker.event_index, marker.boundary)
 
     def delete_after(self, marker: Marker) -> None:
         """Supprime tout ce qui suit le marqueur (A.14).
@@ -393,7 +393,7 @@ class Transcript:
             self._present = (
                 Marker(end, self._core.event_tick_count(self._core.event(end)))
                 if end >= 0
-                else Marker(event_index=-1, tick=0)
+                else Marker(event_index=-1, boundary=0)
             )
 
     def add_annotation(
