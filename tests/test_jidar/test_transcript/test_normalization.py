@@ -1,4 +1,5 @@
 from jidar.transcript.normalization import (
+    DEFAULT_ABBREVIATION_MAP,
     DEFAULT_SYMBOL_MAP,
     FakeNumberConverter,
     normalize,
@@ -56,3 +57,26 @@ def test_symbol_map_is_configurable():
     custom = {"€": "euro ancien"}
     assert normalize("5 €", symbol_map=custom) == "5 euro ancien"
     assert "€" in DEFAULT_SYMBOL_MAP
+
+
+def test_abbreviations_expanded_before_a_space():
+    # Spec I.4 : « M.⍽Dupont » (insécable) ou « M. Dupont » → « Monsieur
+    # Dupont » — l'espace qui suit l'abréviation devient sécable.
+    assert normalize("M.\u00a0Dupont arrive.") == "Monsieur Dupont arrive."
+    assert normalize("Bonjour M. Dupont") == "Bonjour Monsieur Dupont"
+    assert normalize("Mme Dupont et MM. Martin") == "Madame Dupont et Messieurs Martin"
+    assert normalize("Mlles Durand") == "Mesdemoiselles Durand"
+
+
+def test_abbreviations_only_at_word_start_and_before_a_space():
+    # pas en fin de texte (rien ne dit que c'est une abréviation), ni au
+    # milieu d'un mot.
+    assert normalize("J'ai vu M.") == "J'ai vu M."
+    assert normalize("TOM. Dupont") == "TOM. Dupont"
+    assert normalize("Mmexy") == "Mmexy"
+
+
+def test_abbreviation_map_is_configurable():
+    assert normalize("Dr Watson", abbreviation_map={"Dr": "Docteur"}) == "Docteur Watson"
+    assert normalize("M. Dupont", abbreviation_map={}) == "M. Dupont"
+    assert DEFAULT_ABBREVIATION_MAP["M."] == "Monsieur"

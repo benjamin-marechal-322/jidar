@@ -17,6 +17,7 @@ from .model import (
     TranscriptCore,
 )
 from .normalization import (
+    DEFAULT_ABBREVIATION_MAP,
     DEFAULT_SYMBOL_MAP,
     FakeNumberConverter,
     NumberConverter,
@@ -36,6 +37,7 @@ from .vowel_sounds import word_vowel_sound_onsets
 __all__ = [
     "Annotation",
     "AnnotationType",
+    "DEFAULT_ABBREVIATION_MAP",
     "DEFAULT_SYMBOL_MAP",
     "CutPoint",
     "Document",

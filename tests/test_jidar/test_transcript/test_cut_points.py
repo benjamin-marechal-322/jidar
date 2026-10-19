@@ -3,7 +3,7 @@ from jidar.transcript.cut_points import Family, cut_points, ticks
 
 
 def test_spec_example_jaime_les_chatons():
-    # exemple de la spec I.4, corrigé (amendement) : 7 ticks, coupure dans « les ».
+    # exemple de la spec I.4 : 7 ticks, coupure dans « les ».
     assert ticks("J'aime les chatons", Family.FULL) == [
         "J",
         "'aime",
@@ -20,7 +20,6 @@ def test_restricted_family_of_spec_example():
 
 
 def test_full_family_contains_restricted_family():
-    # la famille restreinte est exactement l'ensemble des points primaires
     text = "Vraiment ?! Oui."
     points = cut_points(text)
     restricted = {c.position for c in points if not c.secondary}
@@ -28,16 +27,19 @@ def test_full_family_contains_restricted_family():
     assert restricted <= full
 
 
-def test_punctuation_run_single_cut_after_last():
-    # « ??? » : une seule coupure, après le dernier ? (critère 1 de la spec).
+def test_punctuation_run_is_not_a_cut():
+    # « ??? » collé au mot : aucune coupure dans la ponctuation — la seule
+    # frontière entre groupes est l'espace sécable (spec I.4, critère 1).
     text = "Vraiment??? Oui"
     assert [c.position for c in cut_points(text) if not c.secondary] == [11]
+    assert ticks(text) == ["Vr", "aim", "ent???", " Ou", "i"]
 
 
 def test_punctuation_combination():
     text = "Arrête?! Non."
     points = cut_points(text)
-    # après « ! » (fin de la suite), pas après « ? » ; 3 et 10 sont secondaires
+    # la frontière entre groupes est l'espace (8) ; 3 et 10 sont des sons
+    # voyelles (secondaires)
     assert [c.position for c in points if not c.secondary] == [8]
     assert [c.position for c in points] == [3, 8, 10]
 
@@ -52,21 +54,20 @@ def test_space_before_word():
     assert [c.position for c in cut_points("mot suiveur") if not c.secondary] == [3]
 
 
-def test_space_after_punctuation_shares_the_punctuation_cut():
-    # la coupure est APRÈS la virgule : l'espace qui suit partage la
-    # position de la coupure de ponctuation (I.4, critères 1 et 2).
+def test_space_after_punctuation_is_the_cut():
+    # la virgule reste avec son mot ; la coupure est l'espace qui suit.
     assert [c.position for c in cut_points("mot, suiveur") if not c.secondary] == [4]
 
 
 def test_space_before_punctuation_is_a_cut():
-    # I.4, critère 2 : un espace sécable devant un caractère non espace est
-    # un point de coupure — la ponctuation fait un tick isolé.
+    # I.4, critère 1 : une espace sécable entre deux caractères non espace
+    # est une frontière entre groupes — la ponctuation fait un tick isolé.
     assert [c.position for c in cut_points("Bonjour !") if not c.secondary] == [7]
     assert ticks("Bonjour !", Family.FULL) == ["B", "onj", "our", " !"]
 
 
 def test_non_breaking_space_glues():
-    # l'insécable n'est jamais un point de coupure : il soude (I.4, A.7).
+    # l'insécable n'est jamais un point de coupure : il soude (spec I.4).
     assert [c.position for c in cut_points("Bonjour\u00a0!") if not c.secondary] == []
     assert ticks("Bonjour\u00a0!", Family.FULL) == ["B", "onj", "our\u00a0!"]
 
@@ -74,7 +75,8 @@ def test_non_breaking_space_glues():
 def test_space_before_apostrophe_word():
     points = cut_points("et j'aime")
     assert [c.position for c in points if not c.secondary] == [2]
-    # la coupure avant la voyelle sonique recule devant l'apostrophe, en secondaire
+    # la coupure du son « ai » est juste après la dernière lettre (« j ») :
+    # l'apostrophe part avec le son (secondaire)
     assert [c.position for c in points] == [2, 4]
     assert [c for c in points if c.position == 4][0].secondary is True
 
@@ -137,12 +139,14 @@ def test_aime_oeil_ticks():
     assert ticks("aime oeil", Family.RESTRICTED) == ["aime", " oeil"]
 
 
-def test_non_breaking_space_glues_word_initial_vowel_sound():
-    # A.7/A.18 : l'insécable (U+00A0) soude les caractères qu'il entoure —
-    # le son voyelle en tête de mot précédé d'un insécable ne se coupe pas :
-    # aucun tick ne finit par un espace (sécable ou insécable).
-    assert ticks("a\u00a0o", Family.FULL) == ["a\u00a0o"]
-    assert ticks("mot\u00a0œil", Family.FULL) == ["m", "ot\u00a0œ", "il"]
+def test_non_breaking_space_glues_words_but_not_syllables():
+    # L'insécable soude les mots qu'il entoure (un seul groupe : pas de
+    # coupure de la famille restreinte), mais les sons voyelles du groupe
+    # se coupent comme ailleurs — l'insécable, non lettre, part avec le
+    # son qui suit (spec I.4, critère 2).
+    assert ticks("a\u00a0o", Family.FULL) == ["a", "\u00a0o"]
+    assert ticks("a\u00a0o", Family.RESTRICTED) == ["a\u00a0o"]
+    assert ticks("mot\u00a0œil", Family.FULL) == ["m", "ot", "\u00a0œ", "il"]
     assert ticks("mot\u00a0œil", Family.RESTRICTED) == ["mot\u00a0œil"]
 
 
@@ -167,3 +171,54 @@ def test_ticks_rejoin_to_original_text():
     text = "Tu arrives enfin, que fais-tu ?"
     assert "".join(ticks(text, Family.FULL)) == text
     assert "".join(ticks(text, Family.RESTRICTED)) == text
+
+
+def test_restricted_family_is_the_breakable_spaces():
+    # Spec I.4, critère 1 : la famille restreinte ne contient que les
+    # frontières entre groupes (espaces sécables) — ni la ponctuation, ni
+    # le trait d'union, ni l'insécable n'y créent de frontière.
+    assert ticks("Il dit (bonjour) et part.", Family.RESTRICTED) == [
+        "Il", " dit", " (bonjour)", " et", " part."
+    ]
+    assert ticks("peut-être c'est-à-dire", Family.RESTRICTED) == ["peut-être", " c'est-à-dire"]
+    assert ticks("M.\u00a0Dupont arrive", Family.RESTRICTED) == ["M.\u00a0Dupont", " arrive"]
+
+
+def test_punctuation_stays_with_its_word():
+    # Les non-lettres situées entre la dernière lettre et le son partent
+    # avec le son ; une ponctuation n'est jamais un tick seul tant qu'elle
+    # n'est pas séparée de son mot par une espace sécable (spec I.4).
+    assert ticks("Il dit (bonjour).") == ["Il", " d", "it", " (b", "onj", "our)."]
+    assert ticks("\u00ab\u00a0oui\u00a0\u00bb") == ["\u00ab\u00a0ou", "i\u00a0\u00bb"]
+    assert ticks("(aïe)") == ["(aïe)"]
+    assert ticks("Bonjour\u00a0!") == ["B", "onj", "our\u00a0!"]
+    # séparée par une espace sécable, la ponctuation forme un groupe, donc
+    # un tick : c'est au participant d'écrire l'espace insécable.
+    assert ticks("Bonjour !") == ["B", "onj", "our", " !"]
+
+
+def test_hyphen_and_apostrophe_go_with_the_following_vowel_sound():
+    # Les non-lettres entre la dernière lettre et le son voyelle partent
+    # avec le son : la consonne d'attaque reste avec le tick précédent.
+    assert ticks("peut-être") == ["p", "eut", "-être"]
+    assert ticks("allez-vous") == ["all", "ez-v", "ous"]
+    assert ticks("J'aime") == ["J", "'aime"]
+    assert ticks("L'eau") == ["L", "'eau"]
+
+
+def test_first_vowel_sound_without_preceding_letter_is_not_cut():
+    # Spec I.4, critère 2 : pas de coupure avant le premier son voyelle du
+    # groupe s'il n'est précédé d'aucune lettre.
+    assert ticks("aime oeil") == ["aime", " oe", "il"]
+    assert ticks("(aïe)") == ["(aïe)"]
+    assert ticks("\u00ab\u00a0oui") == ["\u00ab\u00a0ou", "i"]
+
+
+def test_hyphenated_compound_is_analysed_as_one_word():
+    # Le trait d'union entre deux lettres ne termine pas le mot pour le
+    # repérage des sons voyelles : le e qui le précède est un e intérieur,
+    # prononcé devant une consonne, élidé devant une voyelle (spec I.4).
+    assert ticks("couvre-toi") == ["c", "ouvr", "e-t", "oi"]
+    assert ticks("garde-fou") == ["g", "ard", "e-f", "ou"]
+    assert ticks("porte-avions") == ["p", "orte", "-av", "ions"]
+    assert ticks("grand-mère") == ["gr", "and-m", "ère"]

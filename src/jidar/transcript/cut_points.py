@@ -1,3 +1,5 @@
+"""Points de coupure d'une locution (spec I.4, « Découpage en ticks »)."""
+
 import unicodedata
 from dataclasses import dataclass
 from enum import Enum
@@ -14,32 +16,29 @@ class Family(Enum):
 class CutPoint:
     """Point de coupure dans le texte.
 
-    Primaire (secondary=False) : appartient aux deux familles. Secondaire
-    (son voyelle) : famille complète uniquement.
+    Primaire (`secondary=False`) : frontière entre deux groupes, à une
+    espace sécable — appartient aux deux familles. Secondaire (avant un son
+    voyelle, à l'intérieur d'un groupe) : famille complète uniquement.
     """
 
     position: int
     secondary: bool = False
 
 
-# Ponctuation du critère 1 de la spec I.4 (point, virgule, point-virgule, deux-points,
-# point d'exclamation/interrogation, tiret, guillemets, points de suspension, parenthèses).
-# L'apostrophe simple n'en fait pas partie : « J'aime » se coupe J|'aime, pas J'|aime.
-PUNCTUATION = frozenset(".,;:!?…()[]{}«»“”\"-—–")
-
-
 def _is_letter(c: str) -> bool:
     return unicodedata.category(c).startswith("L")
 
 
-def _runs(text: str, is_member) -> list[tuple[int, int]]:
+def _runs(text: str, is_member, start: int = 0, end: int | None = None) -> list[tuple[int, int]]:
+    """Suites maximales `[a, b[` de caractères vérifiant `is_member` dans
+    `text[start:end]`."""
+    end = len(text) if end is None else end
     runs = []
-    i = 0
-    n = len(text)
-    while i < n:
+    i = start
+    while i < end:
         if is_member(text[i]):
             j = i
-            while j < n and is_member(text[j]):
+            while j < end and is_member(text[j]):
                 j += 1
             runs.append((i, j))
             i = j
@@ -48,59 +47,70 @@ def _runs(text: str, is_member) -> list[tuple[int, int]]:
     return runs
 
 
+def _words(text: str, start: int, end: int) -> list[list[int]]:
+    """Les mots d'un groupe `text[start:end]`, pour le repérage des sons
+    voyelles : chaque mot est la liste des positions de ses lettres. Un mot
+    est une suite de lettres ; un trait d'union entre deux lettres ne
+    termine pas le mot — un mot composé est analysé d'un bloc (le e qui
+    précède le trait d'union est un e intérieur : « couvre-toi » →
+    `c|ouvr|e-t|oi`, spec I.4)."""
+    words: list[list[int]] = []
+    k = start
+    while k < end:
+        if not _is_letter(text[k]):
+            k += 1
+            continue
+        letters: list[int] = []
+        while k < end:
+            if _is_letter(text[k]):
+                letters.append(k)
+            elif not (text[k] == "-" and k + 1 < end and _is_letter(text[k + 1])):
+                break
+            k += 1
+        words.append(letters)
+    return words
+
+
 def cut_points(text: str) -> list[CutPoint]:
-    """Une seule passe sur le texte : tous les points de coupure INTERNES
-    (0 < position < len(texte)), triés par position — la borne finale du
-    texte est ajoutée par le modèle `Event` (A.20).
+    """Les points de coupure INTERNES du texte (0 < position < len(texte)),
+    triés par position — la borne finale du texte est ajoutée par le modèle
+    `Event`.
 
+    Le texte est une suite de groupes — suites maximales de caractères
+    autres que l'espace sécable (U+0020) — séparés par des espaces
+    sécables (spec I.4) :
 
-    Points primaires (critères 1 et 2 de I.4, valides pour les deux familles) :
-    après une suite de ponctuation non suivie directement d'une autre
-    ponctuation, et à chaque espace sécable (U+0020) précédé et suivi d'un
-    caractère non espace, hors tête de texte. « Espace » inclut l'insécable
-    (U+00A0) : il soude les caractères qu'il entoure (I.4), il n'est jamais
-    lui-même un point de coupure, et aucune coupure ne sépare deux caractères
-    qu'il entoure — un tick est une unité de parole : jamais un espace seul,
-    jamais un tick qui finit par un espace (A.18). L'espace de tête d'une
-    partie d'extension (A.17) est la couture : sa coupure est la coupure
-    finale de la base (A.20), jamais un point de la partie.
+    1. points primaires, entre deux groupes : à chaque espace sécable
+       précédée et suivie d'un caractère non espace (« espace » incluant
+       l'insécable U+00A0) — l'espace est porté par le tick suivant ;
+    2. points secondaires, à l'intérieur d'un groupe : avant chaque son
+       voyelle, juste après la dernière lettre qui précède ce son ; aucune
+       coupure avant le premier son du groupe s'il n'est précédé d'aucune
+       lettre. Les sons voyelles sont repérés sur chaque mot du groupe
+       (`word_vowel_sound_onsets`, un mot composé avec trait d'union
+       d'un bloc) ; les caractères non lettres
+       (apostrophe, trait d'union, ponctuation, insécable) situés entre la
+       dernière lettre et le son partent avec le son.
 
-    Points secondaires (critère 3,
-    famille complète uniquement) : avant le début de
-    chaque son voyelle — sauf en début de mot, où le son se coupe après
-    l'espace qui précède le mot (« espace » incluant l'insécable, U+00A0) :
-    un tick est une unité de parole, jamais un espace seul, et aucun tick ne
-    finit par un espace (A.18). La famille restreinte est exactement
-    l'ensemble des points primaires. Une position marquée par les deux reste
-    primaire.
+    La famille restreinte est exactement l'ensemble des points primaires.
+    Un tick n'est jamais un espace seul et ne finit jamais par un espace.
     """
-    primary: set[int] = set()
-    for a, b in _runs(text, lambda c: c in PUNCTUATION):
-        if b < len(text):
-            primary.add(b)
-    for i, ch in enumerate(text):
-        if (
-            ch == " "
-            and i > 0
-            and i + 1 < len(text)
-            and not text[i - 1].isspace()
-            and not text[i + 1].isspace()
-        ):
-            primary.add(i)
+    n = len(text)
+    primary = {
+        i
+        for i, ch in enumerate(text)
+        if ch == " " and 0 < i < n - 1 and not text[i - 1].isspace() and not text[i + 1].isspace()
+    }
     secondary: set[int] = set()
-    for start, end in _runs(text, _is_letter):
-        for offset in word_vowel_sound_onsets(text[start:end]):
-            p = start + offset
-            # l'apostrophe s'attache au mot qui suit : « J'aime » se coupe J|'aime
-            if p > 1 and text[p - 1] == "'":
-                p -= 1
-            # en début de mot, le son voyelle ne se coupe pas avant : le
-            # mot commence APRÈS l'espace — un tick est une unité de parole,
-            # jamais un espace seul, et aucun tick ne finit par un espace ;
-            # « espace » inclut l'insécable (U+00A0) (« aime oeil » :
-            # aime | oe | il, A.18)
-            if 0 < p < len(text) and not text[p - 1].isspace():
-                secondary.add(p)
+    for group_start, group_end in _runs(text, lambda c: c != " "):
+        for letters in _words(text, group_start, group_end):
+            word = "".join(text[k] for k in letters)
+            for offset in word_vowel_sound_onsets(word):
+                k = letters[offset] - 1
+                while k >= group_start and not _is_letter(text[k]):
+                    k -= 1
+                if k >= group_start:
+                    secondary.add(k + 1)
     points = [CutPoint(p) for p in primary]
     points.extend(CutPoint(p, True) for p in secondary - primary)
     points.sort(key=lambda c: c.position)

@@ -1305,17 +1305,18 @@ def test_state_at_marker_is_the_prefix_state():
 
     # Une locution n'a pas d'effet propre : l'état à n'importe lequel de
     # ses ticks est l'état initial.
-    transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
+    locution = transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
+    duration = locution.duration_ticks
     assert transcript.state_at(Marker(event_index=0, boundary=1)) is INITIAL_STATE
-    assert transcript.state_at(Marker(event_index=0, boundary=10)) is INITIAL_STATE
+    assert transcript.state_at(Marker(event_index=0, boundary=duration - 2)) is INITIAL_STATE
 
-    # La main levée en fin de locution (tick 11) : absente de l'état avant
-    # son tick, présente dans l'état de queue.
+    # La main levée en fin de locution (dernier tick) : absente de l'état
+    # avant son tick, présente dans l'état de queue.
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
     )
-    assert transcript.state_at(Marker(event_index=0, boundary=11)) is INITIAL_STATE
-    tail = transcript.state_at(Marker(event_index=0, boundary=12))
+    assert transcript.state_at(Marker(event_index=0, boundary=duration - 1)) is INITIAL_STATE
+    tail = transcript.state_at(Marker(event_index=0, boundary=duration))
     assert tail.hands_raised == frozenset({"charlie"})
 
     # L'effet de l'événement d'aparté n'est appliqué qu'à sa fin : l'état

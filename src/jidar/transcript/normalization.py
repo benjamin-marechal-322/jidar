@@ -39,6 +39,18 @@ DEFAULT_SYMBOL_MAP: dict[str, str] = {
     "Δ": "delta",
 }
 
+# Abréviations développées (spec I.4) : une abréviation n'est développée
+# qu'en début de mot et suivie d'une espace (sécable ou insécable), qui
+# devient sécable — « M.⍽Dupont » → « Monsieur Dupont ».
+DEFAULT_ABBREVIATION_MAP: dict[str, str] = {
+    "M.": "Monsieur",
+    "MM.": "Messieurs",
+    "Mme": "Madame",
+    "Mmes": "Mesdames",
+    "Mlle": "Mademoiselle",
+    "Mlles": "Mesdemoiselles",
+}
+
 APOSTROPHE_REPLACEMENTS = {"\u2019": "'", "\u02bc": "'"}
 
 NUMBER_PATTERN = re.compile(r"\d+(?:[.,]\d+)*")
@@ -53,11 +65,25 @@ class FakeNumberConverter:
         return " ".join(self._DIGITS[int(c)] for c in number if c.isdigit())
 
 
+def _expand_abbreviations(text: str, abbreviation_map: dict[str, str]) -> str:
+    """Développe les abréviations en début de mot (début du texte ou après
+    un espace) suivies d'une espace sécable ou insécable ; l'espace qui
+    suit devient sécable (spec I.4). Plus longue d'abord."""
+    if not abbreviation_map:
+        return text
+    alternatives = "|".join(
+        re.escape(a) for a in sorted(abbreviation_map, key=len, reverse=True)
+    )
+    pattern = re.compile(rf"(?<!\S)({alternatives})[ \u00a0]")
+    return pattern.sub(lambda m: abbreviation_map[m.group(1)] + " ", text)
+
+
 def normalize_chunk(
     text: str,
     *,
     number_converter: NumberConverter | None = None,
     symbol_map: dict[str, str] = DEFAULT_SYMBOL_MAP,
+    abbreviation_map: dict[str, str] = DEFAULT_ABBREVIATION_MAP,
     context: str = "",
 ) -> str:
     """Normalise un chunk de texte (extension incrémentale) avec son texte
@@ -70,6 +96,7 @@ def normalize_chunk(
     """
     for old, new in APOSTROPHE_REPLACEMENTS.items():
         text = text.replace(old, new)
+    text = _expand_abbreviations(text, abbreviation_map)
     for symbol in sorted(symbol_map, key=len, reverse=True):
         text = text.replace(symbol, f" {symbol_map[symbol]} ")
     if number_converter is not None:
@@ -83,14 +110,22 @@ def normalize(
     *,
     number_converter: NumberConverter | None = None,
     symbol_map: dict[str, str] = DEFAULT_SYMBOL_MAP,
+    abbreviation_map: dict[str, str] = DEFAULT_ABBREVIATION_MAP,
 ) -> str:
     """Normalise une locution avant son découpage en ticks.
 
     - apostrophes typographiques -> apostrophe simple,
+    - abréviations développées (table configurable : « M.⍽Dupont » ->
+      « Monsieur Dupont »),
     - symboles écrits en toutes lettres (table configurable, plus long d'abord),
     - plages numériques passées au convertisseur fourni (optionnel),
     - doubles espaces (U+0020) supprimés ; l'insécable (U+00A0) est
       préservé en interne (il soude les caractères qu'il entoure), retiré
       aux bordures comme tout espace de bordure.
     """
-    return normalize_chunk(text, number_converter=number_converter, symbol_map=symbol_map)
+    return normalize_chunk(
+        text,
+        number_converter=number_converter,
+        symbol_map=symbol_map,
+        abbreviation_map=abbreviation_map,
+    )
