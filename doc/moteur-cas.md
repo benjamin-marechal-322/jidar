@@ -1,9 +1,9 @@
 # Le moteur — cas de comportement
 
-Document de travail : les comportements attendus du moteur, cas par cas.
-Ce document devient le contrat comportemental de la réécriture du paquet
-`jidar.engine` (la spécification v0.12 et ses amendements sont un « ancien
-contrat » qu'on confronte aux règles posées ici, pas un point de départ).
+Document de travail : les comportements attendus du moteur, cas par cas —
+le contrat comportemental du paquet `jidar.engine`. Il s'appuie sur
+`doc/specification.md` et sur la conception du moteur
+(`doc/conception.md`, section 4) ; chaque cas deviendra un test.
 
 Règle de description : on se place **uniquement du point de vue du moteur**
 et de ses interfaces avec les participants — ce que le moteur reçoit, ce
@@ -285,8 +285,8 @@ parole pendant la diffusion du silence 2.
 - Transcript : vide. Marqueur présent à (-1, 0).
 
 Le cas définit l'échange moteur ↔ participant spéculatif pendant un
-déroulement normal, d'après le protocole d'échange de
-`doc/spec/Exemple d'échange moteur-participants.md` : Zorro porte une
+déroulement normal, d'après le protocole d'échange (conception 3,
+exemple en 3.7) : Zorro porte une
 réplique du transcript ; le moteur y envoie des opérations et demande à
 Zorro s'il souhaite agir sur chaque bloc de ticks ajouté, sur des lots de
 M ticks, un lot après l'autre. La demande précède la diffusion aux
