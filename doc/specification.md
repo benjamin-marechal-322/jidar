@@ -459,9 +459,8 @@ sur des consignes comportementales (Partie II, Annexe B).
 - axe aparté : hors aparté / dans un aparté en cours / absent d'un aparté
   en cours.
 
-Un participant absent d'un aparté en cours est **gelé** : il n'est
-interrogé sur aucune action, quel que soit l'état de l'axe locution du
-flux principal pendant ce temps (I.8). L'état de la main et l'état de
+Un participant absent d'un aparté en cours est **gelé** : il attend la fin
+de l'aparté et n'est interrogé sur aucune action (I.8). L'état de la main et l'état de
 demande d'aparté sont indépendants de ces deux axes : ils ne
 conditionnent pas l'ouverture de l'action correspondante, seulement
 laquelle des deux variantes (lever/baisser, demander/annuler) est
@@ -502,56 +501,40 @@ interrogé.
 ### I.8 Apartés
 
 Un aparté permet au MJ d'isoler temporairement un sous-ensemble de
-participants dans un échange privé. Seul le MJ peut le déclencher
-(`aside_start`), modifier sa composition (`aside_add` / `aside_remove`) et
-le terminer (`aside_end`). Le MJ fait toujours partie de l'aparté qu'il
-pilote : il ne peut pas s'en retirer, et il peut déclencher un aparté dont
-il est l'unique participant. Un joueur peut demander secrètement un aparté
+participants dans un échange privé. L'aparté est **transparent** : tout le
+monde sait qu'il a lieu et qui y prend part ; seul son contenu est privé.
+
+**Pilotage.** Seul le MJ peut déclencher un aparté (`aside_start`),
+modifier sa composition (`aside_add` / `aside_remove`) et le terminer
+(`aside_end`). Le MJ fait toujours partie de l'aparté qu'il pilote : il ne
+peut pas s'en retirer, et il peut déclencher un aparté dont il est l'unique
+participant. Un joueur peut demander secrètement un aparté
 (`request_aside`, annulable), visible uniquement du MJ et du demandeur
 (I.2) ; le MJ décide d'y donner suite.
 
-Pendant l'aparté, le mécanisme de tick s'applique normalement, mais
-restreint aux seuls participants de l'aparté. Les participants absents
-sont gelés : ils ne perçoivent rien en temps réel de ce qui s'y passe, et
-aucune action ne leur est proposée. Il ne s'agit pas d'un flux perçu en
-parallèle par les absents, mais d'une pause complète de leur point de vue
-— leur vue ne montre ni silence ni aucune progression pendant toute la
-durée de l'aparté.
+**Ce que voient les participants.**
 
-**Révélation aux absents.** Le choix du niveau de révélation est fait par
-le MJ à la fin de l'aparté (pas à son déclenchement, puisque le contenu
-réel n'est pas connu à l'avance), porté par l'événement de fin d'aparté
-(`reveal_level`) :
+- Le déclenchement, les changements de composition et la fin de l'aparté
+  sont des événements visibles de tous, qui nomment les participants
+  concernés (par exemple `[Aparté : MJ Alice, Benjamin]`,
+  `[Charlie rejoint l'aparté]`, `[Fin d'aparté]`).
+- Le contenu de l'aparté — locutions, silences, annotations — n'est visible
+  que de ses participants. Ceux-ci le conservent dans leur vue, au même
+  titre que n'importe quelle autre locution.
+- Les participants absents de l'aparté sont **gelés** : ils ne perçoivent
+  rien du contenu, aucune action ne leur est proposée, et ils ne sont pas
+  interrogés. Leur vue montre le début de l'aparté, puis sa fin ; ils
+  savent qu'ils attendent, humains comme LLM.
+- Si, pendant l'aparté, un participant change son état de main, les
+  absents en sont informés avec la fin de l'aparté (une balise
+  `[X lève la main]` suit la fin de l'aparté dans leur vue).
 
-- **Ne pas révéler** (`none`) — aucune trace dans la vue des absents.
-- **Révéler sans les participants** (`event_only`) — un marqueur générique
-  `[Un aparté a eu lieu]`, sans détail, notamment sans indication de sa
-  durée.
-- **Révéler avec les participants** (`event_and_participants`) — le
-  marqueur précise la liste complète des participants ayant pris part à
-  l'aparté à un moment ou un autre (y compris ceux ayant rejoint ou quitté
-  en cours de route), pas seulement les présents à la fin.
-
-Puisque le choix de révélation n'est connu qu'à la fin, les absents ne
-perçoivent rien en temps réel pendant que l'aparté se déroule : le
-marqueur, le cas échéant, est inséré dans leur vue au moment de la fin de
-l'aparté, à la place de l'aparté tout entier — jamais sous forme d'un
-silence dont la durée refléterait celle de l'aparté. Si, durant l'aparté,
-un des participants change son état de main, une balise est ajoutée pour
-ceux qui n'ont pas pu témoigner du changement d'état. Cela vaut aussi
-après l'ajout d'un participant à l'aparté.
-
-À la fin de l'aparté, la parole revient à celui qui avait la parole avant
-le début de l'aparté. Cela permet notamment de faire un aparté non révélé
-en plein milieu de la locution d'un absent de l'aparté.
-
-**Perception des participants de l'aparté eux-mêmes.** Un participant
-ayant pris part à l'aparté conserve, dans sa vue, le contenu détaillé de
-l'échange vécu : ce contenu fait partie intégrante de son historique, au
-même titre que n'importe quelle autre locution — pas un objet consultable
-après coup sur le modèle des documents (I.9). Le marqueur inséré chez les
-participants de l'aparté n'est donc pas nécessairement identique à celui
-inséré chez les absents.
+**Début et fin.** Déclencher un aparté est une action de coupure (I.6) : la
+locution en cours se termine à la frontière du déclenchement, et ce qui
+n'avait pas été entendu est jeté, comme pour toute coupure. Un aparté
+commence sans locuteur, et à sa fin, personne n'a la parole : un silence
+commence, pendant lequel chacun — y compris celui qui parlait avant
+l'aparté — peut prendre la parole.
 
 **Contraintes de composition.** Les apartés ne s'imbriquent pas : le MJ ne
 peut pas déclencher un aparté dans un aparté en cours. Il doit d'abord
@@ -559,12 +542,12 @@ terminer l'aparté courant, ce qui rouvre nécessairement au moins un tick
 de flux principal, pendant lequel n'importe quel participant — y compris
 le MJ, à égalité pour l'arbitrage (I.6) — peut agir. S'il veut faire
 évoluer la composition d'un échange en cours sans repasser par le flux
-principal, le MJ modifie la composition de l'aparté existant plutôt que de
-le fermer et d'en ouvrir un nouveau — il s'agit alors du même aparté (même
-historique), pas de deux épisodes distincts. On n'ajoute à l'aparté qu'un
-participant qui n'en fait pas partie, on n'en retire qu'un participant qui
-en fait partie. Un joueur dans un aparté peut demander un aparté ; le MJ
-peut l'interpréter comme une demande d'aparté sans les autres joueurs
+principal, le MJ modifie la composition de l'aparté existant : il s'agit
+alors du même aparté, pas de deux épisodes distincts. On n'ajoute à
+l'aparté qu'un participant qui n'en fait pas partie, on n'en retire qu'un
+participant qui en fait partie ; un participant ajouté découvre l'aparté à
+partir de son arrivée. Un joueur dans un aparté peut demander un aparté ;
+le MJ peut l'interpréter comme une demande d'aparté sans les autres joueurs
 présents.
 
 Un joueur peut demander un aparté alors qu'il est lui-même en train de
@@ -631,10 +614,11 @@ interface (IHM).
 Un participant humain demande la parole (`take_floor`) ; dès qu'elle lui
 est accordée, le texte qu'il saisit forme sa locution. L'interface ne
 transmet jamais un mot incomplet : le texte est transmis par mots
-complets, avec un léger différé (de l'ordre d'un ou deux mots) qui permet
-de corriger une coquille avant que le texte ne devienne visible des
-autres — un différé volontairement léger, pour qu'une coupure par un autre
-participant ne soit pas frustrante. La fin de la locution est un geste
+complets, avec un léger différé qui permet à l'humain de corriger le mot
+en cours et l'avant-dernier avant qu'ils ne deviennent visibles des
+autres ; un mot transmis ne peut plus être corrigé. Le différé est
+volontairement léger, pour qu'une coupure par un autre participant ne soit
+pas frustrante ; son réglage est un détail de l'interface. La fin de la locution est un geste
 explicite (`stop_speaking`) : la locution se termine à la fin du texte
 transmis.
 
@@ -669,15 +653,12 @@ main plutôt que de couper directement un participant en train de parler),
 mais reste entièrement libre de l'ignorer — aucune application ni
 contrainte n'est imposée côté interface.
 
-### II.3 Signal pendant un aparté
+### II.3 Attente pendant un aparté
 
-Si un participant humain est absent d'un aparté en cours, il doit malgré
-tout recevoir un signal d'interface (par exemple un indicateur visuel
-d'attente), pour éviter toute confusion avec un dysfonctionnement du
-système. Ce signal relève uniquement de l'interface humaine ; il ne
-constitue pas une perception au sens du modèle de transcript, qui ne
-révèle rien en temps réel pendant un aparté, pas même sous la forme d'un
-silence (I.8).
+Un participant humain absent d'un aparté en cours le sait par sa vue, qui
+montre le début de l'aparté et ses participants (I.8). L'interface met en
+évidence l'attente (par exemple un indicateur visuel) jusqu'à la fin de
+l'aparté, et n'autorise aucune action pendant ce temps.
 
 ### II.4 Point ouvert — accès aux documents
 
@@ -685,13 +666,6 @@ La manière dont un participant humain consulte l'ensemble des documents
 qui lui sont actuellement accessibles (I.9) n'est pas spécifiée à ce
 stade. À trancher : interface dédiée, notification à l'octroi,
 consultation à la demande, etc.
-
-### II.5 Point ouvert — différé de frappe et granularité syllabique
-
-Le différé de frappe (II.1) est de l'ordre du mot, alors que la diffusion
-raisonne à la granularité de la syllabe. L'articulation précise entre les
-deux — taille du différé, comportement quand l'humain corrige un mot déjà
-transmis — reste à préciser.
 
 ---
 
@@ -838,10 +812,11 @@ structurellement incompressible : aucune anticipation n'a alors encore pu
 Une pensée est une parole silencieuse qu'un participant LLM s'adresse à
 lui-même, disponible pendant un silence (`start_thinking`). Elle n'est
 jamais perçue par aucun autre participant, et elle n'existe pas dans le
-transcript : elle est purement locale au participant LLM, qui la génère,
-la lit et l'oublie ; le reste du système n'en a aucune connaissance. Les
-effets décrits ci-dessous relèvent de la manière dont le participant LLM
-construit sa propre vue.
+transcript : le reste du système n'en a aucune connaissance. Elle est
+propre au participant LLM, qui l'écrit dans son propre contexte (III.6),
+où elle reste et influe sur la suite de son comportement — comme le
+montre la vue de Benjamin ci-dessous. Les effets décrits ci-dessous
+relèvent de la manière dont le participant LLM construit sa propre vue.
 
 Commencer à penser fige, dans la vue du penseur, le compteur
 `[Silence X.X s]`. Le participant peut, à tout moment, décider d'arrêter
@@ -1188,7 +1163,7 @@ ordre :
    connaissance, documents compris), déterminé au dernier rebuild ;
 3. la **zone conversation** : le déroulé, dans l'ordre chronologique, de
    tout ce qui s'est produit depuis ce rebuild — la vue du participant
-   (I.1), nœuds nouvellement créés ou modifiés par un post-scriptum
+   (I.1) et ses pensées (III.4), nœuds nouvellement créés ou modifiés par un post-scriptum
    (III.5), nœuds existants rappelés en cours de session, révocations de
    documents (I.9) ;
 4. l'instruction spécifique de l'appel (génération d'un segment, de
@@ -1423,8 +1398,9 @@ empiriquement.
 - **Annotation** — contenu rattaché à un événement principal, à une de ses
   frontières, qui ne modifie ni ne rompt cet événement pour les
   participants n'y ayant pas accès (I.2).
-- **Aparté** — échange isolant temporairement un sous-ensemble des
-  participants, piloté par le MJ (I.8).
+- **Aparté** — échange privé entre le MJ et un sous-ensemble des
+  participants ; transparent : son début, sa composition et sa fin sont
+  visibles de tous, son contenu des seuls participants (I.8).
 - **Consolidation (lourde)** — processus entre deux sessions de jeu,
   retravaillant le graphe de souvenirs d'un participant LLM (III.5.a).
 - **Consolidation légère** — processus déclenché à chaque rebuild de
@@ -1446,6 +1422,8 @@ empiriquement.
   frontières d'un événement de n ticks sont numérotées de 0 à n (I.3).
 - **Futur anticipé** — ce qui suit le présent : contenu produit mais pas
   encore entendu, qu'une action peut remettre en cause (I.3).
+- **Gelé** — état d'un participant absent d'un aparté en cours : il attend
+  et n'est interrogé sur aucune action (I.7, I.8).
 - **Graphe de connaissance** — représentation propre à chaque participant
   LLM de ce qu'il a choisi de noter délibérément (III.5.c).
 - **Graphe de souvenirs** — représentation propre à chaque participant LLM
@@ -1572,10 +1550,6 @@ Q, R, S_max et S_cible (III.9).
   jeu. Amélioration possible : la loi des trois consonnes (le e se
   prononce quand il évite une suite de trois consonnes — « couvre-toi »,
   « il garde tout »), y compris d'un mot à l'autre.
-- **Texte saisi avant un aparté** (I.8) — quand le MJ déclenche un aparté
-  pendant la locution d'un humain, la parole revient à cet humain à la fin
-  de l'aparté : le texte qu'il avait saisi mais qui n'avait pas encore été
-  entendu est-il jeté, comme pour toute coupure, ou repris après l'aparté ?
 - Seuils précis de scoring pour le rebuild : à partir de quel score un nœud
   est jugé assez pertinent pour être retenu dans la nouvelle sélection
   initiale, et comment calibrer le jugement de l'appel LLM dédié
@@ -1600,7 +1574,6 @@ Q, R, S_max et S_cible (III.9).
 - Durée par défaut d'un tick de locution (I.3) : un tick correspondant à
   peu près à une syllabe, 0,1 s est probablement trop court.
 - Accès aux documents pour un participant humain (II.4).
-- Articulation du différé de frappe et de la granularité syllabique (II.5).
 - Rédaction et calibrage des consignes comportementales (Annexe B).
 - Séparation temporaire du groupe en sous-flux indépendants (ex. groupe de
   PJ qui se sépare en exploration) — besoin identifié, non couvert par le
