@@ -24,7 +24,8 @@ Les écarts connus entre ce document et le code sont listés en section 6.
   marqueur de départ est `Marker(-1, 0)`. L'ordre des marqueurs est
   lexicographique sur `(event_index, boundary)` ; la fin de l'événement i,
   `(i, durée)`, et le début de l'événement i + 1, `(i + 1, 0)`, désignent
-  le même instant (le second est lexicographiquement après).
+  le même instant (le second est lexicographiquement après) ; le présent
+  prend toujours le second nom (2.7).
 - **Tick absolu** — position d'un instant sur la ligne de temps du
   transcript : `start_tick` de l'événement + frontière.
 - **Lot** — intervalle de ticks `[a, b[` d'un événement ; une action sur ce
@@ -243,11 +244,18 @@ moteur : le cœur, plus
 - la normalisation et le calcul du contenu canonique (2.3) —
   `add_locution(speaker, raw_text)`, et `extend_locution(raw_text)` qui
   renvoie la partie canonique ajoutée `(texte, bornes)`, exactement ce qui
-  sera transmis aux copies ; `add_locution_canonical` et
-  `extend_locution_canonical` remettent du contenu déjà canonique, le
-  contenu humain gardé par une insertion (4.4) ;
+  sera transmis aux copies ; `extend_locution_canonical` remet une partie
+  déjà canonique, la fin d'un texte humain gardée par une insertion
+  (4.4) ;
 - le **présent** (`present`, initialement `Marker(-1, 0)`) et
-  `commit_to(marker)`, monotone : le présent ne recule jamais ;
+  `commit_to(marker)`, monotone : le présent ne recule jamais. **À la
+  jonction de deux événements, le présent est nommé au début du suivant**,
+  `(i + 1, 0)` plutôt que `(i, durée)`, dès que celui-ci existe — quand la
+  diffusion atteint la fin d'un événement déjà suivi, ou quand un
+  événement est créé au présent. La première frontière à partir du
+  présent n'est ainsi jamais la fin d'un événement déjà suivi : une
+  action au présent ne dépile pas ce qui vient d'y commencer (4.4). Les
+  comparaisons au présent se font sur ce nom canonique ;
 - `delete_after` refuse un marqueur antérieur au présent : on ne supprime
   jamais du contenu commité ; si le présent pointait sur un événement
   supprimé, il est réexprimé à la fin de l'événement précédent ;
@@ -578,7 +586,8 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   et qu'aucune attente de rythme n'est en cours : avancer le présent
   (`commit_to`), envoyer les opérations du tick à chaque participant
   réactif (3.4), puis attendre la durée du tick (y compris après le dernier
-  tick d'un événement).
+  tick d'un événement). Le présent prend le nom canonique de l'instant
+  (2.7).
 - **Prise de parole humaine** (`take_floor`). Le moteur décide de donner la
   parole — il la refuse si le demandeur a déjà la parole ou s'il est gelé ;
   deux demandes reçues ensemble passent par l'`ArbitrationPolicy`. À la
@@ -606,7 +615,8 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   frontière permise à partir du présent : au présent, ou à la frontière
   entre mots suivante si le présent est au milieu d'un mot. Cette
   frontière se lit sur le transcript tel qu'il est : la fin d'une locution
-  déjà coupée par anticipation en est une. L'inscription elle-même est la
+  déjà coupée par anticipation en est une ; si le présent est au début
+  d'un événement, c'est une frontière de cet événement (2.7). L'inscription elle-même est la
   mise en conformité (4.4).
 - **Attente indéfinie.** Si le présent atteint la fin du transcript sans
   suite possible (la politique d'anticipation ne prolonge plus le silence),
@@ -672,11 +682,11 @@ simplement le premier événement atteint.
 
 1. **Ce qui est gardé** — sans action de coupure seulement : ce que la
    troncature emporterait et qu'une action d'insertion ne remet pas en
-   cause (spec I.3) — la fin du texte humain qui contient la frontière, la
-   locution humaine qui commence à la frontière, ou la prise de parole
-   d'un LLM à la frontière (les actions d'une même frontière sont
-   indépendantes). Au plus une locution humaine commence au présent ou
-   après : rien d'autre ne peut suivre la frontière.
+   cause — la fin du texte humain qui contient la frontière (spec I.3), ou
+   la prise de parole d'un LLM dont la locution commence à la frontière
+   (les actions d'une même frontière sont indépendantes). Une locution
+   humaine, elle, ne commence jamais à la frontière d'une action : elle
+   commence au présent, qui est alors nommé à son début (2.7).
 2. **Troncature** (`_cut`) — `delete_after(frontière)` (`TRUNCATE` aux
    copies LLM), demandes annulées ou raccourcies (4.3), marqueur
    d'anticipation ramené au plus tard à la frontière. Une parole accordée
@@ -695,8 +705,9 @@ simplement le premier événement atteint.
    Une annotation inscrite au présent est aussitôt envoyée à la voie
    réactive (le tick qu'elle ferme est déjà diffusé).
 5. **Restauration ou coupure.** Sans coupure, ce qui a été gardé est remis
-   : le contenu humain tel quel (contenu canonique, ni re-normalisé ni
-   re-découpé), et une nouvelle demande porte sur sa suite ; la prise de
+   : la fin du texte humain telle quelle (contenu canonique, ni
+   re-normalisé ni re-découpé), et une nouvelle demande porte sur sa
+   suite ; la prise de
    parole d'un LLM, dont la locution sera régénérée avec l'annotation en
    contexte (spec III.1). Avec une coupure : `take_floor` accorde la
    parole (`HAS_FLOOR` pour un humain, `generate()` pour un LLM, sans

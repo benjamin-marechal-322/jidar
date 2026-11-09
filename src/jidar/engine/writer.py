@@ -44,17 +44,6 @@ class TranscriptWriter:
         )
         return event
 
-    def add_locution_canonical(
-        self, speaker: str, text: str, cuts: tuple[int, ...], visibility: frozenset[str]
-    ) -> Event:
-        event = self._transcript.add_locution_canonical(
-            speaker, text, cuts, visibility=visibility
-        )
-        self._send_new_event(
-            event, ReplicaOperation(Kind.ADD_LOCUTION, (speaker, text, cuts, event.visibility))
-        )
-        return event
-
     def extend_locution(self, raw_text: str) -> None:
         text, cuts = self._transcript.extend_locution(raw_text)
         self._send_to_carriers(ReplicaOperation(Kind.EXTEND_LOCUTION, (text, cuts)))

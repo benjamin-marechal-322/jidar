@@ -53,8 +53,29 @@ class Transcript:
     def present(self) -> Marker:
         """Le présent (spec I.3) : la frontière jusqu'où la conversation a été
         diffusée aux humains. Initialement `Marker(-1, 0)`.
+
+        À la jonction de deux événements, le présent est toujours nommé au
+        début du suivant, `(k + 1, 0)`, dès que celui-ci existe (conception
+        2.7) : la première frontière à partir du présent n'est ainsi jamais
+        la fin d'un événement déjà suivi.
         """
         return self._present
+
+    def _canonical(self, marker: Marker) -> Marker:
+        """Le nom canonique d'un instant : à la jonction de deux événements, le
+        début du suivant."""
+        index = marker.event_index
+        at_end = index < 0 or marker.boundary == self._core.event_tick_count(
+            self._core.event(index)
+        )
+        if at_end and index + 1 < len(self._core):
+            return Marker(index + 1, 0)
+        return marker
+
+    def _rename_present(self) -> None:
+        """Renomme le présent après l'ajout d'un événement : s'il était à la
+        fin du précédent, il passe au début du nouveau."""
+        self._present = self._canonical(self._present)
 
     @property
     def state(self) -> GameState:
@@ -219,9 +240,9 @@ class Transcript:
             if not self.state.aside:
                 raise ValueError("aucun aparté en cours")
             payload["hands_raised"] = sorted(self.state.hands_raised)
-        return self._core.add_event(
-            type, visibility=visibility, payload=payload
-        )
+        event = self._core.add_event(type, visibility=visibility, payload=payload)
+        self._rename_present()
+        return event
 
     def add_locution(
         self,
@@ -238,7 +259,9 @@ class Transcript:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
         cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
-        return self._core.add_locution(speaker, text, cuts, visibility=visibility)
+        event = self._core.add_locution(speaker, text, cuts, visibility=visibility)
+        self._rename_present()
+        return event
 
     def extend_locution(self, raw_text: str) -> tuple[str, tuple[int, ...]]:
         """Prolonge la dernière locution par un morceau de texte brut (conception
@@ -270,21 +293,6 @@ class Transcript:
         self._core.extend_locution(part, cuts)
         return part, cuts
 
-    def add_locution_canonical(
-        self,
-        speaker: str,
-        text: str,
-        cuts: tuple[int, ...],
-        *,
-        visibility: frozenset[str] | None = None,
-    ) -> Event:
-        """Ajoute une locution déjà canonique — une locution humaine remise
-        après une insertion à sa frontière (conception 4.4) : le texte n'est
-        ni re-normalisé ni re-découpé."""
-        if speaker not in self.participants:
-            raise ValueError(f"participant inconnu : {speaker}")
-        return self._core.add_locution(speaker, text, cuts, visibility=visibility)
-
     def extend_locution_canonical(self, text: str, cuts: tuple[int, ...]) -> None:
         """Prolonge la dernière locution par une partie déjà canonique — la fin
         d'un texte humain remise après une insertion (conception 4.4) : le
@@ -296,7 +304,9 @@ class Transcript:
         """Ajoute un silence d'une durée initiale strictement positive ; il se
         prolonge par `extend_silence` tant qu'il est le dernier événement.
         """
-        return self._core.add_silence(ticks, visibility=visibility)
+        event = self._core.add_silence(ticks, visibility=visibility)
+        self._rename_present()
+        return event
 
     def extend_silence(self, ticks: int) -> None:
         """Prolonge le dernier événement, un silence, de `ticks` ticks."""
@@ -305,12 +315,14 @@ class Transcript:
     def commit_to(self, marker: Marker) -> None:
         """Avance le présent au marqueur (spec I.3) : ce qui précède devient le
         passé. Le présent ne recule jamais (ordre des marqueurs, conception 1) ;
-        le marqueur doit désigner une frontière existante.
+        le marqueur doit désigner une frontière existante. Le présent prend le
+        nom canonique de l'instant.
         """
         _validate_marker(marker, self._core)
+        marker = self._canonical(marker)
         if marker < self._present:
             raise ValueError("le présent ne recule pas")
-        self._present = Marker(marker.event_index, marker.boundary)
+        self._present = marker
 
     def delete_after(self, marker: Marker) -> None:
         """Supprime tout ce qui suit le marqueur (conception 2.4) — interruption,
@@ -320,7 +332,7 @@ class Transcript:
         précédent, le même instant.
         """
         _validate_marker(marker, self._core)
-        if marker < self._present:
+        if self._canonical(marker) < self._present:
             raise ValueError("on ne supprime pas du contenu commité")
         self._core.delete_after(marker)
         # Le présent, s'il pointait sur un événement supprimé, est réexprimé

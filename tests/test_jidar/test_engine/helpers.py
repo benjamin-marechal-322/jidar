@@ -1,5 +1,6 @@
 """Outils des tests du moteur : une table de jeu en temps virtuel, avec des
-participants scriptés."""
+participants scriptés. Par convention, Alice (MJ), Benjamin et Charlie sont
+humains ; Yoko et Zorro sont des LLM."""
 
 from jidar.engine import Engine, EngineConfig, UniformArbitration
 from jidar.engine.virtual_pilot import VirtualPilot
@@ -21,6 +22,7 @@ Op = ReplicaOperationKind
 PEOPLE = [
     Participant("alice", "Alice", ParticipantRole.GAME_MASTER),
     Participant("benjamin", "Benjamin", ParticipantRole.PLAYER),
+    Participant("charlie", "Charlie", ParticipantRole.PLAYER),
     Participant("zorro", "Zorro", ParticipantRole.PLAYER),
     Participant("yoko", "Yoko", ParticipantRole.PLAYER),
 ]

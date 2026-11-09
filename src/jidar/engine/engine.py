@@ -108,18 +108,6 @@ class _HumanRest:
 
 
 @dataclass(frozen=True)
-class _HumanLocution:
-    """Une locution humaine qui commence à la frontière, en contenu
-    canonique."""
-
-    speaker: str
-    text: str
-    cuts: tuple[int, ...]
-    visibility: frozenset[str]
-    ended: bool
-
-
-@dataclass(frozen=True)
 class _LlmFloor:
     """La parole prise par un LLM à la frontière."""
 
@@ -127,9 +115,10 @@ class _LlmFloor:
 
 
 #: Ce qu'une action sans coupure garde au-delà de sa frontière (conception
-#: 4.4) : le contenu humain (spec I.3) et la prise de parole à la frontière
-#: même (les actions d'une même frontière sont indépendantes).
-_Preserved = _HumanRest | _HumanLocution | _LlmFloor
+#: 4.4) : la fin d'un texte humain (spec I.3) et la prise de parole d'un LLM
+#: à la frontière même (les actions d'une même frontière sont
+#: indépendantes).
+_Preserved = _HumanRest | _LlmFloor
 
 
 @dataclass(frozen=True)
@@ -595,11 +584,11 @@ class Engine:
 
     def _preserved(self, frontier: Marker) -> _Preserved | None:
         """Ce qu'une action sans coupure garde au-delà de sa frontière : la
-        fin du texte humain qui la contient, ou la locution qui commence à
-        cette frontière — humaine, gardée entière ; LLM, seule la prise de
-        parole est gardée. Rien d'autre que du contenu humain ne peut suivre
-        le présent sans avoir été anticipé : une seule locution humaine au
-        plus commence au présent ou après."""
+        fin du texte humain qui la contient, ou la prise de parole d'un LLM
+        dont la locution commence à cette frontière. Une locution humaine ne
+        commence jamais à une telle frontière : elle commence au présent, qui
+        est alors nommé à son début (conception 2.7), et la frontière d'une
+        action est au présent ou après."""
         if frontier.event_index < 0:
             return None
         event = self._transcript.event(frontier.event_index)
@@ -613,13 +602,9 @@ class Engine:
         if following >= len(self._transcript):
             return None
         event = self._transcript.event(following)
-        if event.type is not EventType.LOCUTION:
-            return None
-        if event.speaker in self._speculative:
+        if event.type is EventType.LOCUTION and event.speaker in self._speculative:
             return _LlmFloor(event.speaker)
-        return _HumanLocution(
-            event.speaker, event.text, event.cuts, event.visibility, following in self._ended
-        )
+        return None
 
     def _restore(self, frontier: Marker, preserved: _Preserved | None) -> None:
         """Remet ce qu'une action sans coupure a gardé, après ses
@@ -629,10 +614,6 @@ class Engine:
         match preserved:
             case _HumanRest(text, cuts):
                 self._writer.extend_locution_canonical(text, cuts)
-            case _HumanLocution(speaker, text, cuts, visibility, ended):
-                self._writer.add_locution_canonical(speaker, text, cuts, visibility)
-                if ended:
-                    self._ended.add(len(self._transcript) - 1)
             case _LlmFloor(speaker):
                 self._grant = _Grant(speaker, frontier)
 

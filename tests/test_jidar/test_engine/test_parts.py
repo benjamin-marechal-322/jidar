@@ -83,14 +83,6 @@ def test_a_removal_goes_to_those_who_saw_the_annotation():
     assert received(commands, "yoko") == [Op.ADD_SILENCE]
 
 
-def test_a_canonical_locution_is_sent_as_is():
-    transcript, writer, commands = writer_table()
-    writer.add_locution_canonical("alice", "Psst.", (2, 5), visibility=SECRET)
-    assert transcript.event(0).cuts == (2, 5)
-    assert received(commands, "yoko") == [Op.SKIP_EVENT]
-    assert commands[0].operation.data == ("alice", "Psst.", (2, 5), SECRET)
-
-
 def test_a_canonical_tail_is_sent_as_is():
     transcript, writer, commands = writer_table()
     writer.add_locution("alice", "Bonjour, comment", visibility=None)

@@ -117,20 +117,20 @@ def test_a_gesture_undone_after_it_is_heard_is_inscribed_in_turn():
 
 
 def test_a_gesture_is_reinscribed_when_a_human_takes_the_floor():
-    # Yoko prend la parole au tick 6, avant la frontière 9 où la main de
+    # Charlie prend la parole au tick 6, avant la frontière 9 où la main de
     # Benjamin était inscrite : elle est réinscrite à 6, au présent, et
     # aussitôt reçue par les humains
     alice = alice_says_the_long_word()
     benjamin = human("benjamin", at(1, 4, act(Action.RAISE_HAND)))
-    yoko = human("yoko", at(1, 6, act(Action.TAKE_FLOOR)), at(1, 6, say("Attendez.")))
-    engine, pilot = table([alice, benjamin, yoko])
+    charlie = human("charlie", at(1, 6, act(Action.TAKE_FLOOR)), at(1, 6, say("Attendez.")))
+    engine, pilot = table([alice, benjamin, charlie])
     pilot.run(until=4.0)
     assert shape(engine.transcript)[1:3] == [
         ("locution", "alice", "Anticonstitutionn"),
-        ("locution", "yoko", "Attendez."),
+        ("locution", "charlie", "Attendez."),
     ]
     assert annotations(engine.transcript.event(1)) == [(6, RAISE, "benjamin")]
-    assert received_annotations(yoko) == [RAISE]
+    assert received_annotations(charlie) == [RAISE]
 
 
 def test_a_gesture_is_validated_against_the_declared_state(caplog):
@@ -163,19 +163,21 @@ def test_an_aside_request_follows_the_same_rule():
     assert engine.transcript.event(1).annotations[11][0].visibility == {"alice", "benjamin"}
 
 
-def test_a_gesture_keeps_a_human_locution_starting_at_its_frontier():
-    # Yoko prend la parole au présent (1, 6) et son texte arrive ; Benjamin
-    # lève la main au même instant : l'inscription tombe à la frontière où
-    # commence la locution de Yoko, qui est gardée entière (spec I.3)
+def test_a_gesture_after_a_human_floor_falls_inside_the_new_locution():
+    # Charlie prend la parole au présent (1, 6) et son texte arrive : sa
+    # locution commence au présent, qui est nommé à son début (2, 0).
+    # Benjamin lève la main au même instant : la première frontière permise
+    # est la fin du premier mot de Charlie ; sa locution n'est pas dépilée.
     alice = alice_says_the_long_word()
-    yoko = human("yoko", at(1, 6, act(Action.TAKE_FLOOR)), at(1, 6, say("Attendez.")))
+    charlie = human("charlie", at(1, 6, act(Action.TAKE_FLOOR)), at(1, 6, say("Attendez.")))
     benjamin = human("benjamin", at(1, 6, act(Action.RAISE_HAND)))
-    engine, pilot = table([alice, yoko, benjamin], [llm("zorro")])
+    engine, pilot = table([alice, charlie, benjamin], [llm("zorro")])
     pilot.run(until=4.0)
     assert shape(engine.transcript)[1:3] == [
         ("locution", "alice", "Anticonstitutionn"),
-        ("locution", "yoko", "Attendez."),
+        ("locution", "charlie", "Attendez."),
     ]
-    assert annotations(engine.transcript.event(1)) == [(6, RAISE, "benjamin")]
+    assert engine.transcript.event(1).annotations == {}
+    assert annotations(engine.transcript.event(2)) == [(3, RAISE, "benjamin")]
     speakers = [op.data[0] for op in alice.received if op.kind is Op.ADD_LOCUTION]
-    assert speakers == ["alice", "yoko"]
+    assert speakers == ["alice", "charlie"]

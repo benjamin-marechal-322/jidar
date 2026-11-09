@@ -479,7 +479,8 @@ def test_delete_after_marker_at_event_start_drops_the_event():
     transcript.delete_after(Marker(event_index=1, boundary=0))
     assert len(transcript) == 1
     assert transcript.event(0).text == "Bonjour."
-    assert transcript.present == Marker(event_index=-1, boundary=0)
+    # le départ, nommé au début du premier événement (conception 2.7)
+    assert transcript.present == Marker(event_index=0, boundary=0)
 
 
 def test_delete_after_keeps_annotations_before_cut():
@@ -1398,13 +1399,24 @@ def test_extend_locution_canonical_restores_a_tail_as_is():
     assert list(event.annotations) == [2]
 
 
-def test_add_locution_canonical_adds_the_content_as_is():
+def test_present_at_a_junction_is_named_at_the_start_of_the_next_event():
+    # conception 2.7 : (0, 3) et (1, 0) sont le même instant ; le présent
+    # prend le second nom dès que l'événement suivant existe
     transcript = make_transcript()
-    source = make_transcript().add_locution("alice", "M. Dupont a 3 chats.")
-    event = transcript.add_locution_canonical("alice", source.text, source.cuts)
-    assert (event.text, event.cuts) == (source.text, source.cuts)
+    transcript.add_locution("charlie", "Bonjour.")  # 3 ticks
+    assert transcript.present == Marker(event_index=0, boundary=0)
+    transcript.commit_to(Marker(event_index=0, boundary=3))
+    assert transcript.present == Marker(event_index=0, boundary=3)
+    transcript.add_silence(5)
+    assert transcript.present == Marker(event_index=1, boundary=0)
+    # l'autre nom de l'instant reste utilisable : rien n'est commité après
+    transcript.commit_to(Marker(event_index=0, boundary=3))
+    transcript.delete_after(Marker(event_index=0, boundary=3))
+    assert transcript.present == Marker(event_index=0, boundary=3)
+    transcript.add_silence(5)
+    transcript.commit_to(Marker(event_index=1, boundary=2))
     with pytest.raises(ValueError):
-        transcript.add_locution_canonical("inconnu", source.text, source.cuts)
+        transcript.delete_after(Marker(event_index=0, boundary=3))
 
 
 def test_remove_annotation_pops_it_from_the_last_frontier():
