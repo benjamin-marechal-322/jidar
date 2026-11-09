@@ -1,0 +1,144 @@
+"""Règles des actions des participants (spec I.6, I.7, conception 4.4) :
+nature, lieu permis, validité contre l'état du jeu."""
+
+from jidar.participant import ParticipantActionKind
+from jidar.transcript import (
+    AnnotationType,
+    Event,
+    EventType,
+    GameState,
+    Marker,
+    ParticipantRole,
+    Transcript,
+)
+
+Action = ParticipantActionKind
+
+#: Les actions d'insertion et l'annotation que chacune produit (spec I.6).
+INSERTIONS: dict[Action, AnnotationType] = {
+    Action.RAISE_HAND: AnnotationType.HAND_RAISE,
+    Action.LOWER_HAND: AnnotationType.HAND_LOWER,
+    Action.REQUEST_ASIDE: AnnotationType.ASIDE_REQUEST,
+    Action.CANCEL_ASIDE_REQUEST: AnnotationType.ASIDE_REQUEST_CANCEL,
+}
+
+#: Les axes de l'état déclaré d'un humain (spec II.1), chacun désigné par
+#: l'annotation qui le pose, avec l'annotation qui le lève.
+AXES: dict[AnnotationType, AnnotationType] = {
+    AnnotationType.HAND_RAISE: AnnotationType.HAND_LOWER,
+    AnnotationType.ASIDE_REQUEST: AnnotationType.ASIDE_REQUEST_CANCEL,
+}
+
+#: Les actions d'insertion vues comme des bascules : l'axe qu'elles
+#: modifient, et si elles le posent ou le lèvent. Ce sont aussi les gestes
+#: d'un humain (spec II.1).
+TOGGLES: dict[Action, tuple[AnnotationType, bool]] = {
+    Action.RAISE_HAND: (AnnotationType.HAND_RAISE, True),
+    Action.LOWER_HAND: (AnnotationType.HAND_RAISE, False),
+    Action.REQUEST_ASIDE: (AnnotationType.ASIDE_REQUEST, True),
+    Action.CANCEL_ASIDE_REQUEST: (AnnotationType.ASIDE_REQUEST, False),
+}
+
+_ALREADY = {
+    Action.RAISE_HAND: "la main est déjà levée",
+    Action.LOWER_HAND: "la main est déjà baissée",
+    Action.REQUEST_ASIDE: "une demande d'aparté est déjà en attente",
+    Action.CANCEL_ASIDE_REQUEST: "aucune demande d'aparté en attente",
+}
+
+#: Le pilotage d'un aparté, que le moteur ne prend pas encore en charge.
+ASIDE_ACTIONS = frozenset(
+    {Action.ASIDE_START, Action.ASIDE_END, Action.ASIDE_ADD, Action.ASIDE_REMOVE}
+)
+
+
+def is_word_boundary(event: Event, boundary: int) -> bool:
+    """La frontière `boundary` d'une locution est-elle entre deux mots
+    (famille restreinte, spec I.4) : suivie d'une espace sécable, ou à la fin
+    du texte ?"""
+    if boundary == event.duration_ticks:
+        return True
+    return event.text[event.cuts[boundary - 1]] == " "
+
+
+def next_word_boundary(event: Event, boundary: int) -> int:
+    """La première frontière entre mots à partir de `boundary` (spec II.1) ;
+    la fin du texte connu en est toujours une."""
+    while not is_word_boundary(event, boundary):
+        boundary += 1
+    return boundary
+
+
+def inscribed(state: GameState, axis: AnnotationType) -> frozenset[str]:
+    """Les participants pour qui l'axe est posé dans l'état du transcript."""
+    if axis is AnnotationType.HAND_RAISE:
+        return state.hands_raised
+    return state.aside_requests
+
+
+def is_frozen(transcript: Transcript, participant_id: str, marker: Marker) -> bool:
+    """Le participant est-il gelé au marqueur, absent d'un aparté en cours
+    (spec I.7) ?"""
+    aside = transcript.state_at(marker).aside
+    return bool(aside) and participant_id not in aside
+
+
+def invalid_reason(
+    transcript: Transcript, author: str, action: Action, marker: Marker
+) -> str | None:
+    """Pourquoi l'action de `author` au marqueur est-elle invalide (spec I.7) ?
+    `None` si elle est valide. L'état considéré est celui du marqueur."""
+    if action in ASIDE_ACTIONS:
+        return "le pilotage d'un aparté n'est pas encore pris en charge par le moteur"
+    if marker.event_index < 0:
+        return "aucun événement à cette frontière"
+    event = transcript.event(marker.event_index)
+    if event.type not in (EventType.LOCUTION, EventType.SILENCE):
+        return "aucune action à l'intérieur d'un événement d'aparté"
+    if is_frozen(transcript, author, marker):
+        return "participant gelé par un aparté"
+    own_locution = event.type is EventType.LOCUTION and event.speaker == author
+    if action is Action.TAKE_FLOOR:
+        return "le locuteur a déjà la parole" if own_locution else None
+    if action is Action.STOP_SPEAKING:
+        return None if own_locution else "seul le locuteur s'arrête, sur sa propre locution"
+    if event.type is EventType.LOCUTION and not is_word_boundary(event, marker.boundary):
+        return "action discrète au milieu d'un mot"
+    is_set = author in inscribed(transcript.state_at(marker), TOGGLES[action][0])
+    return _toggle_reason(transcript, author, action, is_set)
+
+
+def gesture_invalid_reason(
+    transcript: Transcript, author: str, action: Action, declared: frozenset[AnnotationType]
+) -> str | None:
+    """Pourquoi le geste d'un humain est-il invalide (spec II.1, I.7) ? `None`
+    s'il est valide. Il se valide contre son état déclaré — les axes qu'il a
+    posés —, au présent."""
+    if action not in TOGGLES:
+        return "le pilotage d'un aparté n'est pas encore pris en charge par le moteur"
+    if is_frozen(transcript, author, transcript.present):
+        return "participant gelé par un aparté"
+    return _toggle_reason(transcript, author, action, TOGGLES[action][0] in declared)
+
+
+def _toggle_reason(transcript: Transcript, author: str, action: Action, is_set: bool) -> str | None:
+    """Le contrôle commun d'une action qui pose ou lève un axe : le rôle, et
+    l'état de l'axe."""
+    if action is Action.REQUEST_ASIDE:
+        if transcript.participant(author).role is not ParticipantRole.PLAYER:
+            return "la demande d'aparté est réservée aux joueurs"
+    if is_set == TOGGLES[action][1]:
+        return _ALREADY[action]
+    return None
+
+
+def annotation_visibility(
+    transcript: Transcript, author: str, type: AnnotationType, event: Event
+) -> frozenset[str]:
+    """La visibilité de l'annotation d'une action d'insertion : une demande
+    d'aparté (ou son annulation) ne concerne que le MJ et le demandeur
+    (spec I.7) ; les autres sont perçues de tous ceux qui perçoivent
+    l'événement."""
+    if type in (AnnotationType.ASIDE_REQUEST, AnnotationType.ASIDE_REQUEST_CANCEL):
+        return frozenset({transcript.game_master().id, author})
+    return event.visibility

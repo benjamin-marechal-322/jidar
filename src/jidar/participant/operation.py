@@ -12,9 +12,9 @@ from jidar.transcript.model import TranscriptCore
 
 class ReplicaOperationKind(Enum):
     """Opérations du cœur applicables à une copie : ajout en queue,
-    prolongement du dernier événement, slot d'un événement non porté et
-    troncature — cette dernière sur la voie spéculative seulement (la voie
-    réactive est append-only).
+    prolongement du dernier événement, slot d'un événement non porté,
+    retrait d'une annotation et troncature — ces deux dernières sur la voie
+    spéculative seulement (la voie réactive est append-only).
     """
 
     ADD_EVENT = "add_event"
@@ -23,6 +23,7 @@ class ReplicaOperationKind(Enum):
     EXTEND_LOCUTION = "extend_locution"
     EXTEND_SILENCE = "extend_silence"
     ADD_ANNOTATION = "add_annotation"
+    REMOVE_ANNOTATION = "remove_annotation"
     ADD_DOCUMENT = "add_document"
     SKIP_EVENT = "skip_event"
     TRUNCATE = "truncate"
@@ -43,6 +44,9 @@ class ReplicaOperation:
       réactive) ;
     - EXTEND_SILENCE : `(ticks,)` ;
     - ADD_ANNOTATION : `(type, author, visibility, content, payload)` ;
+    - REMOVE_ANNOTATION : `(type, author)` — retrait de la dernière
+      frontière, voie spéculative seulement (un geste annulé avant d'être
+      entendu, spec II.1) ;
     - ADD_DOCUMENT : `(document,)` ;
     - SKIP_EVENT : `()` — slot d'un événement non porté ;
     - TRUNCATE : `(marker,)` — le marqueur du transcript, appliqué tel quel.
@@ -83,6 +87,9 @@ def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
         core.add_annotation(
             annotation_type, author, visibility, content=content, payload=payload
         )
+    elif kind is ReplicaOperationKind.REMOVE_ANNOTATION:
+        annotation_type, author = data
+        core.remove_annotation(annotation_type, author)
     elif kind is ReplicaOperationKind.ADD_DOCUMENT:
         (document,) = data
         core.add_document(document)

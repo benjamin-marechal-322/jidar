@@ -1378,3 +1378,59 @@ def test_state_at_rejects_markers_beyond_the_tail():
     assert transcript.state_at(Marker(event_index=0, boundary=0)) is INITIAL_STATE
     duration = transcript.event(0).duration_ticks
     assert transcript.state_at(Marker(event_index=0, boundary=duration)) is INITIAL_STATE
+
+
+def test_extend_locution_canonical_restores_a_tail_as_is():
+    # conception 4.4 : la fin d'un texte humain, déjà canonique, est remise
+    # telle quelle après une insertion — sans re-normalisation.
+    transcript = make_transcript()
+    locution = transcript.add_locution("alice", "Bonjour, comment allez-vous ?")
+    text, cuts = locution.text, locution.cuts
+    base = cuts[2]
+    tail = (text[base:], tuple(c - base for c in cuts[3:]))
+    transcript.delete_after(Marker(event_index=0, boundary=3))
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
+    )
+    transcript.extend_locution_canonical(*tail)
+    event = transcript.event(0)
+    assert (event.text, event.cuts) == (text, cuts)
+    assert list(event.annotations) == [2]
+
+
+def test_add_locution_canonical_adds_the_content_as_is():
+    transcript = make_transcript()
+    source = make_transcript().add_locution("alice", "M. Dupont a 3 chats.")
+    event = transcript.add_locution_canonical("alice", source.text, source.cuts)
+    assert (event.text, event.cuts) == (source.text, source.cuts)
+    with pytest.raises(ValueError):
+        transcript.add_locution_canonical("inconnu", source.text, source.cuts)
+
+
+def test_remove_annotation_pops_it_from_the_last_frontier():
+    # spec II.1 : un geste annulé avant d'être entendu ne laisse pas de trace
+    transcript = make_transcript()
+    everyone = transcript.all_participant_ids
+    transcript.add_silence(3)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "david", everyone)
+    removed = transcript.remove_annotation(AnnotationType.HAND_RAISE, "charlie")
+    assert removed.author == "charlie"
+    assert [a.author for a in transcript.event(0).annotations[2]] == ["david"]
+    assert transcript.state.hands_raised == {"david"}
+    transcript.remove_annotation(AnnotationType.HAND_RAISE, "david")
+    assert transcript.event(0).annotations == {}
+    assert transcript.state.hands_raised == frozenset()
+    with pytest.raises(ValueError):
+        transcript.remove_annotation(AnnotationType.HAND_RAISE, "david")
+
+
+def test_remove_annotation_never_touches_what_has_been_heard():
+    transcript = make_transcript()
+    transcript.add_silence(3)
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
+    )
+    transcript.commit_to(Marker(event_index=0, boundary=3))
+    with pytest.raises(ValueError):
+        transcript.remove_annotation(AnnotationType.HAND_RAISE, "charlie")

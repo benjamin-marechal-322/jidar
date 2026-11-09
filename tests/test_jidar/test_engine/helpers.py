@@ -1,0 +1,86 @@
+"""Outils des tests du moteur : une table de jeu en temps virtuel, avec des
+participants scriptés."""
+
+from jidar.engine import Engine, EngineConfig, UniformArbitration
+from jidar.engine.virtual_pilot import VirtualPilot
+from jidar.participant import ParticipantAction, ParticipantActionKind
+from jidar.participant.operation import ReplicaOperationKind
+from jidar.participant.reactive import (
+    HumanScriptStep,
+    ParticipantMessage,
+    ParticipantMessageType,
+    ReactiveParticipantRelay,
+    ScriptedReactiveParticipant,
+)
+from jidar.participant.speculative import ScriptedSpeculativeParticipant
+from jidar.transcript import EventType, Marker, Participant, ParticipantRole
+
+Action = ParticipantActionKind
+Op = ReplicaOperationKind
+
+PEOPLE = [
+    Participant("alice", "Alice", ParticipantRole.GAME_MASTER),
+    Participant("benjamin", "Benjamin", ParticipantRole.PLAYER),
+    Participant("zorro", "Zorro", ParticipantRole.PLAYER),
+    Participant("yoko", "Yoko", ParticipantRole.PLAYER),
+]
+EVERYONE = frozenset(p.id for p in PEOPLE)
+
+
+def act(kind: Action) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.ACTION, ParticipantAction(kind))
+
+
+def say(text: str) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.LOCUTION, text)
+
+
+def at(event_index: int, boundary: int, message: ParticipantMessage) -> HumanScriptStep:
+    """L'étape « envoyer `message` dès que la copie couvre (événement,
+    frontière) »."""
+    return HumanScriptStep(Marker(event_index, boundary), message)
+
+
+def human(participant_id: str, *steps: HumanScriptStep) -> ScriptedReactiveParticipant:
+    return ScriptedReactiveParticipant(ReactiveParticipantRelay(), participant_id, PEOPLE, steps)
+
+
+def llm(participant_id: str, segments=(), actions=()) -> ScriptedSpeculativeParticipant:
+    return ScriptedSpeculativeParticipant(
+        participant_id, PEOPLE, segments=list(segments), actions=list(actions)
+    )
+
+
+def table(humans=(), llms=(), latencies=None, seed=0, silence_block=10, lot_size=5):
+    """Un moteur et son pilote en temps virtuel, avec ces participants."""
+    engine = Engine(
+        PEOPLE,
+        reactive_ids=[h.participant_id for h in humans],
+        speculative_ids=[m.participant_id for m in llms],
+        config=EngineConfig(silence_block=silence_block, lot_size=lot_size),
+        arbitration=UniformArbitration(seed),
+    )
+    pilot = VirtualPilot(
+        engine,
+        reactive={h.participant_id: h for h in humans},
+        speculative={m.participant_id: m for m in llms},
+        latencies=latencies,
+    )
+    return engine, pilot
+
+
+def shape(transcript) -> list[tuple]:
+    """Le transcript en bref : (type, locuteur, texte) pour une locution,
+    (type, durée) sinon."""
+    result = []
+    for event in transcript.events:
+        if event.type is EventType.LOCUTION:
+            result.append(("locution", event.speaker, event.text))
+        else:
+            result.append((event.type.value, event.duration_ticks))
+    return result
+
+
+def kinds(participant) -> list[Op]:
+    """Les espèces des opérations reçues par un participant, dans l'ordre."""
+    return [operation.kind for operation in participant.received]

@@ -1,0 +1,232 @@
+"""Les règles du moteur au-delà des cas de doc/moteur-cas.md : coupures
+entre humains et LLM, insertions, arbitrage, actions invalides
+(conception 4.2 à 4.4)."""
+
+import logging
+
+from jidar.transcript import AnnotationType, EventType, Marker
+from test_jidar.test_engine.helpers import Action, Op, act, at, human, kinds, llm, say, shape, table
+
+ZORRO_TEXT = "Je m'appelle Zorro, je suis un LLM."
+GREETING = "Bonjour, comment allez-vous ?"  # B|onj|our,| c|omm|ent| all|ez-v|ous| ?
+
+
+def alice_greets(text: str = GREETING, stop_at: tuple[int, int] = (1, 9)):
+    return human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say(text)),
+        at(*stop_at, act(Action.STOP_SPEAKING)),
+    )
+
+
+def annotations(event):
+    """Les annotations d'un événement : (frontière, type, auteur)."""
+    return [
+        (tick + 1, annotation.type, annotation.author)
+        for tick, items in event.annotations.items()
+        for annotation in items
+    ]
+
+
+def test_a_human_cuts_an_llm_locution():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    benjamin = human("benjamin", at(3, 3, act(Action.TAKE_FLOOR)), at(3, 3, say("Attends.")))
+    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice, benjamin], [zorro])
+    pilot.run(until=4.0)
+    # la fin non entendue de la locution de Zorro est jetée
+    assert shape(engine.transcript)[3:5] == [
+        ("locution", "zorro", "Je m"),
+        ("locution", "benjamin", "Attends."),
+    ]
+    assert (Marker(3, 3),) in [op.data for op in zorro.received if op.kind is Op.TRUNCATE]
+
+
+def test_a_human_insertion_keeps_the_human_text():
+    # Benjamin lève la main au présent (1, 2), au milieu de « Bonjour » : la
+    # main est levée à la frontière entre mots suivante, et le texte d'Alice
+    # est conservé
+    alice = alice_greets()
+    benjamin = human("benjamin", at(1, 2, act(Action.RAISE_HAND)))
+    zorro = llm("zorro")
+    engine, pilot = table([alice, benjamin], [zorro])
+    pilot.run(until=3.0)
+    locution = engine.transcript.event(1)
+    assert locution.text == GREETING
+    assert annotations(locution) == [(3, AnnotationType.HAND_RAISE, "benjamin")]
+    # les LLM sont réinterrogés sur la fin du texte, depuis la frontière
+    assert (1, 3, 8) in zorro.asks
+    # la voie réactive reçoit l'annotation juste après le tick qu'elle ferme
+    received = [(op.kind, op.data[0]) for op in alice.received if op.kind is not Op.EXTEND_SILENCE]
+    raise_index = received.index((Op.ADD_ANNOTATION, AnnotationType.HAND_RAISE))
+    assert received[raise_index - 1] == (Op.EXTEND_LOCUTION, "our,")
+
+
+def test_an_llm_insertion_keeps_the_human_text():
+    alice = alice_greets()
+    zorro = llm("zorro", actions=[(1, 3, Action.RAISE_HAND, {})])
+    engine, pilot = table([alice], [zorro])
+    pilot.run(until=3.0)
+    locution = engine.transcript.event(1)
+    assert locution.text == GREETING
+    assert annotations(locution) == [(3, AnnotationType.HAND_RAISE, "zorro")]
+    # le lot réglé jusqu'à la frontière n'est pas redemandé ; la fin l'est
+    assert [ask for ask in zorro.asks if ask[0] == 1] == [(1, 0, 5), (1, 3, 8), (1, 8, 10)]
+
+
+def test_an_insertion_on_an_llm_locution_regenerates_the_rest():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    zorro = llm(
+        "zorro",
+        segments=[(ZORRO_TEXT, True), (" Bonjour Yoko.", True)],
+        actions=[(2, 6, Action.TAKE_FLOOR, {})],
+    )
+    yoko = llm("yoko", actions=[(3, 2, Action.RAISE_HAND, {})])
+    engine, pilot = table([alice], [zorro, yoko])
+    pilot.run(until=4.0)
+    locution = engine.transcript.event(3)
+    assert (locution.speaker, locution.text) == ("zorro", "Je Bonjour Yoko.")
+    assert annotations(locution) == [(2, AnnotationType.HAND_RAISE, "yoko")]
+    assert zorro.generates == 2
+
+
+def test_an_llm_stops_speaking_on_its_own_locution():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    zorro = llm(
+        "zorro",
+        segments=[(ZORRO_TEXT, True)],
+        actions=[(2, 6, Action.TAKE_FLOOR, {}), (3, 5, Action.STOP_SPEAKING, {})],
+    )
+    engine, pilot = table([alice], [zorro])
+    pilot.run(until=4.0)
+    assert shape(engine.transcript)[3] == ("locution", "zorro", "Je m'appelle")
+    assert engine.transcript.event(4).type is EventType.SILENCE
+
+
+def test_an_invalid_llm_action_is_ignored(caplog):
+    # lever la main au milieu d'un mot est une action discrète invalide
+    alice = alice_greets()
+    zorro = llm("zorro", actions=[(1, 2, Action.RAISE_HAND, {})])
+    engine, pilot = table([alice], [zorro])
+    with caplog.at_level(logging.WARNING, logger="jidar.engine.engine"):
+        pilot.run(until=3.0)
+    assert engine.transcript.event(1).annotations == {}
+    assert "au milieu d'un mot" in caplog.text
+
+
+def test_the_earliest_frontier_wins():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    zorro = llm("zorro", actions=[(2, 8, Action.RAISE_HAND, {})])
+    yoko = llm("yoko", segments=[("Moi d'abord.", True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice], [zorro, yoko])
+    pilot.run(until=4.0)
+    assert shape(engine.transcript)[2:4] == [("silence", 6), ("locution", "yoko", "Moi d'abord.")]
+    assert engine.transcript.event(2).annotations == {}
+
+
+def test_insertions_and_one_cut_at_the_same_frontier():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    zorro = llm("zorro", actions=[(2, 6, Action.RAISE_HAND, {})])
+    yoko = llm("yoko", segments=[("Moi.", True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice], [zorro, yoko])
+    pilot.run(until=4.0)
+    assert annotations(engine.transcript.event(2)) == [(6, AnnotationType.HAND_RAISE, "zorro")]
+    assert shape(engine.transcript)[3] == ("locution", "yoko", "Moi.")
+
+
+def test_two_llms_taking_the_floor_at_the_same_frontier_are_arbitrated():
+    def play(seed):
+        alice = human(
+            "alice",
+            at(0, 3, act(Action.TAKE_FLOOR)),
+            at(0, 3, say("Bonjour.")),
+            at(1, 3, act(Action.STOP_SPEAKING)),
+        )
+        zorro = llm("zorro", segments=[("Zorro.", True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+        yoko = llm("yoko", segments=[("Yoko.", True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+        engine, pilot = table([alice], [zorro, yoko], seed=seed)
+        pilot.run(until=4.0)
+        assert zorro.generates + yoko.generates == 1
+        return shape(engine.transcript)[3][1]
+
+    winners = {play(seed) for seed in range(8)}
+    assert winners == {"zorro", "yoko"}
+    assert play(3) == play(3)
+
+
+def test_a_human_insertion_discards_the_anticipated_llm_floor():
+    # Zorro a déjà pris la parole à la frontière 8 du silence, par
+    # anticipation ; Benjamin lève la main au présent (2, 7) : tout ce qui
+    # suit est remis en cause, y compris la locution de Zorro
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    benjamin = human("benjamin", at(2, 7, act(Action.RAISE_HAND)))
+    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 8, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice, benjamin], [zorro])
+    pilot.run(until=4.0)
+    assert zorro.generates == 1
+    assert all(event.speaker != "zorro" for event in engine.transcript.events)
+    assert annotations(engine.transcript.event(2)) == [(7, AnnotationType.HAND_RAISE, "benjamin")]
+    assert Op.TRUNCATE in kinds(zorro)
+
+
+def test_simultaneous_human_floor_requests_are_arbitrated():
+    alice = human("alice", at(0, 3, act(Action.TAKE_FLOOR)))
+    benjamin = human("benjamin", at(0, 3, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([alice, benjamin])
+    pilot.run(until=1.0)
+    assert alice.floors + benjamin.floors == 1
+
+
+def test_out_of_turn_messages_are_ignored(caplog):
+    benjamin = human(
+        "benjamin", at(0, 3, say("Coucou.")), at(0, 4, act(Action.STOP_SPEAKING))
+    )
+    engine, pilot = table([benjamin])
+    with caplog.at_level(logging.WARNING, logger="jidar.engine.engine"):
+        pilot.run(until=1.0)
+    assert [event.type for event in engine.transcript.events] == [EventType.SILENCE]
+    assert "texte hors tour" in caplog.text
+    assert "fin de parole hors tour" in caplog.text
+
+
+def test_a_human_extends_the_locution_chunk_by_chunk():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour,")),
+        at(1, 1, say("comment allez-vous ?")),
+    )
+    engine, pilot = table([alice])
+    pilot.run(until=2.0)
+    assert shape(engine.transcript)[1] == ("locution", "alice", GREETING)

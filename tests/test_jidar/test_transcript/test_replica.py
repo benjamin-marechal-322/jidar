@@ -12,6 +12,7 @@ Aucun test du filtrage ici — le filtrage est un point du moteur (conception 2.
 
 import pytest
 
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
 from jidar.transcript.model import INITIAL_STATE, AnnotationType, EventType, Marker, Transcript
 from test_jidar.test_transcript.helpers import (
     extension_content,
@@ -554,3 +555,20 @@ def test_replica_delete_after_state_rollback_traverses_skip_slot():
     assert replica.events[1].type is EventType.SKIP
     assert replica.events[1].state == INITIAL_STATE
     assert replica.state == INITIAL_STATE
+
+
+def test_replica_removes_an_annotation_it_carries_and_ignores_the_others():
+    replica = make_replica()
+    everyone = frozenset({"alice", "benjamin", "charlie", "david"})
+    replica.add_silence(2, visibility=everyone)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)
+    remove = ReplicaOperation(
+        ReplicaOperationKind.REMOVE_ANNOTATION, (AnnotationType.HAND_RAISE, "charlie")
+    )
+    apply_to_core(replica, remove)
+    assert replica.event(0).annotations == {}
+    assert replica.state.hands_raised == frozenset()
+    # une annotation que la copie ne porte pas, ou un dernier slot SKIP
+    assert replica.remove_annotation(AnnotationType.HAND_RAISE, "charlie") is None
+    replica.skip_event()
+    assert replica.remove_annotation(AnnotationType.HAND_RAISE, "charlie") is None

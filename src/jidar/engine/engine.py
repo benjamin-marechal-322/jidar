@@ -1,0 +1,724 @@
+"""Le moteur (conception 4) : une machine à états sans entrées-sorties, en
+deux parties — la partie réactive tient le présent et diffuse aux humains,
+la partie spéculative tient le marqueur d'anticipation et règle le futur
+anticipé avec les participants LLM."""
+
+import logging
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+
+from jidar.participant import ParticipantActionKind
+from jidar.participant.reactive import (
+    EngineMessage,
+    EngineMessageType,
+    ParticipantMessage,
+    ParticipantMessageType,
+)
+from jidar.participant.speculative import Interruption, LlmSegment
+from jidar.transcript import (
+    SILENCE_TICK_DURATION,
+    AnnotationType,
+    EventType,
+    Marker,
+    NumberConverter,
+    PacingPolicy,
+    Participant,
+    Transcript,
+    UniformPacing,
+)
+
+from .actions import (
+    ASIDE_ACTIONS,
+    AXES,
+    INSERTIONS,
+    TOGGLES,
+    annotation_visibility,
+    gesture_invalid_reason,
+    inscribed,
+    invalid_reason,
+    is_frozen,
+    next_word_boundary,
+)
+from .policies import AnticipationPolicy, ArbitrationPolicy, LeadAnticipation, UniformArbitration
+from .signals import (
+    Ask,
+    AskAnswered,
+    Cancel,
+    Command,
+    Generate,
+    Input,
+    MessagesReceived,
+    SegmentGenerated,
+    SendToReactive,
+    Wait,
+    WaitElapsed,
+)
+from .writer import TranscriptWriter, annotation_operation, tick_operations
+
+logger = logging.getLogger(__name__)
+
+Action = ParticipantActionKind
+
+
+@dataclass(frozen=True)
+class EngineConfig:
+    """Paramètres du moteur (conception 4.5) : la durée d'un bloc de silence
+    (X) et la taille d'un lot (M), en ticks ; X est un multiple de M."""
+
+    silence_block: int = 10
+    lot_size: int = 5
+
+    def __post_init__(self) -> None:
+        if self.lot_size <= 0 or self.silence_block <= 0:
+            raise ValueError("les tailles de bloc et de lot doivent être strictement positives")
+        if self.silence_block % self.lot_size:
+            raise ValueError("la durée d'un bloc de silence doit être un multiple de M")
+
+
+@dataclass(frozen=True)
+class _Grant:
+    """La parole accordée à `participant_id` à la frontière `at`, avant que sa
+    locution ne commence."""
+
+    participant_id: str
+    at: Marker
+
+
+@dataclass
+class _Lot:
+    """Un lot posé aux participants spéculatifs et pas encore réglé. `end`
+    est sa fin, raccourcie par une coupure à l'intérieur du lot (spec III.2,
+    option) ; `asked_end`, la fin demandée."""
+
+    event_index: int
+    start: int
+    end: int
+    asked_end: int
+    waiting: dict[int, str]  # demandes sans réponse : n° -> participant
+    answers: list[tuple[str, Interruption]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class _HumanRest:
+    """La fin d'un texte humain au-delà de la frontière, en contenu
+    canonique."""
+
+    text: str
+    cuts: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class _HumanLocution:
+    """Une locution humaine qui commence à la frontière, en contenu
+    canonique."""
+
+    speaker: str
+    text: str
+    cuts: tuple[int, ...]
+    visibility: frozenset[str]
+    ended: bool
+
+
+@dataclass(frozen=True)
+class _LlmFloor:
+    """La parole prise par un LLM à la frontière."""
+
+    speaker: str
+
+
+#: Ce qu'une action sans coupure garde au-delà de sa frontière (conception
+#: 4.4) : le contenu humain (spec I.3) et la prise de parole à la frontière
+#: même (les actions d'une même frontière sont indépendantes).
+_Preserved = _HumanRest | _HumanLocution | _LlmFloor
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """Une action valide d'un participant spéculatif dans un lot."""
+
+    boundary: int
+    participant_id: str
+    action: Action
+
+
+class Engine:
+    """Le moteur (conception 4).
+
+    Machine à états pure : `start()` puis `handle(événement)` renvoient les
+    ordres à exécuter (conception 4.6) ; le moteur n'attend jamais et
+    n'appelle rien de bloquant.
+
+    - La **partie réactive** tient le présent : elle diffuse le transcript
+      tick par tick aux participants réactifs, au rythme de la politique de
+      rythme, et traite leurs messages (conception 4.2).
+    - La **partie spéculative** tient le marqueur d'anticipation : elle pose
+      les lots aux participants spéculatifs, matérialise leurs actions et
+      produit la suite — silence, segment suivant (conception 4.3).
+
+    Le présent ne dépasse jamais le marqueur d'anticipation.
+
+    L'état de la parole se lit sur le transcript, plus deux informations :
+    la parole accordée avant que la locution ne commence (`_grant`), et les
+    locutions dont le locuteur a signalé la fin (`_ended`, par index
+    d'événement).
+
+    Le moteur tient aussi l'état déclaré de chaque humain (`_declared`,
+    spec II.1) : les axes — main, demande d'aparté — qu'il a posés par ses
+    gestes. Le transcript s'y conforme à la première frontière permise, et
+    de nouveau après chaque action.
+    """
+
+    def __init__(
+        self,
+        participants: Sequence[Participant],
+        *,
+        reactive_ids: Iterable[str] = (),
+        speculative_ids: Iterable[str] = (),
+        config: EngineConfig = EngineConfig(),
+        pacing: PacingPolicy | None = None,
+        anticipation: AnticipationPolicy | None = None,
+        arbitration: ArbitrationPolicy | None = None,
+        number_converter: NumberConverter | None = None,
+    ):
+        self._reactive = tuple(reactive_ids)
+        self._speculative = tuple(speculative_ids)
+        known = {p.id for p in participants}
+        if set(self._reactive) & set(self._speculative):
+            raise ValueError("un participant est réactif ou spéculatif, pas les deux")
+        if not set(self._reactive) | set(self._speculative) <= known:
+            raise ValueError("participant inconnu")
+        self._config = config
+        self._pacing = pacing or UniformPacing()
+        self._anticipation_policy = anticipation or LeadAnticipation(2 * config.silence_block)
+        self._arbitration = arbitration or UniformArbitration()
+        self._transcript = Transcript(list(participants), number_converter=number_converter)
+        self._outbox: list[Command] = []
+        self._writer = TranscriptWriter(self._transcript, self._speculative, self._outbox.append)
+        self._anticipation = Marker(-1, 0)
+        self._grant: _Grant | None = None
+        self._ended: set[int] = set()
+        self._declared: dict[str, frozenset[AnnotationType]] = {
+            participant_id: frozenset() for participant_id in self._reactive
+        }
+        self._lot: _Lot | None = None
+        self._generation: tuple[int, str] | None = None  # (n° de demande, participant)
+        self._wait: int | None = None
+        self._last_id = 0
+
+    @property
+    def transcript(self) -> Transcript:
+        return self._transcript
+
+    @property
+    def anticipation(self) -> Marker:
+        """Le marqueur d'anticipation : tout ce qui le précède est réglé."""
+        return self._anticipation
+
+    def start(self) -> list[Command]:
+        """Ouvre la partie (conception 4.1) : le silence d'ouverture, le présent
+        et le marqueur d'anticipation à (0, 0)."""
+        if len(self._transcript):
+            raise RuntimeError("la partie est déjà ouverte")
+        self._writer.add_silence(self._config.silence_block, visibility=None)
+        self._transcript.commit_to(Marker(0, 0))
+        self._anticipation = Marker(0, 0)
+        return self._flush()
+
+    def handle(self, signal: Input) -> list[Command]:
+        """Traite un événement et renvoie les ordres à exécuter."""
+        match signal:
+            case MessagesReceived(messages):
+                self._on_messages(messages)
+            case AskAnswered(request_id, actions):
+                self._on_answer(request_id, actions)
+            case SegmentGenerated(request_id, segment):
+                self._on_segment(request_id, segment)
+            case WaitElapsed(wait_id):
+                if wait_id == self._wait:
+                    self._wait = None
+        return self._flush()
+
+    def _flush(self) -> list[Command]:
+        while self._speculate() or self._diffuse():
+            pass
+        commands = list(self._outbox)
+        self._outbox.clear()
+        return commands
+
+    # --- Partie réactive -----------------------------------------------------
+
+    def _diffuse(self) -> bool:
+        """Diffuse le tick suivant aux participants réactifs, s'il est
+        anticipé et qu'aucune attente de rythme n'est en cours."""
+        if self._wait is not None:
+            return False
+        tick = self._next_tick()
+        if tick is None or self._anticipation < Marker(tick[0], tick[1] + 1):
+            return False
+        event_index, index = tick
+        self._transcript.commit_to(Marker(event_index, index + 1))
+        for participant_id in self._reactive:
+            for operation in tick_operations(self._transcript, event_index, index, participant_id):
+                self._send(participant_id, EngineMessage(EngineMessageType.OPERATION, operation))
+        self._wait = self._new_id()
+        self._outbox.append(Wait(self._wait, self._tick_duration(event_index, index)))
+        return True
+
+    def _next_tick(self) -> tuple[int, int] | None:
+        """Le tick qui suit le présent : (événement, tick), ou rien."""
+        present = self._transcript.present
+        if present.event_index >= 0 and present.boundary < self._duration(present.event_index):
+            return present.event_index, present.boundary
+        if present.event_index + 1 < len(self._transcript):
+            return present.event_index + 1, 0
+        return None
+
+    def _tick_duration(self, event_index: int, index: int) -> float:
+        event = self._transcript.event(event_index)
+        if event.type is EventType.LOCUTION:
+            return self._pacing.tick_duration(index, event.ticks)
+        return SILENCE_TICK_DURATION
+
+    def _on_messages(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
+        takers = sorted(
+            {pid for pid, message in messages if _action_of(message) is Action.TAKE_FLOOR}
+        )
+        taker = self._arbitration.choose(takers, self._transcript) if len(takers) > 1 else None
+        for participant_id, message in messages:
+            if participant_id not in self._reactive:
+                logger.warning("message d'un participant non réactif : %s", participant_id)
+                continue
+            if message.type is ParticipantMessageType.LOCUTION:
+                self._on_text(participant_id, message.data)
+                continue
+            action = message.data.kind
+            if action is Action.TAKE_FLOOR:
+                if taker in (None, participant_id):
+                    self._on_take_floor(participant_id)
+            elif action is Action.STOP_SPEAKING:
+                self._on_stop(participant_id)
+            elif action in ASIDE_ACTIONS:
+                logger.warning(
+                    "action de %s ignorée : le pilotage d'un aparté n'est pas encore pris en "
+                    "charge par le moteur",
+                    participant_id,
+                )
+            else:
+                self._on_gesture(participant_id, action)
+
+    def _on_take_floor(self, participant_id: str) -> None:
+        """Une prise de parole humaine (conception 4.2) : coupure au présent,
+        puis `HAS_FLOOR`."""
+        present = self._transcript.present
+        if self._speaker() == participant_id:
+            return
+        if is_frozen(self._transcript, participant_id, present):
+            logger.warning("prise de parole d'un participant gelé : %s", participant_id)
+            return
+        self._act(present, (), (participant_id, Action.TAKE_FLOOR))
+
+    def _on_text(self, participant_id: str, text: str) -> None:
+        """Un morceau de texte humain : il ouvre la locution de celui qui a reçu
+        la parole, ou prolonge la sienne."""
+        if not text.strip():
+            return
+        if self._grant is not None and self._grant.participant_id == participant_id:
+            self._grant = None
+            self._writer.add_locution(participant_id, text, self._content_visibility())
+        elif self._speaker() == participant_id:
+            self._writer.extend_locution(text if text.startswith(" ") else " " + text)
+        else:
+            logger.warning("texte hors tour ignoré : %s", participant_id)
+
+    def _on_stop(self, participant_id: str) -> None:
+        """La fin de parole humaine : la locution se termine à la fin du texte
+        transmis ; sans texte, la parole accordée est rendue."""
+        if self._grant is not None and self._grant.participant_id == participant_id:
+            self._grant = None
+        elif self._speaker() == participant_id:
+            self._ended.add(len(self._transcript) - 1)
+        else:
+            logger.warning("fin de parole hors tour ignorée : %s", participant_id)
+
+    def _on_gesture(self, participant_id: str, action: Action) -> None:
+        """Un geste humain (spec II.1) : il modifie l'état déclaré, que le
+        transcript inscrit à la première frontière permise."""
+        declared = self._declared[participant_id]
+        reason = gesture_invalid_reason(self._transcript, participant_id, action, declared)
+        if reason:
+            logger.warning("action de %s ignorée : %s", participant_id, reason)
+            return
+        axis, sets = TOGGLES[action]
+        self._declared[participant_id] = declared | {axis} if sets else declared - {axis}
+        self._act(self._gesture_frontier(), ())
+
+    def _gesture_frontier(self) -> Marker:
+        """La première frontière permise à partir du présent : à la frontière
+        entre mots suivante s'il est au milieu d'un mot (spec II.1)."""
+        present = self._transcript.present
+        if present.event_index < 0:
+            return present
+        event = self._transcript.event(present.event_index)
+        boundary = max(present.boundary, 1)  # avant le premier tick d'ouverture
+        if event.type is EventType.LOCUTION:
+            boundary = next_word_boundary(event, boundary)
+        return Marker(present.event_index, boundary)
+
+    # --- Partie spéculative --------------------------------------------------
+
+    def _speculate(self) -> bool:
+        """Fait avancer l'anticipation d'un pas : poser un lot, franchir la fin
+        d'un événement, ou produire la suite au bout du transcript."""
+        if self._lot is not None:
+            return False
+        event_index, boundary = self._anticipation.event_index, self._anticipation.boundary
+        if event_index >= 0 and boundary < self._duration(event_index):
+            self._pose_lot()
+            return True
+        if event_index + 1 < len(self._transcript):
+            self._anticipation = Marker(event_index + 1, 0)
+            return True
+        return self._produce()
+
+    def _pose_lot(self) -> None:
+        """Pose le lot qui commence au marqueur d'anticipation (conception 4.3) ;
+        sans participant à interroger, le marqueur passe à la fin de
+        l'événement."""
+        event_index, start = self._anticipation.event_index, self._anticipation.boundary
+        event = self._transcript.event(event_index)
+        duration = event.duration_ticks
+        asked = [
+            pid
+            for pid in self._speculative
+            if self._transcript.projects_to(event, pid)
+            and not is_frozen(self._transcript, pid, self._anticipation)
+        ]
+        if event.type not in (EventType.LOCUTION, EventType.SILENCE) or not asked:
+            self._anticipation = Marker(event_index, duration)
+            return
+        end = min(start + self._config.lot_size, duration)
+        lot = _Lot(event_index, start, end, end, waiting={})
+        for participant_id in asked:
+            request_id = self._new_id()
+            lot.waiting[request_id] = participant_id
+            self._outbox.append(Ask(request_id, participant_id, event_index, start, end))
+        self._lot = lot
+
+    def _on_answer(self, request_id: int, actions: Sequence[Interruption]) -> None:
+        lot = self._lot
+        if lot is None or request_id not in lot.waiting:
+            return  # réponse à une demande annulée
+        participant_id = lot.waiting.pop(request_id)
+        lot.answers.extend((participant_id, action) for action in actions)
+        if not lot.waiting:
+            self._settle(lot)
+
+    def _settle(self, lot: _Lot) -> None:
+        """Règle un lot (conception 4.4) : la frontière la plus précoce
+        l'emporte ; à cette frontière, toutes les insertions, et une seule
+        coupure."""
+        self._lot = None
+        candidates = [
+            _Candidate(action.boundary, participant_id, action.kind)
+            for participant_id, action in lot.answers
+            # au-delà d'un raccourci, la réponse est caduque, pas invalide
+            if not lot.end < action.boundary <= lot.asked_end
+            and self._is_valid_in_lot(lot, participant_id, action)
+        ]
+        if not candidates:
+            self._anticipation = Marker(lot.event_index, lot.end)
+            return
+        boundary = min(candidate.boundary for candidate in candidates)
+        chosen = [candidate for candidate in candidates if candidate.boundary == boundary]
+        insertions = list(
+            dict.fromkeys((c.participant_id, c.action) for c in chosen if c.action in INSERTIONS)
+        )
+        takers = sorted({c.participant_id for c in chosen if c.action is Action.TAKE_FLOOR})
+        stopper = next(
+            (c.participant_id for c in chosen if c.action is Action.STOP_SPEAKING), None
+        )
+        frontier = Marker(lot.event_index, boundary)
+        if takers:
+            taker = self._arbitration.choose(takers, self._transcript)
+            self._act(frontier, insertions, (taker, Action.TAKE_FLOOR))
+        elif stopper is not None:
+            self._act(frontier, insertions, (stopper, Action.STOP_SPEAKING))
+        else:
+            self._act(frontier, insertions)
+        # le lot est réglé jusqu'à la frontière de l'action : personne n'a agi
+        # avant elle
+        self._anticipation = frontier
+
+    def _is_valid_in_lot(self, lot: _Lot, participant_id: str, action: Interruption) -> bool:
+        if not lot.start < action.boundary <= lot.end:
+            reason = f"frontière {action.boundary} hors du lot ]{lot.start}, {lot.end}]"
+        else:
+            marker = Marker(lot.event_index, action.boundary)
+            reason = invalid_reason(self._transcript, participant_id, action.kind, marker)
+        if reason:
+            logger.warning("action de %s ignorée : %s", participant_id, reason)
+        return reason is None
+
+    def _produce(self) -> bool:
+        """Produit la suite au bout du transcript (conception 4.3), si elle est
+        permise : le premier segment d'un LLM qui a reçu la parole, le segment
+        suivant, un silence après une locution terminée, un bloc de silence de
+        plus."""
+        if self._grant is not None:
+            participant_id = self._grant.participant_id
+            if participant_id in self._speculative and self._generation is None:
+                self._request_generation(participant_id)
+                return True
+            return False
+        if not len(self._transcript):
+            return False
+        last_index = len(self._transcript) - 1
+        last = self._transcript.event(last_index)
+        if not self._anticipation_policy.should_produce(self._transcript, self._anticipation):
+            return False
+        if last.type is EventType.SILENCE:
+            self._writer.extend_silence(self._config.silence_block)
+            return True
+        if last.type is EventType.LOCUTION and last_index in self._ended:
+            self._writer.add_silence(self._config.silence_block, self._content_visibility())
+            return True
+        if (
+            last.type is EventType.LOCUTION
+            and last.speaker in self._speculative
+            and self._generation is None
+        ):
+            self._request_generation(last.speaker)
+            return True
+        return False
+
+    def _request_generation(self, participant_id: str) -> None:
+        request_id = self._new_id()
+        self._generation = (request_id, participant_id)
+        self._outbox.append(Generate(request_id, participant_id))
+
+    def _on_segment(self, request_id: int, segment: LlmSegment) -> None:
+        """Un segment généré : il ouvre la locution du LLM qui a reçu la
+        parole, ou prolonge la sienne (spec III.1)."""
+        if self._generation is None or self._generation[0] != request_id:
+            return  # réponse à une demande annulée
+        participant_id = self._generation[1]
+        self._generation = None
+        text = segment.text
+        if not text.strip() and not segment.final:
+            logger.warning("segment vide non final de %s : fin de locution", participant_id)
+        if self._grant is not None and self._grant.participant_id == participant_id:
+            self._grant = None
+            if not text.strip():
+                return  # le participant renonce à la parole
+            self._writer.add_locution(participant_id, text, self._content_visibility())
+        elif self._speaker() == participant_id:
+            if text.strip():
+                self._writer.extend_locution(text if text.startswith(" ") else " " + text)
+        else:
+            return
+        if segment.final or not text.strip():
+            self._ended.add(len(self._transcript) - 1)
+
+    # --- Actions et coupures -------------------------------------------------
+
+    def _act(
+        self,
+        frontier: Marker,
+        insertions: Sequence[tuple[str, Action]],
+        cut: tuple[str, Action] | None = None,
+    ) -> None:
+        """Matérialise des actions à une frontière (conception 4.4) : coupure
+        à la frontière, mise en conformité avec l'état déclaré des humains,
+        annotations des insertions LLM, puis l'effet de l'action de coupure
+        éventuelle. Sans action de coupure, ce qu'une insertion ne remet pas
+        en cause — contenu humain, prise de parole à la frontière — est
+        remis après les annotations."""
+        preserved = None if cut else self._preserved(frontier)
+        self._cut(frontier)
+        self._conform()
+        for author, action in insertions:
+            self._annotate(author, INSERTIONS[action])
+        if cut is None:
+            self._restore(frontier, preserved)
+            return
+        author, action = cut
+        if action is Action.TAKE_FLOOR:
+            self._grant = _Grant(author, frontier)
+            if author in self._reactive:
+                self._send(author, EngineMessage(EngineMessageType.HAS_FLOOR, None))
+        else:  # STOP_SPEAKING
+            self._ended.add(frontier.event_index)
+
+    def _conform(self) -> None:
+        """Met la fin du transcript en conformité avec l'état déclaré des
+        humains (spec II.1) : pour chaque axe qui diffère, retire
+        l'annotation de la dernière frontière qui l'a basculé si elle n'est
+        pas encore entendue, l'inscrit sinon."""
+        last = len(self._transcript) - 1
+        end = self._end_marker()
+        heard = end <= self._transcript.present
+        for participant_id, declared in self._declared.items():
+            if is_frozen(self._transcript, participant_id, end):
+                continue  # un absent ne peut pas agir ; aparté pas encore pris en charge
+            for axis, clearing in AXES.items():
+                wanted = axis in declared
+                if wanted == (participant_id in inscribed(self._transcript.state, axis)):
+                    continue
+                toggled = clearing if wanted else axis
+                if not heard and self._annotated_at_end(last, participant_id, toggled):
+                    self._writer.remove_annotation(toggled, participant_id)
+                else:
+                    self._annotate(participant_id, axis if wanted else clearing)
+
+    def _annotated_at_end(self, event_index: int, author: str, type: AnnotationType) -> bool:
+        event = self._transcript.event(event_index)
+        return any(
+            annotation.type is type and annotation.author == author
+            for annotation in event.annotations.get(event.duration_ticks - 1, [])
+        )
+
+    def _annotate(self, author: str, type: AnnotationType) -> None:
+        """Inscrit une annotation à la fin du transcript ; au présent, la voie
+        réactive la reçoit tout de suite."""
+        event = self._transcript.event(len(self._transcript) - 1)
+        visibility = annotation_visibility(self._transcript, author, type, event)
+        annotation = self._writer.add_annotation(type, author, visibility)
+        if self._end_marker() == self._transcript.present:
+            # le tick qu'elle ferme est déjà diffusé : la voie réactive la
+            # reçoit tout de suite
+            operation = annotation_operation(annotation)
+            for participant_id in self._reactive:
+                if participant_id in annotation.visibility:
+                    self._send(
+                        participant_id, EngineMessage(EngineMessageType.OPERATION, operation)
+                    )
+
+    def _preserved(self, frontier: Marker) -> _Preserved | None:
+        """Ce qu'une action sans coupure garde au-delà de sa frontière : la
+        fin du texte humain qui la contient, ou la locution qui commence à
+        cette frontière — humaine, gardée entière ; LLM, seule la prise de
+        parole est gardée. Rien d'autre que du contenu humain ne peut suivre
+        le présent sans avoir été anticipé : une seule locution humaine au
+        plus commence au présent ou après."""
+        if frontier.event_index < 0:
+            return None
+        event = self._transcript.event(frontier.event_index)
+        boundary = frontier.boundary
+        if boundary < event.duration_ticks:
+            if event.type is not EventType.LOCUTION or event.speaker not in self._reactive:
+                return None
+            base = event.cuts[boundary - 1]
+            return _HumanRest(event.text[base:], tuple(c - base for c in event.cuts[boundary:]))
+        following = frontier.event_index + 1
+        if following >= len(self._transcript):
+            return None
+        event = self._transcript.event(following)
+        if event.type is not EventType.LOCUTION:
+            return None
+        if event.speaker in self._speculative:
+            return _LlmFloor(event.speaker)
+        return _HumanLocution(
+            event.speaker, event.text, event.cuts, event.visibility, following in self._ended
+        )
+
+    def _restore(self, frontier: Marker, preserved: _Preserved | None) -> None:
+        """Remet ce qu'une action sans coupure a gardé, après ses
+        annotations : le contenu humain tel quel ; la prise de parole d'un
+        LLM, dont la locution est régénérée, l'annotation désormais dans son
+        contexte (spec III.1)."""
+        match preserved:
+            case _HumanRest(text, cuts):
+                self._writer.extend_locution_canonical(text, cuts)
+            case _HumanLocution(speaker, text, cuts, visibility, ended):
+                self._writer.add_locution_canonical(speaker, text, cuts, visibility)
+                if ended:
+                    self._ended.add(len(self._transcript) - 1)
+            case _LlmFloor(speaker):
+                self._grant = _Grant(speaker, frontier)
+
+    def _cut(self, marker: Marker) -> None:
+        """Remet en cause tout ce qui suit le marqueur (spec I.3) : troncature,
+        demandes en cours annulées ou raccourcies, marqueur d'anticipation
+        ramené au plus tard au marqueur. Une parole accordée à un LLM après
+        le marqueur, décidée par anticipation, est jetée ; à la frontière
+        même, elle est gardée (spec I.3 : les actions d'une même frontière
+        sont indépendantes) et sa locution régénérée. Une locution LLM dont
+        le texte est tronqué n'est plus terminée."""
+        event_index = marker.event_index
+        truncated = event_index >= 0 and marker.boundary < self._duration(event_index)
+        if truncated or event_index + 1 < len(self._transcript):
+            truncated_llm = truncated and (
+                self._transcript.event(event_index).speaker in self._speculative
+            )
+            self._writer.truncate(marker)
+            self._ended = {
+                k
+                for k in self._ended
+                if k < len(self._transcript) and not (k == event_index and truncated_llm)
+            }
+        self._cancel_requests(marker)
+        grant = self._grant
+        if grant is not None and grant.participant_id in self._speculative and grant.at > marker:
+            self._grant = None
+        kept = marker if event_index < len(self._transcript) else self._end_marker()
+        self._anticipation = min(self._anticipation, kept)
+
+    def _cancel_requests(self, marker: Marker) -> None:
+        """Les demandes que la coupure au marqueur rend caduques : toute
+        génération en cours — la suite d'une locution voit ce qui la
+        précède —, et le lot en cours s'il commence au marqueur ou après. Un
+        lot qui contient le marqueur est raccourci au marqueur : ses
+        réponses restent valables jusque-là (spec III.2, option)."""
+        pending = []
+        if self._generation is not None:
+            pending.append(self._generation[0])
+            self._generation = None
+        lot = self._lot
+        if lot is not None:
+            if marker <= Marker(lot.event_index, lot.start):
+                pending.extend(lot.waiting)
+                self._lot = None
+            elif marker < Marker(lot.event_index, lot.end):
+                lot.end = marker.boundary
+        for request_id in pending:
+            self._outbox.append(Cancel(request_id))
+
+    # --- Outils --------------------------------------------------------------
+
+    def _speaker(self) -> str | None:
+        """Qui a la parole : celui à qui elle est accordée, sinon le locuteur
+        de la dernière locution tant qu'elle n'est pas terminée."""
+        if self._grant is not None:
+            return self._grant.participant_id
+        if not len(self._transcript):
+            return None
+        last_index = len(self._transcript) - 1
+        last = self._transcript.event(last_index)
+        if last.type is EventType.LOCUTION and last_index not in self._ended:
+            return last.speaker
+        return None
+
+    def _content_visibility(self) -> frozenset[str] | None:
+        """La visibilité d'un nouveau contenu : les membres de l'aparté en
+        cours, sinon tous (`None`)."""
+        return self._transcript.state.aside or None
+
+    def _duration(self, event_index: int) -> int:
+        return self._transcript.event(event_index).duration_ticks
+
+    def _end_marker(self) -> Marker:
+        last = len(self._transcript) - 1
+        return Marker(last, self._duration(last)) if last >= 0 else Marker(-1, 0)
+
+    def _send(self, participant_id: str, message: EngineMessage) -> None:
+        self._outbox.append(SendToReactive(participant_id, message))
+
+    def _new_id(self) -> int:
+        self._last_id += 1
+        return self._last_id
+
+
+def _action_of(message: ParticipantMessage) -> Action | None:
+    if message.type is ParticipantMessageType.ACTION:
+        return message.data.kind
+    return None

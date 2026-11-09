@@ -270,6 +270,28 @@ class Transcript:
         self._core.extend_locution(part, cuts)
         return part, cuts
 
+    def add_locution_canonical(
+        self,
+        speaker: str,
+        text: str,
+        cuts: tuple[int, ...],
+        *,
+        visibility: frozenset[str] | None = None,
+    ) -> Event:
+        """Ajoute une locution déjà canonique — une locution humaine remise
+        après une insertion à sa frontière (conception 4.4) : le texte n'est
+        ni re-normalisé ni re-découpé."""
+        if speaker not in self.participants:
+            raise ValueError(f"participant inconnu : {speaker}")
+        return self._core.add_locution(speaker, text, cuts, visibility=visibility)
+
+    def extend_locution_canonical(self, text: str, cuts: tuple[int, ...]) -> None:
+        """Prolonge la dernière locution par une partie déjà canonique — la fin
+        d'un texte humain remise après une insertion (conception 4.4) : le
+        texte a déjà été normalisé et découpé, il n'est ni re-normalisé ni
+        re-découpé."""
+        self._core.extend_locution(text, cuts)
+
     def add_silence(self, ticks: int, visibility: frozenset[str] | None = None) -> Event:
         """Ajoute un silence d'une durée initiale strictement positive ; il se
         prolonge par `extend_silence` tant qu'il est le dernier événement.
@@ -311,6 +333,22 @@ class Transcript:
                 if end >= 0
                 else Marker(event_index=-1, boundary=0)
             )
+
+    def remove_annotation(self, type: AnnotationType, author: str) -> Annotation:
+        """Retire de la dernière frontière l'annotation de ce type et de cet
+        auteur (conception 2.4) — un geste humain annulé avant d'avoir été
+        entendu (spec II.1). La frontière doit être après le présent : une
+        annotation entendue appartient au passé.
+        """
+        if len(self._core) == 0:
+            raise ValueError("le transcript est vide")
+        last = len(self._core) - 1
+        if Marker(last, self._core.event_tick_count(self._core.event(last))) <= self._present:
+            raise ValueError("on ne retire pas une annotation entendue")
+        removed = self._core.remove_annotation(type, author)
+        if removed is None:
+            raise ValueError("aucune annotation de ce type et de cet auteur en dernière frontière")
+        return removed
 
     def add_annotation(
         self,

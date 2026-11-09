@@ -378,10 +378,14 @@ Lignes A : l'ouverture et le tour d'Alice (déroulement identique au cas 5)
   d'anticipation atteint la fin de la locution (fin du transcript), la
   partie spéculative crée un nouveau silence en avant du présent (pas de
   `STOP_SPEAKING` du LLM).
-- Une intervention **humaine** (une coupure, ou même une simple main
-  levée) **invalide la suite anticipée** — y compris le fait que Zorro
-  prenne la parole — on recalcule tout : la partie spéculative tronque
-  sa région au présent.
+- Une intervention **humaine** **invalide la suite anticipée** au-delà
+  de sa frontière. Une prise de parole humaine coupe au présent : la
+  prise de parole de Zorro est jetée, on recalcule tout. Une main levée
+  est inscrite à la première frontière permise (spec II.1) et remet en
+  cause ce qui la suit ; si c'est la frontière même où Zorro prend la
+  parole, la prise de parole tient — les actions d'une même frontière
+  sont indépendantes (spec I.3) — et sa locution est régénérée, la main
+  levée désormais dans son contexte (spec III.1).
 - **L'auteur est demandé sur son propre bloc** (comme tous les autres) :
   il pourrait lever la main ou créer un silence sur sa propre locution ;
   son action invalide également la suite anticipée.

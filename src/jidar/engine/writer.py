@@ -1,0 +1,166 @@
+"""L'écriture du transcript et sa transmission aux copies des participants
+(conception 3.2)."""
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
+from jidar.transcript import Annotation, AnnotationType, Event, EventType, Marker, Transcript
+
+from .signals import ApplyToSpeculative, Command
+
+Kind = ReplicaOperationKind
+
+
+class TranscriptWriter:
+    """L'unique écrivain du transcript (conception 3.1).
+
+    Chaque mutation est aussitôt transmise aux copies des participants
+    spéculatifs, qui reçoivent le contenu dès qu'il est ajouté, futur
+    anticipé compris, et les troncatures (conception 3.2). La voie
+    réactive, elle, est diffusée tick par tick au rythme du présent
+    (`tick_operations`).
+    """
+
+    def __init__(
+        self,
+        transcript: Transcript,
+        speculative_ids: Sequence[str],
+        emit: Callable[[Command], None],
+    ):
+        self._transcript = transcript
+        self._speculative_ids = tuple(speculative_ids)
+        self._emit = emit
+
+    def add_locution(
+        self, speaker: str, raw_text: str, visibility: frozenset[str] | None
+    ) -> Event:
+        event = self._transcript.add_locution(speaker, raw_text, visibility=visibility)
+        self._send_new_event(
+            event,
+            ReplicaOperation(
+                Kind.ADD_LOCUTION, (speaker, event.text, event.cuts, event.visibility)
+            ),
+        )
+        return event
+
+    def add_locution_canonical(
+        self, speaker: str, text: str, cuts: tuple[int, ...], visibility: frozenset[str]
+    ) -> Event:
+        event = self._transcript.add_locution_canonical(
+            speaker, text, cuts, visibility=visibility
+        )
+        self._send_new_event(
+            event, ReplicaOperation(Kind.ADD_LOCUTION, (speaker, text, cuts, event.visibility))
+        )
+        return event
+
+    def extend_locution(self, raw_text: str) -> None:
+        text, cuts = self._transcript.extend_locution(raw_text)
+        self._send_to_carriers(ReplicaOperation(Kind.EXTEND_LOCUTION, (text, cuts)))
+
+    def extend_locution_canonical(self, text: str, cuts: tuple[int, ...]) -> None:
+        self._transcript.extend_locution_canonical(text, cuts)
+        self._send_to_carriers(ReplicaOperation(Kind.EXTEND_LOCUTION, (text, cuts)))
+
+    def add_silence(self, ticks: int, visibility: frozenset[str] | None) -> Event:
+        event = self._transcript.add_silence(ticks, visibility=visibility)
+        self._send_new_event(
+            event, ReplicaOperation(Kind.ADD_SILENCE, (ticks, event.visibility))
+        )
+        return event
+
+    def extend_silence(self, ticks: int) -> None:
+        self._transcript.extend_silence(ticks)
+        self._send_to_carriers(ReplicaOperation(Kind.EXTEND_SILENCE, (ticks,)))
+
+    def add_annotation(
+        self,
+        type: AnnotationType,
+        author: str,
+        visibility: frozenset[str],
+        payload: dict[str, Any] | None = None,
+    ) -> Annotation:
+        annotation = self._transcript.add_annotation(type, author, visibility, payload=payload)
+        operation = annotation_operation(annotation)
+        for participant_id in self._speculative_ids:
+            if participant_id in annotation.visibility:
+                self._emit(ApplyToSpeculative(participant_id, operation))
+        return annotation
+
+    def remove_annotation(self, type: AnnotationType, author: str) -> None:
+        removed = self._transcript.remove_annotation(type, author)
+        operation = ReplicaOperation(Kind.REMOVE_ANNOTATION, (type, author))
+        for participant_id in self._speculative_ids:
+            if participant_id in removed.visibility:
+                self._emit(ApplyToSpeculative(participant_id, operation))
+
+    def truncate(self, marker: Marker) -> None:
+        self._transcript.delete_after(marker)
+        operation = ReplicaOperation(Kind.TRUNCATE, (marker,))
+        for participant_id in self._speculative_ids:
+            self._emit(ApplyToSpeculative(participant_id, operation))
+
+    def _send_new_event(self, event: Event, operation: ReplicaOperation) -> None:
+        """Un nouvel événement : l'opération d'ajout aux copies qui le portent,
+        un slot `SKIP` aux autres."""
+        skip = ReplicaOperation(Kind.SKIP_EVENT)
+        for participant_id in self._speculative_ids:
+            carried = self._transcript.projects_to(event, participant_id)
+            self._emit(ApplyToSpeculative(participant_id, operation if carried else skip))
+
+    def _send_to_carriers(self, operation: ReplicaOperation) -> None:
+        """Une extension du dernier événement : aux seules copies qui le
+        portent."""
+        last = self._transcript.event(len(self._transcript) - 1)
+        for participant_id in self._speculative_ids:
+            if self._transcript.projects_to(last, participant_id):
+                self._emit(ApplyToSpeculative(participant_id, operation))
+
+
+def annotation_operation(annotation: Annotation) -> ReplicaOperation:
+    return ReplicaOperation(
+        Kind.ADD_ANNOTATION,
+        (
+            annotation.type,
+            annotation.author,
+            annotation.visibility,
+            annotation.content,
+            annotation.payload,
+        ),
+    )
+
+
+def tick_operations(
+    transcript: Transcript, event_index: int, tick: int, participant_id: str
+) -> list[ReplicaOperation]:
+    """Les opérations qui diffusent le tick `tick` de l'événement à la copie
+    d'un participant réactif (conception 3.4) : l'ajout de l'événement avec
+    son premier tick, ou l'extension d'un tick ; puis les annotations
+    visibles qui ferment ce tick. Un événement invisible du participant
+    devient un slot `SKIP`, envoyé avec son premier tick."""
+    event = transcript.event(event_index)
+    if not transcript.projects_to(event, participant_id):
+        return [ReplicaOperation(Kind.SKIP_EVENT)] if tick == 0 else []
+    operations = [_tick_content(event, tick)]
+    for annotation in event.annotations.get(tick, []):
+        if participant_id in annotation.visibility:
+            operations.append(annotation_operation(annotation))
+    return operations
+
+
+def _tick_content(event: Event, tick: int) -> ReplicaOperation:
+    first = tick == 0
+    if event.type is EventType.LOCUTION:
+        start = 0 if first else event.cuts[tick - 1]
+        piece = event.text[start : event.cuts[tick]]
+        if first:
+            return ReplicaOperation(
+                Kind.ADD_LOCUTION, (event.speaker, piece, (len(piece),), event.visibility)
+            )
+        return ReplicaOperation(Kind.EXTEND_LOCUTION, (piece, (len(piece),)))
+    if event.type is EventType.SILENCE:
+        if first:
+            return ReplicaOperation(Kind.ADD_SILENCE, (1, event.visibility))
+        return ReplicaOperation(Kind.EXTEND_SILENCE, (1,))
+    return ReplicaOperation(Kind.ADD_EVENT, (event.type, event.visibility, event.payload))

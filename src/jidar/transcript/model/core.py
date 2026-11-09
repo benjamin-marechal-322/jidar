@@ -105,7 +105,8 @@ class TranscriptCore:
     les opérations de données de la conception 2.4 : ajout en queue
     (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
     `add_document`), prolongement du dernier événement (`extend_locution`,
-    `extend_silence`), troncature (`delete_after`) et slot d'un événement
+    `extend_silence`), retrait d'une annotation de la dernière frontière
+    (`remove_annotation`), troncature (`delete_after`) et slot d'un événement
     non porté (`skip_event`, copies seulement). Les locutions sont reçues
     en contenu canonique (conception 2.3) : le cœur ne normalise ni ne
     découpe.
@@ -358,6 +359,27 @@ class TranscriptCore:
         event.annotations.setdefault(position, []).append(annotation)
         self._state = _apply_annotation_state(self._state, annotation)
         return annotation
+
+    def remove_annotation(self, type: AnnotationType, author: str) -> Annotation | None:
+        """Retire de la dernière frontière, au sommet de la pile, la dernière
+        annotation de ce type et de cet auteur (conception 2.4), et replie
+        l'état. Renvoie l'annotation retirée ; rien si la copie ne la porte
+        pas — elle ne la voyait pas, ou son dernier slot est un `SKIP`."""
+        if not self._events:
+            return None
+        event = self._events[-1]
+        if event.type not in (EventType.LOCUTION, EventType.SILENCE):
+            return None
+        position = event.duration_ticks - 1
+        annotations = event.annotations.get(position, [])
+        for index in reversed(range(len(annotations))):
+            if annotations[index].type is type and annotations[index].author == author:
+                removed = annotations.pop(index)
+                if not annotations:
+                    del event.annotations[position]
+                self._state = _event_tail_state(event)
+                return removed
+        return None
 
     def delete_after(self, marker: Marker) -> None:
         """Supprime tout ce qui suit le marqueur (conception 2.4) :
