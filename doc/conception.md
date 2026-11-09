@@ -699,8 +699,5 @@ aligné.
   main]`) ; la spec I.5 demande le silence écoulé, la balise, puis le
   silence qui reprend (`[Silence 2.3 s] [Benjamin lève la main]
   [Silence 1.0 s]`).
-- **Docstrings.** Elles citent encore les amendements (« A.17 », …) et
-  l'historique des décisions ; elles renverront aux sections de ce document
-  et de la spec.
 - **Moteur.** `jidar.engine` est à écrire (4) ; son `__init__.py` décrit
   encore l'ancienne conception.
