@@ -21,25 +21,29 @@ from .entities import (
 
 def _apply_event_state(state: GameState, event: Event) -> GameState:
     """Effet d'état propre d'un événement : seuls les événements d'aparté
-    en ont un. La fin d'un aparté applique aussi les changements de main
-    survenus pendant l'aparté (`hands_raised`, `hands_lowered` du payload) :
-    sans effet sur l'état du monde, qui les porte déjà, elle met à jour
-    l'état perçu par les absents (spec I.8)."""
+    en ont un. L'ajout d'un participant et la fin d'un aparté peuvent porter
+    l'état des mains du monde (`hands_raised` du payload) : l'effet l'adopte
+    — sans effet sur l'état du monde, il remet à jour l'état perçu d'une
+    copie qui a manqué des changements de main pendant l'aparté (spec I.8,
+    conception 2.6)."""
     if event.type is EventType.ASIDE_START:
         return replace(state, aside=frozenset(event.payload["participants"]))
     if event.type is EventType.ASIDE_ADD_PARTICIPANT:
-        return replace(state, aside=state.aside | {event.payload["participant"]})
+        state = replace(state, aside=state.aside | {event.payload["participant"]})
+        return _sync_hands(state, event)
     if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
         return replace(state, aside=state.aside - {event.payload["participant"]})
     if event.type is EventType.ASIDE_END:
-        raised = frozenset(event.payload.get("hands_raised", ()))
-        lowered = frozenset(event.payload.get("hands_lowered", ()))
-        return replace(
-            state,
-            aside=frozenset(),
-            hands_raised=(state.hands_raised - lowered) | raised,
-        )
+        return _sync_hands(replace(state, aside=frozenset()), event)
     return state
+
+
+def _sync_hands(state: GameState, event: Event) -> GameState:
+    """Adopte l'état des mains du monde porté par l'événement, s'il en
+    porte un."""
+    if "hands_raised" not in event.payload:
+        return state
+    return replace(state, hands_raised=frozenset(event.payload["hands_raised"]))
 
 
 def _apply_annotation_state(state: GameState, annotation: Annotation) -> GameState:

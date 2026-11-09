@@ -1276,9 +1276,10 @@ def test_projects_to_visible_events_only():
     assert not transcript.projects_to(event, "david")
 
 
-def test_aside_end_carries_the_hand_changes_of_the_aside():
-    # spec I.8 : la fin de l'aparté porte les changements de main survenus
-    # pendant l'aparté, pour les absents ; l'état du monde est inchangé.
+def test_aside_add_and_end_carry_the_world_hands():
+    # spec I.8, conception 2.6 : l'ajout d'un participant et la fin de
+    # l'aparté portent l'état des mains du monde, pour les copies qui ont
+    # manqué des changements de main ; l'état du monde est inchangé.
     transcript = make_transcript()
     transcript.add_locution("alice", "Avant.")
     transcript.add_annotation(
@@ -1290,9 +1291,12 @@ def test_aside_end_carries_the_hand_changes_of_the_aside():
     members = frozenset({"alice", "benjamin"})
     transcript.add_locution("alice", "Pendant.", visibility=members)
     transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", members)
+    add = transcript.add_event(
+        EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
+    )
+    assert add.payload["hands_raised"] == ["benjamin", "david"]
     end = transcript.add_event(EventType.ASIDE_END)
-    assert end.payload["hands_raised"] == ["benjamin"]
-    assert end.payload["hands_lowered"] == []
+    assert end.payload["hands_raised"] == ["benjamin", "david"]
     assert transcript.state.hands_raised == frozenset({"benjamin", "david"})
     assert transcript.state.aside == frozenset()
 

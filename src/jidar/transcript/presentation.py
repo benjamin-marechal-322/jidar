@@ -136,6 +136,29 @@ def _render_silence(
     return " ".join(pieces)
 
 
+def _missed_hands(
+    source: Transcript | TranscriptCore,
+    event: Event,
+    fmt: TextFormat,
+    marker: str,
+) -> str:
+    """Les changements de main que la copie a manqués pendant l'aparté
+    (spec I.8), rendus juste avant le marqueur de l'événement : l'écart
+    entre l'état des mains perçu avant l'événement et celui du monde porté
+    par l'événement. Aucun écart pour qui a suivi l'aparté."""
+    if "hands_raised" not in event.payload:
+        return marker
+    world = frozenset(event.payload["hands_raised"])
+    perceived = event.state.hands_raised
+    pieces = [
+        fmt.hand_raise.format(name=display_name(source, p)) for p in sorted(world - perceived)
+    ]
+    pieces += [
+        fmt.hand_lower.format(name=display_name(source, p)) for p in sorted(perceived - world)
+    ]
+    return " ".join([*pieces, marker])
+
+
 def _render_event(
     source: Transcript | TranscriptCore,
     event: Event,
@@ -156,19 +179,12 @@ def _render_event(
         return fmt.aside_start.format(names=names)
     if event.type is EventType.ASIDE_ADD_PARTICIPANT:
         name = display_name(source, event.payload.get("participant", ""))
-        return fmt.aside_add.format(name=name)
+        return _missed_hands(source, event, fmt, fmt.aside_add.format(name=name))
     if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
         name = display_name(source, event.payload.get("participant", ""))
         return fmt.aside_remove.format(name=name)
     if event.type is EventType.ASIDE_END:
-        pieces = [fmt.aside_end]
-        if participant_id not in event.state.aside:
-            # un absent découvre à la fin les changements de main de l'aparté
-            for author in event.payload.get("hands_raised", []):
-                pieces.append(fmt.hand_raise.format(name=display_name(source, author)))
-            for author in event.payload.get("hands_lowered", []):
-                pieces.append(fmt.hand_lower.format(name=display_name(source, author)))
-        return " ".join(pieces)
+        return _missed_hands(source, event, fmt, fmt.aside_end)
     raise ValueError(f"événement non rendu : {event.type}")
 
 

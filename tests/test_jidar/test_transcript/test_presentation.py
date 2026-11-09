@@ -178,9 +178,9 @@ def test_aside_events_rendering():
     )
 
 
-def test_absents_discover_hand_changes_at_the_end_of_the_aside():
-    # spec I.8 : un changement de main pendant l'aparté est signalé aux
-    # absents avec la fin de l'aparté ; les membres l'ont vu en direct.
+def test_absents_discover_hand_changes_just_before_the_end_of_the_aside():
+    # spec I.8 : un changement de main pendant l'aparté est signalé à un
+    # absent juste avant la fin de l'aparté ; les membres l'ont vu en direct.
     members = frozenset({"alice", "benjamin"})
     alice_replica = make_replica()
     charlie_replica = make_replica()
@@ -191,18 +191,46 @@ def test_absents_discover_hand_changes_at_the_end_of_the_aside():
     alice_replica.add_locution("alice", *locution_content("Bien."), visibility=members)
     alice_replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", members)
     charlie_replica.skip_event()
-    end_payload = {"hands_raised": ["benjamin"], "hands_lowered": []}
     for replica in (alice_replica, charlie_replica):
-        replica.add_event(EventType.ASIDE_END, payload=end_payload)
+        replica.add_event(EventType.ASIDE_END, payload={"hands_raised": ["benjamin"]})
     assert render_view(alice_replica, "alice") == (
         "[Aparté : MJ Alice, Benjamin] [MJ Alice parle] Bien. "
         "[Benjamin lève la main] [Fin d'aparté]"
     )
     assert render_view(charlie_replica, "charlie") == (
-        "[Aparté : MJ Alice, Benjamin] [Fin d'aparté] [Benjamin lève la main]"
+        "[Aparté : MJ Alice, Benjamin] [Benjamin lève la main] [Fin d'aparté]"
     )
     # l'état perçu par l'absent rattrape celui du monde
     assert charlie_replica.state.hands_raised == frozenset({"benjamin"})
+
+
+def test_joiner_discovers_hand_changes_just_before_joining():
+    # spec I.8 : un participant ajouté découvre, juste avant son arrivée,
+    # les changements de main survenus depuis le début de l'aparté.
+    members = frozenset({"alice", "charlie"})
+    benjamin_replica = make_replica()
+    benjamin_replica.add_locution("alice", *locution_content("Avant."))
+    benjamin_replica.add_annotation(
+        AnnotationType.HAND_RAISE, "charlie", benjamin_replica.all_participant_ids
+    )
+    benjamin_replica.add_event(
+        EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}
+    )
+    benjamin_replica.skip_event()  # contenu de l'aparté : Charlie baisse la main
+    benjamin_replica.add_event(
+        EventType.ASIDE_ADD_PARTICIPANT,
+        payload={"participant": "benjamin", "hands_raised": []},
+    )
+    benjamin_replica.add_locution(
+        "alice", *locution_content("Bienvenue."), visibility=members | {"benjamin"}
+    )
+    benjamin_replica.add_event(EventType.ASIDE_END, payload={"hands_raised": []})
+    assert render_view(benjamin_replica, "benjamin") == (
+        "[MJ Alice parle] Avant. [Charlie lève la main] [Aparté : MJ Alice, Charlie] "
+        "[Charlie baisse la main] [Benjamin rejoint l'aparté] "
+        "[MJ Alice parle] Bienvenue. [Fin d'aparté]"
+    )
+    assert benjamin_replica.state.hands_raised == frozenset()
 
 
 def test_document_annotations_rendering():

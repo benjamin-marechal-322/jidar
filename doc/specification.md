@@ -526,8 +526,12 @@ participant. Un joueur peut demander secrètement un aparté
   interrogés. Leur vue montre le début de l'aparté, puis sa fin ; ils
   savent qu'ils attendent, humains comme LLM.
 - Si, pendant l'aparté, un participant change son état de main, les
-  absents en sont informés avec la fin de l'aparté (une balise
-  `[X lève la main]` suit la fin de l'aparté dans leur vue).
+  absents en sont informés juste avant la fin de l'aparté
+  (`[Aparté : MJ Alice, Zorro] [Zorro baisse la main] [Fin d'aparté]`).
+  De même, un participant qui rejoint un aparté en cours découvre, juste
+  avant son arrivée, les changements de main survenus avant elle
+  (`[Aparté : MJ Alice, Zorro] [Zorro baisse la main] [Benjamin rejoint
+  l'aparté] … [Fin d'aparté]`).
 
 **Début et fin.** Déclencher un aparté est une action de coupure (I.6) : la
 locution en cours se termine à la frontière du déclenchement, et ce qui
@@ -545,8 +549,8 @@ le MJ, à égalité pour l'arbitrage (I.6) — peut agir. S'il veut faire
 principal, le MJ modifie la composition de l'aparté existant : il s'agit
 alors du même aparté, pas de deux épisodes distincts. On n'ajoute à
 l'aparté qu'un participant qui n'en fait pas partie, on n'en retire qu'un
-participant qui en fait partie ; un participant ajouté découvre l'aparté à
-partir de son arrivée. Un joueur dans un aparté peut demander un aparté ;
+participant qui en fait partie ; un participant ajouté découvre le contenu
+de l'aparté à partir de son arrivée. Un joueur dans un aparté peut demander un aparté ;
 le MJ peut l'interpréter comme une demande d'aparté sans les autres joueurs
 présents.
 

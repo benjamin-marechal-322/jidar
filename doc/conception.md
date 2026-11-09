@@ -59,8 +59,8 @@ Les écarts connus entre ce document et le code sont listés en section 6.
     `duration_ticks == len(cuts)`) ; le tick k s'étend de `cuts[k-1]` (du
     début du texte pour k = 0) à `cuts[k]` ;
   - `payload` : données propres au type — `participants` (`ASIDE_START`),
-    `participant` (ajout, retrait), `hands_raised` et `hands_lowered`
-    (`ASIDE_END`, 2.6) ;
+    `participant` (ajout, retrait), `hands_raised` (ajout et fin d'aparté,
+    2.6) ;
   - `annotations` : map ordonnée *index du tick fermé → annotations* (2.5) ;
   - `state` : l'état du jeu au début de l'événement (2.6).
 - `Annotation(type, author, visibility, content, payload)` — sans
@@ -195,11 +195,14 @@ participant). L'axe locution n'est pas stocké : il se lit sur le dernier
   l'insertion depuis l'état courant du cœur.
 - L'état courant (`state`) est maintenu en O(1) : effet propre des
   événements d'aparté, puis effet de chaque annotation.
-- **Fin d'aparté.** La couche moteur calcule les changements de main nets
-  survenus pendant l'aparté (`hands_raised`, `hands_lowered` du payload de
-  l'`ASIDE_END`) ; l'effet de l'`ASIDE_END` les applique. Sans effet sur
-  l'état du monde, qui les porte déjà, il remet à jour l'état perçu des
-  absents, dont la copie n'a pas reçu les annotations de l'aparté.
+- **Mains et aparté.** L'ajout d'un participant et la fin d'un aparté
+  portent l'état des mains du monde (`hands_raised` du payload, posé par la
+  couche moteur) ; leur effet l'adopte. Sans effet sur l'état du monde, il
+  remet à jour l'état perçu d'une copie qui a manqué des changements de
+  main — celle d'un absent, qui n'a pas reçu les annotations de l'aparté, à
+  la fin ; celle du participant ajouté, à son arrivée. Le moteur ne
+  transmet l'état des mains d'un ajout qu'à la copie du participant ajouté
+  (3.2) : les autres absents ne doivent rien apprendre avant la fin.
 - `delete_after` replie l'état en O(1) : l'état de queue du dernier slot
   gardé (son état de début, son effet, ses annotations gardées).
 - `state_at(marker)` donne l'état au marqueur : l'état de début de
@@ -310,10 +313,12 @@ simple ; dans une locution, les annotations visibles du participant sont
 insérées à la frontière qu'elles ferment, séparées par une espace ; dans
 un silence, une annotation visible le coupe à sa frontière — le silence
 écoulé, la balise, puis le silence qui reprend
-(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; pour un
-absent de l'aparté (non membre à sa fin), la fin d'aparté est suivie des
-changements de main de l'aparté (`[Fin d'aparté] [Benjamin lève la
-main]`) ; les slots `SKIP` ne rendent rien.
+(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; un ajout à
+un aparté ou une fin d'aparté portant l'état des mains est précédé des
+changements de main que la copie a manqués — l'écart entre l'état perçu
+avant l'événement et celui porté par l'événement (`[Benjamin lève la
+main] [Fin d'aparté]`), aucun pour qui a suivi l'aparté ; les slots `SKIP`
+ne rendent rien.
 
 # 3. Protocole moteur ↔ participants (`jidar.participant`)
 
@@ -360,7 +365,9 @@ l'applique, à l'identique sur les deux voies.
 
 **Filtrage** par le moteur, avant d'appeler chaque participant : pour
 chaque événement, l'opération d'ajout si la copie le porte
-(`projects_to`), sinon `SKIP_EVENT` ; une annotation n'est transmise que si
+(`projects_to`), sinon `SKIP_EVENT` ; l'état des mains d'un ajout à un
+aparté (`hands_raised`) n'est transmis qu'à la copie du participant ajouté
+(2.6) ; une annotation n'est transmise que si
 elle est visible du participant ; ses effets d'état n'entrent donc pas dans
 l'état perçu des autres. Après une troncature, la part gardée d'un
 événement que la copie ne portait pas encore lui est transmise comme un
@@ -697,9 +704,5 @@ warning.
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
 
-- **Ajout d'un participant à un aparté.** Un participant ajouté en cours
-  d'aparté découvre l'aparté à partir de son arrivée (spec I.8) : les
-  changements de main survenus avant son arrivée ne lui sont pas
-  signalés.
 - **Moteur.** `jidar.engine` est à écrire (4) ; son `__init__.py` décrit
   encore l'ancienne conception.
