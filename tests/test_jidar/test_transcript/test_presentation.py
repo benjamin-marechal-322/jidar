@@ -1,9 +1,9 @@
-"""Présentation : rendu complet de la réplique (I.1, I.2, A.5, A.24).
+"""Présentation : rendu complet de la réplique (I.1, I.2, conception 2.9, 2.7).
 
-La réplique est totalement rendable (A.24) : les tests construisent la
+La réplique est totalement rendable (conception 2.7) : les tests construisent la
 réplique par les opérations du cœur (le test joue le moteur — le filtrage
-par visibilité est un point du moteur, A.24) et rendent la réplique pour
-un participant donné. Le format texte par défaut est inchangé (A.5).
+par visibilité est un point du moteur, conception 2.7) et rendent la réplique pour
+un participant donné. Le format texte par défaut est inchangé (conception 2.9).
 """
 
 from jidar.transcript.model import (
@@ -24,7 +24,7 @@ from test_jidar.test_transcript.helpers import (
 
 def scenario_i2_replica():
     """Scénario I.2 de la spec : Charlie parle, Benjamin demande un aparté
-    au MJ — la réplique rejoue les opérations du moteur (A.24)."""
+    au MJ — la réplique rejoue les opérations du moteur (conception 2.7)."""
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("J'accepte qu'on me bande les yeux"))
     replica.add_annotation(
@@ -83,7 +83,7 @@ def test_silence_marker():
 
 def test_silence_marker_grows_with_extension():
     # la réplique est totalement rendable : le silence se rend sur sa durée
-    # accumulée, qui croît par `extend_silence` (A.13, A.24).
+    # accumulée, qui croît par `extend_silence` (conception 2.4, 2.7).
     replica = make_replica()
     replica.add_silence(1)
     assert render_view(replica, "charlie") == "[Silence 0.1 s]"
@@ -103,7 +103,7 @@ def test_silence_annotation_marker():
 
 def test_hand_raise_annotation():
     # l'action invalide tout ce qui suit : la main est levée au dernier
-    # tick de la base, la locution se prolonge après (I.4, A.17).
+    # tick de la base, la locution se prolonge après (I.4, conception 2.4).
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("Un"))
     replica.add_annotation(
@@ -117,7 +117,7 @@ def test_hand_raise_annotation():
 
 
 def test_hand_lower_annotation():
-    # I.7, A.22 : la main ne se baisse que levée — le lever précède le
+    # I.7, conception 2.6 : la main ne se baisse que levée — le lever précède le
     # baisser, les deux rattachés au même tick.
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("Un"))
@@ -132,7 +132,7 @@ def test_hand_lower_annotation():
 
 
 def test_aside_events_rendering():
-    # Le moteur filtre avant d'appeler les participants (A.24) : la
+    # Le moteur filtre avant d'appeler les participants (conception 2.7) : la
     # réplique d'Alice porte l'aparté entier, celle de Charlie ne porte
     # que le marqueur de révélation (I.8).
     alice_replica = make_replica()
@@ -201,7 +201,7 @@ def test_aside_revelation_with_participants():
 
 def test_document_annotations_rendering():
     # octroi et révocation : annotations sur l'événement principal en cours
-    # — la réplique porte ses propres documents (copies locales, A.24).
+    # — la réplique porte ses propres documents (copies locales, conception 2.7).
     replica = make_replica()
     replica.add_document(
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
@@ -239,7 +239,7 @@ def test_presentation_is_swappable():
 
 def test_truncated_locution_renders_truncated_text():
     # la troncature (I.4) tronque la donnée : la réplique rend le texte
-    # tronqué, entier (A.24).
+    # tronqué, entier (conception 2.7).
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("J'aime les chatons"))
     replica.delete_after(Marker(event_index=0, boundary=2))
@@ -249,7 +249,7 @@ def test_truncated_locution_renders_truncated_text():
 def test_absent_participant_replica_renders_revelation_marker():
     # un absent d'un aparté ne perçoit rien en temps réel (I.8) : les
     # slots vides de l'aparté ne rendent rien, et le marqueur de
-    # révélation s'insère à la place de l'aparté tout entier (A.24).
+    # révélation s'insère à la place de l'aparté tout entier (conception 2.7).
     replica = make_replica()
     aside_ids = frozenset({"alice", "benjamin"})
     replica.add_locution("charlie", *locution_content("Bonjour."))
@@ -267,7 +267,7 @@ def test_absent_participant_replica_renders_revelation_marker():
 
 
 def test_replica_skip_slot_renders_nothing():
-    # A.24 : le slot SKIP ne rend rien — la réplique avec le trou rend le
+    # conception 2.7 : le slot SKIP ne rend rien — la réplique avec le trou rend le
     # même texte que la réplique équivalente sans le trou.
     gapped = make_replica()
     gapped.add_locution("charlie", *locution_content("Bonjour."))

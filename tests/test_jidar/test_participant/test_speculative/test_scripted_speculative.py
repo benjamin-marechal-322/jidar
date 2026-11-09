@@ -89,7 +89,7 @@ def test_apply_truncate_rolls_back_the_speculative_state():
     replica = llm.replica
     assert len(replica) == 1
     # l'annotation du tick coupé est jetée et son effet d'état est replié
-    # (A.22, A.25) : la main redevient levable.
+    # (conception 2.6) : la main redevient levable.
     assert replica.event(0).duration_ticks == 4
     assert replica.event(0).annotations == {}
     assert replica.state.hands_raised == frozenset()

@@ -47,7 +47,7 @@ def test_surrounding_whitespace_stripped():
 
 
 def test_non_breaking_space_preserved():
-    # A.7 : l'insécable est préservé en interne (il soude les caractères
+    # conception 2.3 : l'insécable est préservé en interne (il soude les caractères
     # qu'il entoure), retiré aux bordures comme tout espace de bordure.
     assert normalize("Bonjour\u00a0!") == "Bonjour\u00a0!"
     assert normalize(" a \xa0b ") == "a \xa0b"

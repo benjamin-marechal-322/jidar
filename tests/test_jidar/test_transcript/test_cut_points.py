@@ -102,7 +102,7 @@ def test_no_empty_ticks():
 
 
 def test_no_space_ticks():
-    # A.18 : un tick est une unité de parole — jamais un espace seul, et
+    # conception 2.2 : un tick est une unité de parole — jamais un espace seul, et
     # aucun tick ne finit par un espace : le son voyelle en début de mot se
     # coupe APRÈS l'espace, pas avant la lettre.
     phrases = [
@@ -133,7 +133,7 @@ def test_no_space_ticks():
 
 
 def test_aime_oeil_ticks():
-    # A.18 : « oeil » se scinde en oe|il (un son /œ/), et la coupure avant
+    # conception 2.2 : « oeil » se scinde en oe|il (un son /œ/), et la coupure avant
     # le son de début de mot est supprimée — l'espace est la coupure.
     assert ticks("aime oeil", Family.FULL) == ["aime", " oe", "il"]
     assert ticks("aime oeil", Family.RESTRICTED) == ["aime", " oeil"]
@@ -151,7 +151,7 @@ def test_non_breaking_space_glues_words_but_not_syllables():
 
 
 def test_non_breaking_space_never_creates_space_ticks():
-    # A.18 : jamais un tick composé d'espaces seuls, et jamais un tick qui
+    # conception 2.2 : jamais un tick composé d'espaces seuls, et jamais un tick qui
     # finit par un espace — les deux côtés d'un espace sécable (U+0020)
     # doivent être des caractères non espace, « espace » incluant l'insécable.
     assert ticks("a \u00a0o", Family.FULL) == ["a \u00a0o"]

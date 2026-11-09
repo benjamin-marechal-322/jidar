@@ -1,23 +1,22 @@
-"""Le futur anticipé : ce que détient chaque participant (III.1, III.2, III.3, A.14, A.23, A.24)
+"""Le futur anticipé : ce que détient chaque participant (spec I.3, III.1 à III.3)
 
 Démo de la spéculation — table : Alice (MJ, humain), Benjamin (joueur
 humain), Zorro et Yoko (joueurs LLM). La démo joue le moteur : commit,
 filtrage, diffusion aux répliques, coupures — les participants « jouent »
 par les structures de données que la démo tient pour eux.
 
-Chaque participant détient une **réplique** : une instance du cœur du
-transcript (A.24), mise à jour par les opérations du cœur filtrées par le
-moteur (A.23) :
+Chaque participant détient une **copie du transcript** (sa « réplique »,
+conception 2.7) : une instance du cœur, mise à jour par les opérations
+que le moteur lui transmet (conception 3.2) :
 - la voie humaine reçoit le contenu commité seulement — append-only,
-  jamais de troncature (III.6, A.23) ;
+  jamais de troncature (III.6, conception 3) ;
 - la voie LLM reçoit le contenu commité et spéculatif — append +
-  troncature, dès l'ajout (III.1, III.3, A.23).
+  troncature, dès l'ajout (III.1, III.3, conception 3).
 
-Le contexte d'un participant LLM est le rendu de sa propre réplique
-(A.14 rétracté : plus de « contexte construit par le moteur ») — un pari
-raté jette la spéculation sans conséquence sur les données : la troncature
+Le contexte d'un participant LLM est le rendu de sa propre réplique — un
+pari raté jette la spéculation sans conséquence sur les données : la troncature
 du moteur est réappliquée à la réplique au même marqueur du transcript
-(III.2, A.24).
+(III.2, conception 2.7).
 
 Exécution : uv run python demos/demo_speculation.py
 """
@@ -44,10 +43,10 @@ LLMS = ("zorro", "yoko")
 def perspectives() -> None:
     """Panorama : ce que détient chaque participant à cet instant — une
     réplique locale dense, mise à jour par les opérations du cœur filtrées
-    par le moteur (A.23, A.24) : la voie humaine le contenu commité
+    par le moteur (conception 3, 2.7) : la voie humaine le contenu commité
     (append-only), la voie LLM le contenu commité et spéculatif (append +
     troncature). Le contexte d'un participant LLM est le rendu de sa
-    propre réplique (A.14 rétracté)."""
+    propre réplique."""
     present = scene.present
     print(f"présent partagé : ({present.event_index}, {present.boundary}) — perspectives :")
     for participant_id in ("alice", "benjamin", "zorro", "yoko"):
@@ -59,12 +58,12 @@ def perspectives() -> None:
 
 
 def diffuse(lanes, operation) -> None:
-    """Le moteur filtre avant d'appeler les participants (A.23, A.24) : pour
+    """Le moteur filtre avant d'appeler les participants (conception 3, 2.7) : pour
     l'événement en cours (le dernier du transcript), chaque réplique reçoit
     soit l'opération d'ajout (événement porté — visible, ou révélation
     d'aparté, I.8), soit `skip_event` (slot vide : la réplique reste
     dense, la position est l'index du transcript). Chaque réplique
-    snapshot l'état de ses événements par elle-même (A.25)."""
+    snapshot l'état de ses événements par elle-même (conception 2.6)."""
     for participant_id in lanes:
         replica = replicas[participant_id]
         if scene.projects_to(scene.event(len(scene) - 1), participant_id):
@@ -84,16 +83,16 @@ def main() -> None:
     scene = Transcript(participants)
     # Chaque participant détient sa réplique : une instance du cœur,
     # autonome (copies locales, aucune référence au transcript moteur) et
-    # sans présent — le présent est un effet interne du transcript (A.23).
+    # sans présent — le présent est un effet interne du transcript (conception 3).
     replicas = {p.id: TranscriptCore(participants) for p in participants}
 
     section(
         1,
-        "La locution commitée du MJ : les quatre répliques convergent (A.14, A.23)",
+        "La locution commitée du MJ : les quatre répliques convergent (conception 2.4, 3)",
     )
     # La MJ prend la parole : le moteur ajoute la locution — les répliques
-    # LLM la reçoivent dès l'ajout (anticipation, A.23) ; le moteur commit
-    # puis diffuse aux répliques humaines (append-only, A.23).
+    # LLM la reçoivent dès l'ajout (anticipation, conception 3) ; le moteur commit
+    # puis diffuse aux répliques humaines (append-only, conception 3).
     e0 = scene.add_locution("alice", "Allons au marché.")
     diffuse(LLMS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
     scene.commit_to(Marker(event_index=0, boundary=len(e0.ticks)))
@@ -103,20 +102,20 @@ def main() -> None:
 
     section(
         2,
-        "L'anticipation : la zone spéculative des répliques LLM (III.1, III.2, III.3, A.23)",
+        "L'anticipation : la zone spéculative des répliques LLM (spec III.1 à III.3)",
     )
     # Le segment de Yoko (LLM) est généré en avance sur la diffusion
     # (III.1) ; le moteur anticipe la suite sous l'hypothèse optimiste
     # qu'aucun humain n'agira (III.3) : la queue non diffusée de la
     # locution, un silence simulé (III.2) et l'action de Zorro résolue par
-    # la simulation. Les répliques LLM reçoivent tout dès l'ajout (A.23) ;
+    # la simulation. Les répliques LLM reçoivent tout dès l'ajout (conception 3) ;
     # les répliques humaines, rien : le présent est à mi-locution, rien de
     # complet n'est commité au-delà de l'événement 0.
     scene.add_locution("yoko", "Bonne idée, j'y vais.")
     diffuse(LLMS, lambda r: r.add_locution("yoko", *canonical_content("Bonne idée, j'y vais.")))
     # La diffusion réelle a avancé de 3 ticks dans la locution de Yoko :
     # le présent partagé est à mi-locution — l'événement frontalier
-    # chevauche la frontière (A.14).
+    # chevauche la frontière (conception 2.4).
     scene.commit_to(Marker(event_index=1, boundary=3))
     scene.add_silence(10)
     diffuse(LLMS, lambda r: r.add_silence(10))
@@ -130,28 +129,28 @@ def main() -> None:
 
     section(
         3,
-        "Le pari est raté : la coupure jette la spéculation, l'état est replié (III.3, I.4, A.22)",
+        "Le pari est raté : la coupure jette la spéculation, l'état est replié (spec III.3)",
     )
     # L'hypothèse optimiste est démentie : Benjamin (humain) lève la main
     # (II.2 — il ne coupe pas directement, il lève la main). Le moteur jette
     # tout le travail anticipé en aval (III.3) et ancre l'action humaine au
-    # présent (I.4, A.17).
+    # présent (I.4, conception 2.4).
     print(f"  état avant coupure : {show_state(scene, scene.state)}")
     marker = scene.present
     scene.delete_after(marker)
     # La troncature du moteur est réappliquée aux répliques au même marqueur
-    # du transcript, tel quel (III.2, A.24) : la locution de Yoko est
+    # du transcript, tel quel (III.2, conception 2.7) : la locution de Yoko est
     # tronquée au présent, le silence spéculatif (avec la main de Zorro)
     # est jeté. Les répliques humaines ne l'ont jamais reçu — le marqueur
-    # est au-delà de leur queue : no-op (append-only, A.23).
+    # est au-delà de leur queue : no-op (append-only, conception 3).
     for replica in replicas.values():
         replica.delete_after(marker)
-    print(f"  état après coupure (rollback A.22) : {show_state(scene, scene.state)}")
+    print(f"  état après coupure (repli) : {show_state(scene, scene.state)}")
     # La coupure commit la part diffusée de la locution de Yoko — le passé
-    # immuable (A.14) : le moteur la diffuse aux répliques humaines qui ne
-    # la portaient pas encore — append en queue (append-only, A.23), avec
-    # le texte tronqué comme base (A.14) ; la réplique snapshot l'état de
-    # ses événements par elle-même (A.25).
+    # immuable (conception 2.4) : le moteur la diffuse aux répliques humaines qui ne
+    # la portaient pas encore — append en queue (append-only, conception 3), avec
+    # le texte tronqué comme base (conception 2.4) ; la réplique snapshot l'état de
+    # ses événements par elle-même (conception 2.6).
     truncated = scene.event(1)
     for participant_id in HUMANS:
         replicas[participant_id].add_locution("yoko", truncated.text, truncated.cuts)
@@ -184,11 +183,11 @@ def main() -> None:
     show(scene, "scène finale — tout est commité")
     perspectives()
 
-    section(5, "L'aparté : slots vides et révélation (I.8, A.24)")
+    section(5, "L'aparté : slots vides et révélation (I.8, conception 2.7)")
     # Un aparté secret entre la MJ et Zorro (I.8) : les événements de
     # l'aparté ne sont portés que par les répliques des participants de
     # l'aparté — les autres répliques reçoivent `skip_event` (slots vides,
-    # densité : la position reste l'index du transcript, A.24) ; la fin
+    # densité : la position reste l'index du transcript, conception 2.7) ; la fin
     # d'aparté à révélation non nulle est portée par toutes les répliques
     # (le marqueur de révélation, I.8). Le moteur commit chaque événement
     # de l'aparté au fil de la diffusion.

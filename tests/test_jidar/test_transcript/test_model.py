@@ -58,8 +58,8 @@ def test_locution_is_normalized_and_cut():
     assert event.text == "J'aime les chatons"
     assert event.speaker == "charlie"
     assert event.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
-    assert event.cuts == (1, 6, 8, 10, 13, 15, 18)  # bornes des ticks fermés (A.20)
-    assert event.duration_ticks == 7  # durée unifiée : nombre de ticks (A.19)
+    assert event.cuts == (1, 6, 8, 10, 13, 15, 18)  # bornes des ticks fermés (conception 2.1)
+    assert event.duration_ticks == 7  # durée unifiée : nombre de ticks (conception 2.1)
     assert event.start_tick == 0
 
 
@@ -92,7 +92,7 @@ def test_visibility_can_be_restricted():
 def test_silence_duration_accumulates_by_extension():
     transcript = make_transcript()
     silence = transcript.add_silence(41)
-    assert silence.duration_ticks == 41  # durée initiale strictement positive (A.19)
+    assert silence.duration_ticks == 41  # durée initiale strictement positive (conception 2.1)
     transcript.extend_silence(9)
     assert silence.duration_ticks == 50
 
@@ -110,7 +110,7 @@ def test_extend_silence_validation():
 
 def test_extend_silence_rejects_non_silence():
     # pas d'index d'événement : l'opération porte sur le dernier événement —
-    # un dernier événement qui n'est pas un silence est refusé (A.17).
+    # un dernier événement qui n'est pas un silence est refusé (conception 2.4).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Hello.")
     with pytest.raises(ValueError):
@@ -118,8 +118,7 @@ def test_extend_silence_rejects_non_silence():
 
 
 def test_add_silence_requires_positive_duration():
-    # A.19 : la durée initiale du silence est strictement positive — plus
-    # d'état « silence sans durée » (A.15 rétracté).
+    # conception 2.1 : la durée initiale d'un silence est strictement positive.
     transcript = make_transcript()
     with pytest.raises(ValueError):
         transcript.add_silence(0)
@@ -128,7 +127,7 @@ def test_add_silence_requires_positive_duration():
 
 
 def test_add_event_rejects_silence():
-    # A.19 : les silences passent par add_silence (durée initiale), comme
+    # conception 2.1 : les silences passent par add_silence (durée initiale), comme
     # les locutions par add_locution.
     transcript = make_transcript()
     with pytest.raises(ValueError):
@@ -137,7 +136,7 @@ def test_add_event_rejects_silence():
 
 def test_add_locution_rejects_empty_text():
     # une locution a toujours une durée (points de coupure de son texte) :
-    # une locution vide serait une « locution sans durée » (A.15).
+    # une locution vide serait une « locution sans durée » (conception 2.4).
     transcript = make_transcript()
     with pytest.raises(ValueError):
         transcript.add_locution("charlie", "")
@@ -170,8 +169,8 @@ def test_annotation_on_silence_with_tick_offset():
 def test_annotation_on_silence_stays_at_insertion_tick():
     # la position est dérivée du dernier tick au moment de l'insertion :
     # elle reste au tick d'insertion quand la durée continue de croître
-    # (A.17) ; plus de rejet « silence sans durée » — la durée est
-    # strictement positive dès la création (A.19).
+    # (conception 2.4) ; plus de rejet « silence sans durée » — la durée est
+    # strictement positive dès la création (conception 2.1).
     transcript = make_transcript()
     transcript.add_silence(1)
     annotation = transcript.add_annotation(
@@ -188,7 +187,7 @@ def test_annotation_on_silence_stays_at_insertion_tick():
 def test_annotations_can_share_a_position():
     # deux actions concurrentes sur le même tick : le module n'impose aucune
     # borne au nombre d'annotations par position — l'arbitrage des actions
-    # concurrentes est un point du moteur (A.17).
+    # concurrentes est un point du moteur (conception 2.4).
     transcript = make_transcript()
     transcript.add_locution("charlie", "Un long discours.")
     last_tick = len(transcript.event(0).ticks) - 1
@@ -292,14 +291,14 @@ def test_document_annotation_requires_registered_document():
 
 def test_annotations_never_carry_annotations():
     # structurelle : une Annotation ne porte ni son rattachement ni sa
-    # position — la position est la clé de la map de l'événement (A.17).
+    # position — la position est la clé de la map de l'événement (conception 2.4).
     fields = Annotation.__dataclass_fields__
     assert "annotations" not in fields
     assert "position" not in fields
 
 
 def test_absolute_tick_is_stored_prefix_sum():
-    # A.19 : start_tick est stocké à l'insertion en O(1), et reste égal à la
+    # conception 2.1 : start_tick est stocké à l'insertion en O(1), et reste égal à la
     # somme préfixe des durées des événements précédents.
     transcript = make_transcript()
     first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
@@ -313,7 +312,7 @@ def test_absolute_tick_is_stored_prefix_sum():
 
 
 def test_marker_lexicographic_order():
-    # A.19 : ordre total lexicographique sur (event_index, tick) — il reflète
+    # conception 2.1 : ordre total lexicographique sur (event_index, tick) — il reflète
     # l'ordre absolu des positions, chaque événement ayant une durée >= 1.
     assert Marker(event_index=-1, boundary=0) < Marker(event_index=0, boundary=0)
     assert Marker(event_index=0, boundary=0) < Marker(event_index=0, boundary=3)
@@ -328,7 +327,7 @@ def test_marker_lexicographic_order():
 
 
 def test_duration_ticks_invariant_positive():
-    # A.19 : durée strictement positive sur tout événement, après ajout,
+    # conception 2.1 : durée strictement positive sur tout événement, après ajout,
     # extension et troncature (les trois types).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime les chatons")
@@ -346,7 +345,7 @@ def test_duration_ticks_invariant_positive():
 
 
 def test_locution_duration_ticks_synced_with_ticks():
-    # A.19 : sur une locution, duration_ticks == len(ticks) à chaque
+    # conception 2.1 : sur une locution, duration_ticks == len(ticks) à chaque
     # opération — ajout, extension, troncature.
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime")
@@ -358,9 +357,9 @@ def test_locution_duration_ticks_synced_with_ticks():
 
 
 def test_start_tick_invariant_across_mutations():
-    # A.19 : start_tick est stocké à l'insertion en O(1) et reste égal à la
+    # conception 2.1 : start_tick est stocké à l'insertion en O(1) et reste égal à la
     # somme préfixe des durées des événements précédents — sous la
-    # discipline de pile (A.17), les mutations ne touchent que le dernier
+    # discipline de pile (conception 2.4), les mutations ne touchent que le dernier
     # événement, ou tronquent un événement et suppriment la suite : les
     # positions des événements restants ne bougent jamais.
     transcript = make_transcript()
@@ -389,7 +388,7 @@ def test_start_tick_invariant_across_mutations():
 
 
 def test_event_tick_count_by_type():
-    # A.19 : event_tick_count == duration_ticks stockée (O(1), plus de
+    # conception 2.1 : event_tick_count == duration_ticks stockée (O(1), plus de
     # matérialisation des ticks).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime les chatons")
@@ -441,7 +440,7 @@ def test_commit_to_inside_silence_bounded_by_accumulated_duration():
     transcript.commit_to(Marker(event_index=0, boundary=5))
     with pytest.raises(ValueError):
         transcript.commit_to(Marker(event_index=0, boundary=7))  # au-delà de l'accumulé
-    # présent à la frontière exacte : la durée peut encore croître (A.15)
+    # présent à la frontière exacte : la durée peut encore croître (conception 2.4)
     transcript.extend_silence(3)
     transcript.commit_to(Marker(event_index=0, boundary=8))
 
@@ -511,7 +510,7 @@ def test_delete_after_truncates_silence_duration():
 
 
 def test_delete_after_truncation_of_silence_keeps_positive_duration_or_drops():
-    # A.19 : la troncature d'un silence garde une durée >= 1 (tick >= 1) ou
+    # conception 2.1 : la troncature d'un silence garde une durée >= 1 (tick >= 1) ou
     # supprime l'événement (tick 0) — jamais un silence sans durée.
     transcript = make_transcript()
     transcript.add_silence(5)
@@ -586,7 +585,7 @@ def test_extend_locution_updates_derived_durations():
 
 
 def test_extend_locution_rejects_chunk_without_leading_space():
-    # contrat de frontière de mot (A.17) : un chunk commence par un espace —
+    # contrat de frontière de mot (conception 2.4) : un chunk commence par un espace —
     # un mot coupé à mi-mot n'est pas une extension, c'est la fin de la
     # locution (le moteur tamponne le mot incomplet, phase 2).
     transcript = make_transcript()
@@ -605,7 +604,7 @@ def test_extend_locution_rejects_blank_chunk():
 
 def test_extend_locution_rejects_non_locution():
     # pas d'index d'événement : l'opération porte sur le dernier événement —
-    # un dernier événement qui n'est pas une locution est refusé (A.17).
+    # un dernier événement qui n'est pas une locution est refusé (conception 2.4).
     transcript = make_transcript()
     transcript.add_silence(5)
     with pytest.raises(ValueError):
@@ -614,7 +613,7 @@ def test_extend_locution_rejects_non_locution():
 
 def test_extend_locution_number_complete_in_chunk():
     # le convertisseur de nombres opère sur le chunk, qui ne contient jamais
-    # de numéro coupé (contrat de frontière de mot, A.17) : la conversion a
+    # de numéro coupé (contrat de frontière de mot, conception 2.4) : la conversion a
     # lieu une fois, sur le numéro entier.
     class WholeNumberConverter:
         def convert(self, number: str, context: str) -> str:
@@ -630,7 +629,7 @@ def test_extend_locution_number_complete_in_chunk():
 def test_extend_locution_number_context_is_preceding_text():
     # le contexte du convertisseur est le texte normalisé précédant le
     # chunk plus le chunk — jamais les mots suivants, qui n'existent pas
-    # encore en production incrémentale (A.17).
+    # encore en production incrémentale (conception 2.4).
     class ContextConverter:
         def __init__(self):
             self.contexts = []
@@ -650,7 +649,7 @@ def test_extend_locution_number_context_is_preceding_text():
 def test_extend_locution_at_present_boundary_still_allowed():
     # l'extension ne dépend que de la discipline de pile : le présent peut
     # être à la fin même de l'événement — c'est la frontière de production,
-    # la génération continue (III.1, A.15, A.17).
+    # la génération continue (III.1, conception 2.4).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Bonjour.")
     transcript.commit_to(Marker(event_index=0, boundary=len(locution.ticks)))
@@ -659,15 +658,15 @@ def test_extend_locution_at_present_boundary_still_allowed():
 
 
 def test_extend_locution_after_truncation_at_word_boundary():
-    # A.18 : une troncature ne laisse jamais une base finissant par un
+    # conception 2.2 : une troncature ne laisse jamais une base finissant par un
     # espace (aucun tick n'est un espace seul) — l'extension greffe le chunk
-    # directement, sans cas de couture particulier (A.17). Reprise de
+    # directement, sans cas de couture particulier (conception 2.4). Reprise de
     # frontière de mot : « aime oeil » tronqué au tick 1 repart sur « aime ».
     transcript = make_transcript()
     transcript.add_locution("charlie", "aime oeil")
     transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.event(0).text == "aime"
-    assert transcript.event(0).cuts == (4,)  # la coupure finale ferme « aime » (A.20)
+    assert transcript.event(0).cuts == (4,)  # la coupure finale ferme « aime » (conception 2.1)
     transcript.extend_locution(" fin")
     assert transcript.event(0).text == "aime fin"
     assert transcript.event(0).cuts == (4, 6, 8)
@@ -678,7 +677,7 @@ def test_extend_locution_after_truncation_at_word_boundary():
 
 
 def test_locution_cuts_are_closed_tick_boundaries():
-    # A.20 : cuts = bornes des ticks fermés — strictement croissantes,
+    # conception 2.1 : cuts = bornes des ticks fermés — strictement croissantes,
     # dernière == fin du texte, durée == len(cuts) == len(ticks) — après
     # ajout, extension et troncature.
     transcript = make_transcript()
@@ -695,13 +694,13 @@ def test_locution_cuts_are_closed_tick_boundaries():
 
 
 def test_extend_locution_seam_at_punctuation_uses_trailing_cut():
-    # A.20 (rétracte A.17 §2a) : texte précédent terminé par une ponctuation
-    # et chunk commençant par une ponctuation — la borne de couture est la
-    # coupure finale existante, plus de cas particulier. L'espace sécable
+    # conception 2.3 : texte précédent terminé par une ponctuation et chunk
+    # commençant par une ponctuation — la borne de couture est la borne
+    # finale existante, sans cas particulier. L'espace sécable
     # de tête du chunk est un point de coupure (I.4, critère 2) : la
     # coupure finale de la base est exactement la coupure que le
     # single-shot émet à la même position — l'incrémental et le
-    # single-shot produisent des coupures identiques (A.12).
+    # single-shot produisent des coupures identiques (conception 2.4).
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Bonjour.")
     seam = locution.cuts[-1]
@@ -717,7 +716,7 @@ def test_extend_locution_seam_at_punctuation_uses_trailing_cut():
 
 
 def test_extend_locution_converges_with_single_shot():
-    # A.12 : l'incrémental et le single-shot produisent des coupures
+    # conception 2.4 : l'incrémental et le single-shot produisent des coupures
     # identiques — la coupure finale de la base est la coupure que le
     # single-shot émet à l'espace séparateur (I.4, critère 2).
     transcript = make_transcript()
@@ -733,7 +732,7 @@ def test_extend_locution_converges_with_single_shot():
 
 
 def test_non_breaking_space_glues_in_locution():
-    # A.7 : le participant qui veut souder écrit l'insécable — « Bonjour ! »
+    # conception 2.3 : le participant qui veut souder écrit l'insécable — « Bonjour ! »
     # d'un seul tenant, aucun tick isolé.
     event = make_transcript().add_locution("charlie", "Bonjour\u00a0!")
     assert event.cuts == (1, 4, 9)
@@ -741,7 +740,7 @@ def test_non_breaking_space_glues_in_locution():
 
 
 def test_annotation_position_closes_tick_at_its_boundary():
-    # A.20 : l'annotation qui ferme le tick k est posée à sa borne droite
+    # conception 2.1 : l'annotation qui ferme le tick k est posée à sa borne droite
     # cuts[k] — pour le dernier tick d'une locution, c'est la fin du texte
     # (plus de borne implicite) ; l'extension ne déplace pas la borne.
     transcript = make_transcript()
@@ -755,12 +754,12 @@ def test_annotation_position_closes_tick_at_its_boundary():
     assert transcript.event(0).annotations == {last_tick: [annotation]}
     assert locution.cuts[last_tick] == len(locution.text)
     transcript.extend_locution(" les chatons")
-    assert locution.cuts[last_tick] == 6  # la borne du tick 1 est stable (A.17)
+    assert locution.cuts[last_tick] == 6  # la borne du tick 1 est stable (conception 2.4)
 
 
 def test_extend_ops_reject_empty_transcript():
     # état vide : les opérations de pile et d'annotation sont refusées
-    # explicitement (ValueError), pas par IndexError (A.17).
+    # explicitement (ValueError), pas par IndexError (conception 2.4).
     transcript = make_transcript()
     with pytest.raises(ValueError):
         transcript.extend_locution(" x")
@@ -775,12 +774,12 @@ def test_extend_ops_reject_empty_transcript():
 
 
 # ---------------------------------------------------------------------
-# A.22 — l'état du jeu porté par les événements, validation des actions
+# conception 2.6 — l'état du jeu porté par les événements, validation des actions
 # ---------------------------------------------------------------------
 
 
 def test_event_state_is_state_at_event_start():
-    # A.22 : event.state est l'état du jeu au début de l'événement, calculé
+    # conception 2.6 : event.state est l'état du jeu au début de l'événement, calculé
     # une fois à l'insertion — les annotations ajoutées ensuite à
     # l'événement ne le modifient pas (l'état de début).
     transcript = make_transcript()
@@ -795,7 +794,7 @@ def test_event_state_is_state_at_event_start():
 
 
 def test_event_default_state_is_initial():
-    # A.22 : les constructions directes d'événement gardent l'état initial.
+    # conception 2.6 : les constructions directes d'événement gardent l'état initial.
     event = Event(
         type=EventType.SILENCE, visibility=frozenset({"alice"}), duration_ticks=1
     )
@@ -803,7 +802,7 @@ def test_event_default_state_is_initial():
 
 
 def test_event_states_track_full_sequence():
-    # A.22 : le snapshot de l'événement i+1 est l'état après les effets
+    # conception 2.6 : le snapshot de l'événement i+1 est l'état après les effets
     # complets de l'événement i — l'effet propre des apartés, les
     # annotations à l'ordre des ticks.
     transcript = make_transcript()
@@ -854,7 +853,7 @@ def test_event_states_track_full_sequence():
 
 
 def test_ongoing_aside_keeps_pending_requests():
-    # A.22 : le déclenchement de l'aparté ne consomme pas la demande en
+    # conception 2.6 : le déclenchement de l'aparté ne consomme pas la demande en
     # attente — seule l'annulation la lève ; la consommation par le
     # déclenchement est un point du moteur (phase 2).
     transcript = make_transcript()
@@ -870,7 +869,7 @@ def test_ongoing_aside_keeps_pending_requests():
 
 
 def test_transcript_state_is_current_tail_state():
-    # A.22 : transcript.state est l'état après le dernier événement et ses
+    # conception 2.6 : transcript.state est l'état après le dernier événement et ses
     # annotations — l'état auquel la prochaine action s'exerce.
     transcript = make_transcript()
     assert transcript.state == INITIAL_STATE
@@ -886,7 +885,7 @@ def test_transcript_state_is_current_tail_state():
 
 
 def test_transcript_state_updates_on_event_effects():
-    # A.22 : l'effet propre d'un événement d'aparté entre dans l'état
+    # conception 2.6 : l'effet propre d'un événement d'aparté entre dans l'état
     # courant dès l'insertion.
     transcript = make_transcript()
     transcript.add_silence(1)
@@ -899,7 +898,7 @@ def test_transcript_state_updates_on_event_effects():
 
 
 def test_hand_raise_rejects_already_raised():
-    # I.7, A.22 : jamais lever une main déjà levée.
+    # I.7, conception 2.6 : jamais lever une main déjà levée.
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonsoir.")
     transcript.add_annotation(
@@ -912,7 +911,7 @@ def test_hand_raise_rejects_already_raised():
 
 
 def test_hand_lower_requires_raised_hand():
-    # I.7, A.22 : jamais baisser une main baissée.
+    # I.7, conception 2.6 : jamais baisser une main baissée.
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonsoir.")
     with pytest.raises(ValueError):
@@ -929,7 +928,7 @@ def test_hand_lower_requires_raised_hand():
 
 
 def test_parallel_hand_raises_are_allowed():
-    # A.17 §3 : deux mains levées simultanées (auteurs distincts) sont
+    # conception 2.5 : deux mains levées simultanées (auteurs distincts) sont
     # légitimes.
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonsoir.")
@@ -943,7 +942,7 @@ def test_parallel_hand_raises_are_allowed():
 
 
 def test_aside_request_rejects_game_master():
-    # I.7, A.22 : la demande d'aparté est réservée aux joueurs.
+    # I.7, conception 2.6 : la demande d'aparté est réservée aux joueurs.
     transcript = make_transcript()
     transcript.add_silence(1)
     with pytest.raises(ValueError):
@@ -953,7 +952,7 @@ def test_aside_request_rejects_game_master():
 
 
 def test_aside_request_rejects_duplicate_pending():
-    # I.7, A.22 : une seule demande en attente par participant — les
+    # I.7, conception 2.6 : une seule demande en attente par participant — les
     # demandes distinctes (autres joueurs) restent permises.
     transcript = make_transcript()
     transcript.add_silence(1)
@@ -971,7 +970,7 @@ def test_aside_request_rejects_duplicate_pending():
 
 
 def test_aside_request_cancel_requires_pending():
-    # I.7, A.22 : l'annulation suppose une demande en attente.
+    # I.7, conception 2.6 : l'annulation suppose une demande en attente.
     transcript = make_transcript()
     transcript.add_silence(1)
     with pytest.raises(ValueError):
@@ -1001,7 +1000,7 @@ def test_aside_request_cancel_then_new_request():
 
 
 def test_aside_start_requires_valid_participants_payload():
-    # I.8, A.22 : payload participants présent, non vide, sans doublon,
+    # I.8, conception 2.6 : payload participants présent, non vide, sans doublon,
     # connu et incluant le MJ.
     transcript = make_transcript()
     transcript.add_silence(1)
@@ -1026,7 +1025,7 @@ def test_aside_start_requires_valid_participants_payload():
 
 
 def test_aside_start_rejects_ongoing_aside():
-    # I.8, A.22 : les apartés ne s'imbriquent pas.
+    # I.8, conception 2.6 : les apartés ne s'imbriquent pas.
     transcript = make_transcript()
     transcript.add_silence(1)
     transcript.add_event(
@@ -1073,7 +1072,7 @@ def test_aside_add_requires_ongoing_aside_and_valid_participant():
 
 
 def test_aside_remove_requires_member_and_not_game_master():
-    # I.8, A.22 : le retrait suppose un membre de l'aparté — et le MJ ne
+    # I.8, conception 2.6 : le retrait suppose un membre de l'aparté — et le MJ ne
     # peut pas se retirer de l'aparté qu'il pilote.
     transcript = make_transcript()
     transcript.add_silence(1)
@@ -1099,7 +1098,7 @@ def test_aside_remove_requires_member_and_not_game_master():
 
 
 def test_document_grant_rejects_invalid_participants():
-    # I.9, A.22 : destinataires présents, non vides et connus.
+    # I.9, conception 2.6 : destinataires présents, non vides et connus.
     transcript = make_transcript()
     transcript.add_document(Document(id="lettre", content="Une lettre."))
     transcript.add_silence(1)
@@ -1126,7 +1125,7 @@ def test_document_grant_rejects_invalid_participants():
 
 
 def test_document_grant_rejects_duplicate():
-    # I.9, A.22 : pas d'octroi en double.
+    # I.9, conception 2.6 : pas d'octroi en double.
     transcript = make_transcript()
     transcript.add_document(Document(id="lettre", content="Une lettre."))
     transcript.add_silence(1)
@@ -1149,7 +1148,7 @@ def test_document_grant_rejects_duplicate():
 
 
 def test_document_revoke_requires_access():
-    # I.9, A.22 : pas de révocation sans accès, pas de double révocation.
+    # I.9, conception 2.6 : pas de révocation sans accès, pas de double révocation.
     transcript = make_transcript()
     transcript.add_document(Document(id="lettre", content="Une lettre."))
     transcript.add_silence(1)
@@ -1183,7 +1182,7 @@ def test_document_revoke_requires_access():
 
 
 def test_delete_after_rolls_back_annotation_effect():
-    # A.22 : une annotation jetée par la coupure perd son effet — la main
+    # conception 2.6 : une annotation jetée par la coupure perd son effet — la main
     # redevient levable.
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
@@ -1200,7 +1199,7 @@ def test_delete_after_rolls_back_annotation_effect():
 
 
 def test_delete_after_rolls_back_ongoing_aside():
-    # A.22 : une coupure supprimant l'aparté vide l'état d'aparté — un
+    # conception 2.6 : une coupure supprimant l'aparté vide l'état d'aparté — un
     # nouvel aparté est re-déclenchable ; le snapshot du préfixe gardé est
     # invariable.
     transcript = make_transcript()
@@ -1237,7 +1236,7 @@ def test_delete_after_all_restores_initial_state():
 
 
 def test_state_is_world_state_regardless_of_visibility():
-    # A.22 : l'état est l'état du monde (omniscient) — la visibilité des
+    # conception 2.6 : l'état est l'état du monde (omniscient) — la visibilité des
     # actions est filtrée à la consommation (présentation, prompt), pas
     # dans l'état stocké.
     transcript = make_transcript()
@@ -1253,7 +1252,7 @@ def test_state_is_world_state_regardless_of_visibility():
 
 
 def test_projects_to_visible_events_only():
-    # A.23/A.24 : le filtrage est un point du moteur (pas de la réplique) —
+    # conception 3, 2.7 : le filtrage est un point du moteur (pas de la réplique) —
     # la réplique ne porte que l'événement visible, le moteur réserve un
     # slot vide (`skip_event`) sinon.
     transcript = make_transcript()
@@ -1295,11 +1294,11 @@ def test_projects_to_invisible_aside_end_with_reveal():
 
 
 def test_state_at_marker_is_the_prefix_state():
-    # A.22, A.25 : l'état du monde au marqueur — l'état du préfixe jusqu'au
+    # conception 2.6 : l'état du monde au marqueur — l'état du préfixe jusqu'au
     # marqueur : les événements complets avant le marqueur (effet de
     # l'événement + annotations, à l'ordre des ticks) et les annotations
     # des ticks strictement antérieurs au marqueur sur l'événement qui le
-    # contient. La base de la pré-validation du moteur (A.25 §3).
+    # contient. La base de la pré-validation du moteur (conception 2.6).
     transcript = make_transcript()
     assert transcript.state_at(Marker(event_index=-1, boundary=0)) is INITIAL_STATE
 
@@ -1351,7 +1350,7 @@ def test_state_at_rejects_malformed_negative_markers():
 
 def test_state_at_rejects_markers_beyond_the_tail():
     # Le domaine de marqueur est celui du reste de l'API (`commit_to`,
-    # `delete_after`, A.19) : l'index dans `[-1, len)` — le marqueur
+    # `delete_after`, conception 2.1) : l'index dans `[-1, len)` — le marqueur
     # pointe dans le contenu ; `Marker(len, ·)` pointe sur un événement
     # qui n'existe pas et est refusé (la fin du contenu s'exprime sur la
     # face arrière `(i, durée)` ; l'« état après tout » est la propriété

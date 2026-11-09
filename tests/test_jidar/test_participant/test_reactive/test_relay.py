@@ -106,7 +106,7 @@ def test_cancel_aside_request_message_round_trip():
 
 def test_operation_message_carries_the_replica_operation():
     """Le message OPERATION porte la `ReplicaOperation` du cœur elle-même
-    (A.23, A.24) — chaque opération du cœur hormis la troncature est
+    (conception 3, 2.7) — chaque opération du cœur hormis la troncature est
     constructible, et l'opération est transportée telle quelle (le même
     objet que la voie LLM)."""
     for kind in ReplicaOperationKind:
@@ -118,7 +118,7 @@ def test_operation_message_carries_the_replica_operation():
 
 
 def test_truncate_is_rejected_on_the_reactive_lane():
-    """Contrat append-only (A.23) : la voie réactive ne reçoit jamais de
+    """Contrat append-only (conception 3) : la voie réactive ne reçoit jamais de
     troncature — le constructeur rejette fail-fast une
     `ReplicaOperation` de kind `TRUNCATE`."""
     with pytest.raises(ValueError, match="append-only"):
@@ -129,13 +129,13 @@ def test_truncate_is_rejected_on_the_reactive_lane():
 
 
 def test_operation_message_requires_an_operation():
-    # Un OPERATION sans opération est rejeté fail-fast (A.24).
+    # Un OPERATION sans opération est rejeté fail-fast (conception 2.7).
     with pytest.raises(ValueError):
         EngineMessage(type=EngineMessageType.OPERATION, data=None)
 
 
 def test_has_floor_message_is_bare():
-    """`HAS_FLOOR` ne porte pas de donnée (A.23) : `data` est `None`, et
+    """`HAS_FLOOR` ne porte pas de donnée (conception 3) : `data` est `None`, et
     un `HAS_FLOOR` portant une donnée est rejeté fail-fast."""
     assert EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None).data is None
     with pytest.raises(ValueError):

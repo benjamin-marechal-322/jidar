@@ -46,7 +46,7 @@ def show(transcript: Transcript, title: str) -> None:
 
 
 def show_state(transcript: Transcript, state: GameState) -> str:
-    """Affiche compactement l'état du monde (A.22) : mains levées, demandes
+    """Affiche compactement l'état du monde (conception 2.6) : mains levées, demandes
     d'aparté en attente, aparté en cours, accès aux documents. L'état est
     l'état du monde — le filtrage de visibilité se fait à la consommation."""
     hands_raised = ", ".join(sorted(display_name(transcript, p) for p in state.hands_raised))
@@ -64,7 +64,7 @@ def show_state(transcript: Transcript, state: GameState) -> str:
 def canonical_content(
     raw_text: str, converter: NumberConverter | None = None
 ) -> tuple[str, tuple[int, ...]]:
-    """Le contenu canonique d'une locution (A.17, A.20, A.24) : le texte
+    """Le contenu canonique d'une locution (conception 2.4, 2.1, 2.7) : le texte
     normalisé et les bornes des ticks fermés — la forme que la couche
     moteur calcule sur le texte brut et que le cœur de la réplique reçoit
     (les démos jouent le moteur)."""
@@ -77,7 +77,7 @@ def extension_content(
     context: str,
     converter: NumberConverter | None = None,
 ) -> tuple[str, tuple[int, ...]]:
-    """La partie canonique d'une extension (A.17, A.24) : la partie
+    """La partie canonique d'une extension (conception 2.4, 2.7) : la partie
     normalisée (espace de tête) et ses bornes de coupures — le chunk est
     normalisé avec le texte précédent comme contexte."""
     part = " " + normalize_chunk(raw_text, number_converter=converter, context=context)

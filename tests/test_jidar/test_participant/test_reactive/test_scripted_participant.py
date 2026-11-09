@@ -1,5 +1,5 @@
 """`ScriptedReactiveParticipant` : le script calé sur des marqueurs du
-transcript, la pompe du relais (A.19, A.23, A.24).
+transcript, la pompe du relais (conception 2.1, 3, 2.7).
 
 Le participant réactif ne voit que ce que le moteur diffuse sur son
 relais : contenu commité, append-only, jamais de troncature — une étape

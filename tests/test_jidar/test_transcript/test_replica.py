@@ -1,4 +1,4 @@
-"""La réplique d'un participant : une instance dense du cœur (A.24).
+"""La réplique d'un participant : une instance dense du cœur (conception 2.7).
 
 La réplique est mise à jour par les opérations du cœur : le moteur filtre
 avant d'appeler les participants (événement porté → opération d'ajout,
@@ -6,8 +6,8 @@ avant d'appeler les participants (événement porté → opération d'ajout,
 moteur s'applique à la réplique telle quelle au marqueur du transcript
 (III.2). La réplique ne porte ni présent, ni identification de
 participant, ni logique de visibilité : elle est totalement rendable.
-Elle porte l'état de son contenu — l'état perçu par le participant (A.25).
-Aucun test du filtrage ici — le filtrage est un point du moteur (A.24).
+Elle porte l'état de son contenu — l'état perçu par le participant (conception 2.6).
+Aucun test du filtrage ici — le filtrage est un point du moteur (conception 2.7).
 """
 
 import pytest
@@ -23,7 +23,7 @@ from test_jidar.test_transcript.helpers import (
 
 def test_replica_is_dense_and_aligned_with_transcript_indices():
     # densité : un slot par événement du transcript, la position est
-    # l'index du transcript — slot SKIP pour l'événement non porté (A.24).
+    # l'index du transcript — slot SKIP pour l'événement non porté (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
@@ -49,7 +49,7 @@ def test_replica_is_dense_and_aligned_with_transcript_indices():
 def test_replica_holds_local_copies():
     # autonomie : les événements de la réplique sont des objets
     # indépendants — le moteur transmet les opérations, pas les objets
-    # (A.24) ; ni l'extension ni l'annotation du transcript ne se
+    # (conception 2.7) ; ni l'extension ni l'annotation du transcript ne se
     # propagent.
     transcript = make_transcript()
     replica = make_replica()
@@ -72,7 +72,7 @@ def test_replica_holds_local_copies():
 
 def test_replica_has_no_reference_to_engine_transcript():
     # zéro référence au transcript moteur : les champs de la réplique ne
-    # portent aucun `Transcript` (A.24).
+    # portent aucun `Transcript` (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
@@ -81,8 +81,8 @@ def test_replica_has_no_reference_to_engine_transcript():
 
 
 def test_replica_has_no_present_and_no_visibility_logic():
-    # la réplique ne porte ni présent (effet interne du transcript, A.23),
-    # ni identification de participant, ni logique de visibilité (A.24).
+    # la réplique ne porte ni présent (effet interne du transcript, conception 3),
+    # ni identification de participant, ni logique de visibilité (conception 2.7).
     replica = make_replica()
     for name in (
         "present",
@@ -99,7 +99,7 @@ def test_replica_has_no_present_and_no_visibility_logic():
 
 def test_replica_add_and_extend_operations():
     # les opérations du cœur sur la réplique : ajout en queue, extension du
-    # dernier événement, annotation sur le dernier tick (A.24).
+    # dernier événement, annotation sur le dernier tick (conception 2.7).
     replica = make_replica()
     event = replica.add_locution("charlie", *locution_content("J'aime les chatons"))
     assert event.text == "J'aime les chatons"
@@ -125,11 +125,11 @@ def test_replica_add_and_extend_operations():
 
 
 def test_core_add_locution_rejects_malformed_cuts():
-    # Invariants structurels (A.20) : le cœur reçoit le texte normalisé et
+    # Invariants structurels (conception 2.1) : le cœur reçoit le texte normalisé et
     # les bornes des ticks fermés — les bornes sont non vides, strictement
     # croissantes, la première dans le texte (pas de tick vide en tête),
     # la dernière ferme le texte. Le contenu (bornes == cut_points du
-    # texte) est la responsabilité de la couche (A.17, A.24) : le cœur ne
+    # texte) est la responsabilité de la couche (conception 2.4, 2.7) : le cœur ne
     # recalcule rien.
     replica = make_replica()
     for cuts in ((), (3, 5), (5, 3), (0, 7), (8,), ()):
@@ -145,7 +145,7 @@ def test_core_add_locution_rejects_malformed_cuts():
 
 
 def test_core_extend_locution_rejects_malformed_input():
-    # La partie d'extension porte ses bornes de coupures (A.20) : des
+    # La partie d'extension porte ses bornes de coupures (conception 2.1) : des
     # bornes non croissantes, à 0 ou ne fermant pas le texte sont refusées,
     # comme une partie vide. L'espace de tête n'est pas exigé par le cœur
     # (contrat du texte brut, couche moteur — voir le test intra-mot).
@@ -187,14 +187,14 @@ def test_core_extend_locution_accepts_an_intra_word_tick():
 
 
 def test_core_extend_locution_shifts_chunk_cuts():
-    # La partie porte l'espace de tête et ses coupures (A.17, A.20) : les
+    # La partie porte l'espace de tête et ses coupures (conception 2.4, 2.1) : les
     # coupures de la partie sont strictement positives dans son espace de
     # tête — sa borne de tête n'est pas une coupure de la partie, c'est la
     # coupure finale de la base qui la couvre (convention des bornes,
-    # A.20) — et le cœur les décale de la longueur de la base : la coupure
+    # conception 2.1) — et le cœur les décale de la longueur de la base : la coupure
     # finale de la base devient coupure interne, la nouvelle coupure
     # finale ferme le nouveau dernier tick. Aucun recalcul de coupure
-    # (A.24).
+    # (conception 2.7).
     replica = make_replica()
     replica.add_locution("alice", "Bonjour", (7,))
     replica.extend_locution(" et", (3,))
@@ -211,7 +211,7 @@ def test_core_extend_locution_shifts_chunk_cuts():
 
 def test_replica_data_checks():
     # les contrôles de données du cœur (pas de validation d'état) : durée
-    # strictement positive, contenu canonique de la locution (A.20),
+    # strictement positive, contenu canonique de la locution (conception 2.1),
     # rattachement aux seuls événements locution/silence, transcript non
     # vide.
     replica = make_replica()
@@ -237,7 +237,7 @@ def test_replica_data_checks():
 
 def test_replica_truncation_applies_transcript_marker_as_is():
     # troncature au marqueur du transcript (III.2) tel quel, sans
-    # conversion : la réplique tronque son propre événement (A.24).
+    # conversion : la réplique tronque son propre événement (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "J'aime les chatons")
@@ -251,7 +251,7 @@ def test_replica_truncation_applies_transcript_marker_as_is():
 
 def test_replica_truncation_drops_annotations_beyond_cut():
     # les annotations du tick coupé et au-delà sont jetées par la
-    # troncature (A.17), comme sur le transcript moteur.
+    # troncature (conception 2.4), comme sur le transcript moteur.
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "J'aime")
@@ -274,7 +274,7 @@ def test_replica_truncation_drops_annotations_beyond_cut():
 def test_replica_truncation_beyond_replica_is_noop():
     # le marqueur est strictement au-delà de la queue de la réplique : la
     # réplique est entièrement avant la coupure — la troncature est un
-    # no-op, la réplique est inchangée (III.2, A.24).
+    # no-op, la réplique est inchangée (III.2, conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
@@ -291,7 +291,7 @@ def test_replica_truncation_beyond_replica_is_noop():
 def test_replica_truncation_at_empty_slot_drops_what_follows():
     # le marqueur pointe sur un slot vide (événement non porté) à la tête
     # de la réplique : le slot est supprimé (tick 0) et les événements
-    # portés qui suivent — au-delà de la coupure — sont supprimés (A.24).
+    # portés qui suivent — au-delà de la coupure — sont supprimés (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
@@ -314,7 +314,7 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
 
 def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
     # le marqueur pointe sur un slot SKIP (durée 0) : le slot est conservé
-    # (aucun contenu à tronquer), la suite est supprimée (A.24) — la borne
+    # (aucun contenu à tronquer), la suite est supprimée (conception 2.7) — la borne
     # de tick du marqueur, valide sur le transcript moteur (l'aparté est un
     # tick), est sautée pour le slot SKIP.
     transcript = make_transcript()
@@ -340,7 +340,7 @@ def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
 
 def test_replica_truncation_rejects_marker_beyond_event_content():
     # le marqueur dépasse le contenu de l'événement porté : refusé, comme
-    # sur le transcript moteur (A.19).
+    # sur le transcript moteur (conception 2.1).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
@@ -352,7 +352,7 @@ def test_replica_truncation_rejects_marker_beyond_event_content():
 def test_replica_start_tick_follows_replica_timeline():
     # la position absolue de la réplique suit sa propre ligne de temps —
     # la somme des durées des événements portés : un slot vide ne porte
-    # pas de durée (A.24).
+    # pas de durée (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
@@ -373,7 +373,7 @@ def test_replica_start_tick_follows_replica_timeline():
 
 
 def test_replica_state_is_state_of_carried_content():
-    # A.25 : l'état de la réplique est l'état de son contenu — l'état
+    # conception 2.6 : l'état de la réplique est l'état de son contenu — l'état
     # PERÇU par le participant, filtré par la diffusion. La réplique vide
     # est à l'état initial.
     replica = make_replica()
@@ -400,7 +400,7 @@ def test_replica_state_is_state_of_carried_content():
 
 
 def test_replica_state_includes_speculation_and_rolls_back():
-    # A.25, voie LLM : la réplique porte le contenu commité et spéculatif —
+    # conception 2.6, voie LLM : la réplique porte le contenu commité et spéculatif —
     # son état inclut les effets spéculatifs, et la troncature de la
     # réplique (pari raté, III.3) replie son état.
     replica = make_replica()
@@ -420,8 +420,8 @@ def test_replica_state_includes_speculation_and_rolls_back():
 
 
 def test_replica_event_state_snapshot_is_replica_state_at_insertion():
-    # A.25 : le snapshot `event.state` d'un événement de la réplique est
-    # l'état de la réplique à son insertion — invariant ensuite (A.22).
+    # conception 2.6 : le snapshot `event.state` d'un événement de la réplique est
+    # l'état de la réplique à son insertion — invariant ensuite (conception 2.6).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_silence(2)
@@ -444,9 +444,9 @@ def test_replica_event_state_snapshot_is_replica_state_at_insertion():
 
 
 def test_replica_state_at_traverses_the_skip_hole():
-    # A.24/A.25 : le slot SKIP porte l'état perçu du préfixe — `state_at`
+    # conception 2.7, 2.6 : le slot SKIP porte l'état perçu du préfixe — `state_at`
     # est total sur la frontière du trou (i, 0) et refuse le tick
-    # fantôme (i, t > 0) : la durée du slot est 0 (A.19).
+    # fantôme (i, t > 0) : la durée du slot est 0 (conception 2.1).
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_silence(2)
@@ -482,7 +482,7 @@ def test_replica_state_at_traverses_the_skip_hole():
 
 
 def test_replica_delete_after_on_skip_slot():
-    # A.24 : la sémantique delete_after est un miroir slot-par-slot —
+    # conception 2.7 : la sémantique delete_after est un miroir slot-par-slot —
     # Marker(i, 0) supprime le slot SKIP et la suite ; Marker(i, t > 0)
     # garde le slot (aucun contenu à tronquer) et supprime la suite : la
     # borne de tick du marqueur est sautée pour le slot SKIP.
@@ -515,7 +515,7 @@ def test_replica_delete_after_on_skip_slot():
 
 
 def test_replica_skip_slot_density_and_timeline():
-    # A.24 : la réplique reste dense — le slot SKIP occupe son index du
+    # conception 2.7 : la réplique reste dense — le slot SKIP occupe son index du
     # transcript et ne contribue à aucune durée : le `start_tick` de
     # l'événement après le trou est la somme des durées portées.
     transcript = make_transcript()
@@ -544,7 +544,7 @@ def test_replica_skip_slot_density_and_timeline():
 
 
 def test_replica_delete_after_state_rollback_traverses_skip_slot():
-    # A.24/A.25 : le repli d'état de `delete_after` se fait depuis le
+    # conception 2.7, 2.6 : le repli d'état de `delete_after` se fait depuis le
     # dernier slot gardé — un slot SKIP porte l'état perçu du préfixe :
     # une coupure posée après le trou replie sur l'état porté par le
     # slot, pas sur l'état spéculatif jeté.

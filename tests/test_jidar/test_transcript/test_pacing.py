@@ -44,7 +44,7 @@ def test_pacing_policy_can_depend_on_tick_content():
 def test_pacing_policy_can_depend_on_local_context():
     # la politique reçoit l'ensemble des ticks de la locution : elle peut
     # allonger le tick final (fin de phrase) — le contexte local de l'événement
-    # est disponible, pas un index isolé (A.16).
+    # est disponible, pas un index isolé (conception 2.8).
     class LastTickPacing:
         def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float:
             return 0.3 if tick_index == len(ticks) - 1 else 0.1

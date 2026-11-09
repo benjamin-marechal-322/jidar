@@ -8,7 +8,7 @@ from jidar.transcript.vowel_sounds import word_vowel_sound_onsets
 # couvrir : sons voyelles, digrammes à un seul son, u silencieux, e muet,
 # diphthonges, nasales. Extensible : chaque mot qui coince en jeu vient ici.
 CORPUS = [
-    # cas de la spec et de ses amendements
+    # cas de la spec (I.4)
     ("guépard", ["gu", "ép", "ard"]),
     ("paon", ["p", "aon"]),
     ("créancier", ["cr", "é", "anc", "i", "er"]),
@@ -56,7 +56,7 @@ CORPUS = [
     ("hâte", ["h", "âte"]),
     ("loup", ["l", "oup"]),
     ("oui", ["ou", "i"]),
-    # « oe » : un son /œ/ (digramme, comme dans oeil, oeuf) — A.18
+    # « oe » : un son /œ/ (digramme, comme dans oeil, oeuf) — conception 2.2
     ("oeil", ["oe", "il"]),
     ("oeuf", ["oeuf"]),
     ("choeur", ["ch", "oeur"]),
