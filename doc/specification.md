@@ -221,6 +221,12 @@ après elle. Prolonger la même locution ou le même silence est un simple
 ajout. Le contenu produit par un humain n'est jamais jeté par une action
 qui ne lui retire pas la parole (I.4).
 
+**Les actions d'une même frontière sont indépendantes.** Un participant
+qui décide d'agir à une frontière n'a pas connaissance des autres actions
+à cette frontière ; une action à une frontière remet en cause ce qui la
+suit, pas les autres actions de cette frontière — sous réserve de
+l'arbitrage entre actions de coupure (I.6).
+
 ### I.4 Locution
 
 Une **locution** est l'ensemble du texte prononcé par un participant lors
@@ -392,6 +398,7 @@ une même frontière.
    participants peuvent lever la main au même instant. Elles s'appliquent
    aussi en même temps qu'une action de coupure à cette frontière : les
    annotations sont rattachées à l'événement auquel la coupure met fin.
+   Ces actions ont été décidées indépendamment les unes des autres (I.3).
 2. **Les actions de coupure sont exclusives.** À une même frontière, une
    seule est retenue :
    - prendre la parole l'emporte sur s'arrêter de parler — le silence
@@ -472,9 +479,11 @@ documents — est entièrement déduit de la succession des événements et des
 annotations du transcript. Une action qui contredit l'état est refusée :
 jamais lever une main déjà levée, ni baisser une main baissée ; jamais
 deux demandes d'aparté en attente pour un même joueur, ni d'annulation
-sans demande. Une action jetée parce qu'elle suivait une coupure (I.3)
-perd son effet : la main redevient levable. Déclencher un aparté ne
-consomme pas une demande d'aparté : seule l'annulation la lève.
+sans demande. Une action LLM jetée parce qu'elle suivait une coupure
+(I.3) perd son effet : la main redevient levable. Le geste d'un humain,
+lui, n'est jamais perdu : son état déclaré est réinscrit (II.1).
+Déclencher un aparté ne consomme pas une demande d'aparté : seule
+l'annulation la lève.
 
 Tableau des actions par état :
 
@@ -635,8 +644,33 @@ connues les éventuelles actions des participants LLM sur cette portion
 humain n'est jamais exposé à du texte qui serait de toute façon jeté.
 
 Les actions d'un humain prennent effet **au présent** (I.3) : il agit sur
-ce qu'il a entendu. Une action discrète (I.4) survenant au milieu d'un mot
-prend effet à la frontière entre mots suivante.
+ce qu'il a entendu.
+
+**État déclaré.** Lever ou baisser la main, demander ou annuler un aparté
+sont pour l'humain des gestes d'interface (un bouton, une touche) : chacun
+modifie son **état déclaré** — l'état de sa main et de sa demande
+d'aparté tel qu'il l'a voulu, au présent. Le système tient cet état
+indépendamment du transcript, et le transcript s'y conforme à la première
+frontière où l'action est permise ; un léger délai est sans importance :
+
+- **Inscription.** Le geste est inscrit (annotation, I.2) à la première
+  frontière permise à partir du présent : au présent s'il tombe entre deux
+  mots ou pendant un silence, à la frontière entre mots suivante s'il
+  tombe au milieu d'un mot (actions discrètes, I.4).
+- **Réinscription après une coupure.** Si une action remet en cause cette
+  frontière — une prise de parole avant la fin du mot, par exemple —,
+  l'inscription est jetée avec le reste (I.3), puis refaite aussitôt à la
+  frontière de cette action : la fin d'une locution coupée est toujours
+  une frontière permise. Un geste humain n'est jamais perdu.
+- **Retrait.** Un geste qui ramène l'état déclaré à l'état inscrit avant
+  que le présent n'ait atteint l'inscription l'annule : l'annotation est
+  retirée, sans laisser de trace — lever puis baisser la main pendant un
+  même mot ne laisse rien au transcript. Une fois atteinte par le
+  présent, l'inscription appartient au passé : le geste contraire est
+  inscrit à son tour.
+
+Un geste se valide contre l'état déclaré (I.7) : une main levée en attente
+d'inscription ne se lève pas une seconde fois.
 
 **Perte de la parole.** Un humain à qui l'on coupe la parole n'en reçoit
 pas d'autre signal que la locution qui suit. Il appartient à l'interface
@@ -702,7 +736,10 @@ paramètre, III.9) :
   texte non encore diffusé est écarté ;
 - si une action d'insertion survient (une main levée, par exemple), le
   texte qui suit l'annotation est écarté et régénéré, l'annotation étant
-  désormais dans le contexte du locuteur (I.4) ;
+  désormais dans le contexte du locuteur (I.4) — y compris quand
+  l'annotation est inscrite à la frontière même de sa prise de parole :
+  la prise de parole est maintenue (I.3), toute la locution est
+  régénérée ;
 - si la diffusion atteint la fin du dernier segment, la locution se
   termine et un silence commence (I.5).
 
@@ -754,7 +791,10 @@ global, sans changer le mécanisme (III.9, Annexe C).
 
 **Intégrité causale.** Le participant reçoit le lot en entier, et souvent
 la suite : il lui appartient de décider de son action à chaque frontière
-sans tenir compte des ticks suivants (I.3).
+sans tenir compte des ticks suivants (I.3). Les annotations d'une
+frontière comptent, pour une décision à cette frontière, parmi ce qui
+suit : elles relèvent des actions de cette frontière, dont le participant
+n'a pas connaissance (I.3).
 
 **Résolution du lot.** Le lot est réglé quand tous les participants LLM
 interrogés ont répondu. Le résultat est soit « aucune action LLM sur ce
@@ -769,8 +809,16 @@ lot », soit une frontière d'action connue à l'avance :
 
 La diffusion réelle (II.1) du lot peut alors commencer : elle se poursuit
 jusqu'au premier des trois événements suivants — une action humaine, la
-frontière d'action LLM ainsi déterminée, ou la fin du lot. Un humain qui
-agit à la frontière exacte de l'action LLM l'emporte sur elle (I.6).
+frontière d'action LLM ainsi déterminée, ou la fin du lot. À la frontière
+exacte de l'action LLM, une action de coupure humaine l'emporte sur une
+action de coupure LLM ; une action d'insertion humaine s'y ajoute (I.6).
+
+**Option — lot raccourci.** Quand une action remet en cause le contenu à
+partir d'une frontière f située à l'intérieur d'un lot dont les réponses
+sont attendues, les réponses restent valables pour les frontières
+jusqu'à f incluse (intégrité causale) : le lot peut être raccourci à f
+plutôt que reposé, et le lot suivant commence à f. Sans cette
+optimisation, le lot est reposé.
 
 Ce mécanisme est identique pendant un silence (I.5) : le lot est une
 fenêtre de M ticks de silence, sans la restriction par famille de
@@ -1414,6 +1462,9 @@ empiriquement.
   tick ; réelle pour les humains, anticipée pour les LLM (I.3).
 - **Document** — contenu textuel autonome de taille raisonnable, partagé
   par octroi et révocation (I.9).
+- **État déclaré** — état de la main et de la demande d'aparté d'un
+  humain tel qu'il l'a voulu par ses gestes d'interface, tenu au présent ;
+  le transcript s'y conforme à la première frontière permise (II.1).
 - **Événement (principal)** — donnée structurée existant de plein droit
   dans la liste ordonnée du transcript : locution, silence, événements
   d'aparté (I.2).
