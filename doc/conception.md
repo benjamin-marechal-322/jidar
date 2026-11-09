@@ -325,8 +325,8 @@ Format texte par défaut (`TextFormat`) :
 
 Conventions : `{name}` est le nom d'affichage, préfixé `MJ ` pour le MJ, y
 compris dans les listes ; `{names}` est une liste séparée par `, `, toujours
-précédée d'un deux-points ; les événements sont assemblés par une espace
-simple ; dans une locution, les annotations visibles du participant sont
+précédée d'un deux-points ; les événements sont assemblés par un retour à
+la ligne (`event_separator`) : une ligne par événement ; dans une locution, les annotations visibles du participant sont
 insérées à la frontière qu'elles ferment, séparées par une espace ; dans
 un silence, une annotation visible le coupe à sa frontière — le silence
 écoulé, la balise, puis le silence qui reprend

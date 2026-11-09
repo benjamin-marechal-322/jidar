@@ -170,11 +170,11 @@ def test_aside_events_rendering():
         )
         replica.add_event(EventType.ASIDE_END)
     assert render_view(alice_replica, "alice") == (
-        "[Aparté : MJ Alice, Benjamin] [MJ Alice parle] Un secret. "
-        "[Benjamin quitte l'aparté] [Fin d'aparté]"
+        "[Aparté : MJ Alice, Benjamin]\n[MJ Alice parle] Un secret.\n"
+        "[Benjamin quitte l'aparté]\n[Fin d'aparté]"
     )
     assert render_view(charlie_replica, "charlie") == (
-        "[Aparté : MJ Alice, Benjamin] [Benjamin quitte l'aparté] [Fin d'aparté]"
+        "[Aparté : MJ Alice, Benjamin]\n[Benjamin quitte l'aparté]\n[Fin d'aparté]"
     )
 
 
@@ -194,11 +194,11 @@ def test_absents_discover_hand_changes_just_before_the_end_of_the_aside():
     for replica in (alice_replica, charlie_replica):
         replica.add_event(EventType.ASIDE_END, payload={"hands_raised": ["benjamin"]})
     assert render_view(alice_replica, "alice") == (
-        "[Aparté : MJ Alice, Benjamin] [MJ Alice parle] Bien. "
-        "[Benjamin lève la main] [Fin d'aparté]"
+        "[Aparté : MJ Alice, Benjamin]\n[MJ Alice parle] Bien. "
+        "[Benjamin lève la main]\n[Fin d'aparté]"
     )
     assert render_view(charlie_replica, "charlie") == (
-        "[Aparté : MJ Alice, Benjamin] [Benjamin lève la main] [Fin d'aparté]"
+        "[Aparté : MJ Alice, Benjamin]\n[Benjamin lève la main] [Fin d'aparté]"
     )
     # l'état perçu par l'absent rattrape celui du monde
     assert charlie_replica.state.hands_raised == frozenset({"benjamin"})
@@ -226,9 +226,9 @@ def test_joiner_discovers_hand_changes_just_before_joining():
     )
     benjamin_replica.add_event(EventType.ASIDE_END, payload={"hands_raised": []})
     assert render_view(benjamin_replica, "benjamin") == (
-        "[MJ Alice parle] Avant. [Charlie lève la main] [Aparté : MJ Alice, Charlie] "
-        "[Charlie baisse la main] [Benjamin rejoint l'aparté] "
-        "[MJ Alice parle] Bienvenue. [Fin d'aparté]"
+        "[MJ Alice parle] Avant. [Charlie lève la main]\n[Aparté : MJ Alice, Charlie]\n"
+        "[Charlie baisse la main] [Benjamin rejoint l'aparté]\n"
+        "[MJ Alice parle] Bienvenue.\n[Fin d'aparté]"
     )
     assert benjamin_replica.state.hands_raised == frozenset()
 
@@ -293,7 +293,7 @@ def test_replica_skip_slot_renders_nothing():
     dense.add_locution("charlie", *locution_content("Bonjour."))
     dense.add_locution("david", *locution_content("Et vous ?"))
     assert render_view(gapped, "david") == render_view(dense, "david")
-    assert render_view(gapped, "david") == "[Charlie parle] Bonjour. [David parle] Et vous ?"
+    assert render_view(gapped, "david") == "[Charlie parle] Bonjour.\n[David parle] Et vous ?"
 
 
 def test_display_name_from_replica():

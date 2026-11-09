@@ -9,6 +9,7 @@ réseau.
 Exécution : uv run python demos/demo_transcript.py
 """
 
+import textwrap
 from collections.abc import Callable, Sequence
 
 from demo_helpers import canonical_content, extension_content, section, show, show_state
@@ -217,7 +218,7 @@ def main() -> None:
     # pas encore commitée : le présent est au tick 20, le tick 20 n'est pas
     # diffusé — les répliques ne la reçoivent pas encore (conception 3).
     print("  rendu de la réplique de David :")
-    print(f"    {render_view(replicas['david'], 'david')}")
+    print(textwrap.indent(render_view(replicas["david"], "david"), "    "))
 
     section(7, "Présentation : rendu complet des répliques (I.1, I.2, conception 2.9, 2.7)")
     # Les répliques humaines ne reçoivent que du contenu commité
@@ -273,7 +274,7 @@ def main() -> None:
     print("rendu de la réplique de chaque participant sur la scène complète :")
     for participant_id in ("alice", "benjamin", "charlie", "david"):
         print(f"  {participant_id} :")
-        print(f"    {render_view(replicas[participant_id], participant_id)}")
+        print(textwrap.indent(render_view(replicas[participant_id], participant_id), "    "))
 
     section(8, "Interruption et jet de la spéculation (I.4, III.3, conception 2.4)")
     # Le présent atteint la fin de la locution 5 ; Charlie commence une

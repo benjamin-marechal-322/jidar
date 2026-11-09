@@ -32,6 +32,7 @@ class TextFormat:
     aside_end: str = "[Fin d'aparté]"
     document_grant: str = "[Le document \"{document}\" est remis à : {names}]"
     document_revoke: str = "[Le document \"{document}\" est retiré à : {names}]"
+    event_separator: str = "\n"
 
 
 def display_name(source: Transcript | TranscriptCore, participant_id: str) -> str:
@@ -204,4 +205,4 @@ def render_view(
         piece = _render_event(replica, event, participant_id, fmt)
         if piece:
             pieces.append(piece)
-    return " ".join(pieces)
+    return fmt.event_separator.join(pieces)

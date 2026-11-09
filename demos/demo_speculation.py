@@ -21,6 +21,8 @@ du moteur est réappliquée à la réplique au même marqueur du transcript
 Exécution : uv run python demos/demo_speculation.py
 """
 
+import textwrap
+
 from demo_helpers import canonical_content, section, show, show_state
 
 from jidar.transcript import (
@@ -52,7 +54,8 @@ def perspectives() -> None:
         name = display_name(scene, participant_id)
         lane = "humain, commité" if participant_id in HUMANS else "LLM, commité + spéculatif"
         rendered = render_view(replicas[participant_id], participant_id)
-        print(f"  {name} ({lane}) : {rendered or '—'}")
+        print(f"  {name} ({lane}) :")
+        print(textwrap.indent(rendered or "—", "    "))
     print(f"  état du monde : {show_state(scene, scene.state)}")
 
 
