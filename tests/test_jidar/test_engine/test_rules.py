@@ -5,10 +5,22 @@ entre humains et LLM, insertions, arbitrage, actions invalides
 import logging
 
 from jidar.transcript import AnnotationType, EventType, Marker
-from test_jidar.test_engine.helpers import Action, Op, act, at, human, kinds, llm, say, shape, table
+from test_jidar.test_engine.helpers import (
+    GREETING,
+    Action,
+    Op,
+    act,
+    annotations,
+    at,
+    human,
+    kinds,
+    llm,
+    say,
+    shape,
+    table,
+)
 
 ZORRO_TEXT = "Je m'appelle Zorro, je suis un LLM."
-GREETING = "Bonjour, comment allez-vous ?"  # B|onj|our,| c|omm|ent| all|ez-v|ous| ?
 
 
 def alice_greets(text: str = GREETING, stop_at: tuple[int, int] = (1, 9)):
@@ -18,15 +30,6 @@ def alice_greets(text: str = GREETING, stop_at: tuple[int, int] = (1, 9)):
         at(0, 3, say(text)),
         at(*stop_at, act(Action.STOP_SPEAKING)),
     )
-
-
-def annotations(event):
-    """Les annotations d'un événement : (frontière, type, auteur)."""
-    return [
-        (tick + 1, annotation.type, annotation.author)
-        for tick, items in event.annotations.items()
-        for annotation in items
-    ]
 
 
 def test_a_human_cuts_an_llm_locution():
@@ -213,9 +216,11 @@ def test_out_of_turn_messages_are_ignored(caplog):
         "benjamin", at(0, 3, say("Coucou.")), at(0, 4, act(Action.STOP_SPEAKING))
     )
     engine, pilot = table([benjamin])
-    with caplog.at_level(logging.WARNING, logger="jidar.engine.engine"):
+    with caplog.at_level(logging.INFO, logger="jidar.engine.engine"):
         pilot.run(until=1.0)
     assert [event.type for event in engine.transcript.events] == [EventType.SILENCE]
+    # une situation normale (spec II.1), pas une anomalie
+    assert {record.levelno for record in caplog.records} == {logging.INFO}
     assert "texte hors tour" in caplog.text
     assert "fin de parole hors tour" in caplog.text
 

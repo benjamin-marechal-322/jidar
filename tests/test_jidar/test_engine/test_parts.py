@@ -15,9 +15,8 @@ from jidar.engine.actions import (
 from jidar.engine.signals import ApplyToSpeculative
 from jidar.engine.writer import TranscriptWriter, tick_operations
 from jidar.transcript import AnnotationType, EventType, Marker, Transcript
-from test_jidar.test_engine.helpers import EVERYONE, PEOPLE, Action, Op
+from test_jidar.test_engine.helpers import EVERYONE, GREETING, PEOPLE, Action, Op
 
-GREETING = "Bonjour, comment allez-vous ?"  # B|onj|our,| c|omm|ent| all|ez-v|ous| ?
 SECRET = frozenset({"alice", "zorro"})
 
 

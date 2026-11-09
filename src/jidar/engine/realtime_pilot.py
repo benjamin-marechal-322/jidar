@@ -14,16 +14,15 @@ from jidar.participant.reactive import ReactiveParticipantRelay
 from jidar.participant.speculative import SpeculativeParticipant
 
 from .engine import Engine
+from .jobs import SpeculativeJob, run_job, without_request
 from .signals import (
     ApplyToSpeculative,
     Ask,
-    AskAnswered,
     Cancel,
     Command,
     Generate,
     Input,
     MessagesReceived,
-    SegmentGenerated,
     SendToReactive,
     Wait,
     WaitElapsed,
@@ -56,7 +55,7 @@ class _SpeculativeWorker:
     def __init__(self, participant: SpeculativeParticipant, report: Callable[[_Item], None]):
         self._participant = participant
         self._report = report
-        self._jobs: deque[ApplyToSpeculative | Ask | Generate] = deque()
+        self._jobs: deque[SpeculativeJob] = deque()
         self._condition = threading.Condition()
         self._stopping = False
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -64,18 +63,14 @@ class _SpeculativeWorker:
     def start(self) -> None:
         self._thread.start()
 
-    def submit(self, job: ApplyToSpeculative | Ask | Generate) -> None:
+    def submit(self, job: SpeculativeJob) -> None:
         with self._condition:
             self._jobs.append(job)
             self._condition.notify()
 
     def cancel(self, request_id: int) -> None:
         with self._condition:
-            self._jobs = deque(
-                job
-                for job in self._jobs
-                if not (isinstance(job, (Ask, Generate)) and job.request_id == request_id)
-            )
+            self._jobs = without_request(self._jobs, request_id)
 
     def stop(self) -> None:
         with self._condition:
@@ -91,23 +86,12 @@ class _SpeculativeWorker:
                     return
                 job = self._jobs.popleft()
             try:
-                result = self._execute(job)
+                answer = run_job(self._participant, job)
             except BaseException as error:  # remontée au pilote, qui s'arrête
                 self._report(_Failure(error))
                 return
-            if result is not None:
-                self._report(result)
-
-    def _execute(self, job: ApplyToSpeculative | Ask | Generate) -> Input | None:
-        match job:
-            case ApplyToSpeculative(_, operation):
-                self._participant.apply(operation)
-                return None
-            case Ask(request_id, _, event_index, start, end):
-                actions = self._participant.ask(event_index, start, end)
-                return AskAnswered(request_id, tuple(actions))
-            case Generate(request_id):
-                return SegmentGenerated(request_id, self._participant.generate())
+            if answer is not None:
+                self._report(answer)
 
 
 class _RelayReader:

@@ -13,10 +13,11 @@ from jidar.engine import (
     Engine,
     EngineConfig,
     Generate,
+    RealTimePilot,
     UniformArbitration,
     WaitElapsed,
 )
-from jidar.engine.realtime_pilot import RealTimePilot, _SpeculativeWorker
+from jidar.engine.realtime_pilot import _SpeculativeWorker
 from jidar.participant.reactive import ReactiveParticipantRelay
 from jidar.participant.speculative import Interruption
 from test_jidar.test_engine.helpers import (

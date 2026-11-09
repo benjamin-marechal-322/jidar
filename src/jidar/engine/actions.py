@@ -14,14 +14,6 @@ from jidar.transcript import (
 
 Action = ParticipantActionKind
 
-#: Les actions d'insertion et l'annotation que chacune produit (spec I.6).
-INSERTIONS: dict[Action, AnnotationType] = {
-    Action.RAISE_HAND: AnnotationType.HAND_RAISE,
-    Action.LOWER_HAND: AnnotationType.HAND_LOWER,
-    Action.REQUEST_ASIDE: AnnotationType.ASIDE_REQUEST,
-    Action.CANCEL_ASIDE_REQUEST: AnnotationType.ASIDE_REQUEST_CANCEL,
-}
-
 #: Les axes de l'état déclaré d'un humain (spec II.1), chacun désigné par
 #: l'annotation qui le pose, avec l'annotation qui le lève.
 AXES: dict[AnnotationType, AnnotationType] = {
@@ -37,6 +29,11 @@ TOGGLES: dict[Action, tuple[AnnotationType, bool]] = {
     Action.LOWER_HAND: (AnnotationType.HAND_RAISE, False),
     Action.REQUEST_ASIDE: (AnnotationType.ASIDE_REQUEST, True),
     Action.CANCEL_ASIDE_REQUEST: (AnnotationType.ASIDE_REQUEST, False),
+}
+
+#: Les actions d'insertion et l'annotation que chacune produit (spec I.6).
+INSERTIONS: dict[Action, AnnotationType] = {
+    action: axis if sets else AXES[axis] for action, (axis, sets) in TOGGLES.items()
 }
 
 _ALREADY = {

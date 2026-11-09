@@ -1,6 +1,8 @@
 """Les cas de comportement du moteur (doc/moteur-cas.md, cas 1 à 7), joués
 en temps virtuel avec des participants scriptés (X = 10, M = 5)."""
 
+import pytest
+
 from jidar.engine import Ask, Cancel, SendToReactive, Wait
 from jidar.participant.reactive import EngineMessageType
 from jidar.transcript import EventType, Marker
@@ -129,12 +131,14 @@ def test_case_4_relay_between_two_reactive_participants():
     assert (alice.floors, benjamin.floors) == (1, 1)
 
 
-def test_case_4_take_floor_before_the_first_tick_of_the_silence():
-    # Benjamin prend la parole en même temps que la fin de parole d'Alice :
-    # aucun silence entre les deux locutions, la fin de parole est ignorée
+@pytest.mark.parametrize("stop_first", [True, False])
+def test_case_4_take_floor_before_the_first_tick_of_the_silence(stop_first):
+    # Benjamin prend la parole en même temps que la fin de parole d'Alice —
+    # reçue avant, ou après la décision de lui donner la parole : aucun
+    # silence entre les deux locutions, la fin de parole est sans effet
     alice = alice_says_hello()
     benjamin = human("benjamin", at(1, 3, act(Action.TAKE_FLOOR)), at(1, 3, say("Bonjour !")))
-    engine, pilot = table([alice, benjamin])
+    engine, pilot = table([alice, benjamin] if stop_first else [benjamin, alice])
     pilot.run(until=2.0)
     assert shape(engine.transcript) == [
         ("silence", 3),

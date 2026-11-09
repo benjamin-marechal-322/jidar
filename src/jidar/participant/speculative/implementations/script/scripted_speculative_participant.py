@@ -38,7 +38,7 @@ class ScriptedSpeculativeParticipant:
         `]start, end]`) : les index visent le transcript courant, et après une
         troncature un index réutilisé désigne un autre événement — re-proposer
         une action la ferait réapparaître à tort. Une action qu'aucune demande ne
-        couvre n'est jamais proposée (`remaining_actions`).
+        couvre n'est jamais proposée.
         """
         self._participant_id = participant_id
         self._replica = TranscriptCore(participants)
@@ -72,13 +72,6 @@ class ScriptedSpeculativeParticipant:
     def asks(self) -> list[tuple[int, int, int]]:
         """Les demandes reçues, dans l'ordre : `(index d'événement, start, end)` (trace)."""
         return list(self._asks)
-
-    @property
-    def remaining_actions(self) -> list[tuple[int, int, InterruptionKind, dict]]:
-        """Les actions scriptées qu'aucune demande n'a encore couvertes (trace, hors protocole)."""
-        return [
-            action for index, action in enumerate(self._actions) if index not in self._proposed
-        ]
 
     def apply(self, operation: ReplicaOperation) -> None:
         """Applique une opération à la copie (`apply_to_core`) ; une troncature

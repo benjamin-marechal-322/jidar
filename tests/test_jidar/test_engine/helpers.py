@@ -2,8 +2,7 @@
 participants scriptés. Par convention, Alice (MJ), Benjamin et Charlie sont
 humains ; Yoko et Zorro sont des LLM."""
 
-from jidar.engine import Engine, EngineConfig, UniformArbitration
-from jidar.engine.virtual_pilot import VirtualPilot
+from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
 from jidar.participant import ParticipantAction, ParticipantActionKind
 from jidar.participant.operation import ReplicaOperationKind
 from jidar.participant.reactive import (
@@ -27,6 +26,9 @@ PEOPLE = [
     Participant("yoko", "Yoko", ParticipantRole.PLAYER),
 ]
 EVERYONE = frozenset(p.id for p in PEOPLE)
+
+#: Une locution de 10 ticks ; frontières entre mots : 3, 6, 9 et 10.
+GREETING = "Bonjour, comment allez-vous ?"  # B|onj|our,| c|omm|ent| all|ez-v|ous| ?
 
 
 def act(kind: Action) -> ParticipantMessage:
@@ -81,6 +83,15 @@ def shape(transcript) -> list[tuple]:
         else:
             result.append((event.type.value, event.duration_ticks))
     return result
+
+
+def annotations(event) -> list[tuple]:
+    """Les annotations d'un événement : (frontière, type, auteur)."""
+    return [
+        (tick + 1, annotation.type, annotation.author)
+        for tick, items in event.annotations.items()
+        for annotation in items
+    ]
 
 
 def kinds(participant) -> list[Op]:

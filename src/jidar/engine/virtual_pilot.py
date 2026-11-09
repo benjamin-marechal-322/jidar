@@ -12,16 +12,15 @@ from jidar.participant.reactive import ScriptedReactiveParticipant
 from jidar.participant.speculative import SpeculativeParticipant
 
 from .engine import Engine
+from .jobs import SpeculativeJob, run_job, without_request
 from .signals import (
     ApplyToSpeculative,
     Ask,
-    AskAnswered,
     Cancel,
     Command,
     Generate,
     Input,
     MessagesReceived,
-    SegmentGenerated,
     SendToReactive,
     Wait,
     WaitElapsed,
@@ -35,7 +34,7 @@ class _SpeculativeLane:
 
     participant: SpeculativeParticipant
     latency: float
-    jobs: deque[ApplyToSpeculative | Ask | Generate] = field(default_factory=deque)
+    jobs: deque[SpeculativeJob] = field(default_factory=deque)
     busy: bool = False
 
 
@@ -52,7 +51,9 @@ class VirtualPilot:
       retirée de la file.
     - Une attente de rythme est rapportée au moteur à son échéance.
 
-    `commands` trace les ordres exécutés, datés.
+    `commands` trace les ordres exécutés, datés ; `log`, les événements
+    rapportés au moteur et les ordres exécutés, dans l'ordre où ils ont eu
+    lieu.
     """
 
     def __init__(
@@ -74,6 +75,7 @@ class VirtualPilot:
         self._agenda: list[tuple[float, int, str, Input | None]] = []
         self._sequence = count()
         self.commands: list[tuple[float, Command]] = []
+        self.log: list[tuple[float, Input | Command]] = []
 
     @property
     def now(self) -> float:
@@ -89,6 +91,7 @@ class VirtualPilot:
             if lane:
                 self._lanes[lane].busy = False
             if signal is not None:
+                self.log.append((self._now, signal))
                 self._execute(self._engine.handle(signal))
             if lane:
                 self._run_lane(lane)
@@ -100,11 +103,14 @@ class VirtualPilot:
     def _execute(self, commands: list[Command]) -> None:
         for command in commands:
             self.commands.append((self._now, command))
+            self.log.append((self._now, command))
             match command:
                 case SendToReactive(participant_id, message):
                     self._reactive[participant_id].relay.put_engine_message(message)
-                case ApplyToSpeculative(participant_id) | Ask(participant_id=participant_id) | (
-                    Generate(participant_id=participant_id)
+                case (
+                    ApplyToSpeculative(participant_id=participant_id)
+                    | Ask(participant_id=participant_id)
+                    | Generate(participant_id=participant_id)
                 ):
                     self._lanes[participant_id].jobs.append(command)
                 case Cancel(request_id):
@@ -117,29 +123,15 @@ class VirtualPilot:
 
     def _cancel(self, request_id: int) -> None:
         for lane in self._lanes.values():
-            lane.jobs = deque(
-                job
-                for job in lane.jobs
-                if not (isinstance(job, (Ask, Generate)) and job.request_id == request_id)
-            )
+            lane.jobs = without_request(lane.jobs, request_id)
 
     def _run_lane(self, participant_id: str) -> None:
         lane = self._lanes[participant_id]
         while lane.jobs and not lane.busy:
-            job = lane.jobs.popleft()
-            match job:
-                case ApplyToSpeculative(_, operation):
-                    lane.participant.apply(operation)
-                case Ask(request_id, _, event_index, start, end):
-                    actions = tuple(lane.participant.ask(event_index, start, end))
-                    lane.busy = True
-                    self._schedule(lane.latency, AskAnswered(request_id, actions), participant_id)
-                case Generate(request_id):
-                    segment = lane.participant.generate()
-                    lane.busy = True
-                    self._schedule(
-                        lane.latency, SegmentGenerated(request_id, segment), participant_id
-                    )
+            answer = run_job(lane.participant, lane.jobs.popleft())
+            if answer is not None:  # une demande occupe le participant le temps de sa latence
+                lane.busy = True
+                self._schedule(lane.latency, answer, participant_id)
 
     def _pump_reactive(self) -> None:
         messages = []

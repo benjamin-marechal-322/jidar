@@ -5,7 +5,18 @@ annulé avant d'être entendu."""
 import logging
 
 from jidar.transcript import AnnotationType
-from test_jidar.test_engine.helpers import Action, Op, act, at, human, llm, say, shape, table
+from test_jidar.test_engine.helpers import (
+    Action,
+    Op,
+    act,
+    annotations,
+    at,
+    human,
+    llm,
+    say,
+    shape,
+    table,
+)
 
 # Ant|ic|onst|it|ut|ionn|ell|em|ent| p|arl|ant,| ou|i. — frontières entre
 # mots : 9, 12, 14
@@ -22,15 +33,6 @@ def alice_says_the_long_word(*steps):
         at(1, 14, act(Action.STOP_SPEAKING)),
         *steps,
     )
-
-
-def annotations(event):
-    """Les annotations d'un événement : (frontière, type, auteur)."""
-    return [
-        (tick + 1, annotation.type, annotation.author)
-        for tick, items in event.annotations.items()
-        for annotation in items
-    ]
 
 
 def received_annotations(participant):

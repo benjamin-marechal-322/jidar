@@ -317,7 +317,8 @@ class Engine:
         elif self._speaker() == participant_id:
             self._writer.extend_locution(text if text.startswith(" ") else " " + text)
         else:
-            logger.warning("texte hors tour ignoré : %s", participant_id)
+            # normal : un humain qui a perdu la parole peut encore taper (spec II.1)
+            logger.info("texte hors tour ignoré : %s", participant_id)
 
     def _on_stop(self, participant_id: str) -> None:
         """La fin de parole humaine : la locution se termine à la fin du texte
@@ -327,7 +328,7 @@ class Engine:
         elif self._speaker() == participant_id:
             self._ended.add(len(self._transcript) - 1)
         else:
-            logger.warning("fin de parole hors tour ignorée : %s", participant_id)
+            logger.info("fin de parole hors tour ignorée : %s", participant_id)
 
     def _on_gesture(self, participant_id: str, action: Action) -> None:
         """Un geste humain (spec II.1) : il modifie l'état déclaré, que le

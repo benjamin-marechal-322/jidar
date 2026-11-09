@@ -9,6 +9,7 @@ from .policies import (
     LeadAnticipation,
     UniformArbitration,
 )
+from .realtime_pilot import RealTimePilot
 from .signals import (
     ApplyToSpeculative,
     Ask,
@@ -23,6 +24,7 @@ from .signals import (
     Wait,
     WaitElapsed,
 )
+from .virtual_pilot import VirtualPilot
 
 __all__ = [
     "AnticipationPolicy",
@@ -38,9 +40,11 @@ __all__ = [
     "Input",
     "LeadAnticipation",
     "MessagesReceived",
+    "RealTimePilot",
     "SegmentGenerated",
     "SendToReactive",
     "UniformArbitration",
+    "VirtualPilot",
     "Wait",
     "WaitElapsed",
 ]
