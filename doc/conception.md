@@ -566,12 +566,12 @@ le présent et le marqueur d'anticipation sont placés à (0, 0). Le silence
 d'ouverture n'est pas un cas à part : il est anticipé et diffusé comme tout
 silence.
 
-**État du moteur.** L'état de la parole se lit sur le transcript, plus deux
-informations : la parole accordée avant que la locution ne commence
-(`_grant` : le participant et la frontière), et les locutions dont le
-locuteur a signalé la fin (`_ended`, par index d'événement). Le locuteur
-est celui à qui la parole est accordée, sinon celui de la dernière
-locution tant qu'elle n'est pas terminée. S'y ajoute l'**état déclaré** de
+**État du moteur.** La **parole** est tenue hors du transcript (`_floor`) :
+à qui, depuis quelle frontière, l'index de sa locution une fois commencée,
+et si son locuteur en a signalé la fin. Le locuteur est celui qui a la
+parole, tant qu'il n'en a pas signalé la fin ; une fin signalée avant
+toute parole rend la parole. Tenue hors du transcript, elle survit à une
+coupure qui dépile sa locution (4.4). S'y ajoute l'**état déclaré** de
 chaque humain (`_declared`, spec II.1) : les axes — main, demande
 d'aparté — qu'il a posés par ses gestes.
 
@@ -684,19 +684,19 @@ simplement le premier événement atteint.
 
 **Effets** (`_act(frontière, insertions, coupure)`), dans l'ordre :
 
-1. **Ce qui est gardé** — sans action de coupure seulement : ce que la
-   troncature emporterait et qu'une action d'insertion ne remet pas en
-   cause — la fin du texte humain qui contient la frontière (spec I.3), ou
-   la prise de parole d'un LLM dont la locution commence à la frontière
-   (les actions d'une même frontière sont indépendantes). Une locution
-   humaine, elle, ne commence jamais à la frontière d'une action : elle
-   commence au présent, qui est alors nommé à son début (2.7).
+1. **Ce qui est gardé** — sans action de coupure seulement : la fin du
+   texte humain qui contient la frontière, qu'une insertion ne jette pas
+   (spec I.3). Une locution humaine, elle, ne commence jamais à la
+   frontière d'une action : elle commence au présent, qui est alors nommé
+   à son début (2.7).
 2. **Troncature** (`_cut`) — `delete_after(frontière)` (`TRUNCATE` aux
    copies LLM), demandes annulées ou raccourcies (4.3), marqueur
-   d'anticipation ramené au plus tard à la frontière. Une parole accordée
-   à un LLM au-delà de la frontière est jetée ; à la frontière même, elle
-   est gardée. Une locution LLM dont le texte est tronqué n'est plus
-   terminée : sa suite sera générée.
+   d'anticipation ramené au plus tard à la frontière. La parole prise par
+   un LLM au-delà de la frontière est jetée ; à la frontière même, elle est
+   gardée (les actions d'une même frontière sont indépendantes), et sa
+   locution, dépilée, sera régénérée avec l'annotation en contexte (spec
+   III.1). Une locution LLM dont le texte est tronqué n'est plus terminée :
+   sa suite sera générée.
 3. **Mise en conformité avec l'état déclaré** (`_conform`, spec II.1) —
    pour chaque humain et chaque axe qui diffère entre l'état déclaré et
    l'état à la fin du transcript : si l'annotation qui a basculé l'axe est
@@ -708,12 +708,9 @@ simplement le premier événement atteint.
 4. **Insertions LLM** — une annotation par action d'insertion retenue.
    Une annotation inscrite au présent est aussitôt envoyée à la voie
    réactive (le tick qu'elle ferme est déjà diffusé).
-5. **Restauration ou coupure.** Sans coupure, ce qui a été gardé est remis
-   : la fin du texte humain telle quelle (contenu canonique, ni
-   re-normalisé ni re-découpé), et une nouvelle demande porte sur sa
-   suite ; la prise de
-   parole d'un LLM, dont la locution sera régénérée avec l'annotation en
-   contexte (spec III.1). Avec une coupure : `take_floor` accorde la
+5. **Restauration ou coupure.** Sans coupure, la fin du texte humain est
+   remise telle quelle (contenu canonique, ni re-normalisé ni re-découpé),
+   et une nouvelle demande porte sur sa suite. Avec une coupure : `take_floor` accorde la
    parole (`HAS_FLOOR` pour un humain, `generate()` pour un LLM, sans
    étape de décision) ; `stop_speaking` termine la locution LLM à la
    frontière.

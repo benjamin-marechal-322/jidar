@@ -75,13 +75,17 @@ class EngineConfig:
             raise ValueError("la durée d'un bloc de silence doit être un multiple de M")
 
 
-@dataclass(frozen=True)
-class _Grant:
-    """La parole accordée à `participant_id` à la frontière `at`, avant que sa
-    locution ne commence."""
+@dataclass
+class _Floor:
+    """La parole (conception 4.1) : à qui, depuis quelle frontière, l'index de
+    sa locution une fois commencée, et si son locuteur en a signalé la fin.
+    Elle est tenue hors du transcript : une coupure qui dépile la locution
+    ne la fait pas oublier."""
 
     participant_id: str
-    at: Marker
+    since: Marker
+    locution: int | None = None
+    ended: bool = False
 
 
 @dataclass
@@ -100,25 +104,11 @@ class _Lot:
 
 @dataclass(frozen=True)
 class _HumanRest:
-    """La fin d'un texte humain au-delà de la frontière, en contenu
-    canonique."""
+    """La fin d'un texte humain au-delà d'une frontière, en contenu
+    canonique : une insertion ne la jette pas (spec I.3)."""
 
     text: str
     cuts: tuple[int, ...]
-
-
-@dataclass(frozen=True)
-class _LlmFloor:
-    """La parole prise par un LLM à la frontière."""
-
-    speaker: str
-
-
-#: Ce qu'une action sans coupure garde au-delà de sa frontière (conception
-#: 4.4) : la fin d'un texte humain (spec I.3) et la prise de parole d'un LLM
-#: à la frontière même (les actions d'une même frontière sont
-#: indépendantes).
-_Preserved = _HumanRest | _LlmFloor
 
 
 @dataclass(frozen=True)
@@ -146,10 +136,8 @@ class Engine:
 
     Le présent ne dépasse jamais le marqueur d'anticipation.
 
-    L'état de la parole se lit sur le transcript, plus deux informations :
-    la parole accordée avant que la locution ne commence (`_grant`), et les
-    locutions dont le locuteur a signalé la fin (`_ended`, par index
-    d'événement).
+    La parole est tenue hors du transcript (`_floor`) : à qui, depuis quelle
+    frontière, sa locution et si elle est terminée.
 
     Le moteur tient aussi l'état déclaré de chaque humain (`_declared`,
     spec II.1) : les axes — main, demande d'aparté — qu'il a posés par ses
@@ -184,8 +172,7 @@ class Engine:
         self._outbox: list[Command] = []
         self._writer = TranscriptWriter(self._transcript, self._speculative, self._outbox.append)
         self._anticipation = Marker(-1, 0)
-        self._grant: _Grant | None = None
-        self._ended: set[int] = set()
+        self._floor: _Floor | None = None
         self._declared: dict[str, frozenset[AnnotationType]] = {
             participant_id: frozenset() for participant_id in self._reactive
         }
@@ -311,24 +298,19 @@ class Engine:
         la parole, ou prolonge la sienne."""
         if not text.strip():
             return
-        if self._grant is not None and self._grant.participant_id == participant_id:
-            self._grant = None
-            self._writer.add_locution(participant_id, text, self._content_visibility())
-        elif self._speaker() == participant_id:
-            self._writer.extend_locution(text if text.startswith(" ") else " " + text)
-        else:
+        if self._speaker() != participant_id:
             # normal : un humain qui a perdu la parole peut encore taper (spec II.1)
             logger.info("texte hors tour ignoré : %s", participant_id)
+            return
+        self._speak(text)
 
     def _on_stop(self, participant_id: str) -> None:
         """La fin de parole humaine : la locution se termine à la fin du texte
-        transmis ; sans texte, la parole accordée est rendue."""
-        if self._grant is not None and self._grant.participant_id == participant_id:
-            self._grant = None
-        elif self._speaker() == participant_id:
-            self._ended.add(len(self._transcript) - 1)
-        else:
+        transmis ; sans texte, la parole est rendue."""
+        if self._speaker() != participant_id:
             logger.info("fin de parole hors tour ignorée : %s", participant_id)
+            return
+        self._end_floor()
 
     def _on_gesture(self, participant_id: str, action: Action) -> None:
         """Un geste humain (spec II.1) : il modifie l'état déclaré, que le
@@ -454,32 +436,32 @@ class Engine:
         permise : le premier segment d'un LLM qui a reçu la parole, le segment
         suivant, un silence après une locution terminée, un bloc de silence de
         plus."""
-        if self._grant is not None:
-            participant_id = self._grant.participant_id
-            if participant_id in self._speculative and self._generation is None:
-                self._request_generation(participant_id)
-                return True
-            return False
+        floor = self._floor
+        # un LLM a la parole, et rien n'est en cours de génération
+        generation_due = (
+            floor is not None
+            and not floor.ended
+            and floor.participant_id in self._speculative
+            and self._generation is None
+        )
+        if floor is not None and floor.locution is None:  # parole accordée, pas encore prise
+            if generation_due:
+                self._request_generation(floor.participant_id)
+            return generation_due
         if not len(self._transcript):
             return False
-        last_index = len(self._transcript) - 1
-        last = self._transcript.event(last_index)
         if not self._anticipation_policy.should_produce(self._transcript, self._anticipation):
             return False
+        last = self._transcript.event(len(self._transcript) - 1)
         if last.type is EventType.SILENCE:
             self._writer.extend_silence(self._config.silence_block)
             return True
-        if last.type is EventType.LOCUTION and last_index in self._ended:
+        if last.type is EventType.LOCUTION and self._speaker() is None:
             self._writer.add_silence(self._config.silence_block, self._content_visibility())
             return True
-        if (
-            last.type is EventType.LOCUTION
-            and last.speaker in self._speculative
-            and self._generation is None
-        ):
-            self._request_generation(last.speaker)
-            return True
-        return False
+        if generation_due:
+            self._request_generation(floor.participant_id)
+        return generation_due
 
     def _request_generation(self, participant_id: str) -> None:
         request_id = self._new_id()
@@ -493,21 +475,33 @@ class Engine:
             return  # réponse à une demande annulée
         participant_id = self._generation[1]
         self._generation = None
+        if self._speaker() != participant_id:
+            return
         text = segment.text
         if not text.strip() and not segment.final:
             logger.warning("segment vide non final de %s : fin de locution", participant_id)
-        if self._grant is not None and self._grant.participant_id == participant_id:
-            self._grant = None
-            if not text.strip():
-                return  # le participant renonce à la parole
-            self._writer.add_locution(participant_id, text, self._content_visibility())
-        elif self._speaker() == participant_id:
-            if text.strip():
-                self._writer.extend_locution(text if text.startswith(" ") else " " + text)
-        else:
-            return
+        if text.strip():
+            self._speak(text)
         if segment.final or not text.strip():
-            self._ended.add(len(self._transcript) - 1)
+            self._end_floor()  # un premier segment vide : le participant renonce
+
+    def _speak(self, text: str) -> None:
+        """Un morceau de texte du locuteur : il ouvre sa locution, ou la
+        prolonge."""
+        floor = self._floor
+        if floor.locution is None:
+            self._writer.add_locution(floor.participant_id, text, self._content_visibility())
+            floor.locution = len(self._transcript) - 1
+        else:
+            self._writer.extend_locution(text if text.startswith(" ") else " " + text)
+
+    def _end_floor(self) -> None:
+        """La fin de parole signalée par le locuteur : sa locution est
+        terminée ; s'il n'avait encore rien dit, la parole est rendue."""
+        if self._floor.locution is None:
+            self._floor = None
+        else:
+            self._floor.ended = True
 
     # --- Actions et coupures -------------------------------------------------
 
@@ -520,24 +514,24 @@ class Engine:
         """Matérialise des actions à une frontière (conception 4.4) : coupure
         à la frontière, mise en conformité avec l'état déclaré des humains,
         annotations des insertions LLM, puis l'effet de l'action de coupure
-        éventuelle. Sans action de coupure, ce qu'une insertion ne remet pas
-        en cause — contenu humain, prise de parole à la frontière — est
-        remis après les annotations."""
-        preserved = None if cut else self._preserved(frontier)
+        éventuelle. Sans action de coupure, la fin d'un texte humain au-delà
+        de la frontière est remise après les annotations (spec I.3)."""
+        rest = None if cut else self._human_rest(frontier)
         self._cut(frontier)
         self._conform()
         for author, action in insertions:
             self._annotate(author, INSERTIONS[action])
+        if rest is not None:
+            self._writer.extend_locution_canonical(rest.text, rest.cuts)
         if cut is None:
-            self._restore(frontier, preserved)
             return
         author, action = cut
         if action is Action.TAKE_FLOOR:
-            self._grant = _Grant(author, frontier)
+            self._floor = _Floor(author, frontier)
             if author in self._reactive:
                 self._send(author, EngineMessage(EngineMessageType.HAS_FLOOR, None))
-        else:  # STOP_SPEAKING
-            self._ended.add(frontier.event_index)
+        elif self._speaker() == author:  # STOP_SPEAKING, sur sa propre locution
+            self._end_floor()
 
     def _conform(self) -> None:
         """Met la fin du transcript en conformité avec l'état déclaré des
@@ -583,67 +577,56 @@ class Engine:
                         participant_id, EngineMessage(EngineMessageType.OPERATION, operation)
                     )
 
-    def _preserved(self, frontier: Marker) -> _Preserved | None:
-        """Ce qu'une action sans coupure garde au-delà de sa frontière : la
-        fin du texte humain qui la contient, ou la prise de parole d'un LLM
-        dont la locution commence à cette frontière. Une locution humaine ne
-        commence jamais à une telle frontière : elle commence au présent, qui
-        est alors nommé à son début (conception 2.7), et la frontière d'une
-        action est au présent ou après."""
+    def _human_rest(self, frontier: Marker) -> _HumanRest | None:
+        """La fin du texte humain qui contient la frontière, au-delà d'elle.
+        Une locution humaine ne commence jamais à la frontière d'une action :
+        elle commence au présent, qui est alors nommé à son début
+        (conception 2.7), et la frontière d'une action est au présent ou
+        après."""
         if frontier.event_index < 0:
             return None
         event = self._transcript.event(frontier.event_index)
         boundary = frontier.boundary
-        if boundary < event.duration_ticks:
-            if event.type is not EventType.LOCUTION or event.speaker not in self._reactive:
-                return None
-            base = event.cuts[boundary - 1]
-            return _HumanRest(event.text[base:], tuple(c - base for c in event.cuts[boundary:]))
-        following = frontier.event_index + 1
-        if following >= len(self._transcript):
+        if (
+            boundary >= event.duration_ticks
+            or event.type is not EventType.LOCUTION
+            or event.speaker not in self._reactive
+        ):
             return None
-        event = self._transcript.event(following)
-        if event.type is EventType.LOCUTION and event.speaker in self._speculative:
-            return _LlmFloor(event.speaker)
-        return None
-
-    def _restore(self, frontier: Marker, preserved: _Preserved | None) -> None:
-        """Remet ce qu'une action sans coupure a gardé, après ses
-        annotations : le contenu humain tel quel ; la prise de parole d'un
-        LLM, dont la locution est régénérée, l'annotation désormais dans son
-        contexte (spec III.1)."""
-        match preserved:
-            case _HumanRest(text, cuts):
-                self._writer.extend_locution_canonical(text, cuts)
-            case _LlmFloor(speaker):
-                self._grant = _Grant(speaker, frontier)
+        base = event.cuts[boundary - 1]
+        return _HumanRest(event.text[base:], tuple(c - base for c in event.cuts[boundary:]))
 
     def _cut(self, marker: Marker) -> None:
         """Remet en cause tout ce qui suit le marqueur (spec I.3) : troncature,
         demandes en cours annulées ou raccourcies, marqueur d'anticipation
-        ramené au plus tard au marqueur. Une parole accordée à un LLM après
-        le marqueur, décidée par anticipation, est jetée ; à la frontière
-        même, elle est gardée (spec I.3 : les actions d'une même frontière
-        sont indépendantes) et sa locution régénérée. Une locution LLM dont
-        le texte est tronqué n'est plus terminée."""
+        ramené au plus tard au marqueur, et la parole remise à jour (voir
+        `_cut_floor`)."""
         event_index = marker.event_index
         truncated = event_index >= 0 and marker.boundary < self._duration(event_index)
         if truncated or event_index + 1 < len(self._transcript):
-            truncated_llm = truncated and (
-                self._transcript.event(event_index).speaker in self._speculative
-            )
             self._writer.truncate(marker)
-            self._ended = {
-                k
-                for k in self._ended
-                if k < len(self._transcript) and not (k == event_index and truncated_llm)
-            }
         self._cancel_requests(marker)
-        grant = self._grant
-        if grant is not None and grant.participant_id in self._speculative and grant.at > marker:
-            self._grant = None
+        self._cut_floor(marker, truncated)
         kept = marker if event_index < len(self._transcript) else self._end_marker()
         self._anticipation = min(self._anticipation, kept)
+
+    def _cut_floor(self, marker: Marker, truncated: bool) -> None:
+        """La parole après une coupure au marqueur. Une parole prise par un LLM
+        après le marqueur, décidée par anticipation, est jetée ; à la
+        frontière même, elle est gardée (spec I.3 : les actions d'une même
+        frontière sont indépendantes), et sa locution, dépilée, sera
+        régénérée (spec III.1). Une locution LLM dont le texte est tronqué
+        n'est plus terminée : sa suite sera générée. Une parole humaine
+        commence au présent : la coupure ne tombe jamais avant elle."""
+        floor = self._floor
+        if floor is None or floor.participant_id not in self._speculative:
+            return
+        if floor.since > marker:
+            self._floor = None
+        elif floor.locution is not None and floor.locution >= len(self._transcript):
+            floor.locution, floor.ended = None, False
+        elif floor.locution == marker.event_index and truncated:
+            floor.ended = False
 
     def _cancel_requests(self, marker: Marker) -> None:
         """Les demandes que la coupure au marqueur rend caduques : toute
@@ -668,17 +651,10 @@ class Engine:
     # --- Outils --------------------------------------------------------------
 
     def _speaker(self) -> str | None:
-        """Qui a la parole : celui à qui elle est accordée, sinon le locuteur
-        de la dernière locution tant qu'elle n'est pas terminée."""
-        if self._grant is not None:
-            return self._grant.participant_id
-        if not len(self._transcript):
-            return None
-        last_index = len(self._transcript) - 1
-        last = self._transcript.event(last_index)
-        if last.type is EventType.LOCUTION and last_index not in self._ended:
-            return last.speaker
-        return None
+        """Qui a la parole : celui qui l'a prise, tant qu'il n'en a pas signalé
+        la fin."""
+        floor = self._floor
+        return floor.participant_id if floor is not None and not floor.ended else None
 
     def _content_visibility(self) -> frozenset[str] | None:
         """La visibilité d'un nouveau contenu : les membres de l'aparté en
