@@ -774,9 +774,13 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   - un **fil lecteur par relais réactif**, qui rapporte les messages du
     participant par lots.
 
-  Une attente de rythme est datée de l'échéance de l'événement qui l'a
-  provoquée, non de son traitement : les retards de traitement ne
-  s'accumulent pas sur la diffusion. Une exception d'un participant arrête
+  Une attente de rythme est datée de l'échéance de l'attente précédente,
+  non de son traitement : un léger retard du pilote ne s'accumule pas sur
+  la diffusion. Le rattrapage est borné : si l'échéance est déjà passée
+  quand l'attente est programmée (plus d'un tick de retard), elle repart
+  de l'instant présent, sans rafale de ticks. Un LLM lent, lui, ne
+  provoque aucun rattrapage : la diffusion attend l'anticipation (4.1),
+  et reprend à l'arrivée de la réponse. Une exception d'un participant arrête
   le pilote et est relevée par `run` ; `stop()` l'arrête depuis n'importe
   quel fil. C'est la couche d'asynchronisme du moteur : les méthodes du
   participant restent synchrones (3.5). Un participant réactif scripté se

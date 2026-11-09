@@ -148,9 +148,14 @@ class RealTimePilot:
 
     Le moteur n'est touché que par le fil qui appelle `run` : les fils des
     participants spéculatifs et les lecteurs des relais lui rapportent leurs
-    réponses et leurs messages par une file. Une attente de rythme est datée
-    de l'échéance de l'événement qui l'a provoquée, non de son traitement :
-    les retards de traitement ne s'accumulent pas sur la diffusion.
+    réponses et leurs messages par une file.
+
+    Une attente de rythme est datée de l'échéance de l'attente précédente,
+    non de son traitement : un léger retard du pilote ne s'accumule pas sur
+    la diffusion. Le rattrapage est borné : une attente dont l'échéance est
+    déjà passée quand elle est programmée — le pilote a pris plus d'une
+    durée de tick de retard — repart de l'instant présent, sans rafale de
+    ticks pour rattraper l'horloge.
 
     Une exception levée par un participant spéculatif arrête le pilote et
     est relevée par `run`.
@@ -241,4 +246,7 @@ class RealTimePilot:
                     for worker in self._workers.values():
                         worker.cancel(request_id)
                 case Wait(wait_id, seconds):
-                    heapq.heappush(self._timers, (self._now + seconds, wait_id))
+                    deadline = self._now + seconds
+                    if deadline <= self._clock():  # plus d'un tick de retard
+                        deadline = self._clock() + seconds
+                    heapq.heappush(self._timers, (deadline, wait_id))

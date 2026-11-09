@@ -7,8 +7,17 @@ import time
 
 import pytest
 
-from jidar.engine import Ask, AskAnswered, Engine, EngineConfig, Generate, UniformArbitration
+from jidar.engine import (
+    Ask,
+    AskAnswered,
+    Engine,
+    EngineConfig,
+    Generate,
+    UniformArbitration,
+    WaitElapsed,
+)
 from jidar.engine.realtime_pilot import RealTimePilot, _SpeculativeWorker
+from jidar.participant.reactive import ReactiveParticipantRelay
 from jidar.participant.speculative import Interruption
 from test_jidar.test_engine.helpers import (
     PEOPLE,
@@ -152,3 +161,41 @@ def test_a_cancelled_request_that_has_not_started_is_dropped():
     worker.stop()
     assert gate.asks == [(0, 0, 5)]
     assert reports == [AskAnswered(1, (Interruption(boundary=5, kind=Action.RAISE_HAND),))]
+
+
+class _TimedRelay(ReactiveParticipantRelay):
+    """Un relais qui date chaque message du moteur."""
+
+    def __init__(self):
+        super().__init__()
+        self.times = []
+
+    def put_engine_message(self, engine_message):
+        self.times.append(time.monotonic())
+        super().put_engine_message(engine_message)
+
+
+class _StallingEngine(Engine):
+    """Un moteur dont le traitement de la 3e fin d'attente prend 0,35 s : le
+    pilote prend plus de trois ticks de retard."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._elapsed = 0
+
+    def handle(self, signal):
+        if isinstance(signal, WaitElapsed):
+            self._elapsed += 1
+            if self._elapsed == 3:
+                time.sleep(0.35)
+        return super().handle(signal)
+
+
+def test_catching_up_is_bounded_to_one_tick():
+    relay = _TimedRelay()
+    engine = _StallingEngine(PEOPLE, reactive_ids=["alice"])
+    RealTimePilot(engine, relays={"alice": relay}).run(1.0)
+    gaps = [b - a for a, b in zip(relay.times, relay.times[1:])]
+    # le retard n'est pas rattrapé par une rafale de ticks
+    assert max(gaps) >= 0.3
+    assert min(gaps) >= 0.05
