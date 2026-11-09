@@ -1,3 +1,5 @@
+"""Rythme des ticks (conception 2.8)."""
+
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -6,20 +8,13 @@ SILENCE_TICK_DURATION = 0.1
 
 
 class PacingPolicy(Protocol):
-    """Politique de pacing des ticks de locution : durée d'un tick donné.
+    """Politique de rythme : la durée d'un tick de locution (spec I.3).
 
-    La politique reçoit l'**index du tick** dans la locution et la
-    **liste complète des ticks** de la locution (A.16) : le contexte local de
-    l'événement. Le texte du tick se dérive de la liste
-    (`tick = ticks[tick_index]`) ; la politique peut reconstituer la locution
-    complète (concaténation) et fonder la durée sur le contenu et la position
-    (poids, syllabes, ponctuation, fin de phrase), pas sur un index isolé.
-
-    Hypothèse d'isolation locale (A.16) : la durée d'un tick ne dépend que
-    des informations de son propre événement, pas des événements voisins.
-
-    Le silence ne passe pas par la politique : ses ticks ont une durée égale,
-    paramètre du système (SILENCE_TICK_DURATION, spec I.3).
+    Elle reçoit l'index du tick et la liste des ticks de sa locution (le
+    texte du tick est `ticks[tick_index]`) : elle peut se fonder sur le
+    contenu et la position (syllabe, ponctuation, fin de phrase), jamais sur
+    les événements voisins. Le silence n'y passe pas : ses ticks durent
+    `SILENCE_TICK_DURATION`.
     """
 
     def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float: ...
@@ -39,8 +34,6 @@ def silence_ticks(duration_s: float) -> int:
 
 
 def elapsed_seconds(ticks: Sequence[str], policy: PacingPolicy) -> float:
-    """Durée totale des ticks de la locution donnés, selon la politique.
-
-    Le temps est entièrement dérivé des ticks : aucune horloge réelle.
-    """
+    """Durée totale des ticks d'une locution selon la politique : le temps est
+    dérivé des ticks, sans horloge."""
     return round(sum(policy.tick_duration(i, ticks) for i in range(len(ticks))), 9)

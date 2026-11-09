@@ -1,4 +1,4 @@
-"""Implémentations de la voie spéculative : les doubles déterministes de
-phase 2 qui tiennent la place du vrai LLM sur le même protocole (A.23) —
-synchrone, aucun appel LLM ni réseau ; l'asynchronat est une couche du
-moteur, pas du participant."""
+"""Implémentations de la voie spéculative. La phase 2 y place le
+participant scripté ; la phase 4a y branchera le vrai LLM, sur le même
+protocole.
+"""

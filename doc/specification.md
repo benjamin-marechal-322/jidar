@@ -282,7 +282,7 @@ certaines lettres ne portent aucun son :
 | gateau | `g\|at\|eau` | « eau » est un seul son |
 | créancier | `cr\|é\|anc\|i\|er` | une voyelle accentuée est toujours un son à part entière |
 | les | `l\|es` | le e final des mots courts (le, les, mes…) est prononcé |
-| oeil | `oe\|il` | « oe » est un seul son ; la ligature œ se lit comme « o » + « e » |
+| oeil, œil | `oe\|il`, `œ\|il` | « oe » est un seul son, comme la ligature œ (« œu » aussi : `c\|œur`) |
 
 Les sons voyelles sont repérés mot par mot ; un mot composé avec trait
 d'union est analysé d'un bloc, le e qui précède le trait d'union étant un

@@ -1,3 +1,5 @@
+"""Présentation : rendu texte de la copie d'un participant (conception 2.9)."""
+
 from dataclasses import dataclass
 
 from .model import (
@@ -17,11 +19,8 @@ from .pacing import SILENCE_TICK_DURATION
 
 @dataclass(frozen=True)
 class TextFormat:
-    """Marqueurs du format texte par défaut (spécifiée dans doc/spec/Amendements.md).
-
-    La présentation est une couche interchangeable : un autre consommateur
-    fournira son propre TextFormat. Le contexte d'un participant LLM est ce
-    même rendu de la réplique (A.24).
+    """Gabarits du format texte par défaut (conception 2.9). La présentation est
+    interchangeable : un autre consommateur fournit son propre format.
     """
 
     locution: str = "[{name} parle]"
@@ -52,8 +51,7 @@ def _names(source: Transcript | TranscriptCore, participant_ids: list[str]) -> s
 
 
 def _document_title(source: Transcript | TranscriptCore, payload: dict) -> str:
-    """Titre affiché du document référencé par `document_id` dans le payload
-    de l'annotation (metadata["title"], sinon l'identifiant)."""
+    """Titre affiché du document de l'annotation : `metadata["title"]`, à défaut l'identifiant."""
     document_id = payload.get("document_id", "")
     document = source.document(document_id)
     return document.metadata.get("title", document_id)
@@ -91,10 +89,10 @@ def _splice(
     participant_id: str,
     fmt: TextFormat,
 ) -> str:
-    """Splice les annotations visibles du participant dans le texte entier
-    d'une locution (I.2, A.4, A.17) : l'annotation est splicée à la borne
-    droite de son tick (A.20), les annotations visibles d'un même tick
-    ordonnées par auteur (A.17)."""
+    """Insère dans le texte d'une locution les annotations visibles du
+    participant, à la frontière qu'elles ferment (la borne de leur tick),
+    celles d'une même frontière par ordre d'auteur.
+    """
     pieces: list[str] = []
     prev = 0
     for position, annotations in event.annotations.items():
@@ -119,13 +117,10 @@ def _render_event(
     participant_id: str,
     fmt: TextFormat,
 ) -> str | None:
-    """Rendu complet d'un événement porté par la réplique (A.5, A.24) : la
-    réplique est totalement rendable — plus de coupe au présent de la vue
-    (A.21 rétracté)."""
+    """Rendu d'un événement porté par la copie, en entier."""
     if participant_id not in event.visibility:
-        # Seul le cas de révélation est porté (I.8, A.24) : un `aside_end`
-        # invisible à révélation non nulle rend son marqueur, inséré à la
-        # place de l'aparté tout entier.
+        # seul un `aside_end` invisible à révélation non nulle est porté :
+        # il rend son marqueur de révélation.
         if event.type is not EventType.ASIDE_END:
             raise ValueError("événement invisible porté sans révélation")
         level = event.payload.get("reveal_level", REVEAL_NONE)
@@ -164,13 +159,12 @@ def _render_event(
 def render_view(
     replica: TranscriptCore, participant_id: str, fmt: TextFormat = TextFormat()
 ) -> str:
-    """Rendu texte de la réplique d'un participant (couche de présentation
-    par défaut, A.5). La réplique est totalement rendable (A.24) : chaque
-    événement porté se rend entier, les slots SKIP (événements non portés)
-    ne rendent rien, et la position de chaque slot est l'index du
-    transcript. Le filtrage par visibilité est fait par le moteur avant
-    l'attachement à la réplique ; ici la présentation ne lit que la
-    réplique, pour le participant donné."""
+    """Rendu texte de la copie d'un participant (spec I.1, conception 2.9) :
+    chaque événement porté est rendu en entier, les slots `SKIP` ne rendent
+    rien. La copie ne contient déjà que ce que le moteur a transmis au
+    participant ; la présentation n'affiche en plus que les annotations
+    visibles de lui.
+    """
     pieces = []
     for event in replica.events:
         if event.type is EventType.SKIP:

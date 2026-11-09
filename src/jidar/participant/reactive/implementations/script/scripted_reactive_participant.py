@@ -1,18 +1,10 @@
-"""Participant réactif (humain) : derrière le relais (A.23, A.24).
+"""Participant réactif scripté (phase 2, conception 3.6).
 
-Le moteur et le participant (réel ou scripté) n'interagissent que par le
-`ReactiveParticipantRelay` (deux queues) : le moteur diffuse le contenu
-commité comme `EngineMessage` (miroir des opérations du cœur, append-only
-— jamais de troncature, A.23) et le signal `HAS_FLOOR` (« tu as la
-parole ») ; le participant émet ses messages (`locution`,
-`stop_speaking`, `take_floor`, …) sur la queue opposée, l'initiative aux
-interruptions (pas de `ask` — le moteur valide contre son propre état,
-I.7).
-
-`ScriptedReactiveParticipant` est la réalisation déterministe de phase 2 :
-son script est calé sur des **marqueurs** du transcript (A.19) — une
-étape est due quand la réplique du participant couvre le marqueur ; la
-phase 3 branchera l'IHM réelle sur le même canal (le relais).
+Il tient la place d'un humain derrière son relais, le seul canal avec le
+moteur : il applique à sa copie du transcript les opérations reçues
+(contenu commité, append-only), compte les `HAS_FLOOR`, et émet les
+messages de son script quand sa copie atteint leur marqueur. La phase 3
+branchera l'IHM réelle sur le même relais.
 """
 
 from collections.abc import Sequence
@@ -31,22 +23,15 @@ from ...interface.reactive_participant_relay import ReactiveParticipantRelay
 
 @dataclass(frozen=True)
 class HumanScriptStep:
-    """Étape du script d'un participant réactif scripté (phase 2) : le
-    message à émettre dès que la réplique du participant **couvre** le
-    marqueur `at` (A.19, A.23).
+    """Étape du script : le message à émettre dès que la copie du participant
+    couvre le marqueur `at` — le participant réagit à ce qu'il a perçu.
 
-    Le participant réagit à ce qu'il a **perçu** : une étape est due si
-    `at` est `Marker(-1, 0)` (le départ) et que la réplique est vide, ou
-    si l'événement `i` existe dans la réplique avec
-    `duration_ticks >= t` — la réplique est dense, un slot SKIP porte une
-    durée de 0 : une étape calée à `t > 0` sur un SKIP n'est jamais due
-    (exactement comme un tick absolu inatteignable). Une étape jamais due
-    n'est jamais émise.
-
-    Le domaine du marqueur est `(-1, 0)` ou `i >= 0, t >= 0` — fail-fast
-    au construit (`ValueError`). Le script est non décroissant en
-    `(event_index, boundary)` (les égalités sont permises : les étapes dues
-    au même marqueur partent dans l'ordre du script)."""
+    Le marqueur `(-1, 0)` est couvert tant que la copie est vide ; `(i, b)`
+    l'est quand l'événement i existe dans la copie avec au moins b ticks. Un
+    slot `SKIP` dure 0 tick : une étape calée sur `(i, b > 0)` d'un slot
+    `SKIP` n'est jamais émise. Domaine vérifié à la construction : `(-1, 0)`
+    ou `i >= 0, b >= 0`.
+    """
 
     at: Marker
     message: ParticipantMessage
@@ -61,20 +46,14 @@ class HumanScriptStep:
 
 
 class ScriptedReactiveParticipant:
-    """Participant réactif scripté, déterministe (phase 2), derrière le
-    relais.
+    """Participant réactif scripté, déterministe, derrière son relais.
 
-    Le moteur n'interagit qu'avec le relais, le participant n'interagit
-    qu'avec le relais (A.23) : la phase 3 branchera l'IHM réelle sur le
-    même canal. Sa réplique est un cœur de transcript (A.24) mis à jour
-    par les messages moteur du relais — la voie humaine ne reçoit que le
-    contenu **commité**, append-only, **jamais de troncature** (A.23) :
-    l'absence de troncature est structurelle (l'enum de messages moteur
-    n'en porte pas). Les messages sont scriptés sur des marqueurs du
-    transcript (A.19) : une étape est émise quand la réplique couvre son
-    marqueur, consommée une seule fois, dans l'ordre du script
-    (fail-fast au construit : marqueur du domaine, script non
-    décroissant)."""
+    Sa copie est un cœur de transcript qui ne reçoit que le contenu commité,
+    sans jamais de troncature. Ses messages sont scriptés sur des marqueurs
+    du transcript : une étape est émise quand la copie couvre son marqueur,
+    une seule fois, dans l'ordre du script (script non décroissant, vérifié à
+    la construction).
+    """
 
     def __init__(
         self,
@@ -83,10 +62,9 @@ class ScriptedReactiveParticipant:
         participants: list[Participant],
         script: Sequence[HumanScriptStep] = (),
     ):
-        """`relay` : le `ReactiveParticipantRelay` du participant (le
-        canal unique moteur ↔ participant, A.23) ; `script` : les étapes
-        calées sur des marqueurs du transcript (A.19), non décroissantes
-        (fail-fast au construit)."""
+        """`relay` : le relais du participant ; `script` : les étapes, non
+        décroissantes en marqueur.
+        """
         script = list(script)
         for previous, current in zip(script, script[1:]):
             if current.at < previous.at:
@@ -103,8 +81,7 @@ class ScriptedReactiveParticipant:
 
     @property
     def relay(self) -> ReactiveParticipantRelay:
-        """Le relais du participant (le canal unique moteur ↔
-        participant, A.23)."""
+        """Le relais du participant, son seul canal avec le moteur."""
         return self._relay
 
     @property
@@ -113,45 +90,32 @@ class ScriptedReactiveParticipant:
 
     @property
     def replica(self) -> TranscriptCore:
-        """La réplique du participant (A.24) : un cœur de transcript au
-        contenu commité uniquement (A.23), l'état perçu porté par le cœur
-        (A.25)."""
+        """La copie du transcript du participant : le contenu commité, l'état perçu."""
         return self._replica
 
     @property
     def received(self) -> list[ReplicaOperation]:
-        """Les opérations reçues (les messages moteur appliqués à la
-        réplique), dans l'ordre d'application (trace du protocole,
-        A.23)."""
+        """Les opérations reçues, dans l'ordre d'application (trace)."""
         return list(self._received)
 
     @property
     def floors(self) -> int:
-        """Nombre de signaux `HAS_FLOOR` (« tu as la parole », A.23)
-        reçus du moteur (trace du protocole)."""
+        """Nombre de `HAS_FLOOR` reçus (trace)."""
         return self._floors
 
     @property
     def script_exhausted(self) -> bool:
-        """Le script est-il entièrement consommé (aucune étape à venir) —
-        la fin de session côté humain de l'adaptateur temps réel (le
-        driver de `RealtimeEngine.run`, A.23)."""
+        """Le script est-il entièrement consommé ?"""
         return not self._script
 
     def step(self) -> None:
-        """Une pompe du relais (A.23) — pumée par le harnais une fois
-        avant le premier pas moteur, puis après chaque pas moteur :
+        """Une pompe du relais :
 
-        1) consomme les messages moteur du relais : `HAS_FLOOR` est
-           compté (`floors`) ; tout autre message (`OPERATION`) porte
-           l'opération du cœur elle-même (miroir A.24 — le même objet que
-           la voie LLM) — appliquée à la réplique via `apply_to_core`,
-           avec trace dans `received`. Le contrat append-only est
-           structurel : le constructeur de `EngineMessage` rejette
-           fail-fast une troncature (A.23) ;
-        2) émet sur la queue participants du relais les étapes du script
-           dont le marqueur est couvert par la réplique — consommées une
-           seule fois, dans l'ordre du script."""
+        1) consomme les messages du moteur — compte les `HAS_FLOOR`, applique
+           chaque opération à la copie (`apply_to_core`) et la trace ;
+        2) émet les étapes du script dont le marqueur est couvert par la copie,
+           une seule fois chacune, dans l'ordre.
+        """
         for message in self._relay.get_engine_messages():
             if message.type is EngineMessageType.HAS_FLOOR:
                 self._floors += 1
@@ -163,12 +127,7 @@ class ScriptedReactiveParticipant:
             self._relay.put_participant_message(self._script.pop(0).message)
 
     def _covers(self, marker: Marker) -> bool:
-        """La réplique couvre-t-elle le marqueur (A.19, A.23) : le
-        départ `(-1, 0)` si la réplique est vide ; sinon l'événement
-        `i` existe avec `duration_ticks >= t`. La réplique est dense :
-        un slot SKIP porte une durée de 0 — une étape calée à `t > 0`
-        sur un SKIP n'est jamais due (exactement comme un tick absolu
-        inatteignable)."""
+        """La copie couvre-t-elle le marqueur (voir `HumanScriptStep`) ?"""
         if marker.event_index == -1:
             return len(self._replica) == 0
         if marker.event_index >= len(self._replica):

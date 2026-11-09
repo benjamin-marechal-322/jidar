@@ -100,8 +100,8 @@ texte selon une famille.
 reconnues au plus long (`eau`, `gue`/`gui`, nasales, digrammes à un seul
 son dont `oe`), u et e silencieux selon le contexte, voyelles accentuées
 toujours sonores, e final prononcé des mots courts (`le`, `les`, …) et de
-certaines terminaisons (`-er`, `-ez`, …). La ligature œ est pliée en
-« o » + « e » avant analyse. Le **corpus de mots de test**
+certaines terminaisons (`-er`, `-ez`, …). La ligature œ est une voyelle à
+elle seule, et le u qui la suit dans « œu » est silencieux. Le **corpus de mots de test**
 (`test_vowel_sounds.py`) est le contrat d'extensibilité : chaque mot qui
 coince en jeu y est ajouté avec son découpage attendu.
 

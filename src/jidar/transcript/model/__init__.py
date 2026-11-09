@@ -1,6 +1,7 @@
-"""Paquet modèle du transcript : données pures (entities), cœur des
-opérations (core) et couche moteur (engine) — re-exports de l'API
-publique (15 noms)."""
+"""Modèle du transcript (conception 2) : données (`entities`), cœur des
+opérations (`core`) et couche moteur (`engine`) ; re-exporte l'API
+publique.
+"""
 
 from .core import TranscriptCore
 from .engine import Transcript

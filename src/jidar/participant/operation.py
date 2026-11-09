@@ -1,6 +1,7 @@
-"""Opérations de réplique (A.24) : le moteur transmet les opérations, pas
-les objets — la réplique est une copie locale du cœur du transcript, ses
-événements sont des objets indépendants de ceux du transcript moteur."""
+"""Opérations de copie (conception 3.2) : le moteur transmet des opérations,
+pas des objets — chaque participant les applique à sa propre copie du
+transcript.
+"""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -10,12 +11,11 @@ from jidar.transcript.model import TranscriptCore
 
 
 class ReplicaOperationKind(Enum):
-    """Opérations appliquées au cœur de la réplique (A.24) : l'append à la
-    queue (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
-    `add_document`), l'extension du dernier événement (`extend_locution`,
-    `extend_silence`), la réservation d'un slot SKIP (`skip_event`) et la
-    troncature (`delete_after`) — la dernière n'est portée que par la voie
-    LLM (la voie humaine est append-only, jamais de troncature, A.23)."""
+    """Opérations du cœur applicables à une copie : ajout en queue,
+    prolongement du dernier événement, slot d'un événement non porté et
+    troncature — cette dernière sur la voie spéculative seulement (la voie
+    réactive est append-only).
+    """
 
     ADD_EVENT = "add_event"
     ADD_LOCUTION = "add_locution"
@@ -30,26 +30,22 @@ class ReplicaOperationKind(Enum):
 
 @dataclass(frozen=True)
 class ReplicaOperation:
-    """Opération à appliquer sur la réplique d'un participant (A.23, A.24).
+    """Une opération à appliquer à la copie d'un participant (conception 3.2).
 
-    `data` porte les arguments exacts de l'opération correspondante du
-    cœur de la réplique, selon l'espèce :
+    `data` porte les arguments exacts de l'opération du cœur :
 
-    - ADD_EVENT : `(type, visibility, payload)` — événement instantané
-      (apartés, I.8) ;
-    - ADD_LOCUTION : `(speaker, text, cuts, visibility)` — le texte
-      normalisé et les bornes des ticks fermés (A.17, A.20) ;
+    - ADD_EVENT : `(type, visibility, payload)` — événement d'aparté ;
+    - ADD_LOCUTION : `(speaker, text, cuts, visibility)` — contenu
+      canonique ;
     - ADD_SILENCE : `(ticks, visibility)` ;
-    - EXTEND_LOCUTION : `(text, cuts)` — la partie normalisée et ses
-      bornes de coupures (A.20) : un chunk entier (voie spéculative) ou un
-      seul tick, intra-mot compris (diffusion tick par tick de la voie
+    - EXTEND_LOCUTION : `(text, cuts)` — partie canonique : un morceau entier
+      (voie spéculative) ou un seul tick, même au milieu d'un mot (voie
       réactive) ;
-    - EXTEND_SILENCE : `(ticks,)` — incrément strictement positif ;
+    - EXTEND_SILENCE : `(ticks,)` ;
     - ADD_ANNOTATION : `(type, author, visibility, content, payload)` ;
-    - ADD_DOCUMENT : `(document,)` — le document déclaré (I.9) ;
-    - SKIP_EVENT : `()` — slot SKIP (événement non porté, A.24) ;
-    - TRUNCATE : `(marqueur,)` — le marqueur (espace du transcript,
-      III.2) s'applique tel quel à la réplique (A.24).
+    - ADD_DOCUMENT : `(document,)` ;
+    - SKIP_EVENT : `()` — slot d'un événement non porté ;
+    - TRUNCATE : `(marker,)` — le marqueur du transcript, appliqué tel quel.
     """
 
     kind: ReplicaOperationKind
@@ -57,14 +53,10 @@ class ReplicaOperation:
 
 
 def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
-    """Applique une opération de réplique à un cœur de transcript (A.24) :
-    le mécanisme commun aux répliques humaine et LLM.
-
-    L'opération porte le contenu canonique — texte normalisé et bornes de
-    coupures (A.17, A.20) : la réplique re-exécute l'opération sur son
-    cœur, sans recalcul — la normalisation et le découpage en ticks sont
-    la couche qui reçoit le texte brut (le moteur), la réplique reproduit
-    le contenu du transcript moteur par construction."""
+    """Applique une opération au cœur d'une copie, à l'identique sur les deux
+    voies : la copie rejoue l'opération sur le contenu canonique, sans rien
+    recalculer.
+    """
     kind = operation.kind
     data = operation.data
     if kind is ReplicaOperationKind.TRUNCATE:

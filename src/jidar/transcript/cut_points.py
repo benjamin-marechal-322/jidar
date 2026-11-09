@@ -73,8 +73,8 @@ def _words(text: str, start: int, end: int) -> list[list[int]]:
 
 def cut_points(text: str) -> list[CutPoint]:
     """Les points de coupure INTERNES du texte (0 < position < len(texte)),
-    triés par position — la borne finale du texte est ajoutée par le modèle
-    `Event`.
+    triés par position. La borne finale du texte n'en fait pas partie : la
+    couche qui construit le contenu canonique l'ajoute (conception 2.3).
 
     Le texte est une suite de groupes — suites maximales de caractères
     autres que l'espace sécable (U+0020) — séparés par des espaces

@@ -1,12 +1,13 @@
+"""Normalisation du texte brut d'une locution (spec I.4, conception 2.3)."""
+
 import re
 from typing import Protocol
 
 
 class NumberConverter(Protocol):
-    """Convertit une plage numérique en texte parlé.
-
-    La conversion est contextuelle (1853 = année ou code ?) : l'implémentation réelle
-    est un passage LLM (phase 4). L'implémentation factice sert aux tests.
+    """Écrit en toutes lettres une portée numérique, selon son contexte (texte
+    qui précède). Le convertisseur de production sera un appel LLM
+    (phase 4) ; `FakeNumberConverter` sert aux tests.
     """
 
     def convert(self, number: str, context: str) -> str: ...
@@ -86,13 +87,9 @@ def normalize_chunk(
     abbreviation_map: dict[str, str] = DEFAULT_ABBREVIATION_MAP,
     context: str = "",
 ) -> str:
-    """Normalise un chunk de texte (extension incrémentale) avec son texte
-    précédent (A.17).
-
-    Même pipeline que `normalize`, mais le convertisseur de nombres reçoit le
-    texte précédent + le chunk comme contexte : la normalisation d'un mot ne
-    dépend que du mot et des mots précédents, jamais des mots suivants (qui
-    n'existent pas encore en production incrémentale).
+    """Normalise un morceau de locution (conception 2.3), le convertisseur de
+    nombres recevant le texte qui précède (`context`) : la conversion ne
+    dépend jamais du texte qui suit. Même pipeline que `normalize`.
     """
     for old, new in APOSTROPHE_REPLACEMENTS.items():
         text = text.replace(old, new)

@@ -1,18 +1,11 @@
-"""Participant LLM scripté (phase 2) : la réalisation déterministe du
-protocole de la voie spéculative (A.23) — aucun aléa, aucun appel LLM ni
+"""Participant spéculatif scripté (phase 2, conception 3.6) : la réalisation
+déterministe du protocole de la voie spéculative, sans aléa, sans LLM ni
 réseau.
 
-Sa réplique est un cœur de transcript (A.24) mis à jour par les opérations
-que le moteur envoie : la voie LLM reçoit le contenu commité **et**
-spéculatif, immédiatement à l'ajout (append + troncature, A.23). La
-génération (segments, III.1) et les interruptions (actions par
-`(événement, frontière)`) sont scriptées. Les méthodes sont synchrones,
-comme le protocole : la latence d'un vrai LLM est simulée par le pilote du
-moteur, pas par le participant. Le script de segments respecte le contrat
-de `LlmSegment` : un segment non fini émet du texte à la naissance d'une
-locution (frontière de mot) — le segment vide non fini est refusé par le
-moteur (fail-fast, `ValueError`) ; le vide signe la fin de la locution
-(`final=True`)."""
+Sa copie du transcript est mise à jour par les opérations du moteur
+(contenu commité et anticipé, troncatures comprises) ; ses segments et
+ses actions sont scriptés.
+"""
 
 from collections import deque
 
@@ -24,13 +17,9 @@ from ...interface.protocol import LlmSegment
 
 
 class ScriptedSpeculativeParticipant:
-    """Participant LLM scripté, déterministe (phase 2).
-
-    Sa réplique est un cœur de transcript (A.24) mis à jour par les
-    opérations que le moteur envoie : la voie LLM reçoit le contenu
-    commité **et** spéculatif, immédiatement à l'ajout (append +
-    troncature, A.23). La génération (segments, III.1) et les
-    interruptions (actions par `(événement, frontière)`) sont scriptées.
+    """Participant spéculatif scripté, déterministe : `generate()` renvoie les
+    segments du script dans l'ordre, `ask()` les actions du script couvertes
+    par le lot.
     """
 
     def __init__(
@@ -41,20 +30,16 @@ class ScriptedSpeculativeParticipant:
         actions: list[tuple[int, int, InterruptionKind, dict]] = (),
     ):
         """`segments` : la locution du participant, segment par segment
-        `(texte, final)` — chaque `generate()` consomme le suivant (III.1) ;
-        le script doit en porter autant que de générations du déroulé
-        (ouverture, continuation inter-segments, reprise).
+        `(texte, final)` — chaque `generate()` consomme le suivant.
 
-        `actions` : les actions interruptives scriptées, des quadruplets
-        `(index d'événement, frontière, espèce, payload)` — la frontière b
-        est le moment entre le tick b - 1 et le tick b de l'événement
-        (ticks numérotés à partir de 0), voir `Interruption`. Une action
-        est proposée une seule fois, par la première ask dont le lot la
-        couvre (frontière dans `]start, end]`) : les indices visent le
-        transcript courant — après une coupure, un index réutilisé est un
-        autre événement, et re-proposer une action déjà proposée la
-        re-matérialiserait en action fantôme. Une action qu'aucune ask ne
-        couvre n'est jamais proposée (`remaining_actions`)."""
+        `actions` : les actions scriptées, des quadruplets `(index d'événement,
+        frontière, espèce, payload)`. Une action est proposée une seule fois,
+        par la première demande dont le lot la couvre (frontière dans
+        `]start, end]`) : les index visent le transcript courant, et après une
+        troncature un index réutilisé désigne un autre événement — re-proposer
+        une action la ferait réapparaître à tort. Une action qu'aucune demande ne
+        couvre n'est jamais proposée (`remaining_actions`).
+        """
         self._participant_id = participant_id
         self._replica = TranscriptCore(participants)
         self._segments = deque(segments)
@@ -70,52 +55,42 @@ class ScriptedSpeculativeParticipant:
 
     @property
     def replica(self) -> TranscriptCore:
-        """La réplique du participant (A.24) : un cœur de transcript,
-        contenu commité et spéculatif, l'état perçu porté par le cœur
-        (A.25)."""
+        """La copie du transcript du participant : contenu commité et anticipé, état perçu."""
         return self._replica
 
     @property
     def received(self) -> list[ReplicaOperation]:
-        """Les opérations reçues, dans l'ordre d'application (trace du
-        protocole, A.23)."""
+        """Les opérations reçues, dans l'ordre d'application (trace)."""
         return list(self._received)
 
     @property
     def generates(self) -> int:
-        """Nombre d'appels `generate` reçus du moteur (trace du
-        protocole)."""
+        """Nombre d'appels à `generate` (trace)."""
         return self._generates
 
     @property
     def asks(self) -> list[tuple[int, int, int]]:
-        """Les questions du moteur (« veux-tu agir ? », A.23), dans
-        l'ordre : `(index d'événement, start, end)`. Trace du protocole,
-        déterministe."""
+        """Les demandes reçues, dans l'ordre : `(index d'événement, start, end)` (trace)."""
         return list(self._asks)
 
     @property
     def remaining_actions(self) -> list[tuple[int, int, InterruptionKind, dict]]:
-        """Les actions scriptées qu'aucune ask n'a encore couvertes (trace
-        du script, pour les tests — hors protocole)."""
+        """Les actions scriptées qu'aucune demande n'a encore couvertes (trace, hors protocole)."""
         return [
             action for index, action in enumerate(self._actions) if index not in self._proposed
         ]
 
     def apply(self, operation: ReplicaOperation) -> None:
-        """Applique une opération de réplique à la réplique (A.24) : le
-        moteur transmet les opérations, pas les objets — la réplique
-        re-exécute l'opération sur son cœur (mécanisme commun humain/LLM,
-        `apply_to_core`) et la troncature replie son état spéculatif
-        (III.3, A.25)."""
+        """Applique une opération à la copie (`apply_to_core`) ; une troncature
+        replie l'état anticipé.
+        """
         apply_to_core(self._replica, operation)
         self._received.append(operation)
 
     def generate(self) -> LlmSegment:
-        """Génère le début ou la suite de la locution (« que veux-tu dire ?
-        », A.23) : le segment scripté suivant (III.1), sans aléa.
-        Consomme le script ; échoue s'il est épuisé (le moteur ne génère
-        que ce que le déroulé a demandé)."""
+        """Le segment scripté suivant ; échoue si le script est épuisé (le moteur a
+        demandé plus de segments que prévu).
+        """
         if not self._segments:
             raise ValueError(
                 "le script de segments est épuisé : plus de segments demandés "
@@ -127,10 +102,9 @@ class ScriptedSpeculativeParticipant:
         return LlmSegment(text=text, final=final)
 
     def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
-        """« Veux-tu agir ? » (A.23) : renvoie les actions scriptées de
-        `event_index` dont la frontière est dans `]start, end]` — elles
-        suivent un tick du lot `[start, end[` — proposées une seule fois,
-        par la première ask qui les couvre, dans l'ordre du script."""
+        """Les actions scriptées de l'événement dont la frontière est dans
+        `]start, end]`, non encore proposées, dans l'ordre du script.
+        """
         actions = []
         for index, (event, boundary, kind, payload) in enumerate(self._actions):
             if event != event_index or not start < boundary <= end:

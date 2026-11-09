@@ -1,6 +1,6 @@
-"""Couche moteur du transcript (A.24) : le présent partagé (A.14), la
-validation des actions (A.22) et le filtrage moteur `projects_to`
-(A.23)."""
+"""Couche moteur du transcript (conception 2.7) : le présent, la validation
+des actions et le calcul du contenu canonique au-dessus du cœur.
+"""
 
 from typing import Any
 
@@ -24,32 +24,17 @@ from .entities import (
 
 
 class Transcript:
-    """Le transcript de la partie (I.2) : la séquence d'événements du monde
-    partagé, et la couche moteur qui le fait vivre (A.24).
+    """Le transcript du moteur (spec I.1, conception 2.7) : le cœur, plus
 
-    Une seule séquence porte le passé (avant le présent), l'événement en
-    cours (tranché au présent) et le futur anticipé (au-delà du présent) —
-    A.14. Le présent partagé (`present`) est la frontière : le préfixe
-    commité est immuable et alimente les répliques ; la zone spéculative
-    est extensible (`extend_locution`, `extend_silence`) et supprimable
-    (`delete_after`). Le présent avance par `commit_to` (monotone au sens
-    de l'ordre lexicographique des marqueurs, A.19). Chaque événement porte
-    son tick absolu de début (`start_tick`) et sa durée (`duration_ticks`,
-    strictement positive), tous deux stockés à l'insertion et invariants par
-    la discipline de pile (A.17/A.19). Le transcript porte l'état du jeu
-    courant (`state`, A.22, A.25) — le repli de ses événements, porté par
-    le cœur : chaque événement snapshot l'état à son début, et la
-    validation des actions (A.22) s'exerce sur l'état courant.
+    - la normalisation et le calcul du contenu canonique (conception 2.3) ;
+    - le présent (`present`, `commit_to`) — ce qui le précède est le passé,
+      immuable ; ce qui le suit est le futur anticipé (spec I.3) ;
+    - le refus de supprimer du contenu commité (`delete_after`) ;
+    - la validation des actions contre l'état du monde (conception 2.6) ;
+    - le filtrage des événements par participant (`projects_to`).
 
-    La structure, les opérations de données et l'état porté par les
-    événements (A.25) sont le **cœur** (`TranscriptCore`, A.24) : la
-    couche moteur y ajoute le présent partagé et les validations — la
-    validation des actions contre l'état (A.22), la monotonie du commit
-    (A.19), le refus de supprimer du contenu commité (`delete_after`).
-    Les répliques des participants sont des instances pures du cœur.
-    Le transcript moteur ne contient jamais de slot SKIP : `skip_event`
-    est une opération du cœur, réservée aux répliques (A.24) — la couche
-    moteur n'y expose pas l'opération.
+    Il ne contient jamais de slot `SKIP` : `skip_event` est réservé aux
+    copies des participants.
     """
 
     def __init__(
@@ -69,23 +54,20 @@ class Transcript:
 
     @property
     def present(self) -> Marker:
-        """Le présent partagé : frontière entre le passé commité et le futur
-        anticipé (A.14). Effet interne du transcript (A.23) : il décide ce
-        que le moteur diffuse aux répliques."""
+        """Le présent (spec I.3) : la frontière jusqu'où la conversation a été
+        diffusée aux humains. Initialement `Marker(-1, 0)`.
+        """
         return self._present
 
     @property
     def state(self) -> GameState:
-        """État du jeu courant — après le dernier événement et ses
-        annotations (A.22) : l'état auquel la prochaine action s'exerce.
-        Porté par le cœur (A.25) — l'état du monde : le transcript moteur
-        porte tous ses événements. `INITIAL_STATE` s'il est vide."""
+        """L'état du monde courant (conception 2.6) : celui auquel la prochaine
+        action s'exerce.
+        """
         return self._core.state
 
     def state_at(self, marker: Marker) -> GameState:
-        """L'état du monde au marqueur (A.22, A.25) : l'état du préfixe
-        jusqu'au marqueur — la base de la pré-validation du moteur
-        (A.25 §3). Voir `TranscriptCore.state_at`."""
+        """L'état du monde au marqueur (voir `TranscriptCore.state_at`)."""
         return self._core.state_at(marker)
 
     @property
@@ -113,23 +95,18 @@ class Transcript:
         return len(self._core)
 
     def event_tick_count(self, event: Event) -> int:
-        """Nombre de ticks occupés par un événement : sa durée stockée
-        (A.19) — locution : nombre de ticks, silence : durée accumulée,
-        autres types : un tick. O(1)."""
+        """Durée de l'événement en ticks (`duration_ticks`)."""
         return self._core.event_tick_count(event)
 
     def absolute_tick(self, event_index: int) -> int:
-        """Tick absolu au début d'un événement : stocké à l'insertion,
-        invariant par la discipline de pile (A.19) — utile au moteur pour le
-        positionnement, le rejouement et le debug. O(1)."""
+        """Tick absolu du début de l'événement (`start_tick`)."""
         return self._core.absolute_tick(event_index)
 
     def projects_to(self, event: Event, participant_id: str) -> bool:
-        """Filtrage moteur (A.23, A.24) : la réplique de `participant_id`
-        porte-t-elle l'événement — l'événement visible, ou l'`ASIDE_END`
-        invisible à révélation non nulle (le marqueur de révélation est
-        porté par toutes les répliques, I.8) ? Sinon le moteur réserve un
-        slot SKIP sur la réplique (`skip_event`)."""
+        """La copie de `participant_id` porte-t-elle l'événement (conception 3.2) ?
+        Sinon le moteur lui transmet un slot `SKIP`. Un `ASIDE_END` invisible à
+        révélation non nulle est porté par toutes les copies.
+        """
         if participant_id in event.visibility:
             return True
         if event.type is EventType.ASIDE_END:
@@ -140,10 +117,9 @@ class Transcript:
         return False
 
     def _validate_aside_start(self, payload: dict[str, Any]) -> None:
-        """Contrôles d'un `ASIDE_START` (I.8, A.22) : pas d'aparté en cours
-        (les apartés ne s'imbriquent pas), payload `participants` non vide,
-        sans doublon, connu et incluant le MJ — le pilote fait partie de
-        l'aparté qu'il déclenche."""
+        """Contrôles d'un `ASIDE_START` (spec I.8) : pas d'aparté en cours,
+        participants non vides, sans doublon, connus, MJ compris.
+        """
         if self.state.aside:
             raise ValueError(
                 "un aparté est déjà en cours (les apartés ne s'imbriquent pas)"
@@ -162,10 +138,10 @@ class Transcript:
     def _validate_aside_member(
         self, payload: dict[str, Any], adding: bool
     ) -> None:
-        """Contrôles d'un `ASIDE_ADD_PARTICIPANT` ou
-        `ASIDE_REMOVE_PARTICIPANT` (I.8, A.22) : aparté en cours, payload
-        `participant` connu — non membre à l'ajout, membre au retrait (et
-        non le MJ : il ne peut pas se retirer de l'aparté qu'il pilote)."""
+        """Contrôles d'un ajout ou d'un retrait de participant (spec I.8) : aparté
+        en cours, participant connu — non membre à l'ajout, membre autre que le
+        MJ au retrait.
+        """
         if not self.state.aside:
             raise ValueError("aucun aparté en cours")
         participant_id = payload.get("participant")
@@ -187,14 +163,11 @@ class Transcript:
     def _validate_annotation_state(
         self, type: AnnotationType, author: str, payload: dict[str, Any]
     ) -> None:
-        """Contrôles d'état d'une annotation (I.7, I.9, A.22) : une action
-        contradictoire avec l'état courant est refusée — jamais lever une
-        main déjà levée ni baisser une main baissée ; une demande d'aparté
-        est joueur uniquement, sans demande en attente en double, et son
-        annulation suppose une demande en attente ; un octroi de document ne
-        se fait pas en double, une révocation suppose l'accès (les
-        destinataires sont présents, non vides et connus). L'arbitrage des
-        actions concurrentes (I.6) reste un point du moteur."""
+        """Contrôles d'état d'une annotation (spec I.7, I.9) : mains, demandes
+        d'aparté (joueur uniquement, une seule en attente), accès aux documents
+        (destinataires connus, pas d'octroi en double, révocation d'un accès
+        existant). L'arbitrage des actions concurrentes est l'affaire du moteur.
+        """
         state = self.state
         if type is AnnotationType.HAND_RAISE:
             if author in state.hands_raised:
@@ -235,21 +208,8 @@ class Transcript:
         visibility: frozenset[str] | None = None,
         payload: dict[str, Any] | None = None,
     ) -> Event:
-        """Ajoute un événement principal à données plates (apartés).
-
-        Les locutions passent par `add_locution`, qui ajoute la validation du
-        locuteur, la normalisation et le calcul des points de coupure. Les
-        silences passent par `add_silence` (durée initiale strictement
-        positive, A.19) : un silence sans durée est inexprimable.
-
-        Valide l'état (I.8, A.22) : un `ASIDE_START` suppose qu'aucun aparté
-        n'est en cours (les apartés ne s'imbriquent pas) et un payload
-        `participants` non vide, sans doublon, connu et incluant le MJ ; un
-        ajout ou un retrait suppose un aparté en cours et un payload
-        `participant` connu — non membre à l'ajout, membre au retrait (et
-        non le MJ : il ne peut pas se retirer de l'aparté qu'il pilote) ; un
-        `ASIDE_END` suppose un aparté en cours. Le cœur effectue l'ajout
-        et snapshot l'état courant (A.25).
+        """Ajoute un événement d'aparté après validation (spec I.8). Les locutions
+        passent par `add_locution`, les silences par `add_silence`.
         """
         payload = dict(payload or {})
         if type is EventType.ASIDE_START:
@@ -272,13 +232,10 @@ class Transcript:
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute une locution : normalise le texte brut et calcule les
-        bornes des ticks fermés (A.20) — les points de coupure de la
-        famille complète plus la fin du texte — avant insertion. Le texte
-        peut être partiel : l'événement se prolonge par `extend_locution`
-        tant qu'il est le dernier événement du transcript (production
-        incrémentale, A.12/A.14/A.17). Le cœur effectue l'ajout avec le
-        contenu canonique (A.24) et snapshot l'état courant (A.25)."""
+        """Ajoute une locution à partir du texte brut : normalisation et bornes des
+        ticks (conception 2.3), puis ajout du contenu canonique au cœur. Le texte
+        peut être partiel : la locution se prolonge par `extend_locution`.
+        """
         if speaker not in self.participants:
             raise ValueError(f"participant inconnu : {speaker}")
         text = normalize(raw_text, number_converter=self._number_converter)
@@ -286,29 +243,18 @@ class Transcript:
         return self._core.add_locution(speaker, text, cuts, visibility=visibility)
 
     def extend_locution(self, raw_text: str) -> tuple[str, tuple[int, ...]]:
-        """Prolonge la dernière locution du transcript en cours de
-        production incrémentale (A.12, A.17).
+        """Prolonge la dernière locution par un morceau de texte brut (conception
+        2.3).
 
-        Pas d'index d'événement : l'opération porte structurellement sur le
-        dernier événement du transcript — opérer sur un événement non dernier
-        est inexprimable (le moteur supprime d'abord le contenu qui suit,
-        `delete_after`). Contrat de frontière de mot (A.17) : le texte brut
-        commence par un espace — les chunks sont séparés sur des frontières
-        de mot, un chunk ne se termine jamais sur un mot ou un numéro
-        incomplet (le moteur tamponne le mot incomplet, phase 2). L'extension
-        ne calcule que le nouveau chunk : le chunk est normalisé avec le
-        texte normalisé précédent comme contexte, et ses points de coupure
-        (A.20) sont calculés sur la partie normalisée — le cœur reçoit le
-        contenu canonique (A.24) et greffe la partie, sans recalcul. Plus de
-        base brute : rien n'est re-normalisé. Un texte tronqué ne finit
-        jamais par un espace (aucun tick n'est un espace seul, A.18) : pas
-        de cas de couture particulier.
+        Contrat de frontière de mot : le morceau commence par une espace — une
+        locution est produite par morceaux coupés entre deux mots, si bien que
+        les ticks existants ne changent jamais. Le morceau est normalisé avec le
+        texte qui précède comme contexte, puis découpé seul.
 
-        Renvoie la partie canonique appliquée `(texte, coupures)` — le
-        contenu exact que le moteur diffuse aux répliques (A.24). Les
-        coupures de la partie sont strictement positives dans l'espace de
-        tête de la partie (convention des bornes, A.20) : la borne de tête
-        est la coupure finale de la base, pas une coupure de la partie."""
+        Renvoie la partie canonique ajoutée `(texte, bornes)`, exactement ce que
+        le moteur transmet aux copies ; les bornes sont exprimées dans l'espace
+        de la partie.
+        """
         if len(self._core) == 0:
             raise ValueError("le transcript est vide")
         if not raw_text.startswith(" "):
@@ -327,38 +273,19 @@ class Transcript:
         return part, cuts
 
     def add_silence(self, ticks: int, visibility: frozenset[str] | None = None) -> Event:
-        """Ajoute un silence de durée initiale `ticks`, strictement positive
-        (A.19) : la durée est le contenu de l'événement, comme le texte d'une
-        locution — pas de silence sans durée, pas de « silence ouvert ».
-        Elle s'accumule par `extend_silence` tant que l'événement est le
-        dernier du transcript, figée ensuite (A.13/A.14/A.17). Le cœur
-        effectue l'ajout et snapshot l'état courant (A.25)."""
+        """Ajoute un silence d'une durée initiale strictement positive ; il se
+        prolonge par `extend_silence` tant qu'il est le dernier événement.
+        """
         return self._core.add_silence(ticks, visibility=visibility)
 
     def extend_silence(self, ticks: int) -> None:
-        """Accumule des ticks dans le dernier silence du transcript (A.13,
-        A.17, A.19).
-
-        La durée du silence — son contenu — s'accumule au fil du présent,
-        comme le texte d'une locution (A.12) ; elle est strictement positive
-        dès la création (A.19). Pas d'index d'événement :
-        l'opération porte structurellement sur le dernier événement du
-        transcript — opérer sur un événement non dernier est inexprimable
-        (le moteur supprime d'abord le contenu qui suit, `delete_after`).
-        """
+        """Prolonge le dernier événement, un silence, de `ticks` ticks."""
         self._core.extend_silence(ticks)
 
     def commit_to(self, marker: Marker) -> None:
-        """Avance le présent partagé sur un marqueur (A.14) : tout ce qui
-        précède devient le passé immuable.
-
-        Monotone au sens de l'ordre lexicographique des marqueurs (A.19) :
-        chaque événement ayant une durée d'au moins un tick, un marqueur
-        strictement avant le présent n'a jamais un tick absolu supérieur —
-        le présent ne recule jamais. Le seul cas de tick absolu égal est la
-        ré-expression en arrière de la même frontière (la face précédente de
-        l'instant) : elle est rejetée. Le marqueur doit pointer dans le
-        contenu existant.
+        """Avance le présent au marqueur (spec I.3) : ce qui précède devient le
+        passé. Le présent ne recule jamais (ordre des marqueurs, conception 1) ;
+        le marqueur doit désigner une frontière existante.
         """
         _validate_marker(marker, self._core)
         if marker < self._present:
@@ -366,20 +293,11 @@ class Transcript:
         self._present = Marker(marker.event_index, marker.boundary)
 
     def delete_after(self, marker: Marker) -> None:
-        """Supprime tout ce qui suit le marqueur (A.14).
-
-        L'événement contenant le marqueur est tronqué à son tick — ou
-        supprimé si le marqueur est à son début — et les événements suivants
-        sont supprimés, avec leurs annotations au-delà de la coupure. Le
-        marqueur doit être au présent ou après (ordre lexicographique,
-        A.19) : on ne supprime jamais du contenu commité. C'est l'opération
-        d'interruption (I.4) et de jet de la spéculation (III.3).
-
-        Le repli d'état est O(1) (A.22) : les snapshots du préfixe gardé
-        sont invariants (A.17) — l'état courant est replié une fois depuis
-        le snapshot du dernier événement gardé plus ses effets (annotations
-        déjà filtrées) ; une action jetée par la coupure perd son effet.
-        La troncature de la donnée est celle du cœur (A.24).
+        """Supprime tout ce qui suit le marqueur (conception 2.4) — interruption,
+        ou jet du futur anticipé (spec I.3). Le marqueur doit être au présent ou
+        après : on ne supprime jamais du contenu commité. Si le présent désignait
+        un événement supprimé, il est réexprimé à la fin de l'événement
+        précédent, le même instant.
         """
         _validate_marker(marker, self._core)
         if marker < self._present:
@@ -404,32 +322,11 @@ class Transcript:
         content: str | None = None,
         payload: dict[str, Any] | None = None,
     ) -> Annotation:
-        """Rattache une annotation au dernier événement du transcript, sur
-        son dernier tick (I.2, A.17).
-
-        Pas d'index d'événement ni de position : l'annotation porte
-        structurellement sur le dernier événement du transcript, et la
-        position est dérivée de son dernier tick — l'index k (0-based) du
-        tick que l'annotation ferme, posé à sa borne droite `cuts[k]`
-        (locution, A.20) ou à `duration_ticks - 1` (silence, durée
-        strictement positive, A.19). La position n'est pas un champ de
-        l'annotation : c'est la clé de la map `annotations`. Une
-        action à un instant invalide tout ce qui suit — la suite de la
-        locution intègre l'annotation (I.4) — : le moteur supprime d'abord le
-        contenu qui suit le tick d'insertion (`delete_after`) puis ajoute
-        l'annotation en bout de transcript (obligation du moteur, phase 2).
-        Plusieurs annotations peuvent partager la même position (I.2 :
-        annotations parallèles) ; le module n'impose aucune borne au nombre
-        d'annotations par position (l'arbitrage des actions concurrentes est
-        un point du moteur, A.17).
-
-        Valide l'état (I.7, I.9, A.22) : jamais lever une main déjà levée ni
-        baisser une main baissée ; une demande d'aparté est joueur
-        uniquement, sans demande en attente en double, et son annulation
-        suppose une demande en attente ; un octroi de document ne se fait
-        pas en double, une révocation suppose l'accès, les destinataires
-        étant présents, non vides et connus. L'attachement (position
-        dérivée du dernier tick) est celui du cœur (A.24).
+        """Rattache une annotation au dernier tick du dernier événement, une
+        locution ou un silence (conception 2.5), après contrôle : auteur connu qui
+        perçoit l'annotation, visibilité incluse dans celle de l'événement,
+        document enregistré, état (conception 2.6). Pour agir à une frontière
+        antérieure, le moteur tronque d'abord (`delete_after`).
         """
         if len(self._core) == 0:
             raise ValueError("le transcript est vide")
@@ -443,7 +340,7 @@ class Transcript:
         if not visibility <= event.visibility:
             raise ValueError("la visibilité d'une annotation ne dépasse pas celle de son événement")
         if type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
-            # l'annotation référence un document enregistré (I.2) : contrôle à
+            # l'annotation référence un document enregistré : contrôle à
             # l'ajout, pas une KeyError au rendu.
             if (payload or {}).get("document_id") not in self._core.documents:
                 raise ValueError("document_id manquant ou document non enregistré")
