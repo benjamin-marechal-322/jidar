@@ -111,6 +111,36 @@ def _splice(
     return " ".join(p for p in pieces if p)
 
 
+def _render_silence(
+    source: Transcript | TranscriptCore,
+    event: Event,
+    participant_id: str,
+    fmt: TextFormat,
+) -> str:
+    """Rendu d'un silence (spec I.5) : une annotation visible coupe le
+    silence à sa frontière — le silence écoulé, la balise, puis le silence
+    qui reprend (`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`).
+    Une annotation invisible du participant ne coupe rien ; une annotation
+    à la fin du silence n'est suivie d'aucun silence."""
+    pieces: list[str] = []
+    start = 0
+    for position, annotations in event.annotations.items():
+        visible = sorted(
+            (a for a in annotations if participant_id in a.visibility),
+            key=lambda a: a.author,
+        )
+        if not visible:
+            continue
+        boundary = position + 1
+        pieces.append(fmt.silence.format(seconds=(boundary - start) * SILENCE_TICK_DURATION))
+        pieces.extend(_annotation_text(annotation, source, fmt) for annotation in visible)
+        start = boundary
+    if start < event.duration_ticks or not pieces:
+        remaining = event.duration_ticks - start
+        pieces.append(fmt.silence.format(seconds=remaining * SILENCE_TICK_DURATION))
+    return " ".join(pieces)
+
+
 def _render_event(
     source: Transcript | TranscriptCore,
     event: Event,
@@ -136,12 +166,7 @@ def _render_event(
         body = _splice(source, event, event.text, participant_id, fmt)
         return f"{head} {body}".strip()
     if event.type is EventType.SILENCE:
-        pieces = [fmt.silence.format(seconds=event.duration_ticks * SILENCE_TICK_DURATION)]
-        for annotations in event.annotations.values():
-            for annotation in annotations:
-                if participant_id in annotation.visibility:
-                    pieces.append(_annotation_text(annotation, source, fmt))
-        return " ".join(pieces)
+        return _render_silence(source, event, participant_id, fmt)
     if event.type is EventType.ASIDE_START:
         names = _names(source, event.payload.get("participants", []))
         return fmt.aside_start.format(names=names)

@@ -299,8 +299,11 @@ Conventions : `{name}` est le nom d'affichage, préfixé `MJ ` pour le MJ, y
 compris dans les listes ; `{names}` est une liste séparée par `, `, toujours
 précédée d'un deux-points ; les événements sont assemblés par une espace
 simple ; dans une locution, les annotations visibles du participant sont
-insérées à la frontière qu'elles ferment, séparées par une espace ; les
-slots `SKIP` ne rendent rien.
+insérées à la frontière qu'elles ferment, séparées par une espace ; dans
+un silence, une annotation visible le coupe à sa frontière — le silence
+écoulé, la balise, puis le silence qui reprend
+(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; les slots
+`SKIP` ne rendent rien.
 
 # 3. Protocole moteur ↔ participants (`jidar.participant`)
 
@@ -691,10 +694,5 @@ aligné.
   événements d'aparté sont visibles de tous. Les changements d'état de main
   pendant un aparté, signalés aux absents avec la fin (spec I.8), ne sont
   pas encore rendus.
-- **Rendu d'un silence annoté.** La présentation rend la durée totale du
-  silence suivie de ses annotations (`[Silence 3.3 s] [Benjamin lève la
-  main]`) ; la spec I.5 demande le silence écoulé, la balise, puis le
-  silence qui reprend (`[Silence 2.3 s] [Benjamin lève la main]
-  [Silence 1.0 s]`).
 - **Moteur.** `jidar.engine` est à écrire (4) ; son `__init__.py` décrit
   encore l'ancienne conception.

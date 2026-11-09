@@ -101,6 +101,28 @@ def test_silence_annotation_marker():
     assert render_view(replica, "charlie") == "[Silence 0.3 s]"
 
 
+def test_annotation_splits_the_silence():
+    # spec I.5 : le silence écoulé, la balise, puis le silence qui reprend ;
+    # une annotation invisible du participant ne coupe pas le silence.
+    replica = make_replica()
+    replica.add_silence(23)
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "benjamin", replica.all_participant_ids
+    )
+    replica.extend_silence(10)
+    replica.add_annotation(
+        AnnotationType.ASIDE_REQUEST, "david", frozenset({"david", "alice"})
+    )
+    replica.extend_silence(5)
+    assert render_view(replica, "charlie") == (
+        "[Silence 2.3 s] [Benjamin lève la main] [Silence 1.5 s]"
+    )
+    assert render_view(replica, "david") == (
+        "[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s] "
+        "[David demande un aparté] [Silence 0.5 s]"
+    )
+
+
 def test_hand_raise_annotation():
     # l'action invalide tout ce qui suit : la main est levée au dernier
     # tick de la base, la locution se prolonge après (I.4, conception 2.4).
@@ -226,8 +248,10 @@ def test_document_annotations_rendering():
     rendered = render_view(replica, "charlie")
     assert rendered.startswith("[MJ Alice parle]")
     assert '[Le document "Lettre du port" est remis à : Charlie, David]' in rendered
-    assert '[Le document "Lettre du port" est retiré à : David]' in rendered
-    assert "[Silence 1.0 s]" in rendered
+    # la révocation coupe le silence à sa frontière (spec I.5)
+    assert rendered.endswith(
+        '[Silence 0.6 s] [Le document "Lettre du port" est retiré à : David] [Silence 0.4 s]'
+    )
 
 
 def test_presentation_is_swappable():
