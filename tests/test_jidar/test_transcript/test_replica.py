@@ -118,8 +118,7 @@ def test_replica_add_and_extend_operations():
     # l'annotation se rattache au dernier tick du silence : 44 - 1 = 43.
     assert replica.event(1).annotations[43] == [annotation]
     replica.add_event(
-        EventType.ASIDE_START, visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+        EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     assert replica.event(2).type is EventType.ASIDE_START
 
@@ -296,10 +295,8 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
     replica.add_locution("charlie", *locution_content("Bonjour."))
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    transcript.add_locution(
+        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # ev1 : non porté
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")  # ev2 : porté
@@ -315,21 +312,19 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
 def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
     # le marqueur pointe sur un slot SKIP (durée 0) : le slot est conservé
     # (aucun contenu à tronquer), la suite est supprimée (conception 2.7) — la borne
-    # de tick du marqueur, valide sur le transcript moteur (l'aparté est un
+    # de tick du marqueur, valide sur le transcript moteur (« Psst. » est un
     # tick), est sautée pour le slot SKIP.
     transcript = make_transcript()
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")
     replica.add_locution("charlie", *locution_content("Bonjour."))
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    transcript.add_locution(
+        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")
     replica.add_locution("david", *locution_content("Et vous ?"))
-    # coupure à la fin de l'événement 1 (un tick : événement instantané) :
+    # coupure à la fin de l'événement 1 (un tick) :
     # le slot SKIP est gardé, l'événement 2 est supprimé.
     transcript.delete_after(Marker(event_index=1, boundary=1))
     replica.delete_after(Marker(event_index=1, boundary=1))
@@ -357,10 +352,8 @@ def test_replica_start_tick_follows_replica_timeline():
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
     replica.add_locution("charlie", *locution_content("Bonjour."))
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    transcript.add_locution(
+        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # 1 tick, non porté
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")
@@ -459,10 +452,8 @@ def test_replica_state_at_traverses_the_skip_hole():
     )
     # l'événement 1 n'est pas porté par la réplique : slot SKIP portant
     # l'état perçu (main de David levée).
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    transcript.add_locution(
+        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )
     replica.skip_event()
     assert replica.event(1).type is EventType.SKIP
@@ -490,16 +481,14 @@ def test_replica_delete_after_on_skip_slot():
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
     replica.add_locution("charlie", *locution_content("Bonjour."))
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    transcript.add_locution(
+        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # ev1 : SKIP
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")  # ev2 : porté
     replica.add_locution("david", *locution_content("Et vous ?"))
     # un marqueur au-delà de la durée de l'événement du transcript
-    # (événement instantané) : valide sur la réplique dont le slot est
+    # (un tick) : valide sur la réplique dont le slot est
     # SKIP — le slot est gardé, la suite est supprimée, aucune exception.
     replica.delete_after(Marker(event_index=1, boundary=3))
     assert len(replica) == 2
@@ -522,10 +511,8 @@ def test_replica_skip_slot_density_and_timeline():
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
     replica.add_locution("charlie", *locution_content("Bonjour."))
-    transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    transcript.add_locution(
+        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # 1 tick, non porté
     replica.skip_event()
     transcript.add_locution("david", "Et vous ?")

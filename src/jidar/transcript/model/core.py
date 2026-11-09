@@ -21,7 +21,10 @@ from .entities import (
 
 def _apply_event_state(state: GameState, event: Event) -> GameState:
     """Effet d'état propre d'un événement : seuls les événements d'aparté
-    en ont un."""
+    en ont un. La fin d'un aparté applique aussi les changements de main
+    survenus pendant l'aparté (`hands_raised`, `hands_lowered` du payload) :
+    sans effet sur l'état du monde, qui les porte déjà, elle met à jour
+    l'état perçu par les absents (spec I.8)."""
     if event.type is EventType.ASIDE_START:
         return replace(state, aside=frozenset(event.payload["participants"]))
     if event.type is EventType.ASIDE_ADD_PARTICIPANT:
@@ -29,7 +32,13 @@ def _apply_event_state(state: GameState, event: Event) -> GameState:
     if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
         return replace(state, aside=state.aside - {event.payload["participant"]})
     if event.type is EventType.ASIDE_END:
-        return replace(state, aside=frozenset())
+        raised = frozenset(event.payload.get("hands_raised", ()))
+        lowered = frozenset(event.payload.get("hands_lowered", ()))
+        return replace(
+            state,
+            aside=frozenset(),
+            hands_raised=(state.hands_raised - lowered) | raised,
+        )
     return state
 
 

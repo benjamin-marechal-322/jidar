@@ -3,9 +3,6 @@
 from dataclasses import dataclass
 
 from .model import (
-    REVEAL_EVENT_AND_PARTICIPANTS,
-    REVEAL_EVENT_ONLY,
-    REVEAL_NONE,
     Annotation,
     AnnotationType,
     Event,
@@ -33,8 +30,6 @@ class TextFormat:
     aside_add: str = "[{name} rejoint l'aparté]"
     aside_remove: str = "[{name} quitte l'aparté]"
     aside_end: str = "[Fin d'aparté]"
-    reveal_event_only: str = "[Un aparté a eu lieu]"
-    reveal_event_and_participants: str = "[Un aparté a eu lieu avec : {names}]"
     document_grant: str = "[Le document \"{document}\" est remis à : {names}]"
     document_revoke: str = "[Le document \"{document}\" est retiré à : {names}]"
 
@@ -149,18 +144,7 @@ def _render_event(
 ) -> str | None:
     """Rendu d'un événement porté par la copie, en entier."""
     if participant_id not in event.visibility:
-        # seul un `aside_end` invisible à révélation non nulle est porté :
-        # il rend son marqueur de révélation.
-        if event.type is not EventType.ASIDE_END:
-            raise ValueError("événement invisible porté sans révélation")
-        level = event.payload.get("reveal_level", REVEAL_NONE)
-        if level == REVEAL_EVENT_ONLY:
-            return fmt.reveal_event_only
-        if level == REVEAL_EVENT_AND_PARTICIPANTS:
-            return fmt.reveal_event_and_participants.format(
-                names=_names(source, event.payload.get("reveal_participants", []))
-            )
-        return None
+        raise ValueError("la copie porte un événement invisible du participant")
     if event.type is EventType.LOCUTION:
         head = fmt.locution.format(name=display_name(source, event.speaker))
         body = _splice(source, event, event.text, participant_id, fmt)
@@ -177,7 +161,14 @@ def _render_event(
         name = display_name(source, event.payload.get("participant", ""))
         return fmt.aside_remove.format(name=name)
     if event.type is EventType.ASIDE_END:
-        return fmt.aside_end
+        pieces = [fmt.aside_end]
+        if participant_id not in event.state.aside:
+            # un absent découvre à la fin les changements de main de l'aparté
+            for author in event.payload.get("hands_raised", []):
+                pieces.append(fmt.hand_raise.format(name=display_name(source, author)))
+            for author in event.payload.get("hands_lowered", []):
+                pieces.append(fmt.hand_lower.format(name=display_name(source, author)))
+        return " ".join(pieces)
     raise ValueError(f"événement non rendu : {event.type}")
 
 

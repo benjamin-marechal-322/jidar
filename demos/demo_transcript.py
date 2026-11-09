@@ -406,9 +406,7 @@ def main() -> None:
         ),
     )
     game.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+        EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     print(f"  après le déclenchement : {show_state(game, game.state)}")
     expect_rejection(
@@ -424,13 +422,9 @@ def main() -> None:
         ),
     )
     game.add_event(
-        EventType.ASIDE_ADD_PARTICIPANT,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participant": "charlie"},
+        EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
     )
-    game.add_event(
-        EventType.ASIDE_END, visibility=frozenset({"alice", "benjamin", "charlie"})
-    )
+    game.add_event(EventType.ASIDE_END)
     expect_rejection(
         "fin d'aparté sans aparté (I.8)",
         lambda: game.add_event(EventType.ASIDE_END),

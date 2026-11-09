@@ -7,8 +7,6 @@ un participant donné. Le format texte par défaut est inchangé (conception 2.9
 """
 
 from jidar.transcript.model import (
-    REVEAL_EVENT_AND_PARTICIPANTS,
-    REVEAL_EVENT_ONLY,
     AnnotationType,
     Document,
     EventType,
@@ -154,71 +152,57 @@ def test_hand_lower_annotation():
 
 
 def test_aside_events_rendering():
-    # Le moteur filtre avant d'appeler les participants (conception 2.7) : la
-    # réplique d'Alice porte l'aparté entier, celle de Charlie ne porte
-    # que le marqueur de révélation (I.8).
-    alice_replica = make_replica()
-    aside_ids = frozenset({"alice", "benjamin"})
-    alice_replica.add_event(
-        EventType.ASIDE_START,
-        visibility=aside_ids,
-        payload={"participants": ["alice", "benjamin"]},
-    )
-    alice_replica.add_event(
-        EventType.ASIDE_REMOVE_PARTICIPANT,
-        visibility=aside_ids,
-        payload={"participant": "benjamin"},
-    )
-    alice_replica.add_event(
-        EventType.ASIDE_END,
-        visibility=aside_ids,
-        payload={
-            "reveal_level": REVEAL_EVENT_ONLY,
-            "reveal_participants": ["alice", "benjamin"],
-        },
-    )
-    assert (
-        render_view(alice_replica, "alice")
-        == "[Aparté : MJ Alice, Benjamin] [Benjamin quitte l'aparté] [Fin d'aparté]"
-    )
-    charlie_replica = make_replica()
-    charlie_replica.skip_event()  # ASIDE_START non porté
-    charlie_replica.skip_event()  # ASIDE_REMOVE_PARTICIPANT non porté
-    charlie_replica.add_event(
-        EventType.ASIDE_END,
-        visibility=aside_ids,
-        payload={
-            "reveal_level": REVEAL_EVENT_ONLY,
-            "reveal_participants": ["alice", "benjamin"],
-        },
-    )
-    assert render_view(charlie_replica, "charlie") == "[Un aparté a eu lieu]"
-
-
-def test_aside_revelation_with_participants():
+    # spec I.8 : l'aparté est transparent — début, composition et fin sont
+    # visibles de tous ; son contenu ne l'est que des membres (la copie de
+    # Charlie porte des slots SKIP à sa place).
     alice_replica = make_replica()
     charlie_replica = make_replica()
-    aside_ids = frozenset({"alice", "benjamin"})
-    alice_replica.add_event(
-        EventType.ASIDE_START,
-        visibility=aside_ids,
-        payload={"participants": ["alice", "benjamin"]},
-    )
-    charlie_replica.skip_event()  # ASIDE_START non porté par la réplique de Charlie
+    members = frozenset({"alice", "benjamin"})
     for replica in (alice_replica, charlie_replica):
         replica.add_event(
-            EventType.ASIDE_END,
-            visibility=aside_ids,
-            payload={
-                "reveal_level": REVEAL_EVENT_AND_PARTICIPANTS,
-                "reveal_participants": ["alice", "benjamin", "charlie"],
-            },
+            EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
         )
-    assert render_view(alice_replica, "alice") == "[Aparté : MJ Alice, Benjamin] [Fin d'aparté]"
-    assert (
-        render_view(charlie_replica, "charlie")
-        == "[Un aparté a eu lieu avec : MJ Alice, Benjamin, Charlie]"
+    alice_replica.add_locution("alice", *locution_content("Un secret."), visibility=members)
+    charlie_replica.skip_event()
+    for replica in (alice_replica, charlie_replica):
+        replica.add_event(
+            EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "benjamin"}
+        )
+        replica.add_event(EventType.ASIDE_END)
+    assert render_view(alice_replica, "alice") == (
+        "[Aparté : MJ Alice, Benjamin] [MJ Alice parle] Un secret. "
+        "[Benjamin quitte l'aparté] [Fin d'aparté]"
     )
+    assert render_view(charlie_replica, "charlie") == (
+        "[Aparté : MJ Alice, Benjamin] [Benjamin quitte l'aparté] [Fin d'aparté]"
+    )
+
+
+def test_absents_discover_hand_changes_at_the_end_of_the_aside():
+    # spec I.8 : un changement de main pendant l'aparté est signalé aux
+    # absents avec la fin de l'aparté ; les membres l'ont vu en direct.
+    members = frozenset({"alice", "benjamin"})
+    alice_replica = make_replica()
+    charlie_replica = make_replica()
+    for replica in (alice_replica, charlie_replica):
+        replica.add_event(
+            EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
+        )
+    alice_replica.add_locution("alice", *locution_content("Bien."), visibility=members)
+    alice_replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", members)
+    charlie_replica.skip_event()
+    end_payload = {"hands_raised": ["benjamin"], "hands_lowered": []}
+    for replica in (alice_replica, charlie_replica):
+        replica.add_event(EventType.ASIDE_END, payload=end_payload)
+    assert render_view(alice_replica, "alice") == (
+        "[Aparté : MJ Alice, Benjamin] [MJ Alice parle] Bien. "
+        "[Benjamin lève la main] [Fin d'aparté]"
+    )
+    assert render_view(charlie_replica, "charlie") == (
+        "[Aparté : MJ Alice, Benjamin] [Fin d'aparté] [Benjamin lève la main]"
+    )
+    # l'état perçu par l'absent rattrape celui du monde
+    assert charlie_replica.state.hands_raised == frozenset({"benjamin"})
 
 
 def test_document_annotations_rendering():
@@ -270,51 +254,18 @@ def test_truncated_locution_renders_truncated_text():
     assert render_view(replica, "david") == "[Charlie parle] J'aime"
 
 
-def test_absent_participant_replica_renders_revelation_marker():
-    # un absent d'un aparté ne perçoit rien en temps réel (I.8) : les
-    # slots vides de l'aparté ne rendent rien, et le marqueur de
-    # révélation s'insère à la place de l'aparté tout entier (conception 2.7).
-    replica = make_replica()
-    aside_ids = frozenset({"alice", "benjamin"})
-    replica.add_locution("charlie", *locution_content("Bonjour."))
-    replica.skip_event()  # ASIDE_START non porté : slot vide
-    replica.add_event(
-        EventType.ASIDE_END,
-        visibility=aside_ids,
-        payload={"reveal_level": REVEAL_EVENT_ONLY},
-    )
-    replica.add_locution("david", *locution_content("Et vous ?"))
-    assert (
-        render_view(replica, "david")
-        == "[Charlie parle] Bonjour. [Un aparté a eu lieu] [David parle] Et vous ?"
-    )
-
-
 def test_replica_skip_slot_renders_nothing():
-    # conception 2.7 : le slot SKIP ne rend rien — la réplique avec le trou rend le
-    # même texte que la réplique équivalente sans le trou.
+    # conception 2.7 : le slot SKIP ne rend rien — la copie avec le trou rend
+    # le même texte que la copie équivalente sans l'événement invisible.
     gapped = make_replica()
     gapped.add_locution("charlie", *locution_content("Bonjour."))
-    gapped.skip_event()  # ASIDE_START non porté : slot SKIP
-    gapped.add_event(
-        EventType.ASIDE_END,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"reveal_level": REVEAL_EVENT_ONLY},
-    )
+    gapped.skip_event()  # locution secrète non portée : slot SKIP
     gapped.add_locution("david", *locution_content("Et vous ?"))
     dense = make_replica()
     dense.add_locution("charlie", *locution_content("Bonjour."))
-    dense.add_event(
-        EventType.ASIDE_END,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"reveal_level": REVEAL_EVENT_ONLY},
-    )
     dense.add_locution("david", *locution_content("Et vous ?"))
     assert render_view(gapped, "david") == render_view(dense, "david")
-    assert (
-        render_view(gapped, "david")
-        == "[Charlie parle] Bonjour. [Un aparté a eu lieu] [David parle] Et vous ?"
-    )
+    assert render_view(gapped, "david") == "[Charlie parle] Bonjour. [David parle] Et vous ?"
 
 
 def test_display_name_from_replica():

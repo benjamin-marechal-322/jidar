@@ -42,12 +42,6 @@ class AnnotationType(Enum):
     DOCUMENT_REVOKE = "document_revoke"
 
 
-# Niveaux de révélation d'un aparté terminé pour les participants absents.
-REVEAL_NONE = "none"
-REVEAL_EVENT_ONLY = "event_only"
-REVEAL_EVENT_AND_PARTICIPANTS = "event_and_participants"
-
-
 @dataclass
 class Annotation:
     """Annotation rattachée à un événement principal (spec I.2,

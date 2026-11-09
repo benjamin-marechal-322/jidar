@@ -7,9 +7,6 @@ from .core import TranscriptCore
 from .engine import Transcript
 from .entities import (
     INITIAL_STATE,
-    REVEAL_EVENT_AND_PARTICIPANTS,
-    REVEAL_EVENT_ONLY,
-    REVEAL_NONE,
     Annotation,
     AnnotationType,
     Document,
@@ -32,9 +29,6 @@ __all__ = [
     "Marker",
     "Participant",
     "ParticipantRole",
-    "REVEAL_EVENT_AND_PARTICIPANTS",
-    "REVEAL_EVENT_ONLY",
-    "REVEAL_NONE",
     "Transcript",
     "TranscriptCore",
 ]

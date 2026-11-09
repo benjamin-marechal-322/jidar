@@ -1,9 +1,6 @@
 from .cut_points import CutPoint, Family, cut_points, ticks
 from .model import (
     INITIAL_STATE,
-    REVEAL_EVENT_AND_PARTICIPANTS,
-    REVEAL_EVENT_ONLY,
-    REVEAL_NONE,
     Annotation,
     AnnotationType,
     Document,
@@ -50,9 +47,6 @@ __all__ = [
     "Marker",
     "NumberConverter",
     "PacingPolicy",
-    "REVEAL_EVENT_AND_PARTICIPANTS",
-    "REVEAL_EVENT_ONLY",
-    "REVEAL_NONE",
     "Participant",
     "ParticipantRole",
     "SILENCE_TICK_DURATION",

@@ -8,9 +8,6 @@ from ..cut_points import cut_points
 from ..normalization import NumberConverter, normalize, normalize_chunk
 from .core import TranscriptCore, _validate_marker
 from .entities import (
-    REVEAL_EVENT_AND_PARTICIPANTS,
-    REVEAL_EVENT_ONLY,
-    REVEAL_NONE,
     Annotation,
     AnnotationType,
     Document,
@@ -103,18 +100,10 @@ class Transcript:
         return self._core.absolute_tick(event_index)
 
     def projects_to(self, event: Event, participant_id: str) -> bool:
-        """La copie de `participant_id` porte-t-elle l'événement (conception 3.2) ?
-        Sinon le moteur lui transmet un slot `SKIP`. Un `ASIDE_END` invisible à
-        révélation non nulle est porté par toutes les copies.
-        """
-        if participant_id in event.visibility:
-            return True
-        if event.type is EventType.ASIDE_END:
-            return event.payload.get("reveal_level", REVEAL_NONE) in (
-                REVEAL_EVENT_ONLY,
-                REVEAL_EVENT_AND_PARTICIPANTS,
-            )
-        return False
+        """La copie de `participant_id` porte-t-elle l'événement — lui est-il
+        visible (conception 3.2) ? Sinon le moteur lui transmet un slot
+        `SKIP`."""
+        return participant_id in event.visibility
 
     def _validate_aside_start(self, payload: dict[str, Any]) -> None:
         """Contrôles d'un `ASIDE_START` (spec I.8) : pas d'aparté en cours,
@@ -159,6 +148,19 @@ class Transcript:
             raise ValueError(message)
         if not adding and participant_id == self.game_master().id:
             raise ValueError("le MJ ne peut pas se retirer de l'aparté qu'il pilote")
+
+    def _aside_hand_changes(self) -> dict[str, list[str]]:
+        """Changements de main nets depuis le début de l'aparté en cours."""
+        start = next(
+            event
+            for event in reversed(self._core.events)
+            if event.type is EventType.ASIDE_START
+        )
+        before, now = start.state.hands_raised, self.state.hands_raised
+        return {
+            "hands_raised": sorted(now - before),
+            "hands_lowered": sorted(before - now),
+        }
 
     def _validate_annotation_state(
         self, type: AnnotationType, author: str, payload: dict[str, Any]
@@ -210,8 +212,14 @@ class Transcript:
     ) -> Event:
         """Ajoute un événement d'aparté après validation (spec I.8). Les locutions
         passent par `add_locution`, les silences par `add_silence`.
+
+        L'aparté est transparent : ses événements sont visibles de tous. La fin
+        d'un aparté porte les changements de main survenus pendant l'aparté
+        (`hands_raised`, `hands_lowered`, calculés ici), pour les absents.
         """
         payload = dict(payload or {})
+        if visibility is not None and visibility != self.all_participant_ids:
+            raise ValueError("les événements d'aparté sont visibles de tous")
         if type is EventType.ASIDE_START:
             self._validate_aside_start(payload)
         elif type is EventType.ASIDE_ADD_PARTICIPANT:
@@ -221,6 +229,7 @@ class Transcript:
         elif type is EventType.ASIDE_END:
             if not self.state.aside:
                 raise ValueError("aucun aparté en cours")
+            payload.update(self._aside_hand_changes())
         return self._core.add_event(
             type, visibility=visibility, payload=payload
         )

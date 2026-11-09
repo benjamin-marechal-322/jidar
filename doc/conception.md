@@ -58,7 +58,9 @@ Les écarts connus entre ce document et le code sont listés en section 6.
     texte (`cuts[-1] == len(text)`, `cuts[0] >= 1`,
     `duration_ticks == len(cuts)`) ; le tick k s'étend de `cuts[k-1]` (du
     début du texte pour k = 0) à `cuts[k]` ;
-  - `payload` : données propres au type (participants d'un aparté, …) ;
+  - `payload` : données propres au type — `participants` (`ASIDE_START`),
+    `participant` (ajout, retrait), `hands_raised` et `hands_lowered`
+    (`ASIDE_END`, 2.6) ;
   - `annotations` : map ordonnée *index du tick fermé → annotations* (2.5) ;
   - `state` : l'état du jeu au début de l'événement (2.6).
 - `Annotation(type, author, visibility, content, payload)` — sans
@@ -193,6 +195,11 @@ participant). L'axe locution n'est pas stocké : il se lit sur le dernier
   l'insertion depuis l'état courant du cœur.
 - L'état courant (`state`) est maintenu en O(1) : effet propre des
   événements d'aparté, puis effet de chaque annotation.
+- **Fin d'aparté.** La couche moteur calcule les changements de main nets
+  survenus pendant l'aparté (`hands_raised`, `hands_lowered` du payload de
+  l'`ASIDE_END`) ; l'effet de l'`ASIDE_END` les applique. Sans effet sur
+  l'état du monde, qui les porte déjà, il remet à jour l'état perçu des
+  absents, dont la copie n'a pas reçu les annotations de l'aparté.
 - `delete_after` replie l'état en O(1) : l'état de queue du dernier slot
   gardé (son état de début, son effet, ses annotations gardées).
 - `state_at(marker)` donne l'état au marqueur : l'état de début de
@@ -209,6 +216,7 @@ seule en attente par joueur, annulation seulement d'une demande en
 attente ; pas d'aparté imbriqué, participants d'un `ASIDE_START` non vides,
 sans doublon, connus et incluant le MJ ; ajout d'un non-membre, retrait
 d'un membre autre que le MJ ; `ASIDE_END` seulement pendant un aparté ;
+événements d'aparté visibles de tous (spec I.8) ;
 octroi sans doublon, révocation d'un accès existant, destinataires connus.
 La validation refuse l'impossible ; l'arbitrage des actions concurrentes
 est l'affaire du moteur (4.4).
@@ -235,7 +243,7 @@ moteur : le cœur, plus
   supprimé, il est réexprimé à la fin de l'événement précédent ;
 - la validation (2.5, 2.6) ;
 - `projects_to(event, participant)` : la copie de ce participant
-  porte-t-elle l'événement ? (2.7, ci-dessous.)
+  porte-t-elle l'événement, c'est-à-dire lui est-il visible ?
 
 Le transcript du moteur ne contient jamais de slot `SKIP`.
 
@@ -302,8 +310,10 @@ simple ; dans une locution, les annotations visibles du participant sont
 insérées à la frontière qu'elles ferment, séparées par une espace ; dans
 un silence, une annotation visible le coupe à sa frontière — le silence
 écoulé, la balise, puis le silence qui reprend
-(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; les slots
-`SKIP` ne rendent rien.
+(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; pour un
+absent de l'aparté (non membre à sa fin), la fin d'aparté est suivie des
+changements de main de l'aparté (`[Fin d'aparté] [Benjamin lève la
+main]`) ; les slots `SKIP` ne rendent rien.
 
 # 3. Protocole moteur ↔ participants (`jidar.participant`)
 
@@ -687,12 +697,9 @@ warning.
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
 
-- **Apartés révélés.** Le code porte encore les niveaux de révélation
-  (`REVEAL_*`, `reveal_level`, `reveal_participants`), le cas particulier
-  de `projects_to` pour un `ASIDE_END` invisible et les gabarits de
-  révélation ; l'aparté est désormais transparent (spec I.8) : les
-  événements d'aparté sont visibles de tous. Les changements d'état de main
-  pendant un aparté, signalés aux absents avec la fin (spec I.8), ne sont
-  pas encore rendus.
+- **Ajout d'un participant à un aparté.** Un participant ajouté en cours
+  d'aparté découvre l'aparté à partir de son arrivée (spec I.8) : les
+  changements de main survenus avant son arrivée ne lui sont pas
+  signalés.
 - **Moteur.** `jidar.engine` est à écrire (4) ; son `__init__.py` décrit
   encore l'ancienne conception.

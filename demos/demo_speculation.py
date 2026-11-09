@@ -24,7 +24,6 @@ Exécution : uv run python demos/demo_speculation.py
 from demo_helpers import canonical_content, section, show, show_state
 
 from jidar.transcript import (
-    REVEAL_EVENT_ONLY,
     AnnotationType,
     EventType,
     Marker,
@@ -60,8 +59,8 @@ def perspectives() -> None:
 def diffuse(lanes, operation) -> None:
     """Le moteur filtre avant d'appeler les participants (conception 3, 2.7) : pour
     l'événement en cours (le dernier du transcript), chaque réplique reçoit
-    soit l'opération d'ajout (événement porté — visible, ou révélation
-    d'aparté, I.8), soit `skip_event` (slot vide : la réplique reste
+    soit l'opération d'ajout (événement visible du participant), soit
+    `skip_event` (slot vide : la réplique reste
     dense, la position est l'index du transcript). Chaque réplique
     snapshot l'état de ses événements par elle-même (conception 2.6)."""
     for participant_id in lanes:
@@ -183,32 +182,18 @@ def main() -> None:
     show(scene, "scène finale — tout est commité")
     perspectives()
 
-    section(5, "L'aparté : slots vides et révélation (I.8, conception 2.7)")
-    # Un aparté secret entre la MJ et Zorro (I.8) : les événements de
-    # l'aparté ne sont portés que par les répliques des participants de
-    # l'aparté — les autres répliques reçoivent `skip_event` (slots vides,
-    # densité : la position reste l'index du transcript, conception 2.7) ; la fin
-    # d'aparté à révélation non nulle est portée par toutes les répliques
-    # (le marqueur de révélation, I.8). Le moteur commit chaque événement
-    # de l'aparté au fil de la diffusion.
+    section(5, "L'aparté transparent : le contenu réservé aux membres (spec I.8)")
+    # Un aparté entre la MJ et Zorro (spec I.8) : son début et sa fin sont
+    # visibles de tous ; son contenu (la locution de la MJ) n'est porté que
+    # par les répliques des membres — les autres reçoivent `skip_event`
+    # (slot vide : la position reste l'index du transcript, conception 2.7).
+    # Le moteur commit chaque événement de l'aparté au fil de la diffusion.
     aside_ids = frozenset({"alice", "zorro"})
     aside_payload = {"participants": ["alice", "zorro"]}
-    scene.add_event(
-        EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
-    )
-    diffuse(
-        LLMS,
-        lambda r: r.add_event(
-            EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
-        ),
-    )
+    scene.add_event(EventType.ASIDE_START, payload=aside_payload)
+    diffuse(LLMS, lambda r: r.add_event(EventType.ASIDE_START, payload=aside_payload))
     scene.commit_to(Marker(event_index=3, boundary=1))
-    diffuse(
-        HUMANS,
-        lambda r: r.add_event(
-            EventType.ASIDE_START, visibility=aside_ids, payload=aside_payload
-        ),
-    )
+    diffuse(HUMANS, lambda r: r.add_event(EventType.ASIDE_START, payload=aside_payload))
     scene.add_locution("alice", "Zorro, couvre-toi la tête.", visibility=aside_ids)
     diffuse(
         LLMS,
@@ -223,35 +208,17 @@ def main() -> None:
             "alice", *canonical_content("Zorro, couvre-toi la tête."), visibility=aside_ids
         ),
     )
-    scene.add_event(
-        EventType.ASIDE_END,
-        visibility=aside_ids,
-        payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
-    )
-    diffuse(
-        LLMS,
-        lambda r: r.add_event(
-            EventType.ASIDE_END,
-            visibility=aside_ids,
-            payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
-        ),
-    )
+    end = scene.add_event(EventType.ASIDE_END)
+    diffuse(LLMS, lambda r: r.add_event(EventType.ASIDE_END, payload=end.payload))
     scene.commit_to(Marker(event_index=5, boundary=1))
-    diffuse(
-        HUMANS,
-        lambda r: r.add_event(
-            EventType.ASIDE_END,
-            visibility=aside_ids,
-            payload={"reveal_level": REVEAL_EVENT_ONLY, "reveal_participants": ["alice", "zorro"]},
-        ),
-    )
+    diffuse(HUMANS, lambda r: r.add_event(EventType.ASIDE_END, payload=end.payload))
     # Densité des répliques : les index des slots sont ceux du transcript —
-    # les répliques de Benjamin et Yoko portent des slots vides aux indices
-    # 3 et 4 (l'aparté invisible), et le marqueur de révélation à l'index 5.
+    # les répliques de Benjamin et Yoko portent un slot vide à l'indice 4
+    # (le contenu de l'aparté), et le début et la fin de l'aparté.
     for participant_id in ("alice", "benjamin", "zorro", "yoko"):
         slots = [e.type is not EventType.SKIP for e in replicas[participant_id].events]
         print(f"  réplique de {display_name(scene, participant_id)} : slots {slots}")
-    show(scene, "scène — aparté terminé, révélation commitée")
+    show(scene, "scène — aparté terminé")
     perspectives()
     print()
     print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")

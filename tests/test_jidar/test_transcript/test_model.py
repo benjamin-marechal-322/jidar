@@ -3,8 +3,6 @@ import pytest
 from jidar.transcript.cut_points import cut_points
 from jidar.transcript.model import (
     INITIAL_STATE,
-    REVEAL_EVENT_AND_PARTICIPANTS,
-    REVEAL_EVENT_ONLY,
     Annotation,
     AnnotationType,
     Document,
@@ -81,12 +79,28 @@ def test_visibility_defaults_to_everyone():
 
 def test_visibility_can_be_restricted():
     transcript = make_transcript()
-    event = transcript.add_event(
-        EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
-        payload={"participants": ["alice", "benjamin"]},
+    event = transcript.add_locution(
+        "alice", "Un secret.", visibility=frozenset({"alice", "benjamin"})
     )
     assert event.visibility == frozenset({"alice", "benjamin"})
+
+
+def test_aside_events_are_visible_to_all():
+    # spec I.8 : l'aparté est transparent — ses événements sont visibles de
+    # tous ; une visibilité restreinte est refusée.
+    transcript = make_transcript()
+    with pytest.raises(ValueError):
+        transcript.add_event(
+            EventType.ASIDE_START,
+            visibility=frozenset({"alice", "benjamin"}),
+            payload={"participants": ["alice", "benjamin"]},
+        )
+    start = transcript.add_event(
+        EventType.ASIDE_START,
+        visibility=transcript.all_participant_ids,
+        payload={"participants": ["alice", "benjamin"]},
+    )
+    assert start.visibility == transcript.all_participant_ids
 
 
 def test_silence_duration_accumulates_by_extension():
@@ -819,17 +833,14 @@ def test_event_states_track_full_sequence():
     e2 = transcript.add_locution("alice", "D'accord.")
     e3 = transcript.add_event(
         EventType.ASIDE_START,
-        visibility=frozenset({"alice", "benjamin"}),
         payload={"participants": ["alice", "benjamin"]},
     )
     e4 = transcript.add_event(
         EventType.ASIDE_ADD_PARTICIPANT,
-        visibility=frozenset({"alice", "benjamin"}),
         payload={"participant": "charlie"},
     )
     e5 = transcript.add_event(
         EventType.ASIDE_REMOVE_PARTICIPANT,
-        visibility=frozenset({"alice", "benjamin"}),
         payload={"participant": "charlie"},
     )
     e6 = transcript.add_event(EventType.ASIDE_END)
@@ -1265,32 +1276,25 @@ def test_projects_to_visible_events_only():
     assert not transcript.projects_to(event, "david")
 
 
-def test_projects_to_invisible_aside_end_with_reveal():
-    # I.8 : l'`ASIDE_END` invisible est porté par toutes les répliques si la
-    # révélation est non nulle — le marqueur de révélation est porté par
-    # toutes les répliques.
+def test_aside_end_carries_the_hand_changes_of_the_aside():
+    # spec I.8 : la fin de l'aparté porte les changements de main survenus
+    # pendant l'aparté, pour les absents ; l'état du monde est inchangé.
     transcript = make_transcript()
+    transcript.add_locution("alice", "Avant.")
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+    )
     transcript.add_event(
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
-    for reveal_level in (REVEAL_EVENT_ONLY, REVEAL_EVENT_AND_PARTICIPANTS):
-        end = transcript.add_event(
-            EventType.ASIDE_END,
-            visibility=frozenset({"alice", "benjamin"}),
-            payload={"reveal_level": reveal_level},
-        )
-        assert transcript.projects_to(end, "benjamin")
-        assert transcript.projects_to(end, "charlie")
-        # le prochain aparté suppose la fin du précédent.
-        transcript.add_event(
-            EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
-        )
-    end = transcript.add_event(
-        EventType.ASIDE_END, visibility=frozenset({"alice", "benjamin"})
-    )
-    # sans payload, la révélation est nulle : seuls les membres le portent.
-    assert transcript.projects_to(end, "benjamin")
-    assert not transcript.projects_to(end, "charlie")
+    members = frozenset({"alice", "benjamin"})
+    transcript.add_locution("alice", "Pendant.", visibility=members)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", members)
+    end = transcript.add_event(EventType.ASIDE_END)
+    assert end.payload["hands_raised"] == ["benjamin"]
+    assert end.payload["hands_lowered"] == []
+    assert transcript.state.hands_raised == frozenset({"benjamin", "david"})
+    assert transcript.state.aside == frozenset()
 
 
 def test_state_at_marker_is_the_prefix_state():
