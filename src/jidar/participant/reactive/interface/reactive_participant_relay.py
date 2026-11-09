@@ -23,8 +23,9 @@ class ReactiveParticipantRelay:
     def put_engine_message(self, engine_message: EngineMessage) -> None:
         self._engine_message_queue.put(engine_message)
 
-    def wait_engine_message(self) -> None:
-        self._engine_message_queue.wait_not_empty()
+    def wait_engine_message(self, timeout: float | None = None) -> bool:
+        """Attend un message du moteur ; `False` si le délai expire avant."""
+        return self._engine_message_queue.wait_not_empty(timeout)
 
     def get_engine_messages(self) -> list[EngineMessage]:
         return self._engine_message_queue.get_all()
@@ -32,8 +33,10 @@ class ReactiveParticipantRelay:
     def put_participant_message(self, participant_message: ParticipantMessage) -> None:
         self._participant_message_queue.put(participant_message)
 
-    def wait_participant_message(self) -> None:
-        self._participant_message_queue.wait_not_empty()
+    def wait_participant_message(self, timeout: float | None = None) -> bool:
+        """Attend un message du participant ; `False` si le délai expire
+        avant."""
+        return self._participant_message_queue.wait_not_empty(timeout)
 
     def get_participant_messages(self) -> list[ParticipantMessage]:
         return self._participant_message_queue.get_all()

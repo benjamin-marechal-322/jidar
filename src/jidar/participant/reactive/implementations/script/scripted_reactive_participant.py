@@ -7,6 +7,7 @@ messages de son script quand sa copie atteint leur marqueur. La phase 3
 branchera l'IHM réelle sur le même relais.
 """
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -125,6 +126,15 @@ class ScriptedReactiveParticipant:
                 self._received.append(operation)
         while self._script and self._covers(self._script[0].at):
             self._relay.put_participant_message(self._script.pop(0).message)
+
+    def run(self, stop: threading.Event, poll: float = 0.05) -> None:
+        """Pompe le relais au fil des messages du moteur, jusqu'à ce que `stop`
+        soit levé — en temps réel, dans un fil à part ; `poll` borne
+        l'attente entre deux vérifications de `stop`."""
+        self.step()
+        while not stop.is_set():
+            if self._relay.wait_engine_message(poll):
+                self.step()
 
     def _covers(self, marker: Marker) -> bool:
         """La copie couvre-t-elle le marqueur (voir `HumanScriptStep`) ?"""

@@ -1,0 +1,154 @@
+"""Le pilote temps réel (conception 4.6) : de vraies attentes, un fil par
+participant. Les scénarios sont courts et les assertions tolèrent la
+gigue de l'ordonnanceur."""
+
+import threading
+import time
+
+import pytest
+
+from jidar.engine import Ask, AskAnswered, Engine, EngineConfig, Generate, UniformArbitration
+from jidar.engine.realtime_pilot import RealTimePilot, _SpeculativeWorker
+from jidar.participant.speculative import Interruption
+from test_jidar.test_engine.helpers import (
+    PEOPLE,
+    Action,
+    Op,
+    act,
+    at,
+    human,
+    llm,
+    say,
+    shape,
+    table,
+)
+
+
+def play_in_real_time(humans, llms, duration):
+    """Joue la table en temps réel pendant `duration` secondes ; les humains
+    scriptés pompent leur relais dans leurs propres fils."""
+    engine = Engine(
+        PEOPLE,
+        reactive_ids=[h.participant_id for h in humans],
+        speculative_ids=[m.participant_id for m in llms],
+        config=EngineConfig(),
+        arbitration=UniformArbitration(0),
+    )
+    pilot = RealTimePilot(
+        engine,
+        relays={h.participant_id: h.relay for h in humans},
+        speculative={m.participant_id: m for m in llms},
+    )
+    stop = threading.Event()
+    threads = [threading.Thread(target=h.run, args=(stop,)) for h in humans]
+    for thread in threads:
+        thread.start()
+    try:
+        pilot.run(duration)
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
+    return engine
+
+
+def greeting_table():
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.TAKE_FLOOR)),
+        at(0, 3, say("Bonjour.")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
+    )
+    zorro = llm(
+        "zorro",
+        segments=[("Je m'appelle Zorro.", True)],
+        actions=[(2, 6, Action.TAKE_FLOOR, {})],
+    )
+    return alice, zorro
+
+
+def test_real_time_plays_like_virtual_time():
+    alice, zorro = greeting_table()
+    engine = play_in_real_time([alice], [zorro], duration=2.5)
+    alice_v, zorro_v = greeting_table()
+    virtual, pilot = table([alice_v], [zorro_v])
+    pilot.run(until=2.5)
+    assert shape(engine.transcript)[:4] == shape(virtual.transcript)[:4] == [
+        ("silence", 3),
+        ("locution", "alice", "Bonjour."),
+        ("silence", 6),
+        ("locution", "zorro", "Je m'appelle Zorro."),
+    ]
+    # tout ce qu'Alice a reçu est ce que le présent a dépassé
+    received = [op.kind for op in alice.received]
+    assert received[:4] == [Op.ADD_SILENCE, Op.EXTEND_SILENCE, Op.EXTEND_SILENCE, Op.ADD_LOCUTION]
+
+
+def test_ticks_follow_the_real_clock():
+    alice = human("alice")
+    start = time.monotonic()
+    engine = play_in_real_time([alice], [], duration=1.0)
+    elapsed = time.monotonic() - start
+    assert 1.0 <= elapsed < 1.5
+    # un tick de silence toutes les 0,1 s, sans dérive : une dizaine
+    assert 8 <= len(alice.received) <= 11
+    assert engine.transcript.present.event_index == 0
+
+
+def test_stop_ends_the_run_from_another_thread():
+    engine = Engine(PEOPLE, reactive_ids=["alice"])
+    pilot = RealTimePilot(engine, relays={"alice": human("alice").relay})
+    threading.Timer(0.2, pilot.stop).start()
+    start = time.monotonic()
+    pilot.run()
+    assert time.monotonic() - start < 1.0
+
+
+def test_a_failing_participant_stops_the_pilot():
+    # Zorro prend la parole sans rien à dire : son script de segments est vide
+    alice, _ = greeting_table()
+    zorro = llm("zorro", actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    with pytest.raises(ValueError, match="épuisé"):
+        play_in_real_time([alice], [zorro], duration=5.0)
+
+
+class _Gate:
+    """Un participant spéculatif dont la première demande bloque jusqu'à
+    l'ouverture de la barrière."""
+
+    def __init__(self):
+        self.opened = threading.Event()
+        self.started = threading.Event()
+        self.asks = []
+
+    def apply(self, operation):
+        pass
+
+    def ask(self, event_index, start, end):
+        self.started.set()
+        self.opened.wait()
+        self.asks.append((event_index, start, end))
+        return [Interruption(boundary=end, kind=Action.RAISE_HAND)]
+
+    def generate(self):
+        raise AssertionError("pas de génération dans ce test")
+
+
+def test_a_cancelled_request_that_has_not_started_is_dropped():
+    gate = _Gate()
+    reports = []
+    worker = _SpeculativeWorker(gate, reports.append)
+    worker.start()
+    worker.submit(Ask(1, "zorro", 0, 0, 5))
+    assert gate.started.wait(1.0)
+    worker.submit(Ask(2, "zorro", 0, 5, 10))
+    worker.submit(Generate(3, "zorro"))
+    worker.cancel(2)
+    worker.cancel(3)
+    gate.opened.set()
+    deadline = time.monotonic() + 1.0
+    while not reports and time.monotonic() < deadline:
+        time.sleep(0.01)
+    worker.stop()
+    assert gate.asks == [(0, 0, 5)]
+    assert reports == [AskAnswered(1, (Interruption(boundary=5, kind=Action.RAISE_HAND),))]

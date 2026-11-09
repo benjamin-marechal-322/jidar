@@ -764,13 +764,23 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   déroulés reproductibles à l'octet, pour les tests et les démos. Chaque
   participant LLM a sa file, traitée dans l'ordre ; une demande annulée
   qui n'a pas commencé est retirée de la file ;
-- le **pilote temps réel** — attentes réelles, lecture des relais, et une
-  **file par participant LLM**, traitée dans l'ordre par un thread : les
-  opérations, puis les demandes ; la copie d'un participant est ainsi
-  toujours à jour quand une demande lui est posée, et annuler une demande
-  consiste à la retirer de la file si elle n'a pas commencé. C'est la couche
-  d'asynchronisme du moteur : les méthodes du participant restent
-  synchrones (3.5).
+- le **pilote temps réel** (`RealTimePilot`, `realtime_pilot.py`) —
+  attentes réelles. Le moteur n'est touché que par le fil qui appelle
+  `run` ; les autres fils lui rapportent par une file :
+  - une **file par participant LLM**, traitée dans l'ordre par un fil :
+    les opérations, puis les demandes ; la copie d'un participant est
+    ainsi toujours à jour quand une demande lui est posée, et annuler une
+    demande consiste à la retirer de la file si elle n'a pas commencé ;
+  - un **fil lecteur par relais réactif**, qui rapporte les messages du
+    participant par lots.
+
+  Une attente de rythme est datée de l'échéance de l'événement qui l'a
+  provoquée, non de son traitement : les retards de traitement ne
+  s'accumulent pas sur la diffusion. Une exception d'un participant arrête
+  le pilote et est relevée par `run` ; `stop()` l'arrête depuis n'importe
+  quel fil. C'est la couche d'asynchronisme du moteur : les méthodes du
+  participant restent synchrones (3.5). Un participant réactif scripté se
+  joue en temps réel dans son propre fil (`ScriptedReactiveParticipant.run`).
 
 Le moteur journalise les anomalies (action invalide, message hors tour) en
 warning.
@@ -787,9 +797,10 @@ warning.
 - `jidar.engine` — `engine.py` (le moteur), `actions.py` (règles des
   actions et des gestes), `writer.py` (l'écrivain et la diffusion tick
   par tick), `policies.py`, `signals.py` (événements et ordres),
-  `virtual_pilot.py` (4).
+  `virtual_pilot.py`, `realtime_pilot.py` (4).
 - `jidar.misc` — `BatchQueue`.
-- `demos/` — démos déterministes ; `tests/` — miroir de `src/`.
+- `demos/` — démos : déterministes, et une scène jouée en temps réel par
+  le moteur (`demo_engine.py`) ; `tests/` — miroir de `src/`.
 
 # 6. Écarts connus avec le code
 
@@ -801,5 +812,3 @@ aligné.
   à leur prise en charge, le moteur devra ne transmettre l'état des mains
   d'un ajout (`hands_raised`) qu'au participant ajouté (3.2), et mettre en
   conformité l'état déclaré d'un humain gelé à la fin de l'aparté.
-- **Pilote temps réel.** À écrire (4.6) ; seul le pilote en temps virtuel
-  existe.
