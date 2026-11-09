@@ -16,6 +16,7 @@ from jidar.participant.speculative import InterruptionKind
 
 SHARED_VALUES = (
     "take_floor",
+    "stop_speaking",
     "raise_hand",
     "lower_hand",
     "request_aside",
@@ -27,7 +28,7 @@ SHARED_VALUES = (
 )
 
 
-def test_shared_catalog_is_the_nine_actions_of_i7_i8():
+def test_shared_catalog_is_the_ten_actions_of_i7_i8():
     assert tuple(member.value for member in ParticipantActionKind) == SHARED_VALUES
 
 
@@ -38,12 +39,10 @@ def test_llm_lane_is_the_shared_catalog_itself():
 
 
 def test_human_lane_is_text_channel_plus_action():
-    # trois espèces de messages (conception 3) : le canal texte et le message
-    # `ACTION` portant le catalogue partagé — miroir du `OPERATION` de la
-    # voie moteur
+    # deux espèces de messages (conception 3.4) : le texte et le message
+    # `ACTION` portant le catalogue partagé, fin de parole comprise
     assert [member.value for member in ParticipantMessageType] == [
         "locution",
-        "stop_speaking",
         "action",
     ]
 
@@ -62,16 +61,16 @@ def test_participant_action_carries_the_kind_and_payload():
         aside.payload = {}
 
 
-def test_stop_speaking_message_is_bare():
-    """`STOP_SPEAKING` ne porte pas de donnée (conception 3) : `data` est `None`,
-    et un `STOP_SPEAKING` portant une donnée est rejeté fail-fast."""
-    message = ParticipantMessage(type=ParticipantMessageType.STOP_SPEAKING, data=None)
-    assert message.data is None
-    with pytest.raises(ValueError, match="STOP_SPEAKING"):
-        ParticipantMessage(
-            type=ParticipantMessageType.STOP_SPEAKING,
-            data=ParticipantAction(ParticipantActionKind.TAKE_FLOOR),
-        )
+def test_stop_speaking_is_an_action_of_the_shared_catalog():
+    """La fin de parole est une action du catalogue partagé (conception 3.3) :
+    sur la voie réactive, un message `ACTION` sans payload."""
+    message = ParticipantMessage(
+        type=ParticipantMessageType.ACTION,
+        data=ParticipantAction(ParticipantActionKind.STOP_SPEAKING),
+    )
+    assert message.data.kind is ParticipantActionKind.STOP_SPEAKING
+    assert message.data.payload == {}
+    assert InterruptionKind.STOP_SPEAKING is ParticipantActionKind.STOP_SPEAKING
 
 
 def test_locution_message_carries_the_chunk_text():

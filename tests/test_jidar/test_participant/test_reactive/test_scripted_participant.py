@@ -171,7 +171,7 @@ def test_step_is_emitted_once_when_the_marker_is_covered():
         [
             HumanScriptStep(
                 at=stop,
-                message=message(ParticipantMessageType.STOP_SPEAKING),
+                message=action_message(ParticipantActionKind.STOP_SPEAKING),
             ),
         ]
     )
@@ -182,7 +182,7 @@ def test_step_is_emitted_once_when_the_marker_is_covered():
     push_locution(relay)
     part.step()
     assert relay.get_participant_messages() == [
-        message(ParticipantMessageType.STOP_SPEAKING)
+        action_message(ParticipantActionKind.STOP_SPEAKING)
     ]
     assert part.script_exhausted
     # Consommée une seule fois : aucun autre pas ne ré-émet.

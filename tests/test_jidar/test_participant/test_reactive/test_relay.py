@@ -34,7 +34,8 @@ def test_get_participant_messages_reads_participant_queue():
     relay = ReactiveParticipantRelay()
     engine_message = EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None)
     participant_message = ParticipantMessage(
-        type=ParticipantMessageType.STOP_SPEAKING, data=None
+        type=ParticipantMessageType.ACTION,
+        data=ParticipantAction(ParticipantActionKind.STOP_SPEAKING),
     )
 
     relay.put_engine_message(engine_message)

@@ -691,9 +691,6 @@ aligné.
   événements d'aparté sont visibles de tous. Les changements d'état de main
   pendant un aparté, signalés aux absents avec la fin (spec I.8), ne sont
   pas encore rendus.
-- **`stop_speaking`.** Le catalogue (`ParticipantActionKind`) ne porte pas
-  encore `STOP_SPEAKING`, qui est encore une espèce de message de la voie
-  réactive (`ParticipantMessageType.STOP_SPEAKING`).
 - **Rendu d'un silence annoté.** La présentation rend la durée totale du
   silence suivie de ses annotations (`[Silence 3.3 s] [Benjamin lève la
   main]`) ; la spec I.5 demande le silence écoulé, la balise, puis le
