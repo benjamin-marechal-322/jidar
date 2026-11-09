@@ -481,18 +481,20 @@ place des participants réels sur les mêmes interfaces :
   les messages du moteur (applique les opérations à sa copie, compte les
   `HAS_FLOOR`) puis émet les étapes de son script dont le marqueur est
   couvert par sa copie (`HumanScriptStep(at, message)`), une fois chacune,
-  dans l'ordre.
+  dans l'ordre ; `run(stop)` le fait jouer en temps réel, dans son propre
+  fil.
 - `ScriptedSpeculativeParticipant` — `generate()` renvoie les segments
   scriptés dans l'ordre ; `ask()` renvoie les actions scriptées
   `(événement, frontière, espèce, payload)` couvertes par le lot, chacune
-  une seule fois. Traces : `received`, `asks`, `generates`,
-  `remaining_actions`.
+  une seule fois. Traces : `received`, `asks`, `generates`.
 
 ## 3.7 Exemple d'échange
 
 Alice (MJ, humaine), Benjamin (humain), Zorro (LLM) ; silence par blocs de
-X = 10 ticks, lots de M = 5 ticks. Les cas détaillés sont dans
-`doc/moteur-cas.md`.
+X = 10 ticks, lots de M = 5 ticks ; Zorro met 0,3 s à répondre. Les cas
+détaillés sont dans `doc/moteur-cas.md`. Cet échange est rejoué par le
+moteur, en temps virtuel : test `test_engine/test_exchange.py`, démo
+`demos/demo_exchange.py`.
 
 1. **Ouverture.** Le moteur crée le silence 0 (10 ticks). Zorro reçoit
    `ADD_SILENCE(10)` et la demande `ask(0, 0, 5)` ; il répond `[]`, le
@@ -608,7 +610,9 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   rendue. Un `stop_speaking` reçu après qu'une coupure a retiré la parole
   est ignoré.
 - **Messages hors tour.** Une `LOCUTION` ou un `stop_speaking` d'un
-  participant qui n'a pas la parole est ignoré (journalisé).
+  participant qui n'a pas la parole est ignoré, et journalisé en info :
+  c'est une situation normale — un humain qui a perdu la parole peut
+  encore taper (spec II.1).
 - **Gestes humains** (main, demande d'aparté, spec II.1). Un geste se
   valide contre l'état déclaré (`gesture_invalid_reason`) et le modifie ;
   puis le moteur agit, sans action de coupure (4.4), à la première
@@ -786,8 +790,9 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   participant restent synchrones (3.5). Un participant réactif scripté se
   joue en temps réel dans son propre fil (`ScriptedReactiveParticipant.run`).
 
-Le moteur journalise les anomalies (action invalide, message hors tour) en
-warning.
+Le moteur journalise en warning les anomalies (action LLM invalide, geste
+incohérent avec l'état déclaré, message d'un participant inconnu), en info
+les situations normales qu'il ignore (message hors tour).
 
 # 5. Organisation du code
 
@@ -801,10 +806,13 @@ warning.
 - `jidar.engine` — `engine.py` (le moteur), `actions.py` (règles des
   actions et des gestes), `writer.py` (l'écrivain et la diffusion tick
   par tick), `policies.py`, `signals.py` (événements et ordres),
-  `virtual_pilot.py`, `realtime_pilot.py` (4).
+  `jobs.py` (le travail d'un participant LLM, commun aux pilotes),
+  `virtual_pilot.py`, `realtime_pilot.py` (4) ; les pilotes sont exportés
+  par `jidar.engine`.
 - `jidar.misc` — `BatchQueue`.
-- `demos/` — démos : déterministes, et une scène jouée en temps réel par
-  le moteur (`demo_engine.py`) ; `tests/` — miroir de `src/`.
+- `demos/` — `demo_transcript.py` (le transcript), `demo_speculation.py`
+  et `demo_exchange.py` (le moteur en temps virtuel), `demo_engine.py` (une
+  scène en temps réel) ; `tests/` — miroir de `src/`.
 
 # 6. Écarts connus avec le code
 

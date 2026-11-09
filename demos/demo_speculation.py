@@ -1,231 +1,138 @@
 """Le futur anticipé : ce que détient chaque participant (spec I.3, III.1 à III.3)
 
-Démo de la spéculation — table : Alice (MJ, humain), Benjamin (joueur
-humain), Zorro et Yoko (joueurs LLM). La démo joue le moteur : commit,
-filtrage, diffusion aux répliques, coupures — les participants « jouent »
-par les structures de données que la démo tient pour eux.
+Table : Alice (MJ) et Benjamin, humains ; Zorro et Yoko, LLM. Le moteur
+joue la scène en temps virtuel ; la démo l'arrête à trois instants et
+montre la vue de chaque participant — le rendu de sa copie du transcript
+(spec I.1, conception 2.7) :
 
-Chaque participant détient une **copie du transcript** (sa « réplique »,
-conception 2.7) : une instance du cœur, mise à jour par les opérations
-que le moteur lui transmet (conception 3.2) :
-- la voie humaine reçoit le contenu commité seulement — append-only,
-  jamais de troncature (III.6, conception 3) ;
-- la voie LLM reçoit le contenu commité et spéculatif — append +
-  troncature, dès l'ajout (III.1, III.3, conception 3).
+- les humains reçoivent le transcript tick par tick, au rythme du présent :
+  jamais de contenu au-delà, jamais de troncature (spec I.3) ;
+- les LLM reçoivent le contenu dès qu'il est produit, futur anticipé
+  compris, et les troncatures quand un pari est raté (spec III.3).
 
-Le contexte d'un participant LLM est le rendu de sa propre réplique — un
-pari raté jette la spéculation sans conséquence sur les données : la troncature
-du moteur est réappliquée à la réplique au même marqueur du transcript
-(III.2, conception 2.7).
+Déroulé : Alice propose d'aller au marché ; Yoko prend la parole dans le
+silence qui suit. Le moteur parie qu'aucun humain n'agira : il anticipe la
+locution de Yoko et le silence qui la suit, où Zorro lèverait la main.
+Mais Benjamin lève la main pendant le mot « idée » : sa main est
+inscrite à la fin du mot (spec II.1), tout ce qui suivait est jeté — la
+main anticipée de Zorro comprise —, et Yoko régénère la suite de sa
+locution, la main de Benjamin désormais dans son contexte (spec III.1).
 
 Exécution : uv run python demos/demo_speculation.py
 """
 
 import textwrap
 
-from demo_helpers import canonical_content, section, show, show_state
+import demo_helpers  # noqa: F401 — sortie UTF-8
 
-from jidar.transcript import (
-    AnnotationType,
-    EventType,
-    Marker,
-    Participant,
-    ParticipantRole,
-    Transcript,
-    TranscriptCore,
-    display_name,
-    render_view,
+from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
+from jidar.participant import ParticipantAction, ParticipantActionKind
+from jidar.participant.reactive import (
+    HumanScriptStep,
+    ParticipantMessage,
+    ParticipantMessageType,
+    ReactiveParticipantRelay,
+    ScriptedReactiveParticipant,
 )
+from jidar.participant.speculative import ScriptedSpeculativeParticipant
+from jidar.transcript import Marker, Participant, ParticipantRole, render_view
 
-HUMANS = ("alice", "benjamin")
-LLMS = ("zorro", "yoko")
+Action = ParticipantActionKind
 
-
-def perspectives() -> None:
-    """Panorama : ce que détient chaque participant à cet instant — une
-    réplique locale dense, mise à jour par les opérations du cœur filtrées
-    par le moteur (conception 3, 2.7) : la voie humaine le contenu commité
-    (append-only), la voie LLM le contenu commité et spéculatif (append +
-    troncature). Le contexte d'un participant LLM est le rendu de sa
-    propre réplique."""
-    present = scene.present
-    print(f"présent partagé : ({present.event_index}, {present.boundary}) — perspectives :")
-    for participant_id in ("alice", "benjamin", "zorro", "yoko"):
-        name = display_name(scene, participant_id)
-        lane = "humain, commité" if participant_id in HUMANS else "LLM, commité + spéculatif"
-        rendered = render_view(replicas[participant_id], participant_id)
-        print(f"  {name} ({lane}) :")
-        print(textwrap.indent(rendered or "—", "    "))
-    print(f"  état du monde : {show_state(scene, scene.state)}")
+PEOPLE = [
+    Participant("alice", "Alice", ParticipantRole.GAME_MASTER),
+    Participant("benjamin", "Benjamin", ParticipantRole.PLAYER),
+    Participant("zorro", "Zorro", ParticipantRole.PLAYER),
+    Participant("yoko", "Yoko", ParticipantRole.PLAYER),
+]
 
 
-def diffuse(lanes, operation) -> None:
-    """Le moteur filtre avant d'appeler les participants (conception 3, 2.7) : pour
-    l'événement en cours (le dernier du transcript), chaque réplique reçoit
-    soit l'opération d'ajout (événement visible du participant), soit
-    `skip_event` (slot vide : la réplique reste
-    dense, la position est l'index du transcript). Chaque réplique
-    snapshot l'état de ses événements par elle-même (conception 2.6)."""
-    for participant_id in lanes:
-        replica = replicas[participant_id]
-        if scene.projects_to(scene.event(len(scene) - 1), participant_id):
-            operation(replica)
-        else:
-            replica.skip_event()
+def act(kind: Action) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.ACTION, ParticipantAction(kind))
+
+
+def say(text: str) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.LOCUTION, text)
+
+
+def human(participant_id: str, *steps: tuple[int, int, ParticipantMessage]):
+    script = [HumanScriptStep(Marker(i, b), message) for i, b, message in steps]
+    return ScriptedReactiveParticipant(ReactiveParticipantRelay(), participant_id, PEOPLE, script)
+
+
+def perspectives(title: str, now: float, engine: Engine, humans, llms) -> None:
+    """La vue des humains et celle des LLM à cet instant : au sein d'une
+    même voie, tous détiennent la même chose."""
+    present = engine.transcript.present
+    print(f"\n— {title} (t = {now:.2f} s, présent ({present.event_index}, {present.boundary}))")
+    for lane, participants in (("humains", humans), ("LLM", llms)):
+        views = {render_view(p.replica, p.participant_id) for p in participants}
+        assert len(views) == 1, "une même voie, une même vue"
+        names = ", ".join(p.participant_id.capitalize() for p in participants)
+        print(f"  {names} ({lane}) :")
+        print(textwrap.indent(views.pop(), "    "))
 
 
 def main() -> None:
-    global scene, replicas
-    participants = [
-        Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
-        Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
-        Participant(id="zorro", name="Zorro", role=ParticipantRole.PLAYER),
-        Participant(id="yoko", name="Yoko", role=ParticipantRole.PLAYER),
-    ]
-    scene = Transcript(participants)
-    # Chaque participant détient sa réplique : une instance du cœur,
-    # autonome (copies locales, aucune référence au transcript moteur) et
-    # sans présent — le présent est un effet interne du transcript (conception 3).
-    replicas = {p.id: TranscriptCore(participants) for p in participants}
-
-    section(
-        1,
-        "La locution commitée du MJ : les quatre répliques convergent (conception 2.4, 3)",
+    # événements : 0 silence, 1 Alice, 2 silence, 3 Yoko, 4 silence
+    alice = human(
+        "alice",
+        (0, 3, act(Action.TAKE_FLOOR)),
+        (0, 3, say("Allons au marché.")),
+        (1, 1, act(Action.STOP_SPEAKING)),
     )
-    # La MJ prend la parole : le moteur ajoute la locution — les répliques
-    # LLM la reçoivent dès l'ajout (anticipation, conception 3) ; le moteur commit
-    # puis diffuse aux répliques humaines (append-only, conception 3).
-    e0 = scene.add_locution("alice", "Allons au marché.")
-    diffuse(LLMS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
-    scene.commit_to(Marker(event_index=0, boundary=len(e0.ticks)))
-    diffuse(HUMANS, lambda r: r.add_locution("alice", *canonical_content("Allons au marché.")))
-    show(scene, "scène — locution commitée")
-    perspectives()
-
-    section(
-        2,
-        "L'anticipation : la zone spéculative des répliques LLM (spec III.1 à III.3)",
+    benjamin = human("benjamin", (3, 3, act(Action.RAISE_HAND)))  # pendant « idée »
+    yoko = ScriptedSpeculativeParticipant(
+        "yoko",
+        PEOPLE,
+        segments=[
+            ("Bonne idée, allons-y tous ensemble.", True),
+            (" Benjamin, tu voulais dire quelque chose ?", True),  # la suite régénérée
+        ],
+        actions=[(2, 3, Action.TAKE_FLOOR, {})],
     )
-    # Le segment de Yoko (LLM) est généré en avance sur la diffusion
-    # (III.1) ; le moteur anticipe la suite sous l'hypothèse optimiste
-    # qu'aucun humain n'agira (III.3) : la queue non diffusée de la
-    # locution, un silence simulé (III.2) et l'action de Zorro résolue par
-    # la simulation. Les répliques LLM reçoivent tout dès l'ajout (conception 3) ;
-    # les répliques humaines, rien : le présent est à mi-locution, rien de
-    # complet n'est commité au-delà de l'événement 0.
-    scene.add_locution("yoko", "Bonne idée, j'y vais.")
-    diffuse(LLMS, lambda r: r.add_locution("yoko", *canonical_content("Bonne idée, j'y vais.")))
-    # La diffusion réelle a avancé de 3 ticks dans la locution de Yoko :
-    # le présent partagé est à mi-locution — l'événement frontalier
-    # chevauche la frontière (conception 2.4).
-    scene.commit_to(Marker(event_index=1, boundary=3))
-    scene.add_silence(10)
-    diffuse(LLMS, lambda r: r.add_silence(10))
-    scene.add_annotation(AnnotationType.HAND_RAISE, "zorro", scene.all_participant_ids)
-    for participant_id in LLMS:
-        replicas[participant_id].add_annotation(
-            AnnotationType.HAND_RAISE, "zorro", scene.all_participant_ids
-        )
-    show(scene, "scène — présent à mi-locution de Yoko, la queue est spéculative")
-    perspectives()
-
-    section(
-        3,
-        "Le pari est raté : la coupure jette la spéculation, l'état est replié (spec III.3)",
+    zorro = ScriptedSpeculativeParticipant(
+        "zorro", PEOPLE, actions=[(4, 5, Action.RAISE_HAND, {})]
     )
-    # L'hypothèse optimiste est démentie : Benjamin (humain) lève la main
-    # (II.2 — il ne coupe pas directement, il lève la main). Le moteur jette
-    # tout le travail anticipé en aval (III.3) et ancre l'action humaine au
-    # présent (I.4, conception 2.4).
-    print(f"  état avant coupure : {show_state(scene, scene.state)}")
-    marker = scene.present
-    scene.delete_after(marker)
-    # La troncature du moteur est réappliquée aux répliques au même marqueur
-    # du transcript, tel quel (III.2, conception 2.7) : la locution de Yoko est
-    # tronquée au présent, le silence spéculatif (avec la main de Zorro)
-    # est jeté. Les répliques humaines ne l'ont jamais reçu — le marqueur
-    # est au-delà de leur queue : no-op (append-only, conception 3).
-    for replica in replicas.values():
-        replica.delete_after(marker)
-    print(f"  état après coupure (repli) : {show_state(scene, scene.state)}")
-    # La coupure commit la part diffusée de la locution de Yoko — le passé
-    # immuable (conception 2.4) : le moteur la diffuse aux répliques humaines qui ne
-    # la portaient pas encore — append en queue (append-only, conception 3), avec
-    # le texte tronqué comme base (conception 2.4) ; la réplique snapshot l'état de
-    # ses événements par elle-même (conception 2.6).
-    truncated = scene.event(1)
-    for participant_id in HUMANS:
-        replicas[participant_id].add_locution("yoko", truncated.text, truncated.cuts)
-    # La main de Benjamin est ancrée au présent : commitée, elle est
-    # diffusée à toutes les répliques (append-only).
-    scene.add_annotation(AnnotationType.HAND_RAISE, "benjamin", scene.all_participant_ids)
-    for participant_id, replica in replicas.items():
-        replica.add_annotation(
-            AnnotationType.HAND_RAISE, "benjamin", scene.all_participant_ids
-        )
-    print(f"  état après annotation : {show_state(scene, scene.state)}")
-    show(scene, "scène — Yoko tronquée au présent, spéculation jetée")
-    perspectives()
-
-    section(4, "Consécration : la parole humaine réelle, données convergées (II.2, I.7)")
-    # La convention de la main levée (II.2) : la parole cède — Benjamin
-    # prend la parole (locution humaine réelle) puis baisse la main (I.7).
-    # La suite de Yoko serait régénérée par le moteur dans un nouveau
-    # segment avec l'annotation en contexte (latence sèche, III.3) —
-    # travail LLM, phase 4.
-    e3 = scene.add_locution("benjamin", "Un instant.")
-    diffuse(LLMS, lambda r: r.add_locution("benjamin", *canonical_content("Un instant.")))
-    scene.commit_to(Marker(event_index=2, boundary=len(e3.ticks)))
-    diffuse(HUMANS, lambda r: r.add_locution("benjamin", *canonical_content("Un instant.")))
-    scene.add_annotation(AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids)
-    for participant_id, replica in replicas.items():
-        replica.add_annotation(
-            AnnotationType.HAND_LOWER, "benjamin", scene.all_participant_ids
-        )
-    show(scene, "scène finale — tout est commité")
-    perspectives()
-
-    section(5, "L'aparté transparent : le contenu réservé aux membres (spec I.8)")
-    # Un aparté entre la MJ et Zorro (spec I.8) : son début et sa fin sont
-    # visibles de tous ; son contenu (la locution de la MJ) n'est porté que
-    # par les répliques des membres — les autres reçoivent `skip_event`
-    # (slot vide : la position reste l'index du transcript, conception 2.7).
-    # Le moteur commit chaque événement de l'aparté au fil de la diffusion.
-    aside_ids = frozenset({"alice", "zorro"})
-    aside_payload = {"participants": ["alice", "zorro"]}
-    scene.add_event(EventType.ASIDE_START, payload=aside_payload)
-    diffuse(LLMS, lambda r: r.add_event(EventType.ASIDE_START, payload=aside_payload))
-    scene.commit_to(Marker(event_index=3, boundary=1))
-    diffuse(HUMANS, lambda r: r.add_event(EventType.ASIDE_START, payload=aside_payload))
-    scene.add_locution("alice", "Zorro, couvre-toi la tête.", visibility=aside_ids)
-    diffuse(
-        LLMS,
-        lambda r: r.add_locution(
-            "alice", *canonical_content("Zorro, couvre-toi la tête."), visibility=aside_ids
-        ),
+    engine = Engine(
+        PEOPLE,
+        reactive_ids=["alice", "benjamin"],
+        speculative_ids=["zorro", "yoko"],
+        config=EngineConfig(silence_block=10, lot_size=5),
+        arbitration=UniformArbitration(0),
     )
-    scene.commit_to(Marker(event_index=4, boundary=len(scene.event(4).ticks)))
-    diffuse(
-        HUMANS,
-        lambda r: r.add_locution(
-            "alice", *canonical_content("Zorro, couvre-toi la tête."), visibility=aside_ids
-        ),
+    pilot = VirtualPilot(
+        engine,
+        reactive={"alice": alice, "benjamin": benjamin},
+        speculative={"zorro": zorro, "yoko": yoko},
     )
-    end = scene.add_event(EventType.ASIDE_END)
-    diffuse(LLMS, lambda r: r.add_event(EventType.ASIDE_END, payload=end.payload))
-    scene.commit_to(Marker(event_index=5, boundary=1))
-    diffuse(HUMANS, lambda r: r.add_event(EventType.ASIDE_END, payload=end.payload))
-    # Densité des répliques : les index des slots sont ceux du transcript —
-    # les répliques de Benjamin et Yoko portent un slot vide à l'indice 4
-    # (le contenu de l'aparté), et le début et la fin de l'aparté.
-    for participant_id in ("alice", "benjamin", "zorro", "yoko"):
-        slots = [e.type is not EventType.SKIP for e in replicas[participant_id].events]
-        print(f"  réplique de {display_name(scene, participant_id)} : slots {slots}")
-    show(scene, "scène — aparté terminé")
-    perspectives()
-    print()
-    print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")
-    print("anticipation (III.3), diffusion réelle (II.1), régénération (III.3).")
+    humans, llms = (alice, benjamin), (zorro, yoko)
+
+    pilot.run(until=1.35)
+    perspectives(
+        "Le pari : les LLM détiennent le futur anticipé, les humains ont entendu « Bonne »",
+        pilot.now,
+        engine,
+        humans,
+        llms,
+    )
+    pilot.run(until=1.45)
+    perspectives(
+        "Le pari est raté : Benjamin lève la main, inscrite à la fin du mot ; la suite "
+        "anticipée est jetée, la main de Zorro comprise, et Yoko régénère la sienne",
+        pilot.now,
+        engine,
+        humans,
+        llms,
+    )
+    pilot.run(until=4.0)
+    perspectives(
+        "Les humains ont tout entendu : les vues convergent",
+        pilot.now,
+        engine,
+        humans,
+        llms,
+    )
 
 
 if __name__ == "__main__":

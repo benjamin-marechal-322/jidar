@@ -3,7 +3,8 @@
 Document de travail : les comportements attendus du moteur, cas par cas —
 le contrat comportemental du paquet `jidar.engine`. Il s'appuie sur
 `doc/specification.md` et sur la conception du moteur
-(`doc/conception.md`, section 4) ; chaque cas deviendra un test.
+(`doc/conception.md`, section 4) ; chaque cas est un test
+(`tests/test_jidar/test_engine/test_cases.py`).
 
 Règle de description : on se place **uniquement du point de vue du moteur**
 et de ses interfaces avec les participants — ce que le moteur reçoit, ce
@@ -33,58 +34,21 @@ l'événement 1 sont avant lui.
 ## Les deux parties du moteur
 
 Le moteur est décrit comme deux parties qui travaillent de concert,
-chacune avec son propre marqueur.
+chacune avec son marqueur ; la conception (sections 4.1 à 4.3) fait
+référence :
 
-Principe : le moteur utilise **dès que possible** les informations dont
-il dispose, pour anticiper ou pour annuler des anticipations.
+- la **partie réactive** tient le **présent** : elle diffuse le
+  transcript tick par tick en temps réel, attend les messages humains
+  (`LOCUTION`, `STOP_SPEAKING`) et gère les prises de parole
+  (`TAKE_FLOOR` / `HAS_FLOOR`) ;
+- la **partie spéculative** tient le marqueur d'**anticipation** : tout ce
+  qui le précède est entièrement anticipé — elle prolonge le silence, pose
+  les lots de M ticks aux participants spéculatifs, un lot après l'autre,
+  et matérialise leurs actions.
 
-- La **partie réactive** est en charge du marqueur **présent** : elle
-  diffuse le transcript tick par tick en temps réel (attentes de rythme
-  entre chaque tick), attend indéfiniment les messages humains
-  (`STOP_SPEAKING`, `LOCUTION`), gère les demandes de parole
-  (`TAKE_FLOOR` / `HAS_FLOOR`).
-- La **partie spéculative** est en charge du marqueur
-  d'**anticipation** : tout ce qui précède ce marqueur est entièrement
-  anticipé (génération + interruption) et géré par elle — en
-  particulier l'anticipation (`extend_silence` selon la policy) et tout
-  l'échange avec les participants spéculatifs (opérations sur la
-  réplique, demandes d'action, `TRUNCATE`, traitement des actions des
-  LLMs).
-- Les **demandes d'action** aux participants spéculatifs portent sur
-  des locutions ou des silences, sur des **lots de M ticks** (M est un
-  paramètre du moteur), un lot après l'autre, et non sur le segment
-  entier — sauf si le segment est de taille inférieure à M.
-- **Avancement du marqueur d'anticipation** : le marqueur
-  d'anticipation avance par à-coups, à la fin de chaque lot réglé — un
-  lot est réglé quand tous les participants spéculatifs y ont répondu
-  (avec un seul participant, à sa réponse). Sans participant
-  spéculatif, il avance sans attendre de réponse : à la fin de chaque
-  bloc anticipé (silence d'ouverture, puis chaque `extend_silence`) et
-  à la fin de chaque locution ajoutée (le contenu étant connu à la
-  réception de la `LOCUTION`, personne à demander).
-- **Génération de la suite** : la partie spéculative génère la suite
-  (silence ou locution d'un participant spéculatif) qu'une fois le
-  marqueur d'anticipation arrivé à la fin du transcript — la création
-  ou l'extension d'un silence se fait quand le marqueur d'anticipation
-  ne peut plus avancer sans la création de ce silence. Après une
-  locution humaine, la génération attend le `STOP_SPEAKING` (le moteur
-  ne crée pas de silence de lui-même) ; après une locution de LLM, elle
-  attend le signal de fin de parole.
-- **Pendant l'attente d'une `LOCUTION`** (présent gelé), la région
-  spéculative est coupée au présent dès que la décision de donner la
-  parole est prise (et non à la réception de la `LOCUTION`) ;
-  l'anticipation est en pause — pour anticiper, il est nécessaire de
-  connaître le contenu de la locution, et c'est justement ce qui
-  bloque. Les demandes de lot déjà posées sont annulées si possible,
-  et leurs retours sont dans tous les cas ignorés — ils portent sur
-  une anticipation qui n'est plus.
-- **L'initialisation** crée le silence d'ouverture (X ticks, paramètre
-  du moteur) et place les marqueurs présent et d'anticipation à (0, 0)
-  — le silence d'ouverture n'est pas un cas à part : il est géré comme
-  les autres silences (génération et anticipation par la partie
-  spéculative, diffusion par la partie réactive).
-- **Règle** : le présent de la partie réactive n'a pas le droit d'être
-  en avance sur le marqueur d'anticipation.
+**Règle** : le présent n'est jamais en avance sur le marqueur
+d'anticipation. L'initialisation crée le silence d'ouverture (X ticks) et
+place les deux marqueurs à (0, 0).
 
 ## Cas 1 — Aucun participant
 

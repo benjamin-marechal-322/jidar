@@ -16,13 +16,18 @@ Module `jidar.transcript` : le modèle de données commun (conception 2).
 coupure, normalisation, rythme, présent partagé et commit, troncature,
 copies denses par participant, présentation, état du jeu porté par le
 cœur. Interfaces des participants (`jidar.participant`, conception 3) et
-participants scriptés. Démos déterministes `demos/demo_transcript.py` et
-`demos/demo_speculation.py` (jouent le moteur).
+participants scriptés. Démo déterministe `demos/demo_transcript.py`.
 
-## Phase 2 — Le moteur, participants scriptés
+## Phase 2 — Le moteur, participants scriptés (en cours)
 
 Le moteur (`jidar.engine`) tourne en temps réel avec des participants —
 humains **et** LLM — **scriptés** : pas de LLM, pas de réseau, pas d'IHM.
+
+État : le moteur, le pilote en temps virtuel et le pilote temps réel sont
+écrits ; les cas de `doc/moteur-cas.md` et l'exemple d'échange (conception
+3.7) sont des tests ; démos `demos/demo_exchange.py` (temps virtuel),
+`demos/demo_speculation.py` et `demos/demo_engine.py` (temps réel). Reste
+le pilotage des apartés et des documents par le moteur (conception 6).
 
 Livrables :
 - Moteur (conception 4, `doc/moteur-cas.md`) : unique écrivain du

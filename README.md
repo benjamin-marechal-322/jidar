@@ -21,8 +21,31 @@ Les deux principaux cas d'usage :
 - Un MJ IA conçoit un scénario, le teste avec des joueurs IA, le peaufine, puis le maîtrise devant un ou plusieurs joueurs humains.
 
 
-## Dépendances
+## Documentation
 
-uv pour l'environnement virtuel et la gestion de package
+- `doc/specification.md` — ce que les participants perçoivent et font ;
+- `doc/conception.md` — structures de données, protocole moteur ↔
+  participants, moteur ;
+- `doc/moteur-cas.md` — le comportement du moteur, cas par cas ;
+- `doc/plan.md` — le découpage en phases.
 
-pytest
+## Développement
+
+Python 3.13 ou plus, et [uv](https://docs.astral.sh/uv/) pour
+l'environnement et les dépendances (pytest et ruff, en dépendances de
+développement).
+
+```
+uv sync                # crée l'environnement
+uv run pytest          # les tests : déterministes, sans LLM ni réseau
+uv run ruff check      # le style (règles E, F, W, I ; lignes de 100)
+```
+
+## Démos
+
+```
+uv run python demos/demo_transcript.py    # le transcript : ticks, copies, état du jeu
+uv run python demos/demo_speculation.py   # le futur anticipé, vu par chaque participant
+uv run python demos/demo_exchange.py      # l'échange moteur ↔ participants, en temps virtuel
+uv run python demos/demo_engine.py        # une scène jouée en temps réel
+```

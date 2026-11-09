@@ -27,8 +27,7 @@ import time
 
 import demo_helpers  # noqa: F401 — sortie UTF-8
 
-from jidar.engine import Engine, EngineConfig, UniformArbitration
-from jidar.engine.realtime_pilot import RealTimePilot
+from jidar.engine import Engine, EngineConfig, RealTimePilot, UniformArbitration
 from jidar.participant import ParticipantAction, ParticipantActionKind
 from jidar.participant.operation import ReplicaOperationKind, apply_to_core
 from jidar.participant.reactive import (
