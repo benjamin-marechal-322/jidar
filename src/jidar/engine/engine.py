@@ -271,11 +271,7 @@ class Engine:
         return SILENCE_TICK_DURATION
 
     def _on_messages(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
-        # des coupures humaines reçues ensemble : une seule est retenue (4.2)
-        cutters = sorted(
-            {pid for pid, message in messages if _action_of(message) in _HUMAN_CUTS}
-        )
-        retained = self._arbitration.choose(cutters, self._transcript) if cutters else None
+        retained = self._retained_human_cut(messages)
         for participant_id, message in messages:
             if participant_id not in self._reactive:
                 logger.warning("message d'un participant non réactif : %s", participant_id)
@@ -285,29 +281,54 @@ class Engine:
                 continue
             action = message.data.kind
             if action in _HUMAN_CUTS:
-                if participant_id == retained:
-                    self._on_human_cut(participant_id, action, message.data.payload)
+                if retained is not None and retained.author == participant_id:
+                    # une coupure humaine, au présent (conception 4.2)
+                    self._act(self._transcript.present, (), retained)
+                    retained = None
             elif action in (Action.STOP_SPEAKING, Action.START_SILENCE):
                 self._on_stop(participant_id, EndCause(action.value))
             else:
                 self._on_gesture(participant_id, action)
 
-    def _on_human_cut(self, participant_id: str, action: Action, payload: dict) -> None:
-        """Une coupure humaine, au présent (conception 4.2) : une prise de
-        parole, ou le pilotage d'un aparté par le MJ."""
-        present = self._transcript.present
-        if action is Action.TAKE_FLOOR:
-            if self._speaker() == participant_id:
-                return
-            if is_frozen(self._transcript, participant_id, present):
-                logger.warning("prise de parole d'un participant gelé : %s", participant_id)
-                return
-        else:
-            reason = invalid_reason(self._transcript, participant_id, action, present, payload)
+    def _retained_human_cut(
+        self, messages: Sequence[tuple[str, ParticipantMessage]]
+    ) -> _Cut | None:
+        """La coupure humaine retenue parmi des messages reçus ensemble
+        (conception 4.2) : les coupures valides au présent — une par
+        participant —, départagées par l'`ArbitrationPolicy`."""
+        valid: dict[str, _Cut] = {}
+        for participant_id, message in messages:
+            if participant_id not in self._reactive or _action_of(message) not in _HUMAN_CUTS:
+                continue
+            cut = _Cut(participant_id, message.data.kind, message.data.payload)
+            reason = self._human_cut_reason(cut)
             if reason:
                 logger.warning("action de %s ignorée : %s", participant_id, reason)
-                return
-        self._act(present, (), _Cut(participant_id, action, payload))
+            elif reason is None:
+                valid.setdefault(participant_id, cut)
+        if not valid:
+            return None
+        return valid[self._arbitrate(sorted(valid))]
+
+    def _human_cut_reason(self, cut: _Cut) -> str | None:
+        """Pourquoi une coupure humaine est-elle refusée au présent ? `None` si
+        elle est valide ; une chaîne vide si elle est sans objet — reprendre
+        une parole qu'on a déjà."""
+        present = self._transcript.present
+        if cut.action is Action.TAKE_FLOOR:
+            if self._speaker() == cut.author:
+                return ""
+            if is_frozen(self._transcript, cut.author, present):
+                return "participant gelé par un aparté"
+            return None
+        return invalid_reason(self._transcript, cut.author, cut.action, present, cut.payload)
+
+    def _arbitrate(self, candidates: Sequence[str]) -> str:
+        """Départage des participants (spec I.6) ; la politique n'est consultée
+        que s'il y a bien plusieurs candidats."""
+        if len(candidates) == 1:
+            return candidates[0]
+        return self._arbitration.choose(candidates, self._transcript)
 
     def _on_text(self, participant_id: str, text: str) -> None:
         """Un morceau de texte humain : il ouvre la locution de celui qui a reçu
@@ -437,9 +458,7 @@ class Engine:
         cuts = [c for c in chosen if c.action not in INSERTIONS]
         strong = [c for c in cuts if c.action is not Action.START_SILENCE]
         if strong:
-            author = self._arbitration.choose(
-                sorted({c.participant_id for c in strong}), self._transcript
-            )
+            author = self._arbitrate(sorted({c.participant_id for c in strong}))
             cut = next(c for c in strong if c.participant_id == author)
         elif cuts:
             cut = cuts[0]
@@ -474,10 +493,15 @@ class Engine:
             return generation_due
         if not len(self._transcript):
             return False
+        last = self._transcript.event(len(self._transcript) - 1)
+        if last.type not in (EventType.LOCUTION, EventType.SILENCE):
+            # un aparté commence et finit par un silence (spec I.8) : c'est la
+            # structure, pas de l'anticipation
+            self._writer.add_silence(self._config.silence_block, self._content_visibility())
+            return True
         if not self._anticipation_policy.should_produce(self._transcript, self._anticipation):
             return False
-        last = self._transcript.event(len(self._transcript) - 1)
-        if last.type not in (EventType.LOCUTION, EventType.SILENCE) or last.end is not None:
+        if last.end is not None:
             # terminé, et personne n'a la parole : un silence commence
             self._writer.add_silence(self._config.silence_block, self._content_visibility())
             return True
@@ -589,7 +613,7 @@ class Engine:
         heard = end <= self._transcript.present
         for participant_id, declared in self._declared.items():
             if is_frozen(self._transcript, participant_id, end):
-                continue  # un absent ne peut pas agir ; aparté pas encore pris en charge
+                continue  # un absent est gelé : il ne peut pas agir
             for axis, clearing in AXES.items():
                 wanted = axis in declared
                 if wanted == (participant_id in inscribed(self._transcript.state, axis)):

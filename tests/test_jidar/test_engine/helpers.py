@@ -55,14 +55,24 @@ def llm(participant_id: str, segments=(), actions=()) -> ScriptedSpeculativePart
     )
 
 
-def table(humans=(), llms=(), latencies=None, seed=0, silence_block=10, lot_size=5):
+def table(
+    humans=(),
+    llms=(),
+    latencies=None,
+    seed=0,
+    silence_block=10,
+    lot_size=5,
+    arbitration=None,
+    anticipation=None,
+):
     """Un moteur et son pilote en temps virtuel, avec ces participants."""
     engine = Engine(
         PEOPLE,
         reactive_ids=[h.participant_id for h in humans],
         speculative_ids=[m.participant_id for m in llms],
         config=EngineConfig(silence_block=silence_block, lot_size=lot_size),
-        arbitration=UniformArbitration(seed),
+        arbitration=arbitration or UniformArbitration(seed),
+        anticipation=anticipation,
     )
     pilot = VirtualPilot(
         engine,

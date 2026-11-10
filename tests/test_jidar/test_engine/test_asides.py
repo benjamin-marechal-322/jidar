@@ -169,3 +169,22 @@ def test_simultaneous_human_cuts_are_arbitrated():
 
     outcomes = {play(seed) for seed in range(8)}
     assert outcomes == {EventType.ASIDE_START, 1}
+
+
+class _NeverAnticipate:
+    def should_produce(self, transcript, anticipation):
+        return False
+
+
+def test_an_aside_event_is_followed_by_a_silence_whatever_the_policy():
+    # le silence qui suit un événement d'aparté est la structure de
+    # l'aparté, pas de l'anticipation ; un geste peut s'y inscrire
+    alice = human(
+        "alice",
+        at(0, 3, act(Action.ASIDE_START, participants=["alice"])),
+        at(1, 1, act(Action.RAISE_HAND)),
+    )
+    engine, pilot = table([alice], anticipation=_NeverAnticipate())
+    pilot.run(until=2.0)
+    assert types(engine)[:3] == [EventType.SILENCE, EventType.ASIDE_START, EventType.SILENCE]
+    assert engine.transcript.event(2).annotations

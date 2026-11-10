@@ -236,3 +236,42 @@ def test_a_human_extends_the_locution_chunk_by_chunk():
     engine, pilot = table([alice])
     pilot.run(until=2.0)
     assert shape(engine.transcript)[1] == ("locution", "alice", GREETING)
+
+
+class _CountingArbitration:
+    """Une politique d'arbitrage qui compte ses consultations."""
+
+    def __init__(self):
+        self.calls = []
+
+    def choose(self, candidates, transcript):
+        self.calls.append(list(candidates))
+        return sorted(candidates)[0]
+
+
+def test_arbitration_is_consulted_only_between_several_candidates():
+    alice = human("alice", at(0, 3, act(Action.TAKE_FLOOR)), at(0, 3, say("Bonjour.")))
+    zorro = llm("zorro", segments=[("Salut.", True)], actions=[(1, 2, Action.TAKE_FLOOR, {})])
+    arbitration = _CountingArbitration()
+    engine, pilot = table([alice], [zorro], arbitration=arbitration)
+    pilot.run(until=2.0)
+    assert alice.floors == 1 and zorro.generates == 1
+    assert arbitration.calls == []
+
+
+def test_a_pointless_cut_does_not_defeat_a_valid_one():
+    # Alice, qui a déjà la parole, la redemande au moment où Benjamin la
+    # prend : seule la coupure de Benjamin compte, quel que soit le tirage
+    def play(seed):
+        alice = human(
+            "alice",
+            at(0, 3, act(Action.TAKE_FLOOR)),
+            at(0, 3, say(GREETING)),
+            at(1, 2, act(Action.TAKE_FLOOR)),
+        )
+        benjamin = human("benjamin", at(1, 2, act(Action.TAKE_FLOOR)))
+        _, pilot = table([alice, benjamin], seed=seed)
+        pilot.run(until=2.0)
+        return benjamin.floors
+
+    assert {play(seed) for seed in range(8)} == {1}

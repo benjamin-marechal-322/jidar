@@ -107,8 +107,9 @@ class TranscriptCore:
     les opérations de données de la conception 2.4 : ajout en queue
     (`add_event`, `add_locution`, `add_silence`, `add_annotation`,
     `add_document`), prolongement du dernier événement (`extend_locution`,
-    `extend_silence`), retrait d'une annotation de la dernière frontière
-    (`remove_annotation`), troncature (`delete_after`) et slot d'un événement
+    `extend_silence`), fin du dernier événement (`end_event`), retrait
+    d'une annotation de la dernière frontière (`remove_annotation`),
+    troncature (`delete_after`) et slot d'un événement
     non porté (`skip_event`, copies seulement). Les locutions sont reçues
     en contenu canonique (conception 2.3) : le cœur ne normalise ni ne
     découpe.

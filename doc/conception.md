@@ -523,8 +523,8 @@ moteur, en temps virtuel : test `test_engine/test_exchange.py`, démo
 2. **Alice demande la parole** au présent (0, 3). Le moteur la lui accorde :
    il tronque au présent (`delete_after((0, 3))`, Zorro reçoit
    `TRUNCATE((0, 3))`, la réponse de Zorro à `ask(0, 5, 10)` sera ignorée),
-   envoie `HAS_FLOOR` à Alice et attend son texte ; l'anticipation est en
-   pause.
+   fixe la fin du silence (`END_EVENT` : `take_floor`, Alice), envoie
+   `HAS_FLOOR` à Alice et attend son texte ; l'anticipation est en pause.
 3. **Alice envoie `Bonjour⍽!`.** Locution 1, ticks `B|onj|our⍽!` ; le
    présent passe à (1, 0). Zorro reçoit la locution entière et
    `ask(1, 0, 3)` ; il répond `[]`, l'anticipation passe à (1, 3), et la
@@ -543,15 +543,16 @@ moteur, en temps virtuel : test `test_engine/test_exchange.py`, démo
    la locution, le moteur crée le silence 2 ; Zorro reçoit `ADD_SILENCE(10)`
    et les demandes sur ses lots.
 7. **Zorro prend la parole à la frontière 4 du silence.** Le moteur tronque
-   le silence à (2, 4) (Zorro reçoit `TRUNCATE((2, 4))`) et appelle
+   le silence à (2, 4) (Zorro reçoit `TRUNCATE((2, 4))`), en fixe la fin
+   (`take_floor`, Zorro) et appelle
    `generate()` ; Zorro renvoie `Je m'appelle Zorro.` (final). Locution 3
    (8 ticks), transmise à Zorro avec la demande sur ses lots — le locuteur
    est interrogé sur sa propre locution. Si la réponse de `generate` tarde,
    le présent attend à (2, 4).
 8. **Benjamin prend la parole** pendant la diffusion de la locution 3, au
    présent (3, 2). Le moteur tronque au présent : la fin non entendue de la
-   locution de Zorro est jetée (`TRUNCATE((3, 2))`), puis il envoie
-   `HAS_FLOOR` à Benjamin.
+   locution de Zorro est jetée (`TRUNCATE((3, 2))`), la locution reçoit sa
+   fin (`take_floor`, Benjamin), puis il envoie `HAS_FLOOR` à Benjamin.
 
 # 4. Moteur (`jidar.engine`)
 
@@ -620,8 +621,10 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   directement. Le silence tronqué garde au moins les ticks déjà diffusés.
 - **Pilotage d'un aparté par un MJ humain.** Une coupure au présent, comme
   une prise de parole, validée contre l'état au présent (4.4). Des
-  coupures humaines reçues ensemble — prises de parole, action d'aparté —
-  passent par l'`ArbitrationPolicy` : une seule est retenue.
+  coupures humaines valides reçues ensemble — prises de parole, action
+  d'aparté — passent par l'`ArbitrationPolicy` : une seule est retenue.
+  Une coupure invalide, ou sans objet (reprendre une parole qu'on a
+  déjà), n'entre pas en compte.
 - **Texte humain** (`LOCUTION`). Le premier morceau crée la locution de
   celui à qui la parole est accordée ; les suivants la prolongent. Le
   contenu étant connu, l'anticipation avance dès les lots réglés (sans
@@ -685,7 +688,9 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
     suivant ;
   - après une locution humaine non terminée : rien, on attend le texte ;
   - après un événement d'aparté : un silence de X ticks, visible des
-    membres de l'aparté en cours, de tous hors aparté.
+    membres de l'aparté en cours, de tous hors aparté — sans consulter la
+    politique : un aparté commence et finit par un silence (spec I.8),
+    c'est sa structure, pas de l'anticipation.
 - **X est un multiple de M**, pour que les lots d'un silence soient
   complets.
 - **Pendant l'attente d'une `LOCUTION` humaine**, l'anticipation est en
@@ -786,8 +791,8 @@ par la fin d'aparté, à tous.
   : produire tant que l'anticipation a moins de 2X ticks d'avance sur le
   présent.
 - `ArbitrationPolicy` — départage des actions de coupure de même nature à
-  une même frontière ; par défaut `UniformArbitration(seed)`, tirage
-  uniforme reproductible.
+  une même frontière ; consultée seulement entre plusieurs candidats ; par
+  défaut `UniformArbitration(seed)`, tirage uniforme reproductible.
 - `NumberConverter` — passé au `Transcript`.
 
 ## 4.6 Architecture : un moteur sans entrées-sorties, des pilotes

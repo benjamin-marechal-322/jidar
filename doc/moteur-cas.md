@@ -130,6 +130,12 @@ en parallèle (case « — » : la partie ne fait rien à cette ligne).
 - La région spéculative est coupée à la décision de donner la parole
   (ligne 2) et non à la réception de la `LOCUTION` (ligne 3) — la
   `LOCUTION` est alors ajoutée juste après le présent.
+- Chaque événement terminé porte sa fin (spec I.2) : le silence
+  d'ouverture, coupé par la prise de parole d'Alice (`take_floor`,
+  alice) ; la locution, achevée (`stop_speaking`, alice). La voie humaine
+  la reçoit (`END_EVENT`) avec le dernier tick de l'événement, ou aussitôt
+  s'il est déjà diffusé — ici, juste après le troisième tick du silence,
+  et juste après `our.`.
 - Si le présent atteint la fin de l'événement silence alors que la
   policy d'anticipation ne demande plus d'`extend_silence`, le moteur
   attend indéfiniment — comportement de robustesse, pas un comportement
@@ -227,10 +233,13 @@ parole pendant la diffusion du silence 2.
 - Si le moteur reçoit le `STOP_SPEAKING` d'Alice en même temps que le
   `TAKE_FLOOR` de Benjamin, ou après la décision de donner la parole à
   Benjamin (dans les deux cas avant la diffusion du 1er tick du silence
-  que le `STOP_SPEAKING` devrait créer) : le `TAKE_FLOOR` coupe la parole
-  dans tous les cas — la parole est donnée à Benjamin, aucun silence
-  n'est créé entre les deux locutions, le `STOP_SPEAKING` est ignoré
-  (la locution de Benjamin est l'événement 2, et non 3).
+  que le `STOP_SPEAKING` devrait créer) : la parole est donnée à Benjamin
+  dans tous les cas, et aucun silence n'est créé entre les deux locutions
+  (la locution de Benjamin est l'événement 2, et non 3). Traité avant la
+  décision, le `STOP_SPEAKING` achève la locution d'Alice (fin
+  `stop_speaking`, alice) : la prise de parole ne coupe rien. Reçu après,
+  il est ignoré : la locution d'Alice, que Benjamin a coupée, porte la fin
+  `take_floor`, benjamin.
 - La région spéculative est coupée à la décision de donner la parole
   (ligne 5) et non à la réception de la `LOCUTION` (ligne 6) — la
   `LOCUTION` est alors ajoutée juste après le présent.
@@ -341,7 +350,8 @@ Lignes A : l'ouverture et le tour d'Alice (déroulement identique au cas 5)
   autre chose à dire. Ici le texte est complet : quand le marqueur
   d'anticipation atteint la fin de la locution (fin du transcript), la
   partie spéculative crée un nouveau silence en avant du présent (pas de
-  `STOP_SPEAKING` du LLM).
+  `STOP_SPEAKING` du LLM : son segment final en tient lieu, et la locution
+  reçoit la fin `stop_speaking`).
 - Une intervention **humaine** **invalide la suite anticipée** au-delà
   de sa frontière. Une prise de parole humaine coupe au présent : la
   prise de parole de Zorro est jetée, on recalcule tout. Une main levée
