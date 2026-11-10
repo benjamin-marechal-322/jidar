@@ -116,26 +116,27 @@ class Spectator:
                 for message in self.relay.get_engine_messages():
                     self._show(message.data)
 
+    def _name(self, participant_id: str) -> str:
+        return display_name(self.replica, participant_id)
+
     def _show(self, operation) -> None:
         apply_to_core(self.replica, operation)
-        kind, data = operation.kind, operation.data
-        if kind is Op.ADD_LOCUTION:
-            print(f"\n{display_name(self.replica, data[0])} : {data[1]}", end="")
-        elif kind is Op.EXTEND_LOCUTION:
-            print(data[0], end="")
-        elif kind is Op.ADD_SILENCE:
-            print("\n  ·", end="")
-        elif kind is Op.EXTEND_SILENCE:
-            print("·", end="")
-        elif kind is Op.ADD_EVENT:  # un événement d'aparté : son rendu
-            print("\n" + render_view(self.replica, "charlie").split("\n")[-1], end="")
-        elif kind is Op.ADD_ANNOTATION:
-            # la démo ne fait que lever et baisser la main
-            template = {
-                AnnotationType.HAND_RAISE: self._format.hand_raise,
-                AnnotationType.HAND_LOWER: self._format.hand_lower,
-            }[data[0]]
-            print(" " + template.format(name=display_name(self.replica, data[1])), end="")
+        name = self._name
+        match operation.kind, operation.data:
+            case Op.ADD_LOCUTION, (speaker, text, _, _):
+                print(f"\n{name(speaker)} : {text}", end="")
+            case Op.EXTEND_LOCUTION, (text, _):
+                print(text, end="")
+            case Op.ADD_SILENCE, _:
+                print("\n  ·", end="")
+            case Op.EXTEND_SILENCE, _:
+                print("·", end="")
+            case Op.ADD_EVENT, _:  # un événement d'aparté : son rendu
+                print("\n" + render_view(self.replica, "charlie").split("\n")[-1], end="")
+            case Op.ADD_ANNOTATION, (AnnotationType.HAND_RAISE, author, *_):
+                print(" " + self._format.hand_raise.format(name=name(author)), end="")
+            case Op.ADD_ANNOTATION, (AnnotationType.HAND_LOWER, author, *_):
+                print(" " + self._format.hand_lower.format(name=name(author)), end="")
         print(end="", flush=True)
 
 

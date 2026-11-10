@@ -135,17 +135,18 @@ class Transcript:
         `at` — par défaut, l'état courant, celui de la fin du transcript ;
         lève `ValueError` s'il est invalide."""
         state = self.state if at is None else self.state_at(at)
-        if type is EventType.ASIDE_START:
-            self._validate_aside_start(payload, state)
-        elif type is EventType.ASIDE_ADD_PARTICIPANT:
-            self._validate_aside_member(payload, state, adding=True)
-        elif type is EventType.ASIDE_REMOVE_PARTICIPANT:
-            self._validate_aside_member(payload, state, adding=False)
-        elif type is EventType.ASIDE_END:
-            if not state.aside:
-                raise ValueError("aucun aparté en cours")
-        else:
-            raise ValueError(f"pas un événement d'aparté : {type}")
+        match type:
+            case EventType.ASIDE_START:
+                self._validate_aside_start(payload, state)
+            case EventType.ASIDE_ADD_PARTICIPANT:
+                self._validate_aside_member(payload, state, adding=True)
+            case EventType.ASIDE_REMOVE_PARTICIPANT:
+                self._validate_aside_member(payload, state, adding=False)
+            case EventType.ASIDE_END:
+                if not state.aside:
+                    raise ValueError("aucun aparté en cours")
+            case _:
+                raise ValueError(f"pas un événement d'aparté : {type}")
 
     def _validate_aside_start(self, payload: dict[str, Any], state: GameState) -> None:
         """Contrôles d'un `ASIDE_START` (spec I.8) : pas d'aparté en cours,
@@ -200,37 +201,37 @@ class Transcript:
         existant). L'arbitrage des actions concurrentes est l'affaire du moteur.
         """
         state = self.state
-        if type is AnnotationType.HAND_RAISE:
-            if author in state.hands_raised:
+        match type:
+            case AnnotationType.HAND_RAISE if author in state.hands_raised:
                 raise ValueError("la main est déjà levée")
-        elif type is AnnotationType.HAND_LOWER:
-            if author not in state.hands_raised:
+            case AnnotationType.HAND_LOWER if author not in state.hands_raised:
                 raise ValueError("la main est déjà baissée")
-        elif type is AnnotationType.ASIDE_REQUEST:
-            if self.participant(author).role is not ParticipantRole.PLAYER:
-                raise ValueError("la demande d'aparté est réservée aux joueurs")
-            if author in state.aside_requests:
-                raise ValueError("une demande d'aparté est déjà en attente")
-        elif type is AnnotationType.ASIDE_REQUEST_CANCEL:
-            if author not in state.aside_requests:
+            case AnnotationType.ASIDE_REQUEST:
+                if self.participant(author).role is not ParticipantRole.PLAYER:
+                    raise ValueError("la demande d'aparté est réservée aux joueurs")
+                if author in state.aside_requests:
+                    raise ValueError("une demande d'aparté est déjà en attente")
+            case AnnotationType.ASIDE_REQUEST_CANCEL if author not in state.aside_requests:
                 raise ValueError("aucune demande d'aparté en attente")
-        elif type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
-            participants = payload.get("participants")
-            if not participants:
-                raise ValueError(
-                    "participants manquants dans le payload du document"
-                )
-            for participant_id in participants:
-                if participant_id not in self.participants:
-                    raise ValueError(f"participant inconnu : {participant_id}")
-            pairs = {
-                (payload["document_id"], participant_id)
-                for participant_id in participants
-            }
-            if type is AnnotationType.DOCUMENT_GRANT and pairs & state.documents:
-                raise ValueError("le document est déjà remis à ce participant")
-            if type is AnnotationType.DOCUMENT_REVOKE and not pairs <= state.documents:
-                raise ValueError("le document n'est pas remis à ce participant")
+            case AnnotationType.DOCUMENT_GRANT | AnnotationType.DOCUMENT_REVOKE:
+                self._validate_document_access(type, payload, state)
+
+    def _validate_document_access(
+        self, type: AnnotationType, payload: dict[str, Any], state: GameState
+    ) -> None:
+        """Contrôles d'un octroi ou d'une révocation (spec I.9) : destinataires
+        connus, pas d'octroi en double, révocation d'un accès existant."""
+        participants = payload.get("participants")
+        if not participants:
+            raise ValueError("participants manquants dans le payload du document")
+        for participant_id in participants:
+            if participant_id not in self.participants:
+                raise ValueError(f"participant inconnu : {participant_id}")
+        pairs = {(payload["document_id"], participant_id) for participant_id in participants}
+        if type is AnnotationType.DOCUMENT_GRANT and pairs & state.documents:
+            raise ValueError("le document est déjà remis à ce participant")
+        if type is AnnotationType.DOCUMENT_REVOKE and not pairs <= state.documents:
+            raise ValueError("le document n'est pas remis à ce participant")
 
     def add_event(
         self,

@@ -64,42 +64,31 @@ def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
     voies : la copie rejoue l'opération sur le contenu canonique, sans rien
     recalculer.
     """
-    kind = operation.kind
-    data = operation.data
-    if kind is ReplicaOperationKind.TRUNCATE:
-        if len(data) != 1:
-            raise ValueError("l'opération TRUNCATE porte le marqueur (III.2)")
-        core.delete_after(data[0])
-    elif kind is ReplicaOperationKind.ADD_EVENT:
-        event_type, visibility, payload = data
-        core.add_event(event_type, visibility=visibility, payload=payload)
-    elif kind is ReplicaOperationKind.ADD_LOCUTION:
-        speaker, text, cuts, visibility = data
-        core.add_locution(speaker, text, cuts, visibility=visibility)
-    elif kind is ReplicaOperationKind.ADD_SILENCE:
-        ticks, visibility = data
-        core.add_silence(ticks, visibility=visibility)
-    elif kind is ReplicaOperationKind.EXTEND_LOCUTION:
-        text, cuts = data
-        core.extend_locution(text, cuts)
-    elif kind is ReplicaOperationKind.EXTEND_SILENCE:
-        (ticks,) = data
-        core.extend_silence(ticks)
-    elif kind is ReplicaOperationKind.ADD_ANNOTATION:
-        annotation_type, author, visibility, content, payload = data
-        core.add_annotation(
-            annotation_type, author, visibility, content=content, payload=payload
-        )
-    elif kind is ReplicaOperationKind.REMOVE_ANNOTATION:
-        annotation_type, author = data
-        core.remove_annotation(annotation_type, author)
-    elif kind is ReplicaOperationKind.END_EVENT:
-        cause, author = data
-        core.end_event(cause, author)
-    elif kind is ReplicaOperationKind.ADD_DOCUMENT:
-        (document,) = data
-        core.add_document(document)
-    elif kind is ReplicaOperationKind.SKIP_EVENT:
-        core.skip_event()
-    else:
-        raise ValueError(f"opération de réplique inconnue : {kind}")
+    Kind = ReplicaOperationKind
+    match operation.kind, operation.data:
+        case Kind.TRUNCATE, (marker,):
+            core.delete_after(marker)
+        case Kind.ADD_EVENT, (event_type, visibility, payload):
+            core.add_event(event_type, visibility=visibility, payload=payload)
+        case Kind.ADD_LOCUTION, (speaker, text, cuts, visibility):
+            core.add_locution(speaker, text, cuts, visibility=visibility)
+        case Kind.ADD_SILENCE, (ticks, visibility):
+            core.add_silence(ticks, visibility=visibility)
+        case Kind.EXTEND_LOCUTION, (text, cuts):
+            core.extend_locution(text, cuts)
+        case Kind.EXTEND_SILENCE, (ticks,):
+            core.extend_silence(ticks)
+        case Kind.ADD_ANNOTATION, (annotation_type, author, visibility, content, payload):
+            core.add_annotation(
+                annotation_type, author, visibility, content=content, payload=payload
+            )
+        case Kind.REMOVE_ANNOTATION, (annotation_type, author):
+            core.remove_annotation(annotation_type, author)
+        case Kind.END_EVENT, (cause, author):
+            core.end_event(cause, author)
+        case Kind.ADD_DOCUMENT, (document,):
+            core.add_document(document)
+        case Kind.SKIP_EVENT, ():
+            core.skip_event()
+        case kind, data:
+            raise ValueError(f"opération de réplique mal formée : {kind}, {data!r}")

@@ -184,18 +184,21 @@ def tick_operations(
 
 
 def _tick_content(event: Event, tick: int, participant_id: str) -> ReplicaOperation:
-    first = tick == 0
-    if event.type is EventType.LOCUTION:
-        start = 0 if first else event.cuts[tick - 1]
-        piece = event.text[start : event.cuts[tick]]
-        if first:
+    """L'opération qui porte le contenu d'un tick : l'ajout de l'événement
+    avec son premier tick, l'extension d'un tick ensuite."""
+    match event.type, tick:
+        case EventType.LOCUTION, 0:
+            piece = event.text[: event.cuts[0]]
             return ReplicaOperation(
                 Kind.ADD_LOCUTION, (event.speaker, piece, (len(piece),), event.visibility)
             )
-        return ReplicaOperation(Kind.EXTEND_LOCUTION, (piece, (len(piece),)))
-    if event.type is EventType.SILENCE:
-        if first:
+        case EventType.LOCUTION, _:
+            piece = event.text[event.cuts[tick - 1] : event.cuts[tick]]
+            return ReplicaOperation(Kind.EXTEND_LOCUTION, (piece, (len(piece),)))
+        case EventType.SILENCE, 0:
             return ReplicaOperation(Kind.ADD_SILENCE, (1, event.visibility))
-        return ReplicaOperation(Kind.EXTEND_SILENCE, (1,))
-    payload = event_payload(event, participant_id)
-    return ReplicaOperation(Kind.ADD_EVENT, (event.type, event.visibility, payload))
+        case EventType.SILENCE, _:
+            return ReplicaOperation(Kind.EXTEND_SILENCE, (1,))
+        case _:  # un événement d'aparté : un seul tick
+            payload = event_payload(event, participant_id)
+            return ReplicaOperation(Kind.ADD_EVENT, (event.type, event.visibility, payload))

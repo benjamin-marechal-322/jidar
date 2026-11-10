@@ -28,16 +28,18 @@ def _apply_event_state(state: GameState, event: Event) -> GameState:
     — sans effet sur l'état du monde, il remet à jour l'état perçu d'une
     copie qui a manqué des changements de main pendant l'aparté (spec I.8,
     conception 2.6)."""
-    if event.type is EventType.ASIDE_START:
-        return replace(state, aside=frozenset(event.payload["participants"]))
-    if event.type is EventType.ASIDE_ADD_PARTICIPANT:
-        state = replace(state, aside=state.aside | {event.payload["participant"]})
-        return _sync_hands(state, event)
-    if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
-        return replace(state, aside=state.aside - {event.payload["participant"]})
-    if event.type is EventType.ASIDE_END:
-        return _sync_hands(replace(state, aside=frozenset()), event)
-    return state
+    match event.type:
+        case EventType.ASIDE_START:
+            return replace(state, aside=frozenset(event.payload["participants"]))
+        case EventType.ASIDE_ADD_PARTICIPANT:
+            state = replace(state, aside=state.aside | {event.payload["participant"]})
+            return _sync_hands(state, event)
+        case EventType.ASIDE_REMOVE_PARTICIPANT:
+            return replace(state, aside=state.aside - {event.payload["participant"]})
+        case EventType.ASIDE_END:
+            return _sync_hands(replace(state, aside=frozenset()), event)
+        case _:
+            return state
 
 
 def _sync_hands(state: GameState, event: Event) -> GameState:
@@ -51,26 +53,29 @@ def _sync_hands(state: GameState, event: Event) -> GameState:
 def _apply_annotation_state(state: GameState, annotation: Annotation) -> GameState:
     """Effet d'état d'une annotation : mains, demandes d'aparté, accès aux
     documents."""
-    if annotation.type is AnnotationType.HAND_RAISE:
-        return replace(state, hands_raised=state.hands_raised | {annotation.author})
-    if annotation.type is AnnotationType.HAND_LOWER:
-        return replace(state, hands_raised=state.hands_raised - {annotation.author})
-    if annotation.type is AnnotationType.ASIDE_REQUEST:
-        return replace(state, aside_requests=state.aside_requests | {annotation.author})
-    if annotation.type is AnnotationType.ASIDE_REQUEST_CANCEL:
-        return replace(
-            state, aside_requests=state.aside_requests - {annotation.author}
-        )
-    if annotation.type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
-        document_id = annotation.payload["document_id"]
-        pairs = {
-            (document_id, participant)
-            for participant in annotation.payload["participants"]
-        }
-        if annotation.type is AnnotationType.DOCUMENT_GRANT:
-            return replace(state, documents=state.documents | pairs)
-        return replace(state, documents=state.documents - pairs)
-    return state
+    author = annotation.author
+    match annotation.type:
+        case AnnotationType.HAND_RAISE:
+            return replace(state, hands_raised=state.hands_raised | {author})
+        case AnnotationType.HAND_LOWER:
+            return replace(state, hands_raised=state.hands_raised - {author})
+        case AnnotationType.ASIDE_REQUEST:
+            return replace(state, aside_requests=state.aside_requests | {author})
+        case AnnotationType.ASIDE_REQUEST_CANCEL:
+            return replace(state, aside_requests=state.aside_requests - {author})
+        case AnnotationType.DOCUMENT_GRANT:
+            return replace(state, documents=state.documents | _document_pairs(annotation))
+        case AnnotationType.DOCUMENT_REVOKE:
+            return replace(state, documents=state.documents - _document_pairs(annotation))
+        case _:
+            return state
+
+
+def _document_pairs(annotation: Annotation) -> set[tuple[str, str]]:
+    """Les accès (document, participant) qu'un octroi ou une révocation
+    concerne."""
+    document_id = annotation.payload["document_id"]
+    return {(document_id, participant) for participant in annotation.payload["participants"]}
 
 
 def _event_tail_state(event: Event) -> GameState:

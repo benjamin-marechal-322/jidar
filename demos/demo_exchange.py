@@ -80,23 +80,23 @@ def human(participant_id: str, *steps: tuple[int, int, ParticipantMessage]):
 
 
 def operation_text(operation: ReplicaOperation) -> str:
-    kind, data = operation.kind, operation.data
-    if kind is Op.ADD_SILENCE:
-        return f"ADD_SILENCE({data[0]})"
-    if kind is Op.EXTEND_SILENCE:
-        return f"EXTEND_SILENCE({data[0]})"
-    if kind is Op.ADD_LOCUTION:
-        return f"ADD_LOCUTION {NAMES[data[0]]} « {data[1]} »"
-    if kind is Op.EXTEND_LOCUTION:
-        return f"EXTEND_LOCUTION « {data[0]} »"
-    if kind is Op.ADD_ANNOTATION:
-        return f"ADD_ANNOTATION {data[0].value} {NAMES[data[1]]}"
-    if kind is Op.END_EVENT:
-        return f"END_EVENT {data[0].value} {NAMES[data[1]]}"
-    if kind is Op.TRUNCATE:
-        marker = data[0]
-        return f"TRUNCATE(({marker.event_index}, {marker.boundary}))"
-    return kind.name
+    match operation.kind, operation.data:
+        case Op.ADD_SILENCE, (ticks, _):
+            return f"ADD_SILENCE({ticks})"
+        case Op.EXTEND_SILENCE, (ticks,):
+            return f"EXTEND_SILENCE({ticks})"
+        case Op.ADD_LOCUTION, (speaker, text, _, _):
+            return f"ADD_LOCUTION {NAMES[speaker]} « {text} »"
+        case Op.EXTEND_LOCUTION, (text, _):
+            return f"EXTEND_LOCUTION « {text} »"
+        case Op.ADD_ANNOTATION, (annotation_type, author, *_):
+            return f"ADD_ANNOTATION {annotation_type.value} {NAMES[author]}"
+        case Op.END_EVENT, (cause, author):
+            return f"END_EVENT {cause.value} {NAMES[author]}"
+        case Op.TRUNCATE, (Marker(event_index, boundary),):
+            return f"TRUNCATE(({event_index}, {boundary}))"
+        case kind, _:
+            return kind.name
 
 
 def message_text(message: ParticipantMessage) -> str:

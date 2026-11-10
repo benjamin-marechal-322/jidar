@@ -63,24 +63,25 @@ def _annotation_text(
     annotation: Annotation, source: Transcript | TranscriptCore, fmt: TextFormat
 ) -> str:
     name = display_name(source, annotation.author)
-    if annotation.type is AnnotationType.HAND_RAISE:
-        return fmt.hand_raise.format(name=name)
-    if annotation.type is AnnotationType.HAND_LOWER:
-        return fmt.hand_lower.format(name=name)
-    if annotation.type is AnnotationType.ASIDE_REQUEST:
-        return fmt.aside_request.format(name=name)
-    if annotation.type is AnnotationType.ASIDE_REQUEST_CANCEL:
-        return fmt.aside_request_cancel.format(name=name)
-    if annotation.type is AnnotationType.DOCUMENT_GRANT:
-        return fmt.document_grant.format(
-            document=_document_title(source, annotation.payload),
-            names=_names(source, annotation.payload.get("participants", [])),
-        )
-    if annotation.type is AnnotationType.DOCUMENT_REVOKE:
-        return fmt.document_revoke.format(
-            document=_document_title(source, annotation.payload),
-            names=_names(source, annotation.payload.get("participants", [])),
-        )
+    match annotation.type:
+        case AnnotationType.HAND_RAISE:
+            return fmt.hand_raise.format(name=name)
+        case AnnotationType.HAND_LOWER:
+            return fmt.hand_lower.format(name=name)
+        case AnnotationType.ASIDE_REQUEST:
+            return fmt.aside_request.format(name=name)
+        case AnnotationType.ASIDE_REQUEST_CANCEL:
+            return fmt.aside_request_cancel.format(name=name)
+        case AnnotationType.DOCUMENT_GRANT | AnnotationType.DOCUMENT_REVOKE:
+            template = (
+                fmt.document_grant
+                if annotation.type is AnnotationType.DOCUMENT_GRANT
+                else fmt.document_revoke
+            )
+            return template.format(
+                document=_document_title(source, annotation.payload),
+                names=_names(source, annotation.payload.get("participants", [])),
+            )
     raise ValueError(f"annotation inconnue : {annotation.type}")
 
 
@@ -191,23 +192,24 @@ def _render_event(
     """Rendu d'un événement porté par la copie, en entier."""
     if participant_id not in event.visibility:
         raise ValueError("la copie porte un événement invisible du participant")
-    if event.type is EventType.LOCUTION:
-        head = fmt.locution.format(name=display_name(source, event.speaker))
-        body = _splice(source, event, event.text, participant_id, fmt)
-        return " ".join(p for p in (head, body, _interruption(source, event, fmt)) if p)
-    if event.type is EventType.SILENCE:
-        return _render_silence(source, event, participant_id, fmt)
-    if event.type is EventType.ASIDE_START:
-        names = _names(source, event.payload.get("participants", []))
-        return fmt.aside_start.format(names=names)
-    if event.type is EventType.ASIDE_ADD_PARTICIPANT:
-        name = display_name(source, event.payload.get("participant", ""))
-        return _missed_hands(source, event, fmt, fmt.aside_add.format(name=name))
-    if event.type is EventType.ASIDE_REMOVE_PARTICIPANT:
-        name = display_name(source, event.payload.get("participant", ""))
-        return fmt.aside_remove.format(name=name)
-    if event.type is EventType.ASIDE_END:
-        return _missed_hands(source, event, fmt, fmt.aside_end)
+    match event.type:
+        case EventType.LOCUTION:
+            head = fmt.locution.format(name=display_name(source, event.speaker))
+            body = _splice(source, event, event.text, participant_id, fmt)
+            return " ".join(p for p in (head, body, _interruption(source, event, fmt)) if p)
+        case EventType.SILENCE:
+            return _render_silence(source, event, participant_id, fmt)
+        case EventType.ASIDE_START:
+            names = _names(source, event.payload.get("participants", []))
+            return fmt.aside_start.format(names=names)
+        case EventType.ASIDE_ADD_PARTICIPANT:
+            name = display_name(source, event.payload.get("participant", ""))
+            return _missed_hands(source, event, fmt, fmt.aside_add.format(name=name))
+        case EventType.ASIDE_REMOVE_PARTICIPANT:
+            name = display_name(source, event.payload.get("participant", ""))
+            return fmt.aside_remove.format(name=name)
+        case EventType.ASIDE_END:
+            return _missed_hands(source, event, fmt, fmt.aside_end)
     raise ValueError(f"événement non rendu : {event.type}")
 
 
