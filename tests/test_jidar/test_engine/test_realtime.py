@@ -91,7 +91,13 @@ def test_real_time_plays_like_virtual_time():
     ]
     # tout ce qu'Alice a reçu est ce que le présent a dépassé
     received = [op.kind for op in alice.received]
-    assert received[:4] == [Op.ADD_SILENCE, Op.EXTEND_SILENCE, Op.EXTEND_SILENCE, Op.ADD_LOCUTION]
+    assert received[:5] == [
+        Op.ADD_SILENCE,
+        Op.EXTEND_SILENCE,
+        Op.EXTEND_SILENCE,
+        Op.END_EVENT,
+        Op.ADD_LOCUTION,
+    ]
 
 
 def test_ticks_follow_the_real_clock():

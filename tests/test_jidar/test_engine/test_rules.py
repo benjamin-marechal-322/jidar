@@ -4,7 +4,7 @@ entre humains et LLM, insertions, arbitrage, actions invalides
 
 import logging
 
-from jidar.transcript import AnnotationType, EventType, Marker
+from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
 from test_jidar.test_engine.helpers import (
     GREETING,
     Action,
@@ -104,7 +104,7 @@ def test_an_insertion_on_an_llm_locution_regenerates_the_rest():
     assert zorro.generates == 2
 
 
-def test_an_llm_stops_speaking_on_its_own_locution():
+def test_an_llm_starts_a_silence_on_its_own_locution():
     alice = human(
         "alice",
         at(0, 3, act(Action.TAKE_FLOOR)),
@@ -114,11 +114,12 @@ def test_an_llm_stops_speaking_on_its_own_locution():
     zorro = llm(
         "zorro",
         segments=[(ZORRO_TEXT, True)],
-        actions=[(2, 6, Action.TAKE_FLOOR, {}), (3, 5, Action.STOP_SPEAKING, {})],
+        actions=[(2, 6, Action.TAKE_FLOOR, {}), (3, 5, Action.START_SILENCE, {})],
     )
     engine, pilot = table([alice], [zorro])
     pilot.run(until=4.0)
     assert shape(engine.transcript)[3] == ("locution", "zorro", "Je m'appelle")
+    assert engine.transcript.event(3).end == EventEnd(EndCause.START_SILENCE, "zorro")
     assert engine.transcript.event(4).type is EventType.SILENCE
 
 

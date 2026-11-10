@@ -5,7 +5,7 @@ import pytest
 
 from jidar.engine import Ask, Cancel, SendToReactive, Wait
 from jidar.participant.reactive import EngineMessageType
-from jidar.transcript import EventType, Marker
+from jidar.transcript import EndCause, EventType, Marker
 from test_jidar.test_engine.helpers import (
     EVERYONE,
     Action,
@@ -53,17 +53,20 @@ def test_case_2_a_single_reactive_participant():
     assert shape(transcript)[:2] == [("silence", 3), ("locution", "alice", "Bonjour.")]
     assert transcript.event(2).type is EventType.SILENCE
     assert alice.floors == 1
-    # diffusion tick par tick, le présent avançant avant chaque envoi
-    received = [(op.kind, op.data) for op in alice.received[:6]]
+    # diffusion tick par tick, le présent avançant avant chaque envoi ; la
+    # fin de chaque événement suit son dernier tick (spec I.2)
+    received = [(op.kind, op.data) for op in alice.received[:8]]
     assert received == [
         (Op.ADD_SILENCE, (1, EVERYONE)),
         (Op.EXTEND_SILENCE, (1,)),
         (Op.EXTEND_SILENCE, (1,)),
+        (Op.END_EVENT, (EndCause.TAKE_FLOOR, "alice")),
         (Op.ADD_LOCUTION, ("alice", "B", (1,), EVERYONE)),
         (Op.EXTEND_LOCUTION, ("onj", (3,))),
         (Op.EXTEND_LOCUTION, ("our.", (4,))),
+        (Op.END_EVENT, (EndCause.STOP_SPEAKING, "alice")),
     ]
-    assert alice.received[6].kind is Op.ADD_SILENCE
+    assert alice.received[8].kind is Op.ADD_SILENCE
 
 
 def test_case_2_the_engine_waits_for_the_text_without_diffusing():
@@ -74,7 +77,13 @@ def test_case_2_the_engine_waits_for_the_text_without_diffusing():
     pilot.run(until=2.0)
     assert engine.transcript.present == Marker(0, 3)
     assert shape(engine.transcript) == [("silence", 3)]
-    assert len(alice.received) == 3
+    # trois ticks de silence, et sa fin : Alice a pris la parole
+    assert [op.kind for op in alice.received] == [
+        Op.ADD_SILENCE,
+        Op.EXTEND_SILENCE,
+        Op.EXTEND_SILENCE,
+        Op.END_EVENT,
+    ]
 
 
 def test_case_2_no_silence_before_stop_speaking():

@@ -160,9 +160,12 @@ def test_floor_actions_depend_on_who_speaks():
     marker = Marker(0, 3)
     assert invalid_reason(transcript, "alice", Action.TAKE_FLOOR, marker) is not None
     assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, marker) is None
-    assert invalid_reason(transcript, "alice", Action.STOP_SPEAKING, marker) is None
-    assert invalid_reason(transcript, "zorro", Action.STOP_SPEAKING, marker) is not None
-    # une coupure peut tomber au milieu d'un mot, pas une action discrète
+    assert invalid_reason(transcript, "alice", Action.START_SILENCE, marker) is None
+    assert invalid_reason(transcript, "zorro", Action.START_SILENCE, marker) is not None
+    # la fin naturelle d'une locution LLM est son dernier segment, pas une action
+    assert invalid_reason(transcript, "alice", Action.STOP_SPEAKING, marker) is not None
+    # une coupure peut tomber au milieu d'un mot, pas une insertion
+    assert invalid_reason(transcript, "alice", Action.START_SILENCE, Marker(0, 2)) is None
     assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, Marker(0, 2)) is None
     assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 2)) is not None
 

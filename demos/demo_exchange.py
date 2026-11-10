@@ -91,6 +91,8 @@ def operation_text(operation: ReplicaOperation) -> str:
         return f"EXTEND_LOCUTION « {data[0]} »"
     if kind is Op.ADD_ANNOTATION:
         return f"ADD_ANNOTATION {data[0].value} {NAMES[data[1]]}"
+    if kind is Op.END_EVENT:
+        return f"END_EVENT {data[0].value} {NAMES[data[1]]}"
     if kind is Op.TRUNCATE:
         marker = data[0]
         return f"TRUNCATE(({marker.event_index}, {marker.boundary}))"

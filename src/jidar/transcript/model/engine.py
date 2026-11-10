@@ -11,7 +11,9 @@ from .entities import (
     Annotation,
     AnnotationType,
     Document,
+    EndCause,
     Event,
+    EventEnd,
     EventType,
     GameState,
     Marker,
@@ -311,6 +313,18 @@ class Transcript:
     def extend_silence(self, ticks: int) -> None:
         """Prolonge le dernier événement, un silence, de `ticks` ticks."""
         self._core.extend_silence(ticks)
+
+    def end_event(self, cause: EndCause, author: str) -> EventEnd:
+        """Fixe la fin du dernier événement, une locution ou un silence
+        (spec I.2) : l'action qui l'a terminé et son auteur, un participant
+        connu qui perçoit l'événement."""
+        if author not in self.participants:
+            raise ValueError(f"participant inconnu : {author}")
+        if len(self._core) and not self.projects_to(
+            self._core.event(len(self._core) - 1), author
+        ):
+            raise ValueError("l'auteur d'une fin doit percevoir l'événement")
+        return self._core.end_event(cause, author)
 
     def commit_to(self, marker: Marker) -> None:
         """Avance le présent au marqueur (spec I.3) : ce qui précède devient le

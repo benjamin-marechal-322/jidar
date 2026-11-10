@@ -586,10 +586,10 @@ d'ouverture n'est pas un cas à part : il est anticipé et diffusé comme tout
 silence.
 
 **État du moteur.** La **parole** est tenue hors du transcript (`_floor`) :
-à qui, depuis quelle frontière, l'index de sa locution une fois commencée,
-et si son locuteur en a signalé la fin. Le locuteur est celui qui a la
-parole, tant qu'il n'en a pas signalé la fin ; une fin signalée avant
-toute parole rend la parole. Tenue hors du transcript, elle survit à une
+à qui, depuis quelle frontière, et l'index de sa locution une fois
+commencée. Le locuteur est celui qui a la parole, tant que sa locution
+n'a pas de fin (spec I.2) ; une fin signalée avant toute parole rend la
+parole. Tenue hors du transcript, elle survit à une
 coupure qui dépile sa locution (4.4). S'y ajoute l'**état déclaré** de
 chaque humain (`_declared`, spec II.1) : les axes — main, demande
 d'aparté — qu'il a posés par ses gestes.

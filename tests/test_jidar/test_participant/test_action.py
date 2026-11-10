@@ -17,6 +17,7 @@ from jidar.participant.speculative import InterruptionKind
 SHARED_VALUES = (
     "take_floor",
     "stop_speaking",
+    "start_silence",
     "raise_hand",
     "lower_hand",
     "request_aside",
@@ -28,7 +29,7 @@ SHARED_VALUES = (
 )
 
 
-def test_shared_catalog_is_the_ten_actions_of_i7_i8():
+def test_shared_catalog_is_the_actions_of_i7_i8():
     assert tuple(member.value for member in ParticipantActionKind) == SHARED_VALUES
 
 

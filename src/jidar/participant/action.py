@@ -17,6 +17,7 @@ class ParticipantActionKind(Enum):
 
     TAKE_FLOOR = "take_floor"
     STOP_SPEAKING = "stop_speaking"
+    START_SILENCE = "start_silence"
     RAISE_HAND = "raise_hand"
     LOWER_HAND = "lower_hand"
     REQUEST_ASIDE = "request_aside"

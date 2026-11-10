@@ -10,7 +10,9 @@ from .entities import (
     Annotation,
     AnnotationType,
     Document,
+    EndCause,
     Event,
+    EventEnd,
     EventType,
     GameState,
     Marker,
@@ -275,6 +277,8 @@ class TranscriptCore:
         event = self._events[-1]
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
+        if event.end is not None:
+            raise ValueError("la locution est terminée")
         _check_locution_cuts(cuts, text)
         end = len(event.text)
         event.cuts = event.cuts + tuple(end + p for p in cuts)
@@ -313,7 +317,23 @@ class TranscriptCore:
         event = self._events[-1]
         if event.type is not EventType.SILENCE:
             raise ValueError("l'événement n'est pas un silence")
+        if event.end is not None:
+            raise ValueError("le silence est terminé")
         event.duration_ticks += ticks
+
+    def end_event(self, cause: EndCause, author: str) -> EventEnd:
+        """Fixe la fin du dernier événement, une locution ou un silence qui
+        n'en a pas encore (spec I.2, conception 2.4). Les contrôles d'auteur
+        sont ceux de la couche moteur."""
+        if not self._events:
+            raise ValueError("le transcript est vide")
+        event = self._events[-1]
+        if event.type not in (EventType.LOCUTION, EventType.SILENCE):
+            raise ValueError("seuls une locution ou un silence portent une fin")
+        if event.end is not None:
+            raise ValueError("l'événement est déjà terminé")
+        event.end = EventEnd(cause, author)
+        return event.end
 
     def skip_event(self) -> None:
         """Ajoute le slot d'un événement que la copie ne porte pas
@@ -416,10 +436,14 @@ class TranscriptCore:
     def _truncate_event_to_tick(self, event_index: int, tick: int) -> None:
         """Tronque un événement à la frontière `tick` (≥ 1) : texte et bornes
         d'une locution, durée d'un silence ; seules les annotations des ticks
-        avant la frontière sont gardées. Rien à faire sur un slot `SKIP`."""
+        avant la frontière sont gardées. Un événement raccourci perd sa fin :
+        il redevient le dernier, en cours ; gardé entier, il la garde. Rien
+        à faire sur un slot `SKIP`."""
         event = self._events[event_index]
         if event.type is EventType.SKIP:
             return
+        if tick < event.duration_ticks:
+            event.end = None
         if event.type is EventType.LOCUTION:
             # la frontière `tick` est la fin du tick `tick - 1`
             event.text = event.text[: event.cuts[tick - 1]]

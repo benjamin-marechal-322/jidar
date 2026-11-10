@@ -98,9 +98,13 @@ def invalid_reason(
     if action is Action.TAKE_FLOOR:
         return "le locuteur a déjà la parole" if own_locution else None
     if action is Action.STOP_SPEAKING:
-        return None if own_locution else "seul le locuteur s'arrête, sur sa propre locution"
+        return "la fin naturelle d'une locution LLM est son dernier segment"
+    if action is Action.START_SILENCE:
+        if own_locution:
+            return None
+        return "seul le locuteur commence un silence, sur sa propre locution"
     if event.type is EventType.LOCUTION and not is_word_boundary(event, marker.boundary):
-        return "action discrète au milieu d'un mot"
+        return "action d'insertion au milieu d'un mot"
     is_set = author in inscribed(transcript.state_at(marker), TOGGLES[action][0])
     return _toggle_reason(transcript, author, action, is_set)
 

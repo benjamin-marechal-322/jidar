@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from .model import (
     Annotation,
     AnnotationType,
+    EndCause,
     Event,
     EventType,
     ParticipantRole,
@@ -32,6 +33,11 @@ class TextFormat:
     aside_end: str = "[Fin d'aparté]"
     document_grant: str = "[Le document \"{document}\" est remis à : {names}]"
     document_revoke: str = "[Le document \"{document}\" est retiré à : {names}]"
+    cut_by_take_floor: str = "[{name} coupe la parole]"
+    cut_by_start_silence: str = "[{name} s'interrompt]"
+    cut_by_aside_start: str = "[{name} commence un aparté]"
+    cut_by_aside_change: str = "[{name} modifie l'aparté]"
+    cut_by_aside_end: str = "[{name} termine l'aparté]"
     event_separator: str = "\n"
 
 
@@ -160,6 +166,22 @@ def _missed_hands(
     return " ".join([*pieces, marker])
 
 
+def _interruption(source: Transcript | TranscriptCore, event: Event, fmt: TextFormat) -> str:
+    """La balise qui clôt une locution interrompue — sa fin n'est pas une fin
+    naturelle (spec I.2) ; rien pour une locution achevée ou en cours."""
+    if event.end is None or event.end.cause is EndCause.STOP_SPEAKING:
+        return ""
+    template = {
+        EndCause.TAKE_FLOOR: fmt.cut_by_take_floor,
+        EndCause.START_SILENCE: fmt.cut_by_start_silence,
+        EndCause.ASIDE_START: fmt.cut_by_aside_start,
+        EndCause.ASIDE_ADD: fmt.cut_by_aside_change,
+        EndCause.ASIDE_REMOVE: fmt.cut_by_aside_change,
+        EndCause.ASIDE_END: fmt.cut_by_aside_end,
+    }[event.end.cause]
+    return template.format(name=display_name(source, event.end.author))
+
+
 def _render_event(
     source: Transcript | TranscriptCore,
     event: Event,
@@ -172,7 +194,7 @@ def _render_event(
     if event.type is EventType.LOCUTION:
         head = fmt.locution.format(name=display_name(source, event.speaker))
         body = _splice(source, event, event.text, participant_id, fmt)
-        return f"{head} {body}".strip()
+        return " ".join(p for p in (head, body, _interruption(source, event, fmt)) if p)
     if event.type is EventType.SILENCE:
         return _render_silence(source, event, participant_id, fmt)
     if event.type is EventType.ASIDE_START:

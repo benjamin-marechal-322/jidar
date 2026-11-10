@@ -42,6 +42,30 @@ class AnnotationType(Enum):
     DOCUMENT_REVOKE = "document_revoke"
 
 
+class EndCause(Enum):
+    """Ce qui a terminé une locution ou un silence (spec I.2) : l'action,
+    sous son identifiant de la spécification. `STOP_SPEAKING` est la seule
+    fin naturelle — le locuteur a dit ce qu'il avait à dire ; toutes les
+    autres interrompent une locution."""
+
+    STOP_SPEAKING = "stop_speaking"
+    START_SILENCE = "start_silence"
+    TAKE_FLOOR = "take_floor"
+    ASIDE_START = "aside_start"
+    ASIDE_ADD = "aside_add"
+    ASIDE_REMOVE = "aside_remove"
+    ASIDE_END = "aside_end"
+
+
+@dataclass(frozen=True)
+class EventEnd:
+    """La fin d'une locution ou d'un silence (spec I.2) : l'action qui l'a
+    terminé, et son auteur."""
+
+    cause: EndCause
+    author: str
+
+
 @dataclass
 class Annotation:
     """Annotation rattachée à un événement principal (spec I.2,
@@ -140,6 +164,8 @@ class Event:
     - `payload` : données propres au type (participants d'un aparté, …).
     - `annotations` : map ordonnée index du tick fermé -> annotations
       (conception 2.5) ; les clés sont croissantes par construction.
+    - `end` (locution, silence) : sa fin (spec I.2) ; `None` tant qu'il
+      dure.
     - `state` : état du jeu au début de l'événement (conception 2.6).
 
     `start_tick` et `state` sont posés une fois, à l'insertion : la
@@ -156,6 +182,7 @@ class Event:
     cuts: tuple[int, ...] = ()
     payload: dict[str, Any] = field(default_factory=dict)
     annotations: dict[int, list[Annotation]] = field(default_factory=dict)
+    end: EventEnd | None = None
     state: GameState = field(default_factory=GameState)
 
     @property
