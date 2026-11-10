@@ -27,7 +27,8 @@ humains **et** LLM — **scriptés** : pas de LLM, pas de réseau, pas d'IHM.
 écrits ; les cas de `doc/moteur-cas.md` et l'exemple d'échange (conception
 3.7) sont des tests ; démos `demos/demo_exchange.py` (temps virtuel),
 `demos/demo_speculation.py` et `demos/demo_engine.py` (temps réel). Reste
-le pilotage des apartés et des documents par le moteur (conception 6).
+le pilotage des apartés par le moteur (conception 6). Le pilotage des
+documents est reporté (spec annexe C).
 
 Livrables :
 - Moteur (conception 4, `doc/moteur-cas.md`) : unique écrivain du
@@ -60,7 +61,9 @@ Livrables :
   frappe, mots complets, espaces insécables, perte de parole), main levée
   (II.2), attente pendant un aparté (II.3), rendu de la copie (I.1,
   conception 2.9), consultation des documents (II.4).
-- Tranchement du point ouvert II.4 (accès aux documents).
+- Tranchement du point ouvert II.4 (accès aux documents), et du pilotage
+  des documents par le protocole (spec annexe C) : création, octroi,
+  révocation, gestion des accès.
 
 Critères d'acceptation :
 - Plusieurs humains jouent une table réelle via l'IHM ; le protocole

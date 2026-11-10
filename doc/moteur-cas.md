@@ -409,11 +409,11 @@ Lignes A : l'ouverture et la locution d'Alice (A1–A3 identiques au cas 6)
   la voie humaine est append-only — pas de `TRUNCATE` sur la voie
   humaine ; la `TRUNCATE` n'est émise que sur la réplique de Zorro. La
   vue humaine de la locution s'arrête à la frontière 2 (après `onj`).
-- La prise de parole n'implique aucune annotation. Pas de message
-  explicite « perte de la parole » envoyé à l'orateur : il l'apprend par
-  la locution qui suit (`ADD_LOCUTION`, speaker=zorro) — rendre la perte
-  de parole visible (y compris si l'orateur continue de taper) est un
-  point de l'IHM.
+- La prise de parole n'implique aucune annotation : la locution coupée
+  porte sa fin (`END_EVENT`, cause `TAKE_FLOOR`, auteur zorro), reçue par
+  les humains avec son dernier tick. Pas de message explicite « perte de
+  la parole » envoyé à l'orateur — rendre la perte de parole visible (y
+  compris si l'orateur continue de taper) est un point de l'IHM.
 - Le moteur n'attend pas le `STOP_SPEAKING` d'Alice : la fin de la
   locution n'est jamais atteinte (la locution est tronquée à la frontière 2). Si
   le `STOP_SPEAKING` d'Alice arrive quand même, il est ignoré comme au

@@ -157,6 +157,20 @@ ne se pose pas : elles ne seront jamais lues l'une à côté de l'autre. Plus
 généralement, l'ordre total du transcript n'a de signification narrative
 que projeté à travers la visibilité d'un participant donné.
 
+**Fin d'un événement.** Une locution ou un silence terminé porte sa
+**fin** : l'action qui l'a terminé et son auteur. Une locution se termine
+parce que son locuteur a dit ce qu'il avait à dire (`stop_speaking`),
+parce qu'il s'est coupé lui-même pour ouvrir un silence (`start_silence`),
+parce qu'un autre participant a pris la parole (`take_floor`), ou parce
+que le MJ a piloté un aparté (`aside_start`, `aside_add`, `aside_remove`,
+`aside_end`). Un silence se termine par une prise de parole ou par le
+pilotage d'un aparté. Un événement en cours n'a pas encore de fin ; les
+événements d'aparté, instantanés, n'en portent pas. Une locution achevée
+dont la fin n'a pas encore été entendue peut encore être coupée : sa fin
+devient celle de la coupure. La fin est perçue avec l'événement ; elle
+permet au rendu de distinguer une locution achevée d'une locution
+interrompue (par exemple `[Benjamin coupe la parole]`).
+
 La pensée d'un participant LLM n'est ni un événement ni une annotation :
 elle n'existe pas dans le transcript (III.4).
 
@@ -324,14 +338,12 @@ les frontières entre groupes, c'est-à-dire entre mots.
 
 Une action d'un participant peut avoir lieu pendant une locution : soit
 elle la coupe — elle y met fin —, soit elle s'y insère sans y mettre fin
-(actions de coupure et d'insertion, I.6). Indépendamment de cette
-distinction, certaines actions peuvent avoir lieu à n'importe quelle
-frontière de la famille complète, d'autres seulement aux frontières de la
-famille restreinte : ces dernières sont appelées **actions discrètes**,
-dans le sens où elles évitent de s'immiscer au milieu d'un mot et ne
-gênent ainsi pas la lecture de la conversation. Une action discrète n'est
-pas forcément une insertion : déclencher un aparté est discret et coupe la
-locution.
+(actions de coupure et d'insertion, I.6). Les actions de coupure peuvent
+avoir lieu à n'importe quelle frontière de la famille complète : une
+coupure interrompt de toute façon la lecture. Les actions d'insertion, elles,
+n'ont lieu qu'aux frontières de la famille restreinte : elles sont dites
+**discrètes**, dans le sens où elles évitent de s'immiscer au milieu d'un
+mot et ne gênent ainsi pas la lecture de la conversation.
 
 À une frontière donnée, la liste des actions envisageables pour un
 participant résulte du croisement entre : le type de frontière (famille
@@ -345,7 +357,8 @@ locution.
 | --- | --- | --- |
 | Un autre participant | Prend la parole | La locution est tronquée à la frontière de l'action ; ce qui suit et n'a pas été entendu est jeté — y compris le texte déjà saisi par un locuteur humain (couper la parole évite un spoil). Le nouveau locuteur devient l'auteur d'une nouvelle locution. |
 | N'importe quel participant | Action d'insertion (lever ou baisser la main, demander ou annuler un aparté) | Une balise `[X lève la main]` est insérée à la frontière de l'action, sans changement de locuteur. La suite de la locution intègre cette annotation : le texte déjà saisi par un locuteur humain est conservé ; le texte généré par un locuteur LLM est régénéré, l'annotation étant désormais dans son contexte. |
-| Le locuteur | S'arrête (`stop_speaking`) | La locution se termine — pour un humain, à la fin du texte qu'il a transmis ; pour un LLM, à la frontière de son choix (famille complète) ou à la fin de son texte. Un silence commence (I.5). |
+| Le locuteur | Termine sa locution (`stop_speaking`) | La locution s'achève avec ce qu'il avait à dire — pour un humain, à la fin du texte qu'il a transmis ; pour un LLM, à la fin de son dernier segment. Un silence commence (I.5). |
+| Le locuteur | Commence un silence (`start_silence`) | La locution s'arrête inachevée — pour un humain, à la fin du texte qu'il a transmis ; pour un LLM, à la frontière de son choix (famille complète), ce qui suit et n'a pas été entendu étant jeté. Un silence commence (I.5). |
 
 Ce tableau n'inclut pas le pilotage d'un aparté (I.8) ni l'accès aux
 documents (I.9).
@@ -379,7 +392,7 @@ Les actions des participants (I.7, I.8, I.9) sont de deux natures,
 indépendamment de la famille de frontières où elles sont permises (I.4) :
 
 - les **actions de coupure** mettent fin à l'événement en cours et en
-  ouvrent un autre : prendre la parole, s'arrêter de parler, déclencher,
+  ouvrent un autre : prendre la parole, commencer un silence, déclencher,
   modifier la composition de ou terminer un aparté ;
 - les **actions d'insertion** s'insèrent dans l'événement en cours sans y
   mettre fin, sous forme d'annotation (I.2) : lever ou baisser la main,
@@ -401,8 +414,8 @@ une même frontière.
    Ces actions ont été décidées indépendamment les unes des autres (I.3).
 2. **Les actions de coupure sont exclusives.** À une même frontière, une
    seule est retenue :
-   - prendre la parole l'emporte sur s'arrêter de parler — le silence
-     qu'aurait ouvert l'arrêt n'a pas lieu ;
+   - prendre la parole l'emporte sur commencer un silence — le silence
+     n'a pas lieu ;
    - une action humaine l'emporte sur une action LLM : un humain ne fait
      jamais l'expérience d'une action tentée puis ignorée, expérience à
      laquelle un LLM est par construction insensible — rien n'empêche un
@@ -422,12 +435,22 @@ Actions disponibles (avec leur identifiant) :
   locuteur coupe une locution ou un silence en cours et devient le nouveau
   locuteur. Le locuteur qui vient de s'arrêter peut de même **reprendre la
   parole** pendant le silence qui suit.
-- **S'arrêter de parler** (`stop_speaking`) — réservée au locuteur, sur sa
-  propre locution : il commence un silence, à n'importe quelle frontière
-  de la famille complète — potentiellement en plein milieu d'un mot. Cela
+- **Terminer sa locution** (`stop_speaking`) — le locuteur signale qu'il a
+  dit ce qu'il avait à dire : la locution s'achève à la fin de son texte,
+  un silence commence. Ce n'est pas une coupure : rien n'est jeté. Pour un
+  humain, c'est un geste explicite (II.1) ; pour un LLM, c'est son dernier
+  segment (III.1).
+- **Commencer un silence** (`start_silence`) — réservée au locuteur, sur sa
+  propre locution : il se coupe lui-même et commence un silence, à
+  n'importe quelle frontière de la famille complète — potentiellement en
+  plein milieu d'un mot ; ce qui suit et n'a pas été entendu est jeté. Cela
   permet de marquer une hésitation ou de ménager une ouverture pour un
   autre participant (ex. « pourriez-vous [silence 1.2 s] oublier tout
-  ça »).
+  ça » : le locuteur se coupe après « pourriez-vous », puis reprend la
+  parole). Pour un humain, elle prend effet à la fin du texte qu'il a
+  transmis, comme terminer sa locution : rien n'est jeté. Son interface
+  l'envoie d'elle-même quand il ne tape plus depuis un certain temps
+  (II.1).
 - **Lever la main** (`raise_hand`) — signale l'intention de parler sans
   couper. Disponible uniquement si la main est baissée.
 - **Baisser la main** (`lower_hand`) — symétrique, disponible uniquement si
@@ -490,22 +513,26 @@ Tableau des actions par état :
 | Action | Silence (hors aparté) | Un autre parle (hors aparté) | Je parle (hors aparté) | Silence (aparté) | Un autre parle (aparté) | Je parle (aparté) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Prendre / reprendre la parole | Oui | Oui (coupe)² | — | Oui | Oui (coupe)² | — |
-| S'arrêter de parler | Non | Non | Oui² | Non | Non | Oui² |
+| Terminer sa locution | Non | Non | Oui | Non | Non | Oui |
+| Commencer un silence | Non | Non | Oui² | Non | Non | Oui² |
 | Lever / baisser la main¹ | Oui | Oui³ | Oui³ | Oui | Oui³ | Oui³ |
 | Ne pas agir | Oui | Oui | Oui | Oui | Oui | Oui |
 | Demander un aparté / annuler la demande | Oui si joueur | Oui si joueur³ | Oui si joueur³ | Oui si joueur | Oui si joueur³ | Oui si joueur³ |
-| Déclencher un aparté | Oui si MJ | Oui si MJ³ | Oui si MJ³ | Non | Non | Non |
-| Ajouter / retirer un participant de l'aparté | Non | Non | Non | Oui si MJ | Oui si MJ | Oui si MJ |
-| Terminer l'aparté | Non | Non | Non | Oui si MJ | Oui si MJ | Oui si MJ |
+| Déclencher un aparté | Oui si MJ | Oui si MJ² | Oui si MJ² | Non | Non | Non |
+| Ajouter / retirer un participant de l'aparté | Non | Non | Non | Oui si MJ | Oui si MJ² | Oui si MJ² |
+| Terminer l'aparté | Non | Non | Non | Oui si MJ | Oui si MJ² | Oui si MJ² |
 
 ¹ Seule l'action correspondant à l'état courant de la main est proposée.
 ² À toute frontière de la famille complète. ³ Aux frontières de la
 famille restreinte uniquement.
 
 Ces restrictions (², ³) ne s'appliquent qu'aux frontières d'une
-locution ; elles ne s'appliquent pas pendant un silence. Un participant
-absent d'un aparté en cours n'a aucune action possible : il n'est pas
-interrogé.
+locution ; elles ne s'appliquent pas pendant un silence. Un humain agit au
+présent (II.1) : ses actions de coupure prennent effet au présent, même au
+milieu d'un mot — sauf commencer un silence, qui, comme terminer sa
+locution, prend effet à la fin du texte qu'il a transmis ; ses actions
+d'insertion attendent la frontière entre mots suivante (³). Un participant absent d'un aparté en cours n'a
+aucune action possible : il n'est pas interrogé.
 
 ### I.8 Apartés
 
@@ -559,9 +586,11 @@ principal, le MJ modifie la composition de l'aparté existant : il s'agit
 alors du même aparté, pas de deux épisodes distincts. On n'ajoute à
 l'aparté qu'un participant qui n'en fait pas partie, on n'en retire qu'un
 participant qui en fait partie ; un participant ajouté découvre le contenu
-de l'aparté à partir de son arrivée. Un joueur dans un aparté peut demander un aparté ;
-le MJ peut l'interpréter comme une demande d'aparté sans les autres joueurs
-présents.
+de l'aparté à partir de son arrivée. Modifier la composition est une
+action de coupure (I.6) : la locution en cours se termine, et un silence
+commence avec la nouvelle composition, sans locuteur. Un joueur dans un
+aparté peut demander un aparté ; le MJ peut l'interpréter comme une
+demande d'aparté sans les autres joueurs présents.
 
 Un joueur peut demander un aparté alors qu'il est lui-même en train de
 parler — cas qui devrait se présenter souvent en pratique : la demande
@@ -633,7 +662,11 @@ autres ; un mot transmis ne peut plus être corrigé. Le différé est
 volontairement léger, pour qu'une coupure par un autre participant ne soit
 pas frustrante ; son réglage est un détail de l'interface. La fin de la locution est un geste
 explicite (`stop_speaking`) : la locution se termine à la fin du texte
-transmis.
+transmis. Quand l'humain ne tape plus depuis un certain temps, l'interface
+commence un silence (`start_silence`) : la locution se termine de même, à
+la fin du texte transmis, mais inachevée ; quand il se remet à taper,
+l'interface redemande la parole (`take_floor`) et attend de l'avoir pour
+transmettre la suite. Le délai d'inactivité est un réglage de l'interface.
 
 Le texte transmis est révélé progressivement aux autres humains, tick par
 tick (à la granularité de la famille complète, I.4), à un rythme temps
@@ -644,7 +677,10 @@ connues les éventuelles actions des participants LLM sur cette portion
 humain n'est jamais exposé à du texte qui serait de toute façon jeté.
 
 Les actions d'un humain prennent effet **au présent** (I.3) : il agit sur
-ce qu'il a entendu.
+ce qu'il a entendu. Une action de coupure — prendre la parole, et pour le
+MJ piloter un aparté — coupe au présent, même au milieu d'un mot ; une
+action d'insertion est inscrite à la première frontière permise (état
+déclaré, ci-dessous).
 
 **État déclaré.** Lever ou baisser la main, demander ou annuler un aparté
 sont pour l'humain des gestes d'interface (un bouton, une touche) : chacun
@@ -741,12 +777,13 @@ paramètre, III.9) :
   la prise de parole est maintenue (I.3), toute la locution est
   régénérée ;
 - si la diffusion atteint la fin du dernier segment, la locution se
-  termine et un silence commence (I.5).
+  termine — sa fin est `stop_speaking` (I.2) — et un silence commence
+  (I.5).
 
-Le locuteur LLM peut aussi s'arrêter de parler à une frontière de sa
-propre locution (`stop_speaking`, I.7), en réponse à la demande d'action
+Le locuteur LLM peut aussi se couper lui-même à une frontière de sa
+propre locution (`start_silence`, I.7), en réponse à la demande d'action
 qui porte sur elle (III.2) : le texte qui suit est écarté, un silence
-commence.
+commence ; il peut ensuite reprendre la parole.
 
 ### III.2 Décision des actions
 
@@ -760,7 +797,7 @@ jamais deux événements, et il est plus court que M ticks quand le contenu
 connu s'arrête avant (la fin de ce qu'un humain a transmis, par exemple).
 Tout participant LLM non gelé est interrogé sur chaque lot qui lui est
 visible — y compris le locuteur sur sa propre locution : il pourrait lever
-la main ou s'arrêter de parler.
+la main ou commencer un silence.
 
 **Score d'intention.** À chaque frontière d'un lot, le participant LLM
 détermine son intention, sous l'hypothèse qu'aucune action n'a eu lieu
@@ -1437,16 +1474,16 @@ empiriquement.
 # Annexe A — Lexique
 
 - **Action de coupure** — action qui met fin à l'événement en cours et en
-  ouvre un autre : prendre la parole, s'arrêter de parler, piloter un
+  ouvre un autre : prendre la parole, commencer un silence, piloter un
   aparté. Les actions de coupure sont exclusives à une même frontière
   (I.6).
 - **Action d'insertion** — action qui s'insère dans l'événement en cours
   sans y mettre fin, sous forme d'annotation : main, demande d'aparté,
   octroi et révocation de document (I.6).
 - **Action discrète** — action permise uniquement aux frontières de la
-  famille restreinte, c'est-à-dire entre deux mots (I.4). Désigne
-  uniquement une contrainte de lieu, indépendante de la distinction
-  coupure / insertion.
+  famille restreinte, c'est-à-dire entre deux mots (I.4) : les actions
+  d'insertion. Les actions de coupure, elles, sont permises à toute
+  frontière.
 - **Annotation** — contenu rattaché à un événement principal, à une de ses
   frontières, qui ne modifie ni ne rompt cet événement pour les
   participants n'y ayant pas accès (I.2).
@@ -1473,6 +1510,8 @@ empiriquement.
   pertinence (III.5, III.6).
 - **Famille complète / restreinte** — ensemble de tous les points de
   coupure d'une locution / des seuls points entre mots (I.4).
+- **Fin (d'un événement)** — l'action qui a terminé une locution ou un
+  silence, et son auteur (I.2).
 - **Frontière** — moment entre deux ticks successifs d'un événement ; les
   frontières d'un événement de n ticks sont numérotées de 0 à n (I.3).
 - **Futur anticipé** — ce qui suit le présent : contenu produit mais pas
@@ -1629,6 +1668,16 @@ Q, R, S_max et S_cible (III.9).
 - Durée par défaut d'un tick de locution (I.3) : un tick correspondant à
   peu près à une syllabe, 0,1 s est probablement trop court.
 - Accès aux documents pour un participant humain (II.4).
+- **Pilotage des documents par le protocole** (I.9) — reporté à une
+  version ultérieure : le modèle du transcript porte les documents, mais
+  le protocole ne permet pas encore au MJ de les créer, octroyer ou
+  révoquer. Pistes et questions : une action de création propre, l'octroi
+  portant l'identifiant d'un document existant ; le niveau où se gère
+  l'accès — chaque participant détient-il tous les documents, à charge pour
+  lui de restreindre l'accès de son LLM ou de son humain selon ses droits,
+  portés par son état ? ; ce que les autres perçoivent d'un octroi (son
+  existence, le titre du document) ; un octroi par un MJ humain suit-il la
+  logique de l'état déclaré (II.1) ?
 - Rédaction et calibrage des consignes comportementales (Annexe B).
 - Séparation temporaire du groupe en sous-flux indépendants (ex. groupe de
   PJ qui se sépare en exploration) — besoin identifié, non couvert par le

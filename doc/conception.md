@@ -63,6 +63,11 @@ Les écarts connus entre ce document et le code sont listés en section 6.
     `participant` (ajout, retrait), `hands_raised` (ajout et fin d'aparté,
     2.6) ;
   - `annotations` : map ordonnée *index du tick fermé → annotations* (2.5) ;
+  - `end` (locution, silence) : sa **fin** (spec I.2), `EventEnd(cause,
+    author)` — l'action qui l'a terminé (`EndCause` : `STOP_SPEAKING`,
+    `START_SILENCE`, `TAKE_FLOOR`, `ASIDE_START`, `ASIDE_ADD`,
+    `ASIDE_REMOVE`, `ASIDE_END`) et son auteur ; `None` tant que
+    l'événement dure ;
   - `state` : l'état du jeu au début de l'événement (2.6).
 - `Annotation(type, author, visibility, content, payload)` — sans
   position : c'est l'événement qui la range (spec I.2). `AnnotationType` :
@@ -164,10 +169,14 @@ Le transcript ne s'écrit qu'à sa fin. Les opérations ne portent que sur le
   l'état : un geste humain annulé avant d'être entendu (spec II.1) ; pour
   retirer une annotation d'une frontière intérieure, le moteur tronque
   d'abord à cette frontière, dont les annotations sont gardées ;
+- `end_event(cause, author)` — fixe la fin du dernier événement (locution
+  ou silence), qui n'en a pas encore ;
 - `delete_after(marker)` — tronque l'événement qui contient le marqueur à
   sa frontière (`cuts[:b]`, `text[:cuts[b-1]]`, durée b, annotations des
   ticks k < b gardées) et supprime tous les événements suivants ; un
-  marqueur `(i, 0)` supprime l'événement i entier.
+  marqueur `(i, 0)` supprime l'événement i entier. Un événement tronqué
+  perd sa fin : il redevient le dernier, en cours ; un événement gardé
+  entier garde la sienne.
 
 Pour agir à une frontière intérieure, le moteur tronque d'abord
 (`delete_after`), puis ajoute en queue : c'est ainsi qu'une action « remet
@@ -334,8 +343,13 @@ un silence, une annotation visible le coupe à sa frontière — le silence
 un aparté ou une fin d'aparté portant l'état des mains est précédé des
 changements de main que la copie a manqués — l'écart entre l'état perçu
 avant l'événement et celui porté par l'événement (`[Benjamin lève la
-main] [Fin d'aparté]`), aucun pour qui a suivi l'aparté ; les slots `SKIP`
-ne rendent rien.
+main] [Fin d'aparté]`), aucun pour qui a suivi l'aparté ; une locution
+interrompue — dont la fin n'est pas `stop_speaking` — se termine par une
+balise, après ses annotations : `[{name} coupe la parole]`,
+`[{name} s'interrompt]`, `[{name} commence un aparté]`, `[{name} modifie
+l'aparté]`, `[{name} termine l'aparté]` ; une fin naturelle et la fin d'un
+silence ne rendent rien, l'événement suivant le dit (le rendu des « … »
+viendra plus tard) ; les slots `SKIP` ne rendent rien.
 
 # 3. Protocole moteur ↔ participants (`jidar.participant`)
 
@@ -377,6 +391,7 @@ l'applique, à l'identique sur les deux voies.
 | `EXTEND_SILENCE` | `(ticks,)` |
 | `ADD_ANNOTATION` | `(type, author, visibility, content, payload)` |
 | `REMOVE_ANNOTATION` | `(type, author)` — voie spéculative uniquement |
+| `END_EVENT` | `(cause, author)` — la fin du dernier événement ; sur la voie réactive, avec le dernier tick de l'événement, après les annotations qui le ferment, ou aussitôt si ce tick est déjà diffusé |
 | `ADD_DOCUMENT` | `(document,)` |
 | `SKIP_EVENT` | `()` — slot d'un événement non porté |
 | `TRUNCATE` | `(marker,)` — voie spéculative uniquement |
@@ -395,7 +410,8 @@ ajout.
 
 `participant/action.py` : `ParticipantActionKind`, source unique des
 actions participant → moteur, partagée par les deux voies (spec I.7,
-I.8) : `TAKE_FLOOR`, `STOP_SPEAKING`, `RAISE_HAND`, `LOWER_HAND`,
+I.8) : `TAKE_FLOOR`, `STOP_SPEAKING`, `START_SILENCE`, `RAISE_HAND`,
+`LOWER_HAND`,
 `REQUEST_ASIDE`, `CANCEL_ASIDE_REQUEST`, `ASIDE_START`, `ASIDE_END`,
 `ASIDE_ADD`, `ASIDE_REMOVE` (valeurs : les identifiants de la spec,
 `take_floor`, …). `ParticipantAction(kind, payload)` porte une action de la
@@ -408,11 +424,12 @@ ont pas. Correspondance avec le transcript :
 
 | Action | Effet dans le transcript |
 | --- | --- |
-| `take_floor` | troncature à la frontière, puis nouvelle `LOCUTION` |
-| `stop_speaking` | fin de la locution (troncature à la frontière pour un LLM), puis `SILENCE` |
+| `take_floor` | troncature à la frontière, fin `TAKE_FLOOR`, puis nouvelle `LOCUTION` |
+| `stop_speaking` | humain : fin `STOP_SPEAKING` de la locution, à la fin du texte transmis, puis `SILENCE` ; un LLM ne l'envoie pas, son dernier segment en tient lieu |
+| `start_silence` | humain : fin `START_SILENCE` de la locution, à la fin du texte transmis, puis `SILENCE` ; LLM, sur sa propre locution : troncature à la frontière, fin `START_SILENCE`, puis `SILENCE` |
 | `raise_hand` / `lower_hand` | annotation `HAND_RAISE` / `HAND_LOWER` ; pour un humain, inscription de son état déclaré (4.4) |
 | `request_aside` / `cancel_aside_request` | annotation `ASIDE_REQUEST` / `ASIDE_REQUEST_CANCEL` (visibilité : MJ et demandeur) |
-| `aside_start`, `aside_add`, `aside_remove`, `aside_end` | événements `ASIDE_START`, `ASIDE_ADD_PARTICIPANT`, `ASIDE_REMOVE_PARTICIPANT`, `ASIDE_END` |
+| `aside_start`, `aside_add`, `aside_remove`, `aside_end` | troncature à la frontière, fin de l'événement coupé, puis événements `ASIDE_START`, `ASIDE_ADD_PARTICIPANT`, `ASIDE_REMOVE_PARTICIPANT`, `ASIDE_END` |
 
 ## 3.4 Voie réactive
 
@@ -462,7 +479,9 @@ méthodes **synchrones** ; l'asynchronisme est une couche du moteur (4.6) :
 `Interruption(boundary, kind, payload)` — une action proposée à la
 frontière `boundary` de l'événement interrogé, dans `]start, end]` ; le
 moteur coupe au marqueur `(event_index, boundary)`. `InterruptionKind`
-est un alias de `ParticipantActionKind`.
+est un alias de `ParticipantActionKind`. Un LLM n'y propose pas
+`stop_speaking` : la fin naturelle de sa locution est son dernier segment
+(spec I.7).
 
 `LlmSegment(text, final)` — un segment de texte brut coupé entre deux mots
 (un segment qui prolonge la locution commence par une espace), et s'il est
@@ -599,17 +618,23 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   `take_floor` reçue avant la diffusion du premier tick du silence qui suit
   une locution ne crée pas de silence : la nouvelle locution suit
   directement. Le silence tronqué garde au moins les ticks déjà diffusés.
+- **Pilotage d'un aparté par un MJ humain.** Une coupure au présent, comme
+  une prise de parole, validée contre l'état au présent (4.4). Des
+  coupures humaines reçues ensemble — prises de parole, action d'aparté —
+  passent par l'`ArbitrationPolicy` : une seule est retenue.
 - **Texte humain** (`LOCUTION`). Le premier morceau crée la locution de
   celui à qui la parole est accordée ; les suivants la prolongent. Le
   contenu étant connu, l'anticipation avance dès les lots réglés (sans
   participant LLM, dès la réception).
-- **Fin de parole humaine** (`stop_speaking`). La locution se termine à la
-  fin du texte transmis ; le silence suivant est créé dès réception, en
-  avant du présent si la diffusion n'est pas terminée — la diffusion de la
-  locution n'est pas interrompue. Sans texte, la parole accordée est
-  rendue. Un `stop_speaking` reçu après qu'une coupure a retiré la parole
-  est ignoré.
-- **Messages hors tour.** Une `LOCUTION` ou un `stop_speaking` d'un
+- **Fin de parole humaine** (`stop_speaking`, `start_silence`). La
+  locution se termine à la fin du texte transmis — sa fin est
+  `STOP_SPEAKING`, ou `START_SILENCE` quand l'interface a constaté
+  l'inactivité de l'humain (spec II.1) ; le silence suivant est créé dès
+  réception, en avant du présent si la diffusion n'est pas terminée — la
+  diffusion de la locution n'est pas interrompue. Sans texte, la parole
+  accordée est rendue. Une fin reçue après qu'une coupure a retiré la
+  parole est ignorée.
+- **Messages hors tour.** Une `LOCUTION` ou une fin de parole d'un
   participant qui n'a pas la parole est ignoré, et journalisé en info :
   c'est une situation normale — un humain qui a perdu la parole peut
   encore taper (spec II.1).
@@ -654,11 +679,13 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
     (sans attendre la politique) ; un premier segment vide est un
     renoncement ;
   - après un silence : `extend_silence(X)` ;
-  - après une locution terminée (`stop_speaking` humain, segment final ou
-    `stop_speaking` LLM) : un silence de X ticks ;
+  - après une locution terminée (sa fin est fixée : `stop_speaking`
+    humain, segment final, `start_silence`) : un silence de X ticks ;
   - après une locution LLM non terminée : `generate()` pour le segment
     suivant ;
-  - après une locution humaine non terminée : rien, on attend le texte.
+  - après une locution humaine non terminée : rien, on attend le texte ;
+  - après un événement d'aparté : un silence de X ticks, visible des
+    membres de l'aparté en cours, de tous hors aparté.
 - **X est un multiple de M**, pour que les lots d'un silence soient
   complets.
 - **Pendant l'attente d'une `LOCUTION` humaine**, l'anticipation est en
@@ -669,7 +696,9 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
 **Validation.** Une action LLM est validée contre l'état **à sa frontière**
 (`state_at`) et le tableau de la spec I.7 (`invalid_reason`) : rôle, état
 de main et de demande d'aparté, axe aparté, type de frontière (famille
-restreinte pour une action discrète). Une action LLM invalide est un
+restreinte pour une action discrète, c'est-à-dire une insertion) ; un
+`stop_speaking` proposé par un LLM est invalide (3.5). Une action LLM
+invalide est un
 défaut du participant : elle est ignorée et journalisée (warning), et les
 autres actions de la réponse sont examinées. Un geste humain est validé
 contre l'état déclaré (4.2).
@@ -678,7 +707,7 @@ contre l'état déclaré (4.2).
 la frontière la plus précoce l'emporte ; les actions ultérieures sont
 jetées. À cette frontière (spec I.6) : toutes les actions d'insertion sont
 gardées ; parmi les actions de coupure, `take_floor` l'emporte sur
-`stop_speaking`, puis l'`ArbitrationPolicy` départage. Une action humaine
+`start_silence`, puis l'`ArbitrationPolicy` départage. Une action humaine
 au présent l'emporte sur une coupure LLM à la même frontière : elle est
 simplement le premier événement atteint.
 
@@ -712,16 +741,37 @@ simplement le premier événement atteint.
    remise telle quelle (contenu canonique, ni re-normalisé ni re-découpé),
    et une nouvelle demande porte sur sa suite. Avec une coupure : `take_floor` accorde la
    parole (`HAS_FLOOR` pour un humain, `generate()` pour un LLM, sans
-   étape de décision) ; `stop_speaking` termine la locution LLM à la
-   frontière.
+   étape de décision) ; `start_silence` termine la locution LLM à la
+   frontière ; une action d'aparté ajoute l'événement d'aparté, et
+   personne n'a plus la parole. Toute coupure fixe la fin de l'événement
+   qu'elle termine — l'action et son auteur —, sauf s'il en a déjà une :
+   une locution achevée et gardée entière garde sa fin `STOP_SPEAKING`
+   (cas 4 de moteur-cas : une prise de parole juste après la fin d'une
+   locution ne la coupe pas).
 
 Une action d'insertion LLM sur une locution LLM tronque son texte au-delà
 de l'annotation : la suite est régénérée. Sur un silence, le silence se
 poursuit (la production le prolonge). La prise de parole n'implique
-aucune annotation : l'orateur coupé l'apprend par la locution qui suit.
+aucune annotation : la locution coupée porte sa fin (`TAKE_FLOOR` et son
+auteur).
 
-**Actions d'aparté.** Pas encore prises en charge : refusées et
-journalisées (6).
+**Actions d'aparté** (`aside_start`, `aside_add`, `aside_remove`,
+`aside_end` ; MJ seulement, spec I.8). Ce sont des coupures, avec leur
+charge utile (les participants de l'aparté, le participant ajouté ou
+retiré), validées contre l'état à leur frontière (2.6). Effet : comme
+toute coupure — troncature, mise en conformité —, puis l'événement
+d'aparté, instantané et visible de tous ; personne n'a plus la parole
+(spec I.8 : un aparté commence sans locuteur, et à sa fin personne n'a la
+parole). La production ouvre ensuite un silence de X ticks avec la
+nouvelle composition : visible des membres pendant l'aparté, de tous
+après sa fin. Un MJ humain agit au présent, comme pour prendre la parole ;
+un MJ LLM, à la frontière de son choix, même au milieu d'un mot (spec
+I.4). À une même frontière,
+une action d'aparté est une coupure comme une autre (spec I.6) :
+`start_silence` lui cède, et l'`ArbitrationPolicy` la départage d'une
+prise de parole de même nature (humaine ou LLM). L'état des mains porté
+par un ajout n'est transmis qu'au participant ajouté (3.2) ; celui porté
+par la fin d'aparté, à tous.
 
 ## 4.5 Paramètres et politiques
 
@@ -816,8 +866,10 @@ les situations normales qu'il ignore (message hors tour).
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
 
+- **Documents.** Le transcript les porte (stockage à part, annotations
+  d'octroi et de révocation, état des accès, rendu), mais le protocole ne
+  permet pas de les piloter : reporté (spec annexe C). Ce support est
+  provisoire et sera revu avec les décisions.
 - **Apartés dans le moteur.** Les actions d'aparté (`aside_start`,
   `aside_add`, `aside_remove`, `aside_end`) sont refusées et journalisées ;
-  à leur prise en charge, le moteur devra ne transmettre l'état des mains
-  d'un ajout (`hands_raised`) qu'au participant ajouté (3.2), et mettre en
-  conformité l'état déclaré d'un humain gelé à la fin de l'aparté.
+  leur prise en charge est décrite en 4.2 à 4.4.
