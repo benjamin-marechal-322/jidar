@@ -31,8 +31,8 @@ EVERYONE = frozenset(p.id for p in PEOPLE)
 GREETING = "Bonjour, comment allez-vous ?"  # B|onj|our,| c|omm|ent| all|ez-v|ous| ?
 
 
-def act(kind: Action) -> ParticipantMessage:
-    return ParticipantMessage(ParticipantMessageType.ACTION, ParticipantAction(kind))
+def act(kind: Action, **payload) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.ACTION, ParticipantAction(kind, payload))
 
 
 def say(text: str) -> ParticipantMessage:

@@ -870,6 +870,3 @@ aligné.
   d'octroi et de révocation, état des accès, rendu), mais le protocole ne
   permet pas de les piloter : reporté (spec annexe C). Ce support est
   provisoire et sera revu avec les décisions.
-- **Apartés dans le moteur.** Les actions d'aparté (`aside_start`,
-  `aside_add`, `aside_remove`, `aside_end`) sont refusées et journalisées ;
-  leur prise en charge est décrite en 4.2 à 4.4.

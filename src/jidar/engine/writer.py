@@ -68,6 +68,17 @@ class TranscriptWriter:
         )
         return event
 
+    def add_aside_event(self, type: EventType, payload: dict[str, Any]) -> Event:
+        """Un événement d'aparté, visible de tous ; l'état des mains d'un ajout
+        ne va qu'au participant ajouté (conception 3.2)."""
+        event = self._transcript.add_event(type, payload=payload)
+        for participant_id in self._speculative_ids:
+            operation = ReplicaOperation(
+                Kind.ADD_EVENT, (type, event.visibility, event_payload(event, participant_id))
+            )
+            self._emit(ApplyToSpeculative(participant_id, operation))
+        return event
+
     def extend_silence(self, ticks: int) -> None:
         self._transcript.extend_silence(ticks)
         self._send_to_carriers(ReplicaOperation(Kind.EXTEND_SILENCE, (ticks,)))
@@ -134,6 +145,19 @@ def annotation_operation(annotation: Annotation) -> ReplicaOperation:
     )
 
 
+def event_payload(event: Event, participant_id: str) -> dict[str, Any]:
+    """Le payload d'un événement d'aparté tel que le reçoit un participant :
+    l'état des mains porté par un ajout n'est transmis qu'au participant
+    ajouté (conception 2.6, 3.2) — un absent l'apprend à la fin de
+    l'aparté."""
+    if (
+        event.type is EventType.ASIDE_ADD_PARTICIPANT
+        and event.payload.get("participant") != participant_id
+    ):
+        return {k: v for k, v in event.payload.items() if k != "hands_raised"}
+    return dict(event.payload)
+
+
 def end_operation(end: EventEnd) -> ReplicaOperation:
     return ReplicaOperation(Kind.END_EVENT, (end.cause, end.author))
 
@@ -150,7 +174,7 @@ def tick_operations(
     event = transcript.event(event_index)
     if not transcript.projects_to(event, participant_id):
         return [ReplicaOperation(Kind.SKIP_EVENT)] if tick == 0 else []
-    operations = [_tick_content(event, tick)]
+    operations = [_tick_content(event, tick, participant_id)]
     for annotation in event.annotations.get(tick, []):
         if participant_id in annotation.visibility:
             operations.append(annotation_operation(annotation))
@@ -159,7 +183,7 @@ def tick_operations(
     return operations
 
 
-def _tick_content(event: Event, tick: int) -> ReplicaOperation:
+def _tick_content(event: Event, tick: int, participant_id: str) -> ReplicaOperation:
     first = tick == 0
     if event.type is EventType.LOCUTION:
         start = 0 if first else event.cuts[tick - 1]
@@ -173,4 +197,5 @@ def _tick_content(event: Event, tick: int) -> ReplicaOperation:
         if first:
             return ReplicaOperation(Kind.ADD_SILENCE, (1, event.visibility))
         return ReplicaOperation(Kind.EXTEND_SILENCE, (1,))
-    return ReplicaOperation(Kind.ADD_EVENT, (event.type, event.visibility, event.payload))
+    payload = event_payload(event, participant_id)
+    return ReplicaOperation(Kind.ADD_EVENT, (event.type, event.visibility, payload))

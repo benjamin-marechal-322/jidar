@@ -31,7 +31,7 @@ from jidar.transcript import (
 )
 
 from .actions import (
-    ASIDE_ACTIONS,
+    ASIDE_EVENTS,
     AXES,
     INSERTIONS,
     TOGGLES,
@@ -116,12 +116,23 @@ class _HumanRest:
 
 
 @dataclass(frozen=True)
+class _Cut:
+    """Une action de coupure (spec I.6) : son auteur, son espèce, et sa
+    charge utile (la composition d'un aparté, …)."""
+
+    author: str
+    action: Action
+    payload: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class _Candidate:
     """Une action valide d'un participant spéculatif dans un lot."""
 
     boundary: int
     participant_id: str
     action: Action
+    payload: dict = field(default_factory=dict, compare=False)
 
 
 class Engine:
@@ -260,10 +271,11 @@ class Engine:
         return SILENCE_TICK_DURATION
 
     def _on_messages(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
-        takers = sorted(
-            {pid for pid, message in messages if _action_of(message) is Action.TAKE_FLOOR}
+        # des coupures humaines reçues ensemble : une seule est retenue (4.2)
+        cutters = sorted(
+            {pid for pid, message in messages if _action_of(message) in _HUMAN_CUTS}
         )
-        taker = self._arbitration.choose(takers, self._transcript) if len(takers) > 1 else None
+        retained = self._arbitration.choose(cutters, self._transcript) if cutters else None
         for participant_id, message in messages:
             if participant_id not in self._reactive:
                 logger.warning("message d'un participant non réactif : %s", participant_id)
@@ -272,30 +284,30 @@ class Engine:
                 self._on_text(participant_id, message.data)
                 continue
             action = message.data.kind
-            if action is Action.TAKE_FLOOR:
-                if taker in (None, participant_id):
-                    self._on_take_floor(participant_id)
+            if action in _HUMAN_CUTS:
+                if participant_id == retained:
+                    self._on_human_cut(participant_id, action, message.data.payload)
             elif action in (Action.STOP_SPEAKING, Action.START_SILENCE):
                 self._on_stop(participant_id, EndCause(action.value))
-            elif action in ASIDE_ACTIONS:
-                logger.warning(
-                    "action de %s ignorée : le pilotage d'un aparté n'est pas encore pris en "
-                    "charge par le moteur",
-                    participant_id,
-                )
             else:
                 self._on_gesture(participant_id, action)
 
-    def _on_take_floor(self, participant_id: str) -> None:
-        """Une prise de parole humaine (conception 4.2) : coupure au présent,
-        puis `HAS_FLOOR`."""
+    def _on_human_cut(self, participant_id: str, action: Action, payload: dict) -> None:
+        """Une coupure humaine, au présent (conception 4.2) : une prise de
+        parole, ou le pilotage d'un aparté par le MJ."""
         present = self._transcript.present
-        if self._speaker() == participant_id:
-            return
-        if is_frozen(self._transcript, participant_id, present):
-            logger.warning("prise de parole d'un participant gelé : %s", participant_id)
-            return
-        self._act(present, (), (participant_id, Action.TAKE_FLOOR))
+        if action is Action.TAKE_FLOOR:
+            if self._speaker() == participant_id:
+                return
+            if is_frozen(self._transcript, participant_id, present):
+                logger.warning("prise de parole d'un participant gelé : %s", participant_id)
+                return
+        else:
+            reason = invalid_reason(self._transcript, participant_id, action, present, payload)
+            if reason:
+                logger.warning("action de %s ignorée : %s", participant_id, reason)
+                return
+        self._act(present, (), _Cut(participant_id, action, payload))
 
     def _on_text(self, participant_id: str, text: str) -> None:
         """Un morceau de texte humain : il ouvre la locution de celui qui a reçu
@@ -397,7 +409,7 @@ class Engine:
         coupure."""
         self._lot = None
         candidates = [
-            _Candidate(action.boundary, participant_id, action.kind)
+            _Candidate(action.boundary, participant_id, action.kind, action.payload)
             for participant_id, action in lot.answers
             # au-delà d'un raccourci, la réponse est caduque, pas invalide
             if not lot.end < action.boundary <= lot.asked_end
@@ -411,28 +423,38 @@ class Engine:
         insertions = list(
             dict.fromkeys((c.participant_id, c.action) for c in chosen if c.action in INSERTIONS)
         )
-        takers = sorted({c.participant_id for c in chosen if c.action is Action.TAKE_FLOOR})
-        silencer = next(
-            (c.participant_id for c in chosen if c.action is Action.START_SILENCE), None
-        )
         frontier = Marker(lot.event_index, boundary)
-        if takers:
-            taker = self._arbitration.choose(takers, self._transcript)
-            self._act(frontier, insertions, (taker, Action.TAKE_FLOOR))
-        elif silencer is not None:
-            self._act(frontier, insertions, (silencer, Action.START_SILENCE))
-        else:
-            self._act(frontier, insertions)
+        self._act(frontier, insertions, self._retained_cut(chosen))
         # le lot est réglé jusqu'à la frontière de l'action : personne n'a agi
         # avant elle
         self._anticipation = frontier
+
+    def _retained_cut(self, chosen: Sequence[_Candidate]) -> _Cut | None:
+        """La coupure retenue à une frontière (spec I.6) : commencer un silence
+        cède à toute autre coupure ; entre les autres — prendre la parole,
+        piloter un aparté —, l'`ArbitrationPolicy` départage les
+        participants."""
+        cuts = [c for c in chosen if c.action not in INSERTIONS]
+        strong = [c for c in cuts if c.action is not Action.START_SILENCE]
+        if strong:
+            author = self._arbitration.choose(
+                sorted({c.participant_id for c in strong}), self._transcript
+            )
+            cut = next(c for c in strong if c.participant_id == author)
+        elif cuts:
+            cut = cuts[0]
+        else:
+            return None
+        return _Cut(cut.participant_id, cut.action, cut.payload)
 
     def _is_valid_in_lot(self, lot: _Lot, participant_id: str, action: Interruption) -> bool:
         if not lot.start < action.boundary <= lot.end:
             reason = f"frontière {action.boundary} hors du lot ]{lot.start}, {lot.end}]"
         else:
             marker = Marker(lot.event_index, action.boundary)
-            reason = invalid_reason(self._transcript, participant_id, action.kind, marker)
+            reason = invalid_reason(
+                self._transcript, participant_id, action.kind, marker, action.payload
+            )
         if reason:
             logger.warning("action de %s ignorée : %s", participant_id, reason)
         return reason is None
@@ -524,7 +546,7 @@ class Engine:
         self,
         frontier: Marker,
         insertions: Sequence[tuple[str, Action]],
-        cut: tuple[str, Action] | None = None,
+        cut: _Cut | None = None,
     ) -> None:
         """Matérialise des actions à une frontière (conception 4.4) : coupure
         à la frontière, mise en conformité avec l'état déclaré des humains,
@@ -542,16 +564,20 @@ class Engine:
                 self._end_last_event(rest.end.cause, rest.end.author)
         if cut is None:
             return
-        author, action = cut
         last = self._transcript.event(len(self._transcript) - 1)
         if last.type in (EventType.LOCUTION, EventType.SILENCE) and last.end is None:
             # la coupure termine l'événement ; une locution achevée et gardée
             # entière garde sa fin naturelle (cas 4 de moteur-cas)
-            self._end_last_event(EndCause(action.value), author)
-        if action is Action.TAKE_FLOOR:
-            self._floor = _Floor(author, frontier)
-            if author in self._reactive:
-                self._send(author, EngineMessage(EngineMessageType.HAS_FLOOR, None))
+            self._end_last_event(EndCause(cut.action.value), cut.author)
+        if cut.action is Action.TAKE_FLOOR:
+            self._floor = _Floor(cut.author, frontier)
+            if cut.author in self._reactive:
+                self._send(cut.author, EngineMessage(EngineMessageType.HAS_FLOOR, None))
+        elif cut.action in ASIDE_EVENTS:
+            # un aparté commence sans locuteur, et à sa fin personne n'a la
+            # parole (spec I.8) ; la production ouvre le silence qui suit
+            self._writer.add_aside_event(ASIDE_EVENTS[cut.action], cut.payload)
+            self._floor = None
 
     def _conform(self) -> None:
         """Met la fin du transcript en conformité avec l'état déclaré des
@@ -699,6 +725,11 @@ class Engine:
     def _new_id(self) -> int:
         self._last_id += 1
         return self._last_id
+
+
+#: Les coupures qu'un humain envoie au moteur, au présent (conception 4.2) ;
+#: ses fins de parole n'en sont pas : elles ne coupent rien.
+_HUMAN_CUTS = frozenset({Action.TAKE_FLOOR, *ASIDE_EVENTS})
 
 
 def _action_of(message: ParticipantMessage) -> Action | None:

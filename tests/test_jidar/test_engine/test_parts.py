@@ -197,8 +197,33 @@ def test_aside_requests_are_for_players_one_at_a_time():
 def test_actions_need_a_locution_or_a_silence():
     transcript = Transcript(PEOPLE)
     assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, Marker(-1, 0)) is not None
-    transcript.add_silence(2)
-    assert invalid_reason(transcript, "alice", Action.ASIDE_START, Marker(0, 1)) is not None
+    transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, Marker(0, 1)) is not None
+
+
+def test_aside_actions_are_for_the_game_master_and_follow_the_aside_state():
+    transcript, _ = greeting_table()
+    start = {"participants": ["alice", "zorro"]}
+    mid_word = Marker(0, 2)
+    # une coupure : permise au milieu d'un mot, au MJ seulement
+    assert invalid_reason(transcript, "alice", Action.ASIDE_START, mid_word, start) is None
+    assert invalid_reason(transcript, "zorro", Action.ASIDE_START, mid_word, start)
+    assert invalid_reason(transcript, "alice", Action.ASIDE_START, mid_word, {})
+    assert invalid_reason(transcript, "alice", Action.ASIDE_END, mid_word)
+    assert invalid_reason(transcript, "alice", Action.ASIDE_ADD, mid_word, {"participant": "yoko"})
+    # dans un aparté en cours
+    transcript.add_event(EventType.ASIDE_START, payload=start)
+    transcript.add_silence(2, visibility=SECRET)
+    inside = Marker(2, 1)
+
+    def reason(action, payload=None):
+        return invalid_reason(transcript, "alice", action, inside, payload)
+
+    assert reason(Action.ASIDE_START, start)
+    assert reason(Action.ASIDE_ADD, {"participant": "yoko"}) is None
+    assert reason(Action.ASIDE_ADD, {"participant": "zorro"})
+    assert reason(Action.ASIDE_REMOVE, {"participant": "alice"})
+    assert reason(Action.ASIDE_END) is None
 
 
 def test_gestures_are_validated_against_the_declared_state():
@@ -213,7 +238,6 @@ def test_gestures_are_validated_against_the_declared_state():
     assert gesture_invalid_reason(transcript, "benjamin", Action.REQUEST_ASIDE, requested)
     assert gesture_invalid_reason(transcript, "alice", Action.REQUEST_ASIDE, frozenset())
     assert gesture_invalid_reason(transcript, "benjamin", Action.CANCEL_ASIDE_REQUEST, frozenset())
-    assert gesture_invalid_reason(transcript, "alice", Action.ASIDE_START, frozenset())
 
 
 def test_absents_of_an_aside_are_frozen():

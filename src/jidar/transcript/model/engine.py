@@ -128,11 +128,30 @@ class Transcript:
         `SKIP`."""
         return participant_id in event.visibility
 
-    def _validate_aside_start(self, payload: dict[str, Any]) -> None:
+    def validate_aside_event(
+        self, type: EventType, payload: dict[str, Any], at: Marker | None = None
+    ) -> None:
+        """Contrôle un événement d'aparté (spec I.8) contre l'état au marqueur
+        `at` — par défaut, l'état courant, celui de la fin du transcript ;
+        lève `ValueError` s'il est invalide."""
+        state = self.state if at is None else self.state_at(at)
+        if type is EventType.ASIDE_START:
+            self._validate_aside_start(payload, state)
+        elif type is EventType.ASIDE_ADD_PARTICIPANT:
+            self._validate_aside_member(payload, state, adding=True)
+        elif type is EventType.ASIDE_REMOVE_PARTICIPANT:
+            self._validate_aside_member(payload, state, adding=False)
+        elif type is EventType.ASIDE_END:
+            if not state.aside:
+                raise ValueError("aucun aparté en cours")
+        else:
+            raise ValueError(f"pas un événement d'aparté : {type}")
+
+    def _validate_aside_start(self, payload: dict[str, Any], state: GameState) -> None:
         """Contrôles d'un `ASIDE_START` (spec I.8) : pas d'aparté en cours,
         participants non vides, sans doublon, connus, MJ compris.
         """
-        if self.state.aside:
+        if state.aside:
             raise ValueError(
                 "un aparté est déjà en cours (les apartés ne s'imbriquent pas)"
             )
@@ -148,20 +167,20 @@ class Transcript:
             raise ValueError("le MJ doit faire partie de l'aparté qu'il déclenche")
 
     def _validate_aside_member(
-        self, payload: dict[str, Any], adding: bool
+        self, payload: dict[str, Any], state: GameState, adding: bool
     ) -> None:
         """Contrôles d'un ajout ou d'un retrait de participant (spec I.8) : aparté
         en cours, participant connu — non membre à l'ajout, membre autre que le
         MJ au retrait.
         """
-        if not self.state.aside:
+        if not state.aside:
             raise ValueError("aucun aparté en cours")
         participant_id = payload.get("participant")
         if not participant_id:
             raise ValueError("participant manquant dans le payload de l'aparté")
         if participant_id not in self.participants:
             raise ValueError(f"participant inconnu : {participant_id}")
-        in_aside = participant_id in self.state.aside
+        in_aside = participant_id in state.aside
         if adding == in_aside:
             message = (
                 "le participant est déjà dans l'aparté"
@@ -231,16 +250,8 @@ class Transcript:
         payload = dict(payload or {})
         if visibility is not None and visibility != self.all_participant_ids:
             raise ValueError("les événements d'aparté sont visibles de tous")
-        if type is EventType.ASIDE_START:
-            self._validate_aside_start(payload)
-        elif type is EventType.ASIDE_ADD_PARTICIPANT:
-            self._validate_aside_member(payload, adding=True)
-            payload["hands_raised"] = sorted(self.state.hands_raised)
-        elif type is EventType.ASIDE_REMOVE_PARTICIPANT:
-            self._validate_aside_member(payload, adding=False)
-        elif type is EventType.ASIDE_END:
-            if not self.state.aside:
-                raise ValueError("aucun aparté en cours")
+        self.validate_aside_event(type, payload)
+        if type in (EventType.ASIDE_ADD_PARTICIPANT, EventType.ASIDE_END):
             payload["hands_raised"] = sorted(self.state.hands_raised)
         event = self._core.add_event(type, visibility=visibility, payload=payload)
         self._rename_present()

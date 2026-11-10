@@ -9,7 +9,8 @@ diffusion, un tick de silence toutes les 0,1 s.
 On la suit par les yeux de Charlie, qui ne fait que regarder : chaque
 opération que le moteur lui diffuse est affichée à son arrivée — les
 ticks des locutions, les points du silence (un par tick), les
-annotations. À la fin, la vue complète de Charlie (spec I.1).
+annotations, les événements d'aparté. À la fin, la vue complète de
+Charlie (spec I.1).
 
 Déroulé :
 - Alice prend la parole et accueille les joueurs ;
@@ -17,7 +18,9 @@ Déroulé :
   fin du mot (spec II.1) ;
 - Zorro prend la parole dans le silence qui suit — décidé par
   anticipation, pendant que les humains entendaient encore Alice ;
-- Benjamin prend la parole après Zorro, puis baisse la main.
+- Benjamin prend la parole après Zorro, puis baisse la main ;
+- Alice prend Zorro en aparté : Charlie, absent, voit l'aparté commencer
+  puis finir, sans rien en entendre (spec I.8).
 
 Exécution : uv run python demos/demo_engine.py
 """
@@ -62,10 +65,12 @@ PEOPLE = [
 WELCOME = "Bienvenue à la taverne du Dragon borgne. Que faites-vous ?"
 ZORRO_SAYS = "Je commande une bière, et j'observe la salle."
 BENJAMIN_SAYS = "Moi, je m'approche du comptoir."
+ALICE_WHISPERS = "Zorro, un homme encapuchonné te fixe."
 
 
-def act(kind: Action) -> ParticipantMessage:
-    return ParticipantMessage(ParticipantMessageType.ACTION, ParticipantAction(kind))
+def act(kind: Action, payload: dict | None = None) -> ParticipantMessage:
+    action = ParticipantAction(kind, payload or {})
+    return ParticipantMessage(ParticipantMessageType.ACTION, action)
 
 
 def say(text: str) -> ParticipantMessage:
@@ -122,6 +127,8 @@ class Spectator:
             print("\n  ·", end="")
         elif kind is Op.EXTEND_SILENCE:
             print("·", end="")
+        elif kind is Op.ADD_EVENT:  # un événement d'aparté : son rendu
+            print("\n" + render_view(self.replica, "charlie").split("\n")[-1], end="")
         elif kind is Op.ADD_ANNOTATION:
             # la démo ne fait que lever et baisser la main
             template = {
@@ -133,12 +140,19 @@ class Spectator:
 
 
 def main() -> None:
-    # événements : 0 silence, 1 Alice, 2 silence, 3 Zorro, 4 silence, 5 Benjamin
+    # événements : 0 silence, 1 Alice, 2 silence, 3 Zorro, 4 silence,
+    # 5 Benjamin, 6 silence, 7 début d'aparté, 8 silence, 9 Alice, 10 silence,
+    # 11 fin d'aparté
     alice = human(
         "alice",
         (0, 4, act(Action.TAKE_FLOOR)),
         (0, 4, say(WELCOME)),
         (1, 1, act(Action.STOP_SPEAKING)),  # la locution finit à la fin du texte transmis
+        (6, 4, act(Action.ASIDE_START, {"participants": ["alice", "zorro"]})),
+        (8, 3, act(Action.TAKE_FLOOR)),
+        (8, 3, say(ALICE_WHISPERS)),
+        (9, 1, act(Action.STOP_SPEAKING)),
+        (10, 4, act(Action.ASIDE_END)),
     )
     benjamin = human(
         "benjamin",
@@ -172,7 +186,7 @@ def main() -> None:
         thread.start()
     print("La scène, vue par Charlie (un point par tick de silence) :")
     try:
-        pilot.run(duration=9.0)
+        pilot.run(duration=14.0)
     finally:
         stop.set()
         for thread in threads:

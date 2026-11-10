@@ -1,6 +1,8 @@
 """Règles des actions des participants (spec I.6, I.7, conception 4.4) :
 nature, lieu permis, validité contre l'état du jeu."""
 
+from typing import Any
+
 from jidar.participant import ParticipantActionKind
 from jidar.transcript import (
     AnnotationType,
@@ -43,10 +45,14 @@ _ALREADY = {
     Action.CANCEL_ASIDE_REQUEST: "aucune demande d'aparté en attente",
 }
 
-#: Le pilotage d'un aparté, que le moteur ne prend pas encore en charge.
-ASIDE_ACTIONS = frozenset(
-    {Action.ASIDE_START, Action.ASIDE_END, Action.ASIDE_ADD, Action.ASIDE_REMOVE}
-)
+#: Le pilotage d'un aparté (spec I.8) : chaque action et l'événement
+#: qu'elle produit.
+ASIDE_EVENTS: dict[Action, EventType] = {
+    Action.ASIDE_START: EventType.ASIDE_START,
+    Action.ASIDE_ADD: EventType.ASIDE_ADD_PARTICIPANT,
+    Action.ASIDE_REMOVE: EventType.ASIDE_REMOVE_PARTICIPANT,
+    Action.ASIDE_END: EventType.ASIDE_END,
+}
 
 
 def is_word_boundary(event: Event, boundary: int) -> bool:
@@ -81,12 +87,15 @@ def is_frozen(transcript: Transcript, participant_id: str, marker: Marker) -> bo
 
 
 def invalid_reason(
-    transcript: Transcript, author: str, action: Action, marker: Marker
+    transcript: Transcript,
+    author: str,
+    action: Action,
+    marker: Marker,
+    payload: dict[str, Any] | None = None,
 ) -> str | None:
-    """Pourquoi l'action de `author` au marqueur est-elle invalide (spec I.7) ?
-    `None` si elle est valide. L'état considéré est celui du marqueur."""
-    if action in ASIDE_ACTIONS:
-        return "le pilotage d'un aparté n'est pas encore pris en charge par le moteur"
+    """Pourquoi l'action de `author` au marqueur est-elle invalide (spec I.7,
+    I.8) ? `None` si elle est valide. L'état considéré est celui du
+    marqueur."""
     if marker.event_index < 0:
         return "aucun événement à cette frontière"
     event = transcript.event(marker.event_index)
@@ -94,6 +103,14 @@ def invalid_reason(
         return "aucune action à l'intérieur d'un événement d'aparté"
     if is_frozen(transcript, author, marker):
         return "participant gelé par un aparté"
+    if action in ASIDE_EVENTS:
+        if transcript.participant(author).role is not ParticipantRole.GAME_MASTER:
+            return "le pilotage d'un aparté est réservé au MJ"
+        try:
+            transcript.validate_aside_event(ASIDE_EVENTS[action], dict(payload or {}), marker)
+        except ValueError as error:
+            return str(error)
+        return None
     own_locution = event.type is EventType.LOCUTION and event.speaker == author
     if action is Action.TAKE_FLOOR:
         return "le locuteur a déjà la parole" if own_locution else None
@@ -115,8 +132,6 @@ def gesture_invalid_reason(
     """Pourquoi le geste d'un humain est-il invalide (spec II.1, I.7) ? `None`
     s'il est valide. Il se valide contre son état déclaré — les axes qu'il a
     posés —, au présent."""
-    if action not in TOGGLES:
-        return "le pilotage d'un aparté n'est pas encore pris en charge par le moteur"
     if is_frozen(transcript, author, transcript.present):
         return "participant gelé par un aparté"
     return _toggle_reason(transcript, author, action, TOGGLES[action][0] in declared)
