@@ -7,22 +7,61 @@ interface de type `fork` entre participant et service).
 
 ## Lancer le serveur (Docker, Windows)
 
-SGLang demande un checkpoint au format Hugging Face (safetensors, `config.json`, fichiers du
-tokenizer) ; l'artefact `.ninfer` ne convient pas.
+Qwen3.8-27B est un modèle hybride : 48 couches d'attention linéaire (GDN), dont
+l'état récurrent se met en cache par points de sauvegarde, et 16 couches
+d'attention classique, dont le cache KV est petit (32,8 Ko par token en fp8).
+Les recettes « faible latence » de la documentation de SGLang fixent
+`--max-running-requests 1`, ce qui sérialiserait les branches d'un lot : à
+proscrire ici. Commande retenue (PowerShell) :
 
 ```powershell
 docker run --gpus all --ipc=host -p 30000:30000 `
-  -v D:\models:/models `
+  -v hf-cache:/root/.cache/huggingface `
   lmsysorg/sglang:latest `
-  python3 -m sglang.launch_server --model-path /models/<dossier-du-modele> `
-  --host 0.0.0.0 --port 30000 --context-length 65536
+  sglang serve `
+    --model-path nvidia/Qwen3.8-27B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --kv-cache-dtype fp8_e4m3 `
+    --mamba-ssm-dtype bfloat16 `
+    --mamba-radix-cache-strategy extra_buffer `
+    --max-running-requests 16 `
+    --max-mamba-cache-size 80 `
+    --max-total-tokens 150000 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.9 `
+    --host 0.0.0.0 --port 30000
 ```
 
-À vérifier dans le journal de démarrage : que la carte et le format NVFP4 sont pris en
-charge, la place laissée au cache (ligne indiquant le nombre maximal de tokens du cache), et
-que le cache de préfixes (radix cache) est actif. Le chargement est plus rapide si les poids
-sont sur le système de fichiers de WSL ou dans un volume Docker plutôt que sur un disque
-Windows monté.
+- `--max-running-requests 16` : P × M = 10 branches plus une génération, avec de
+  la marge ; chaque requête en cours réserve 5 emplacements d'état (stratégie
+  `extra_buffer`), d'où `--max-mamba-cache-size 80` (16 × 5).
+- `--mamba-ssm-dtype bfloat16` : un emplacement d'état pèse 78 Mo en bf16 contre
+  154 Mo en fp32 ; 80 emplacements font 6,3 Go. La qualité en bf16 est à
+  valider (la doc de SGLang la présente comme un compromis à vérifier).
+- `--max-total-tokens 150000` : cache KV de 150 000 tokens, environ 4,9 Go en
+  fp8 — deux troncs de 50 000 tokens et les branches. Fixé explicitement parce
+  que la formule de répartition de SGLang suppose des requêtes indépendantes,
+  alors que les nôtres partagent leur tronc.
+- `--attention-backend flashinfer` : requis sur les cartes SM120 (RTX 5090).
+- `--kv-cache-dtype fp8_e4m3` : l'export NVIDIA ne déclare pas de format de
+  cache, sans ce réglage il serait en bf16 (deux fois plus gros).
+- `--chunked-prefill-size 2048` : un tronc froid est calculé par morceaux de
+  2 048 tokens, pour que les générations et les lots en cours ne restent pas
+  bloqués derrière.
+- Pas de décodage spéculatif (MTP) : la vitesse d'écriture n'est pas le goulot,
+  et il coûte des emplacements d'état supplémentaires.
+- Les analyseurs de raisonnement et d'appels d'outils des recettes ne servent
+  qu'aux endpoints de chat ; le banc utilise `/generate`.
+- Le volume Docker `hf-cache` garde les poids téléchargés (22 Go environ) entre
+  deux lancements et se lit plus vite qu'un dossier Windows monté.
+
+À vérifier dans le journal de démarrage : les lignes `max_running_requests`
+(ne doit pas être abaissé sous 16), `max_total_num_tokens`, et la taille du
+cache d'état (`max_mamba_cache_size`, `ssm_state size`). En cas de manque de
+mémoire au démarrage (l'affichage Windows utilise aussi la carte), baisser
+`--mem-fraction-static` à 0,88 ou `--max-total-tokens` à 120000.
 
 ## Lancer la mesure
 
