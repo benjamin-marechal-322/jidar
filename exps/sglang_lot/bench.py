@@ -394,6 +394,24 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
     print(f"  lot groupe pendant une génération {summary([r['seconds'] for r in loaded])}"
           f"  (génération : {fmt_rate(background['decode_tok_s'])}){recomputed(loaded, size)}")
 
+    # Reconstruction (III.6) : un nouveau contexte froid, des deux tiers de la taille,
+    # est calculé pendant que les lots continuent.
+    rebuilt = bench.build_participant(len(people), size * 2 // 3)
+    with ThreadPoolExecutor(max_workers=1) as rebuild_pool:
+        start = time.perf_counter()
+        rebuild_future = rebuild_pool.submit(bench.prefill, rebuilt.trunk_ids)
+        during = []
+        while not rebuild_future.done():
+            during.append(bench.lot(people, lot_index, "groupe", action_ids, pool))
+            lot_index += 1
+        rebuild_future.result()
+        rebuild_seconds = time.perf_counter() - start
+    report["lots_during_rebuild"] = during
+    report["rebuild"] = {"tokens": len(rebuilt.trunk_ids), "seconds": rebuild_seconds}
+    print(f"  lot groupe pendant une reconstruction {summary([r['seconds'] for r in during])}"
+          f"  ({len(during)} lots ; contexte de {len(rebuilt.trunk_ids)} tokens calculé en"
+          f" {rebuild_seconds:.1f} s){recomputed(during, size)}")
+
     gen = bench.generate(people[0], gen_tokens)
     report["generation"] = gen
     print(f"  génération de {gen['tokens']} tokens : premier token "
