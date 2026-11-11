@@ -89,6 +89,10 @@ docker run --rm -it -v hf-cache:/root/.cache/huggingface lmsysorg/sglang:latest 
 refusé, accepter la licence sur la page du modèle et passer un jeton de lecture
 par `-e HF_TOKEN=<jeton>`, ici et au lancement du serveur.)
 
+Options essayées sans gain : `--language-model-only` (refusée pour
+l'architecture de Qwen3.8) ; `--language-only` (acceptée, les requêtes de texte
+passent, mais la mémoire des poids et la taille du cache KV restent identiques).
+
 À vérifier dans le journal de démarrage : `max_running_requests` (ne doit pas
 être abaissé sous 12), `max_total_num_tokens` (taille du cache KV, viser plus
 de 100 000), `max_mamba_cache_size` et `ssm_state size`, et la mémoire libre
