@@ -246,3 +246,63 @@ Résultats, 5 participants, M = 5 (médiane / pire cas) :
 - La masse des numéros d'action atteint 0,95 à 0,99 (0,65 à 0,83 avec
   Qwen3.8) : sur ce contenu synthétique, le modèle respecte mieux le format
   attendu. Indice seulement, pas une mesure de qualité.
+
+## Qwen3.6-35B-A3B (11 novembre 2026)
+
+MoE (3 milliards de paramètres actifs) hybride, comme Qwen3.8 : 30 couches
+d'attention linéaire et 10 d'attention classique. Export NVIDIA en NVFP4.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/Qwen3.6-35B-A3B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --moe-runner-backend flashinfer_cutlass `
+    --kv-cache-dtype fp8_e4m3 `
+    --mamba-ssm-dtype bfloat16 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
+    --max-running-requests 16 `
+    --max-mamba-cache-size 80 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+- Poids : 20,7 Go. Emplacement d'état : environ 31 Mo en bf16 (80 pour 2,5 Go).
+  Cache KV : 333 768 tokens, environ 9,8 Ko par token. Il reste 1,8 Go libre.
+- 16 requêtes simultanées × 4 emplacements réservent 64 des 80 emplacements :
+  il n'en reste que 16 pour les points de sauvegarde des contextes, ce qui ne
+  suffit pas toujours (voir ci-dessous). À 31 Mo l'emplacement, en ajouter est
+  peu coûteux (non testé).
+
+Résultats, 5 participants, M = 5 (médiane / pire cas) :
+
+| Contexte | Lot `tokens` | Lot `groupe` | Pendant une génération | Pendant une reconstruction | Génération seule ¹ |
+|---|---|---|---|---|---|
+| 12 000 | 243 / 397 ms | 197 / 254 ms | 197 / 334 ms | 266 ms (8 000 tokens en 0,5 s) | 581 ms puis 97 tok/s |
+| 30 000 | 304 / 470 ms | 248 / 317 ms | 262 / 2 925 ms, un tronc recalculé | 1 281 ms (20 000 tokens en 1,5 s) | 1 735 ms puis 109 tok/s |
+
+¹ Le premier token tardif vient d'un défaut du banc à ce moment-là : la
+génération repartait du tronc nu, dont l'état avait été évincé, donc recalculé
+en entier. Corrigé depuis : la génération prolonge le contexte courant.
+
+- Entre Qwen3.8-27B et Gemma 4 26B A4B sur les lots ; génération rapide.
+- La réserve d'états reste le point faible : un contexte recalculé pendant les
+  lots à 30 000 tokens, et des points de sauvegarde évincés.
+- Masse des numéros d'action : 0,72 à 0,81, comme Qwen3.8.
+
+## Comparaison à cinq participants (lot `groupe`, médiane)
+
+| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B |
+|---|---|---|---|
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 |
+| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms |
+| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms |
+| Contextes recalculés | oui | oui, à 30 000 | aucun |
+| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s |
+| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 |

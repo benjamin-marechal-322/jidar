@@ -296,8 +296,13 @@ class Bench:
             "action_mass": [m for m in mass if m is not None],
         }
 
-    def generate(self, participant: Participant, max_new_tokens: int) -> dict:
-        prompt = participant.trunk_ids + self.tokenize("[Zorro parle]\n<generate>\n")
+    def generate(self, participant: Participant, max_new_tokens: int, lot_index: int) -> dict:
+        """Génère la suite de la locution en cours, telle qu'elle est au début du lot
+        `lot_index` : comme en jeu, la génération prolonge le contexte courant (et non le
+        tronc nu, dont l'état peut avoir été évincé sans dommage)."""
+        end = ticks(LOCUTION * 20)[lot_index * self.m]
+        suffix = f"[Zorro parle] {(LOCUTION * 20)[:end]}\n<generate>\n"
+        prompt = participant.trunk_ids + self.tokenize(suffix)
         body = {
             "input_ids": prompt,
             "sampling_params": {
@@ -385,7 +390,7 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
     lot_index += 1  # le lot vérifié est désormais en cache : ne pas le mesurer
 
     with ThreadPoolExecutor(max_workers=1) as gen_pool:
-        gen_future = gen_pool.submit(bench.generate, people[0], max(gen_tokens, 200))
+        gen_future = gen_pool.submit(bench.generate, people[0], max(gen_tokens, 200), lot_index)
         time.sleep(0.2)
         loaded = []
         for _ in range(reps):
@@ -417,7 +422,7 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
           f"  ({len(during)} lots ; contexte de {len(rebuilt.trunk_ids)} tokens calculé en"
           f" {rebuild_seconds:.1f} s){recomputed(during, size)}")
 
-    gen = bench.generate(people[0], gen_tokens)
+    gen = bench.generate(people[0], gen_tokens, lot_index)
     report["generation"] = gen
     print(f"  génération de {gen['tokens']} tokens : premier token "
           f"{(gen['ttft'] or 0) * 1000:.1f} ms, débit {fmt_rate(gen['decode_tok_s'])}")

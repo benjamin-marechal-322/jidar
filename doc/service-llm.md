@@ -116,15 +116,40 @@ participants à des ticks de 0,1 s occupent environ 80 % du GPU.
 
 ## 6. Configurations étudiées
 
-- **SGLang + Qwen3.8-27B NVFP4** (`exps/sglang_lot/`) : répond aux exigences
-  (probabilités de tokens choisis par `token_ids_logprob`, prompt en tokens,
-  cache de préfixes en arbre, sessions avec retour en arrière). En temps réel,
-  tient 2 participants à 40 000 tokens (lots sous 0,4 s, y compris pendant une
-  génération). Modèle hybride : l'état des couches linéaires, gros (74 Mo par
-  emplacement en bf16) et réservé par requête en cours, limite le nombre de
-  requêtes simultanées et la tenue du cache ; 5 contextes de 30 000 tokens ne
-  tiennent pas sans leviers supplémentaires (cache hiérarchique vers la RAM,
-  moins de requêtes simultanées en régime sans humain).
-- ninfer : écarté pour la forme A dans la version lue (endpoints de chat
-  seulement, probabilités refusées) ; à revérifier sur la version de Benjamin.
-- Autres configurations (serveurs, modèles) : à l'étude.
+Serveur retenu pour les essais : **SGLang**. C'est le seul qui coche toutes
+les exigences et qui sauvegarde l'état des modèles hybrides tous les 64
+tokens (vLLM : blocs de 784 tokens pour Qwen3.8, cache de préfixe hybride
+expérimental ; llama.cpp : une copie du contexte par requête parallèle ;
+ninfer : endpoints de chat seulement et probabilités refusées dans la version
+lue). Probabilités des tokens choisis par `token_ids_logprob`, prompt en
+tokens, cache de préfixes en arbre, sessions avec retour en arrière.
+
+Ce qui départage les modèles, à cinq participants : le cache KV par token, et,
+pour les modèles hybrides (couches d'attention linéaire), les emplacements
+d'état réservés par requête en cours, qui limitent les requêtes simultanées et
+évincent les contextes du cache quand ils manquent.
+
+Mesures (`exps/sglang_lot/`, détail et commandes dans son README), cinq
+participants, M = 5 :
+
+| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B |
+|---|---|---|---|
+| Type | dense hybride | MoE hybride, 3 Md actifs | MoE à fenêtre glissante, 4 Md actifs |
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 |
+| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms |
+| Contextes recalculés | oui | oui, à 30 000 | aucun |
+| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s |
+
+- Qwen3.8-27B tient le temps réel avec 2 participants à 40 000 tokens, pas la
+  cible à cinq.
+- Gemma 4 26B A4B tient la cible (5 × 30 000 + 20 000) avec une large marge et
+  sans recalcul, et les lots restent sous le budget du temps réel, sauf
+  pendant une reconstruction.
+- Qwen3.6-35B-A3B tient la cible en mémoire, mais sa réserve d'états a encore
+  provoqué un recalcul ; davantage d'emplacements (peu coûteux pour ce modèle)
+  reste à essayer.
+
+Le choix du modèle dépend désormais de la qualité de jeu, à évaluer sur nos
+propres prompts (à concevoir). Classements publiés, à titre indicatif :
+Qwen3.8-27B suit le mieux les règles ; Gemma 4 31B est apprécié en jeu de rôle
+mais cède trop au joueur ; rien de précis sur les deux MoE.
