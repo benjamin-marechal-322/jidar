@@ -60,6 +60,8 @@ VRAM totale × gpu\_memory\_utilization (défaut 0.9 sous vLLM)
 
 ## **8\. Recommandations retenues pour le projet (JDR humains \+ IA)**
 
+*Note (novembre 2026) : recommandations antérieures à la phase 4a. Les attentes et choix actuels sont dans `doc/service-llm.md`.*
+
 * Modèle envisagé : **Qwen 3.6 35B-A3B en Q4** (MoE \+ architecture hybride → vitesse élevée et KV cache léger, contexte natif 262K entièrement utilisable sur la VRAM d'une RTX 5090).  
 * Alternative : **Qwen 3.6 27B** (dense-hybride, KV cache \~3x plus lourd par token, VRAM devient limitante avant le contexte natif).  
 * Serveur d'inférence : **vLLM**, pour son continuous batching natif, son prefix caching automatique, et son intégration avec LMCache pour un cache hiérarchique GPU/CPU.  

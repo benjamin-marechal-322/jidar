@@ -86,9 +86,11 @@ Livrables :
   (conception 4.6).
 - Convertisseur de nombres : le passage contextuel LLM (conception 2.3)
   remplace le convertisseur factice.
-- Choix du backend d'inférence (vLLM, ou ninfer + Qwen 3.8 ; voir
-  `doc/references/inference-llm.md`), reporté à cette phase : rien dans les
-  phases 1 à 3 n'en dépend.
+- Choix du backend d'inférence, reporté à cette phase : rien dans les
+  phases 1 à 3 n'en dépend. Attentes, choix arrêtés (forme des requêtes,
+  interface de type `fork`, taille des contextes, deux régimes) et
+  configurations étudiées : `doc/service-llm.md`. SGLang + Qwen3.8-27B
+  NVFP4 mesuré (`exps/sglang_lot/`) ; autres configurations à l'étude.
 
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.

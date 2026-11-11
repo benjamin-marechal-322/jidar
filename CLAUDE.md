@@ -81,4 +81,6 @@ options et une recommandation argumentée, puis attendre la décision.
   : écarts connus avec le code.
 - `doc/moteur-cas.md` — le comportement du moteur, cas par cas.
 - `doc/plan.md` — le découpage en phases et leur état.
+- `doc/service-llm.md` — attentes envers le service d'inférence, choix arrêtés,
+  configurations étudiées.
 - `README.md` — développement et démos.

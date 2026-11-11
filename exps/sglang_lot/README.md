@@ -153,3 +153,27 @@ participant). Médiane / pire cas.
 - Les mesures varient sensiblement d'une série à l'autre sur cette machine
   (jusqu'à un facteur 1,5 sur les médianes) : comparer des réglages sur
   plusieurs séries.
+
+### Cinq participants (contextes de 12 000 tokens, même commande)
+
+Deux séries :
+
+| | Série 1 | Série 2 |
+|---|---|---|
+| Lot `tokens` (25 requêtes) | 448 / 566 ms | 375 / 436 ms |
+| Lot `groupe` | 383 / 427 ms | 331 / 387 ms |
+| Lot pendant une génération | 417 / 461 ms | 373 / 2 411 ms, un contexte recalculé |
+| Lot pendant une reconstruction (contexte froid de 8 000 tokens) | — | 812 ms (un seul lot) |
+| Génération seule, premier token | 100 ms | 1 172 ms (contexte de Zorro recalculé) |
+
+- Le coût d'un lot croît avec le nombre de requêtes (environ 15 ms par
+  requête), peu avec le nombre de tokens calculés ou la taille du contexte.
+- Avec 25 requêtes par lot, les 12 places de requêtes simultanées sont
+  toujours occupées ; elles réservent 12 × 4 = 48 emplacements d'état, toute
+  la réserve. Il ne reste rien pour garder les points de sauvegarde des
+  contextes : d'où les contextes évincés puis recalculés de la série 2. Avec
+  deux participants (11 requêtes, 44 emplacements), ça passait.
+- Pistes pour ce cas (sans humain, donc sans contrainte de temps réel) : moins
+  de requêtes simultanées, pour libérer des emplacements au profit du cache ;
+  cache hiérarchique vers la RAM (`--enable-hierarchical-cache`) ; 3
+  emplacements par requête (`SGLANG_OPT_MAMBA_SKIP_DECODE_LOCK=1`). Non testé.
