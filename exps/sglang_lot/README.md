@@ -183,3 +183,66 @@ Deux séries :
   de requêtes simultanées, pour libérer des emplacements au profit du cache ;
   cache hiérarchique vers la RAM (`--enable-hierarchical-cache`) ; 3
   emplacements par requête (`SGLANG_OPT_MAMBA_SKIP_DECODE_LOCK=1`). Non testé.
+
+## Gemma 4 26B A4B (11 novembre 2026)
+
+MoE (4 milliards de paramètres actifs), attention à fenêtre glissante (1 024
+tokens) sur 5 couches sur 6 : pas d'état récurrent, cache de préfixe au token
+près. Export NVIDIA en NVFP4 (experts seulement).
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/Gemma-4-26B-A4B-NVFP4 `
+    --trust-remote-code `
+    --moe-runner-backend flashinfer_cutlass `
+    --kv-cache-dtype fp8_e4m3 `
+    --swa-full-tokens-ratio 0.15 `
+    --radix-eviction-policy slru `
+    --max-running-requests 32 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+- Poids : 18,8 Go. SGLang choisit seul le backend d'attention (`triton` ; sa
+  liste pour Gemma 4 exclut `flashinfer`) et désactive les graphes CUDA de
+  calcul des prompts pour ce modèle multimodal.
+- `--swa-full-tokens-ratio 0.15` : la réserve des couches à fenêtre glissante
+  coûte environ 100 Ko par token, celle des couches complètes environ 9,5 Ko.
+  Par défaut (0,8), la première prenait 6,7 Go pour 70 736 tokens et la seconde
+  ne tenait que 88 420 tokens. Or un contexte n'a besoin de la fenêtre que pour
+  ses 1 024 derniers tokens. À 0,15 : 318 314 tokens pour les couches complètes,
+  47 747 pour la fenêtre — de quoi garder 5 × 30 000 + 20 000 tokens avec une
+  large marge.
+- 32 requêtes simultanées : sans état récurrent, rien ne s'y oppose ; les 25
+  branches d'un lot à cinq passent en une vague.
+- Le cache en fp8 n'a pas de facteurs d'échelle dans l'export (1,0 par défaut) :
+  à surveiller dans la qualité des réponses.
+
+Résultats, 5 participants, M = 5 (médiane / pire cas) :
+
+| Contexte | Lot `tokens` | Lot `groupe` | Pendant une génération | Pendant une reconstruction | Génération seule |
+|---|---|---|---|---|---|
+| 12 000 | 134 / 2 100 ms ¹ | 149 / 190 ms | 136 / 211 ms | 303 ms (8 000 tokens en 0,5 s) | 41 ms puis 129 tok/s |
+| 30 000 ² | 223 / 238 ms | 209 / 267 ms | 207 / 245 ms | 911 ms (20 000 tokens en 1,1 s) | 75 ms puis 125 tok/s |
+
+¹ Pic isolé, probablement une compilation de noyau Triton au premier usage
+(le journal en signale une après le démarrage). ² Avec
+`--swa-full-tokens-ratio 0.15` ; la mesure à 12 000 était au réglage par défaut.
+
+- Aucun contexte recalculé ; tous les contextes courants, et même les troncs
+  nus, restent en cache jusqu'au bout (au token près).
+- Comparé à Qwen3.8-27B à cinq participants : lots environ deux fois plus
+  rapides, génération deux fois plus rapide, tronc froid à environ 16 000
+  tokens/s (contre 7 000), et plus de trois fois plus de cache.
+- Pendant une reconstruction, un lot dépasse le budget du temps réel (911 ms à
+  30 000 tokens) : sans conséquence sans humain ; avec des humains, réduire
+  `--chunked-prefill-size` étalerait la reconstruction pour moins gêner les lots
+  (à mesurer).
+- La masse des numéros d'action atteint 0,95 à 0,99 (0,65 à 0,83 avec
+  Qwen3.8) : sur ce contenu synthétique, le modèle respecte mieux le format
+  attendu. Indice seulement, pas une mesure de qualité.
