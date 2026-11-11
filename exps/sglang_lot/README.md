@@ -24,26 +24,32 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --attention-backend flashinfer `
     --kv-cache-dtype fp8_e4m3 `
     --mamba-ssm-dtype bfloat16 `
-    --mamba-radix-cache-strategy extra_buffer `
-    --max-running-requests 16 `
-    --max-mamba-cache-size 80 `
-    --max-total-tokens 150000 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --max-running-requests 12 `
+    --max-mamba-cache-size 48 `
     --context-length 65536 `
     --chunked-prefill-size 2048 `
     --mem-fraction-static 0.9 `
     --host 0.0.0.0 --port 30000
 ```
 
-- `--max-running-requests 16` : P × M = 10 branches plus une génération, avec de
-  la marge ; chaque requête en cours réserve 5 emplacements d'état (stratégie
-  `extra_buffer`), d'où `--max-mamba-cache-size 80` (16 × 5).
-- `--mamba-ssm-dtype bfloat16` : un emplacement d'état pèse 78 Mo en bf16 contre
-  154 Mo en fp32 ; 80 emplacements font 6,3 Go. La qualité en bf16 est à
-  valider (la doc de SGLang la présente comme un compromis à vérifier).
-- `--max-total-tokens 150000` : cache KV de 150 000 tokens, environ 4,9 Go en
-  fp8 — deux troncs de 50 000 tokens et les branches. Fixé explicitement parce
-  que la formule de répartition de SGLang suppose des requêtes indépendantes,
-  alors que les nôtres partagent leur tronc.
+- Budget mémoire (mesuré au premier lancement, 11 novembre 2026) : après les
+  poids, il reste environ 10 Go sur la carte ; l'état des couches linéaires et
+  le cache KV se partagent ce reste, les graphes CUDA en prennent environ 1 Go.
+  Le cache KV coûte 30 Ko par token en fp8 ; il faut environ 105 000 tokens
+  pour deux troncs de 50 000 et les branches, soit 3,2 Go.
+- `--max-running-requests 12` : P × M = 10 branches plus une génération, plus
+  une de marge. Chaque requête en cours réserve 4 emplacements d'état
+  (stratégie `extra_buffer_lazy`, sans perte de qualité d'après la doc de
+  SGLang, contre 5 pour `extra_buffer`), d'où `--max-mamba-cache-size 48`
+  (12 × 4), environ 3,6 Go. Le reste va au cache KV, dont SGLang calcule
+  lui-même la taille (ligne `KV Cache is allocated` du journal).
+- `--mamba-ssm-dtype bfloat16` : un emplacement d'état pèse 74 Mo en bf16 contre
+  154 Mo en fp32. La qualité en bf16 est à valider (la doc de SGLang la
+  présente comme un compromis à vérifier).
+- Premier essai, avec 16 requêtes et 80 emplacements (`extra_buffer`) : l'état
+  prenait 5,9 Go et le cache KV n'avait plus que 28 911 tokens, moins qu'un
+  seul tronc de 30 000.
 - `--attention-backend flashinfer` : requis sur les cartes SM120 (RTX 5090).
 - `--kv-cache-dtype fp8_e4m3` : l'export NVIDIA ne déclare pas de format de
   cache, sans ce réglage il serait en bf16 (deux fois plus gros).
@@ -73,11 +79,12 @@ docker run --rm -it -v hf-cache:/root/.cache/huggingface lmsysorg/sglang:latest 
 refusé, accepter la licence sur la page du modèle et passer un jeton de lecture
 par `-e HF_TOKEN=<jeton>`, ici et au lancement du serveur.)
 
-À vérifier dans le journal de démarrage : les lignes `max_running_requests`
-(ne doit pas être abaissé sous 16), `max_total_num_tokens`, et la taille du
-cache d'état (`max_mamba_cache_size`, `ssm_state size`). En cas de manque de
-mémoire au démarrage (l'affichage Windows utilise aussi la carte), baisser
-`--mem-fraction-static` à 0,88 ou `--max-total-tokens` à 120000.
+À vérifier dans le journal de démarrage : `max_running_requests` (ne doit pas
+être abaissé sous 12), `max_total_num_tokens` (taille du cache KV, viser plus
+de 100 000), `max_mamba_cache_size` et `ssm_state size`, et la mémoire libre
+restante (`available_gpu_mem`). Ne pas monter `--mem-fraction-static` : la
+carte est déjà presque pleine (l'affichage Windows en utilise environ 1,4 Go
+si l'écran y est branché).
 
 ## Lancer la mesure
 
