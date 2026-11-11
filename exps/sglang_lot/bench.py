@@ -83,7 +83,12 @@ class Client:
                 continue
             if response.status >= 400:
                 raise RuntimeError(f"{method} {path} : HTTP {response.status} : {payload[:500]!r}")
-            return json.loads(payload) if payload else None
+            if not payload:
+                return None
+            try:
+                return json.loads(payload)
+            except json.JSONDecodeError:
+                return payload.decode(errors="replace")  # `/flush_cache` répond en texte
         raise AssertionError("inatteignable")
 
     def stream(self, path: str, body: dict):
