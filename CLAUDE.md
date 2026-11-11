@@ -68,6 +68,9 @@ options et une recommandation argumentée, puis attendre la décision.
   en français, sans accents ; les commits sont faits par Claude, le push et
   la fusion par Benjamin. Ne pas laisser de fichiers de verrou dans `.git`
   (demander si besoin l'autorisation de supprimer dans le dossier).
+- **Expériences** (mesures, essais de serveurs ou de modèles) : dans
+  `exps/<nom>/`, avec un README qui dit le but, comment lancer et ce qui
+  est mesuré ; leurs résultats bruts ne sont pas commités.
 - **Documents temporaires** (guide de review, notes de travail) : fichiers
   non commités, à supprimer une fois inutiles.
 
