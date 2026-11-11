@@ -331,6 +331,12 @@ def candidate_mass(meta: dict) -> float | None:
     return total
 
 
+def recomputed(runs: list[dict], size: int) -> str:
+    """Lots qui ont recalculé au moins un demi-tronc : signe qu'un tronc a été évincé."""
+    count = sum(1 for r in runs if r["computed_tokens"] > size // 2)
+    return f"  troncs recalculés : {count}" if count else ""
+
+
 def summary(values: list[float]) -> str:
     if not values:
         return "—"
@@ -368,7 +374,7 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
         masses = [m for r in runs for m in r["action_mass"]]
         mass = f"  masse des numéros méd {statistics.median(masses):.2f}" if masses else ""
         print(f"  lot {mode:<7} {summary([r['seconds'] for r in runs])}"
-              f"  tokens calculés méd {computed:.0f}{mass}")
+              f"  tokens calculés méd {computed:.0f}{mass}{recomputed(runs, size)}")
 
     with ThreadPoolExecutor(max_workers=1) as gen_pool:
         gen_future = gen_pool.submit(bench.generate, people[0], max(gen_tokens, 200))
@@ -383,7 +389,7 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
     report["lots_during_generation"] = loaded
     report["background_generation"] = background
     print(f"  lot groupe pendant une génération {summary([r['seconds'] for r in loaded])}"
-          f"  (génération : {fmt_rate(background['decode_tok_s'])})")
+          f"  (génération : {fmt_rate(background['decode_tok_s'])}){recomputed(loaded, size)}")
 
     gen = bench.generate(people[0], gen_tokens)
     report["generation"] = gen
@@ -413,7 +419,8 @@ def main() -> None:
     parser.add_argument("-m", type=int, default=5, help="ticks par lot")
     parser.add_argument("--reps", type=int, default=10, help="lots mesurés par mode")
     parser.add_argument("--gen-tokens", type=int, default=30)
-    parser.add_argument("--modes", default="texte,tokens,groupe")
+    parser.add_argument("--modes", default="tokens,groupe",
+                        help="parmi texte, tokens, groupe")
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--out", default=str(Path(__file__).parent / "results"))
     args = parser.parse_args()
