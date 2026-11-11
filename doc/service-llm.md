@@ -95,8 +95,11 @@ gros (scénario, secrets).
 
 ## 5. Deux régimes
 
-- **Avec des humains** : temps réel. Les réponses d'un lot doivent arriver
-  avant la fin de sa diffusion, M ticks (0,5 s pour M = 5).
+- **Avec des humains** : temps réel. Un lot n'est diffusé qu'une fois réglé
+  par tous les participants LLM, et il est soumis pendant la diffusion du lot
+  précédent (III.3) : ses réponses doivent arriver avant la fin de cette
+  diffusion, soit en moins de M ticks (0,5 s pour M = 5), sans quoi la
+  diffusion s'arrête en attendant.
 - **Sans humain** (cible : 5 LLM, un MJ et quatre joueurs) : pas de temps
   réel, la partie peut tourner en temps virtuel ; l'anticipation n'y est
   jamais démentie. Contraintes : durée totale raisonnable, et pas de recalcul

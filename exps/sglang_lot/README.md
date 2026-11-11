@@ -123,8 +123,10 @@ Pour chaque taille de tronc, avec P participants aux contextes distincts :
 - **génération seule** : délai avant le premier token et débit ;
 - **résidence** : les P troncs sont-ils encore en cache à la fin.
 
-Critère principal : la latence d'un lot doit rester sous la durée de sa diffusion, M ticks
-(0,5 s pour M = 5 et des ticks de 0,1 s), y compris pendant une génération.
+Critère principal : un lot est soumis pendant la diffusion du lot précédent et
+n'est diffusé qu'une fois réglé ; ses réponses doivent donc arriver avant la fin
+de la diffusion du lot précédent, soit en moins de M ticks (0,5 s pour M = 5 et
+des ticks de 0,1 s), y compris pendant une génération.
 
 ## Résultats (11 novembre 2026)
 
