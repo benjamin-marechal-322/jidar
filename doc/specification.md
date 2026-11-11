@@ -1701,3 +1701,12 @@ Modèle alternatif « un flux par joueur + monde persistant » (façon MUD
 textuel) — exploré et écarté : jugé être un projet différent, entraînant
 la perte de la mécanique de dialogue en temps réel synchrone qui est
 l'objectif central de ce projet (§0.1).
+
+Score d'intention par lot plutôt que par frontière (III.2) — au lieu d'une
+question `<act>` posée à chaque frontière, une seule requête par lot et par
+participant, dont on lirait à chaque frontière la probabilité d'un token
+spécial signifiant « j'interviens maintenant », le type d'action n'étant
+demandé qu'ensuite. Divise par M le nombre de requêtes. Écarté : rien ne
+garantit qu'un modèle donne spontanément des probabilités calibrées pour un
+tel token, en plein mot de surcroît ; il faudrait probablement entraîner le
+modèle, ce que le projet exclut.
