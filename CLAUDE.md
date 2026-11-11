@@ -61,7 +61,8 @@ options et une recommandation argumentée, puis attendre la décision.
 - **Tests** : déterministes ; les scénarios du moteur se jouent avec le
   pilote en temps virtuel ; chaque cas de `doc/moteur-cas.md` est un test.
 - **Personnages** des tests et des démos : Alice (MJ), Benjamin et Charlie
-  sont humains ; Yoko et Zorro sont des LLM.
+  sont humains ; Zorro, Yoko, Xéna, Walter et Vera sont des LLM (initiales en
+  début d'alphabet pour les humains, en fin pour les LLM).
 - **Style** : `match` plutôt que des `if` en chaîne pour aiguiller sur une
   même valeur.
 - **Git** : une branche par phase (`phase2-engine`, …) ; messages de commit
