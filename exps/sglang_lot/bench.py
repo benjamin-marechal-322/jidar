@@ -376,6 +376,8 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
         print(f"  lot {mode:<7} {summary([r['seconds'] for r in runs])}"
               f"  tokens calculés méd {computed:.0f}{mass}{recomputed(runs, size)}")
 
+    report["residency_after_lots"] = residency(bench, people, "après les lots")
+
     with ThreadPoolExecutor(max_workers=1) as gen_pool:
         gen_future = gen_pool.submit(bench.generate, people[0], max(gen_tokens, 200))
         time.sleep(0.2)
@@ -396,14 +398,22 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
     print(f"  génération de {gen['tokens']} tokens : premier token "
           f"{(gen['ttft'] or 0) * 1000:.1f} ms, débit {fmt_rate(gen['decode_tok_s'])}")
 
-    residency = []
-    for person in people:
-        meta = bench.prefill(person.trunk_ids)
-        residency.append({"cached": meta.get("cached_tokens"), "tokens": len(person.trunk_ids)})
-    report["residency"] = residency
-    for person, entry in zip(people, residency):
-        print(f"  tronc {person.name:<8} encore en cache : {entry['cached']} / {entry['tokens']}")
+    report["residency"] = residency(bench, people, "à la fin")
     return report
+
+
+def residency(bench: Bench, people: list[Participant], when: str) -> list[dict]:
+    """Troncs encore en cache. Interroge dans l'ordre inverse des lots : le dernier
+    participant d'abord. Attention, la vérification met elle-même un état en cache, ce
+    qui peut évincer le tronc vérifié ensuite quand la réserve d'états est pleine."""
+    entries = []
+    for person in reversed(people):
+        meta = bench.prefill(person.trunk_ids)
+        entries.append({"name": person.name, "cached": meta.get("cached_tokens"),
+                        "tokens": len(person.trunk_ids)})
+    text = ", ".join(f"{e['name']} {e['cached']} / {e['tokens']}" for e in entries)
+    print(f"  troncs en cache {when} : {text}")
+    return entries
 
 
 def fmt_rate(rate: float | None) -> str:
