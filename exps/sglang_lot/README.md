@@ -15,7 +15,7 @@ Les recettes « faible latence » de la documentation de SGLang fixent
 proscrire ici. Commande retenue (PowerShell) :
 
 ```powershell
-docker run --gpus all --ipc=host -p 30000:30000 `
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
   -v hf-cache:/root/.cache/huggingface `
   lmsysorg/sglang:latest `
   sglang serve `
@@ -55,7 +55,23 @@ docker run --gpus all --ipc=host -p 30000:30000 `
 - Les analyseurs de raisonnement et d'appels d'outils des recettes ne servent
   qu'aux endpoints de chat ; le banc utilise `/generate`.
 - Le volume Docker `hf-cache` garde les poids téléchargés (22 Go environ) entre
-  deux lancements et se lit plus vite qu'un dossier Windows monté.
+  deux lancements et se lit plus vite qu'un dossier Windows monté. Il survit à
+  l'arrêt et à la suppression des conteneurs ; seuls `docker volume rm hf-cache`
+  ou `docker system prune --volumes` l'effacent.
+- `--rm` supprime le conteneur à son arrêt : sans lui, chaque lancement laisse
+  un conteneur arrêté (`docker ps -a`, nettoyage par `docker container prune`).
+
+Le premier lancement télécharge le modèle. Pour le télécharger à part, avec la
+progression visible et reprise en cas de coupure :
+
+```powershell
+docker run --rm -it -v hf-cache:/root/.cache/huggingface lmsysorg/sglang:latest `
+  hf download nvidia/Qwen3.8-27B-NVFP4
+```
+
+(`huggingface-cli download` si la commande `hf` n'existe pas. Si l'accès est
+refusé, accepter la licence sur la page du modèle et passer un jeton de lecture
+par `-e HF_TOKEN=<jeton>`, ici et au lancement du serveur.)
 
 À vérifier dans le journal de démarrage : les lignes `max_running_requests`
 (ne doit pas être abaissé sous 16), `max_total_num_tokens`, et la taille du
