@@ -125,7 +125,10 @@ HEADER = (
     "de ta locution, <act> pour choisir ton action à cet instant parmi les numéros proposés.\n\n"
 )
 
-PEOPLE = ["Alice", "Benjamin", "Charlie", "Yoko", "Zorro"]
+# Convention du projet : humains en début d'alphabet, LLM en fin.
+HUMANS = ["Alice", "Benjamin", "Charlie"]
+LLMS = ["Zorro", "Yoko", "Xéna", "Walter", "Vera"]
+PEOPLE = HUMANS + LLMS
 WORDS = (
     "le la les un une des dragon épée taverne porte couloir torche ombre sort grimoire "
     "garde marchand forêt rivière pont château tour clé coffre piège trésor nuit lune "
@@ -197,7 +200,9 @@ class Bench:
         return out["tokens"]
 
     def build_participant(self, index: int, size: int) -> Participant:
-        name = PEOPLE[-1 - index % len(PEOPLE)] + (str(index) if index >= len(PEOPLE) else "")
+        name = LLMS[index % len(LLMS)]
+        if index >= len(LLMS):  # contexte supplémentaire (reconstruction, par exemple)
+            name += f" {index // len(LLMS) + 1}"
         lines = transcript_lines(seed=1000 * size + index)
         text = HEADER
         # Estimation grossière puis ajustement par tokenisation réelle.
