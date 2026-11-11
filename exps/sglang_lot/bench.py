@@ -376,7 +376,8 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
         print(f"  lot {mode:<7} {summary([r['seconds'] for r in runs])}"
               f"  tokens calculés méd {computed:.0f}{mass}{recomputed(runs, size)}")
 
-    report["residency_after_lots"] = residency(bench, people, "après les lots")
+    report["residency_after_lots"] = residency(bench, people, "après les lots", lot_index)
+    lot_index += 1  # le lot vérifié est désormais en cache : ne pas le mesurer
 
     with ThreadPoolExecutor(max_workers=1) as gen_pool:
         gen_future = gen_pool.submit(bench.generate, people[0], max(gen_tokens, 200))
@@ -398,21 +399,37 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
     print(f"  génération de {gen['tokens']} tokens : premier token "
           f"{(gen['ttft'] or 0) * 1000:.1f} ms, débit {fmt_rate(gen['decode_tok_s'])}")
 
-    report["residency"] = residency(bench, people, "à la fin")
+    report["residency"] = residency(bench, people, "à la fin", lot_index)
     return report
 
 
-def residency(bench: Bench, people: list[Participant], when: str) -> list[dict]:
-    """Troncs encore en cache. Interroge dans l'ordre inverse des lots : le dernier
-    participant d'abord. Attention, la vérification met elle-même un état en cache, ce
-    qui peut évincer le tronc vérifié ensuite quand la réserve d'états est pleine."""
+def residency(bench: Bench, people: list[Participant], when: str, lot_index: int) -> list[dict]:
+    """Ce qui est encore en cache pour chaque participant, interrogé dans l'ordre inverse
+    des lots (le dernier participant d'abord) :
+
+    - le contexte courant, c'est-à-dire le prompt de la première branche du lot suivant
+      (tronc et locution en cours) : c'est ce dont la suite a besoin ;
+    - le tronc nu : il peut être évincé sans dommage dès qu'un point de sauvegarde plus
+      profond (dans la locution) le remplace.
+
+    La vérification met elle-même des états en cache, ce qui peut évincer d'autres
+    états quand la réserve est pleine."""
     entries = []
     for person in reversed(people):
-        meta = bench.prefill(person.trunk_ids)
-        entries.append({"name": person.name, "cached": meta.get("cached_tokens"),
-                        "tokens": len(person.trunk_ids)})
-    text = ", ".join(f"{e['name']} {e['cached']} / {e['tokens']}" for e in entries)
-    print(f"  troncs en cache {when} : {text}")
+        _, ids = bench.branches(person, lot_index, {})[0]
+        current = bench.prefill(ids)
+        bare = bench.prefill(person.trunk_ids)
+        entries.append({
+            "name": person.name,
+            "current_cached": current.get("cached_tokens"), "current_tokens": len(ids),
+            "trunk_cached": bare.get("cached_tokens"), "trunk_tokens": len(person.trunk_ids),
+        })
+    text = ", ".join(
+        f"{e['name']} contexte {e['current_cached']} / {e['current_tokens']}"
+        f" tronc nu {e['trunk_cached']} / {e['trunk_tokens']}"
+        for e in entries
+    )
+    print(f"  en cache {when} : {text}")
     return entries
 
 
