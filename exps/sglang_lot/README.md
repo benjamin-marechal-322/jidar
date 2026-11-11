@@ -25,11 +25,12 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --kv-cache-dtype fp8_e4m3 `
     --mamba-ssm-dtype bfloat16 `
     --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
     --max-running-requests 12 `
     --max-mamba-cache-size 48 `
     --context-length 65536 `
     --chunked-prefill-size 2048 `
-    --mem-fraction-static 0.9 `
+    --mem-fraction-static 0.88 `
     --host 0.0.0.0 --port 30000
 ```
 
@@ -44,6 +45,15 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
   SGLang, contre 5 pour `extra_buffer`), d'où `--max-mamba-cache-size 48`
   (12 × 4), environ 3,6 Go. Le reste va au cache KV, dont SGLang calcule
   lui-même la taille (ligne `KV Cache is allocated` du journal).
+- `--radix-eviction-policy slru` : un état réutilisé au moins deux fois est
+  protégé. Le contexte d'un participant est réutilisé par chaque branche ; les
+  fins de branche, jamais : elles partent en premier. Avec la politique par
+  défaut (`lru`), les fins de branche, plus récentes, faisaient évincer le
+  tronc d'un participant, recalculé ensuite en entier (7 s à 50 000 tokens).
+- `--mem-fraction-static 0.88` : laisse environ 0,8 Go libre en fonctionnement
+  (0,3 Go à 0,9, avec un ralentissement inexpliqué à 50 000 tokens dans une
+  série). Le cache KV tient alors 85 809 tokens : deux contextes de 40 000,
+  pas deux de 50 000.
 - `--mamba-ssm-dtype bfloat16` : un emplacement d'état pèse 74 Mo en bf16 contre
   154 Mo en fp32. La qualité en bf16 est à valider (la doc de SGLang la
   présente comme un compromis à vérifier).
@@ -115,3 +125,31 @@ Pour chaque taille de tronc, avec P participants aux contextes distincts :
 
 Critère principal : la latence d'un lot doit rester sous la durée de sa diffusion, M ticks
 (0,5 s pour M = 5 et des ticks de 0,1 s), y compris pendant une génération.
+
+## Résultats (11 novembre 2026)
+
+Qwen3.8-27B NVFP4, commande ci-dessus, 2 participants, M = 5, 10 lots par mode,
+mode `tokens` (une requête par branche) et `groupe` (une requête par
+participant). Médiane / pire cas.
+
+| Contexte | Lot `tokens` | Lot `groupe` | Lot pendant une génération | Génération seule |
+|---|---|---|---|---|
+| 30 000 | 287 / 395 ms | 197 / 243 ms | 169 / 364 ms | 1er token 76 ms, 66 tok/s |
+| 40 000 | 299 / 389 ms | 214 / 244 ms | 242 / 312 ms | 1er token 72 ms, 63 tok/s |
+
+- Tous les lots restent sous le budget de 0,5 s, y compris pendant une
+  génération. La latence d'un lot dépend peu de la taille du contexte : seuls
+  les 400 à 600 tokens nouveaux du lot sont calculés.
+- Le contexte courant de chaque participant reste en cache jusqu'au bout ; seul
+  l'état du tronc nu est évincé, sans conséquence puisque la suite s'appuie sur
+  des points de sauvegarde plus profonds.
+- Une série antérieure, à 0,9 et sans `slru`, a montré que le mode `texte` (le
+  serveur retokenise tout le contexte) se dégrade avec la taille : 178 ms à
+  2 000 tokens, 543 ms à 50 000. Envoyer des tokens est nécessaire.
+- Tronc froid : environ 7 000 tokens/s (5 s pour 40 000 tokens), coût d'un
+  démarrage ou d'une reconstruction de contexte.
+- L'état des couches linéaires est sauvegardé tous les 64 tokens : chaque
+  branche recalcule jusqu'à 63 tokens en plus de sa propre fin.
+- Les mesures varient sensiblement d'une série à l'autre sur cette machine
+  (jusqu'à un facteur 1,5 sur les médianes) : comparer des réglages sur
+  plusieurs séries.
