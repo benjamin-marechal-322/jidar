@@ -3,8 +3,8 @@
 1. la priorité choisit quelle requête en attente est admise (plus petite valeur
    d'abord) ;
 2. elle ne préempte pas une requête en cours ;
-3. `/abort_request` interrompt une requête en cours, et toutes celles dont
-   l'identifiant commence par le préfixe donné.
+3. `/abort_request` interrompt une requête en cours, désignée par son
+   identifiant exact.
 
 Le serveur doit être lancé avec `--enable-priority-scheduling
 --disable-priority-preemption --schedule-low-priority-values-first` et, pour
@@ -96,7 +96,7 @@ def main() -> None:
     keys = ["enable_priority_scheduling", "disable_priority_preemption",
             "schedule_low_priority_values_first", "max_running_requests"]
     args_found = info if isinstance(info, dict) else {}
-    print("Réglages du serveur :", {k: args_found.get(k) for k in keys})
+    print("Réglages du serveur :", {k: args_found.get(k) for k in keys}, flush=True)
 
     ids = client.request("POST", "/tokenize",
                          {"prompt": "Raconte une longue histoire de dragon. " * 4,
@@ -129,14 +129,18 @@ def main() -> None:
     print(f"   ordre de fin des courtes : {', '.join(order)} (attendu : p10, p20, p30, p40, "
           "par paires)")
 
-    print("\n3. Annulation par préfixe d'identifiant")
+    print("\n3. Annulation par identifiant exact (une requête annulée, l'autre non)")
     prefix = f"{tag}-annule"
     jobs = [(f"annulée-{i}", 0, lambda i=i: generate(client, ids, LONG, 1000, f"{prefix}-{i}"))
             for i in range(2)]
-    jobs.append(("abort", 1.0, lambda: client.request("POST", "/abort_request", {"rid": prefix})))
+    jobs.append(("abort", 1.0,
+                 lambda: client.request("POST", "/abort_request", {"rid": f"{prefix}-0"})))
     results = run_threads(jobs)
     for name, (end, out) in sorted(results.items(), key=lambda kv: kv[1][0]):
         print(f"   fin à {end:6.2f} s : {name:<12} ({finish(out)})")
+    print("   (attendu : annulée-0 revient vers 1 s en abort, annulée-1 va au bout ; le")
+    print("   code de SGLang ignore un identifiant qui n'est pas exact quand il n'a qu'un")
+    print("   fil de tokenisation, d'où l'annulation requête par requête)")
 
 
 if __name__ == "__main__":
