@@ -49,9 +49,10 @@ from scene import (
 HERE = Path(__file__).parent
 
 # Jeu de caractères autorisé dans une génération : lettres (accentuées comprises),
-# espaces (dont insécables) et ponctuation de l'oral. Ni crochets, ni chevrons, ni
-# symboles, ni chiffres.
-ALLOWED_REGEX = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ]*"
+# espaces (dont insécables) et ponctuation de l'oral, apostrophes et guillemets
+# typographiques compris (la normalisation les ramène ensuite à la forme simple).
+# Ni crochets, ni chevrons, ni symboles, ni chiffres.
+ALLOWED_REGEX = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()\u00a0\u202f\u2019\u2018\u201c\u201d]*"
 
 PREFILL_UNITS = 12  # derniers mots (ou balises) repris dans le pré-remplissage
 
