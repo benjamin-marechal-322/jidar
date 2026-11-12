@@ -195,7 +195,41 @@ participants, M = 5 :
   provoqué un recalcul ; davantage d'emplacements (peu coûteux pour ce modèle)
   reste à essayer.
 
-Le choix du modèle dépend désormais de la qualité de jeu, à évaluer sur nos
-propres prompts (à concevoir). Classements publiés, à titre indicatif :
-Qwen3.8-27B suit le mieux les règles ; Gemma 4 31B est apprécié en jeu de rôle
-mais cède trop au joueur ; rien de précis sur les deux MoE.
+Qualité de jeu, mesurée sur nos prompts (`exps/qualite_jeu/`, détail et
+synthèse dans son README) :
+
+| | Gemma 4 26B A4B | Qwen3.6-35B-A3B | Qwen3.8-27B |
+|---|---|---|---|
+| Moment d'agir | ordre juste ; distributions très tranchées, exposant correctif peu efficace | trop prompt ; répond à la place de celui qu'on interroge | ordre juste ; exposant efficace |
+| Locutions | justes, courtes, peu variées | riches, variées | souvent coupées ou vides, en partie à cause de la précision réduite |
+
+## 8. Choix provisoire et conséquences pour la conception
+
+**Choix provisoire (12 novembre 2026) : Gemma 4 26B A4B sur SGLang**, pour la
+suite de la phase 4a. Rien n'est arrêté : d'autres modèles et d'autres
+serveurs seront très probablement essayés ensuite.
+
+Configuration retenue pour Gemma (`exps/qualite_jeu/README.md`) : consignes v2
+(`exps/qualite_jeu/variantes/consignes_v2.md`) ; `<agir>` avec l'état présent
+dit en clair et « Réponds par un seul chiffre. » ; « penser » libellé
+« Réfléchir longuement en silence, sans parler pendant plusieurs secondes » ;
+pré-remplissage avec balises ; génération à température 1,0, top-k 64 ;
+contrainte de caractères admettant apostrophes et guillemets typographiques.
+Serveur : commande dans `exps/sglang_lot/README.md`.
+
+Conséquences pour la conception : changer de modèle ou de serveur ne doit
+toucher ni au moteur, ni au participant LLM.
+
+- **Interface de type `fork`** entre le participant LLM et le service (§ 2) :
+  le participant ne connaît pas le serveur ; un adaptateur par serveur
+  (SGLang d'abord).
+- **Fiche par modèle**, en données : chemin du modèle et du tokenizer, options
+  du gabarit de chat (raisonnement désactivé), variante de consignes, forme de
+  `<agir>`, libellés des actions, réglages de tirage, exposant correctif,
+  contrainte de caractères. Les consignes peuvent différer d'un modèle à
+  l'autre.
+- **Textes des prompts hors du code** (consignes, profils), comme dans
+  l'expérience.
+- **Expériences rejouables** pour tout nouveau candidat : `exps/sglang_lot`
+  (performance) et `exps/qualite_jeu` (qualité), avec le relais
+  (`exps/relai.py`).

@@ -89,8 +89,11 @@ Livrables :
 - Choix du backend d'inférence, reporté à cette phase : rien dans les
   phases 1 à 3 n'en dépend. Attentes, choix arrêtés (forme des requêtes,
   interface de type `fork`, taille des contextes, deux régimes) et
-  configurations étudiées : `doc/service-llm.md`. SGLang + Qwen3.8-27B
-  NVFP4 mesuré (`exps/sglang_lot/`) ; autres configurations à l'étude.
+  configurations étudiées : `doc/service-llm.md`. Choix provisoire :
+  Gemma 4 26B A4B sur SGLang (performance : `exps/sglang_lot/` ; qualité :
+  `exps/qualite_jeu/`). D'autres modèles et serveurs seront essayés : le
+  participant passe par une interface indépendante du serveur et une fiche
+  par modèle (`doc/service-llm.md`, § 8).
 
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.
