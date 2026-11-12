@@ -129,6 +129,10 @@ class LlmParticipant:
         """Les pensées du participant, dans l'ordre (trace)."""
         return list(self._thoughts)
 
+    def speech_prompt(self) -> list[int]:
+        """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
+        return self._builder.speech(self._replica, self._thoughts)
+
     def apply(self, operation: ReplicaOperation) -> None:
         """Applique l'opération à la copie ; une troncature replie aussi les
         pensées : celles qui commencent après le marqueur sont jetées, celle

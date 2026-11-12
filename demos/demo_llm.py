@@ -101,6 +101,8 @@ def main() -> None:
     parser.add_argument("--graine", type=int, default=1)
     parser.add_argument("--temps-reel", action="store_true")
     parser.add_argument("--details", action="store_true", help="chaque décision tirée")
+    parser.add_argument("--prompt", action="store_true",
+                        help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.details else logging.WARNING,
                         format="%(message)s")
@@ -166,6 +168,10 @@ def main() -> None:
             state = "finie" if thought.closed else "en cours"
             print(f"- événement {thought.event_index}, frontière {thought.start} ({state}) :"
                   f"{thought.text}")
+
+    if args.prompt:
+        print("\n=== Prompt <parler> de Yoko, tel qu'envoyé ===\n")
+        print(service.detokenize(llms["yoko"].speech_prompt()))
 
 
 if __name__ == "__main__":

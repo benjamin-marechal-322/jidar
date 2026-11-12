@@ -149,7 +149,11 @@ class SGLangService:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         opening = self.detokenize(self._render(messages, options, add_generation_prompt=True))
         answered = self.detokenize(
-            self._render([*messages, {"role": "assistant", "content": reply}], options)
+            self._render(
+                [*messages, {"role": "assistant", "content": reply}],
+                options,
+                add_generation_prompt=False,
+            )
         )
         for text, marks in ((opening, (system, user)), (answered, (reply,))):
             for mark in marks:
