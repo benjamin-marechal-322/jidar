@@ -1,0 +1,172 @@
+"""Des participants LLM réels (phase 4a, conception 7) : Yoko et Zorro, deux
+joueurs LLM, et Alice, MJ humaine scriptée, qui ouvre la scène puis se tait.
+
+Il faut un serveur SGLang lancé avec la fiche du modèle (par défaut Gemma 4
+26B A4B, commande dans `exps/sglang_lot/README.md`, options de priorité
+comprises). La démo vérifie d'abord le serveur et le gabarit de chat, puis
+joue la scène :
+
+- en temps virtuel par défaut (régime sans humain réel, `doc/service-llm.md`
+  § 6) : le temps de jeu ne dépend pas de la vitesse du serveur, et les
+  demandes des deux LLM passent l'une après l'autre ;
+- en temps réel avec `--temps-reel` : un fil par LLM, demandes concurrentes,
+  priorités par échéance.
+
+À la fin : la vue d'Alice (ce que la table a entendu) et les pensées de
+chaque LLM, que personne d'autre n'a perçues.
+
+Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
+[--duree 40] [--graine 1] [--temps-reel] [--details]
+"""
+
+import argparse
+import logging
+import random
+import textwrap
+import threading
+import time
+
+import demo_helpers  # noqa: F401 — sortie UTF-8
+
+from jidar.engine import Engine, EngineConfig, RealTimePilot, UniformArbitration, VirtualPilot
+from jidar.inference import SGLangService
+from jidar.participant import ParticipantAction, ParticipantActionKind
+from jidar.participant.reactive import (
+    HumanScriptStep,
+    ParticipantMessage,
+    ParticipantMessageType,
+    ReactiveParticipantRelay,
+    ScriptedReactiveParticipant,
+)
+from jidar.participant.speculative.implementations.llm import (
+    DATA_DIR,
+    LlmParticipant,
+    ModelSheet,
+    profile_text,
+)
+from jidar.transcript import Marker, Participant, ParticipantRole, render_view
+
+Action = ParticipantActionKind
+
+PEOPLE = [
+    Participant("alice", "Alice", ParticipantRole.GAME_MASTER),
+    Participant("yoko", "Yoko", ParticipantRole.PLAYER),
+    Participant("zorro", "Zorro", ParticipantRole.PLAYER),
+]
+
+OPENING = (
+    "Bonsoir à tous, on commence. Yoko, tu joues Lyra, une barde elfe ; Zorro, tu "
+    "joues Brok, un nain forgeron. Vous arrivez à la nuit tombée devant l'auberge du "
+    "Sanglier Roux. La porte est fermée, une lanterne se balance au-dessus. Que "
+    "faites-vous ?"
+)
+
+PRIORITY_FLAGS = (
+    "enable_priority_scheduling",
+    "disable_priority_preemption",
+    "schedule_low_priority_values_first",
+)
+
+
+def act(kind: Action) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.ACTION, ParticipantAction(kind))
+
+
+def say(text: str) -> ParticipantMessage:
+    return ParticipantMessage(ParticipantMessageType.LOCUTION, text)
+
+
+def check_server(service: SGLangService, sheet: ModelSheet) -> None:
+    info = service.server_info()
+    model = info.get("model_path", "?")
+    print(f"Serveur : {model}")
+    if model != sheet.model:
+        print(f"  attention : la fiche décrit {sheet.model}")
+    missing = [flag for flag in PRIORITY_FLAGS if not info.get(flag)]
+    if missing:
+        print(f"  attention : options absentes ({', '.join(missing)}) : priorités inopérantes")
+    skeleton = service.chat_skeleton(sheet.template_options)
+    print(f"Gabarit découvert : {skeleton}")
+    server, pieces = service.check_skeleton(sheet.template_options)
+    if server != pieces:
+        print("  attention : l'assemblage par morceaux diffère du rendu du serveur :")
+        print(f"    serveur  {server}\n    morceaux {pieces}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--url", default="http://localhost:30000")
+    parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
+    parser.add_argument("--duree", type=float, default=40.0, help="secondes de jeu")
+    parser.add_argument("--graine", type=int, default=1)
+    parser.add_argument("--temps-reel", action="store_true")
+    parser.add_argument("--details", action="store_true", help="chaque décision tirée")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.details else logging.WARNING,
+                        format="%(message)s")
+    logging.getLogger("jidar.engine").setLevel(logging.WARNING)
+
+    sheet = ModelSheet.load(args.fiche)
+    service = SGLangService(args.url, priority=True)
+    check_server(service, sheet)
+
+    rng = random.Random(args.graine)
+    llms = {
+        pid: LlmParticipant(pid, PEOPLE, service, sheet, profile_text(name),
+                            rng=random.Random(rng.random()))
+        for pid, name in (("yoko", "Yoko"), ("zorro", "Zorro"))
+    }
+    alice = ScriptedReactiveParticipant(
+        ReactiveParticipantRelay(),
+        "alice",
+        PEOPLE,
+        [
+            HumanScriptStep(Marker(0, 3), act(Action.TAKE_FLOOR)),
+            HumanScriptStep(Marker(0, 3), say(OPENING)),
+            HumanScriptStep(Marker(1, 1), act(Action.STOP_SPEAKING)),
+        ],
+    )
+    engine = Engine(
+        PEOPLE,
+        reactive_ids=["alice"],
+        speculative_ids=list(llms),
+        config=EngineConfig(silence_block=10, lot_size=5),
+        arbitration=UniformArbitration(args.graine),
+    )
+
+    started = time.monotonic()
+    if args.temps_reel:
+        pilot = RealTimePilot(engine, relays={"alice": alice.relay}, speculative=llms)
+        stop = threading.Event()
+        pump = threading.Thread(target=alice.run, args=(stop,))
+        pump.start()
+        try:
+            pilot.run(args.duree)
+        finally:
+            stop.set()
+            pump.join()
+    else:
+        pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative=llms)
+        step = 10.0
+        until = step
+        while until <= args.duree:
+            pilot.run(until=until)
+            print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées",
+                  flush=True)
+            until += step
+    elapsed = time.monotonic() - started
+
+    print(f"\n=== Ce que la table a entendu (vue d'Alice, {elapsed:.0f} s écoulées) ===\n")
+    for line in render_view(alice.replica, "alice").split("\n"):
+        print(textwrap.fill(line, 100, subsequent_indent="    "))
+    for pid, participant in llms.items():
+        thoughts = participant.thoughts
+        print(f"\n=== Pensées de {pid.capitalize()} ({len(thoughts)}) ===")
+        for thought in thoughts:
+            state = "finie" if thought.closed else "en cours"
+            print(f"- événement {thought.event_index}, frontière {thought.start} ({state}) :"
+                  f"{thought.text}")
+
+
+if __name__ == "__main__":
+    main()
