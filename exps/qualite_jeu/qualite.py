@@ -334,7 +334,11 @@ class Runner:
             "top": top,
         }
 
+    flush_before_generate = False  # diagnostic : génération sur cache vide (--flush)
+
     def generate(self, ids: list[int], samples: int, sampling: dict) -> list[dict]:
+        if self.flush_before_generate:
+            self.client.request("POST", "/flush_cache")
         out = self.client.request("POST", "/generate", {
             "input_ids": [ids] * samples,
             "sampling_params": {"max_new_tokens": 150, **sampling},
@@ -547,6 +551,8 @@ def main() -> None:
     parser.add_argument("--attendre-modele", default="",
                         help="attendre que le serveur serve un modèle dont le nom contient ce "
                              "texte (vérifié toutes les 30 s, 24 h au plus)")
+    parser.add_argument("--flush", action="store_true",
+                        help="vider le cache du serveur avant chaque génération (diagnostic)")
     parser.add_argument("--sans-contrainte", action="store_true",
                         help="générer sans contrainte de jeu de caractères (diagnostic)")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
@@ -577,6 +583,7 @@ def main() -> None:
     info = client.request("GET", "/model_info")
     model = info.get("model_path", "modele")
     runner = Runner(client)
+    runner.flush_before_generate = args.flush
     wanted = set(args.points.split(",")) if args.points else None
     if wanted == {"aucun"}:
         wanted = set()
