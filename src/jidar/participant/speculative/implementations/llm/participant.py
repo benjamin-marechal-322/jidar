@@ -30,9 +30,16 @@ from .sheet import ModelSheet
 
 logger = logging.getLogger(__name__)
 
-#: Au-delà de ce multiple de la taille d'un segment sans trouver de fin de mot,
-#: le texte généré est rendu tel quel.
+#: Au-delà de ce multiple de la taille d'un segment sans trouver de mot entier,
+#: la locution s'arrête.
 _MAX_SEGMENT_GROWTH = 8
+
+#: Ce qui sépare les mots d'un segment ; les espaces insécables n'en sont pas
+#: (spec I.4).
+_SEPARATORS = " \n"
+
+#: Sous cette masse des numéros possibles, la question a été mal comprise.
+_LOW_MASS = 0.5
 
 
 def corrected(probabilities: dict[LlmAction, float], exponent: float) -> dict[LlmAction, float]:
@@ -129,6 +136,10 @@ class LlmParticipant:
         """Les pensées du participant, dans l'ordre (trace)."""
         return list(self._thoughts)
 
+    def thought_text(self, thought: Thought) -> str:
+        """Le texte d'une pensée, tel que gardé (trace)."""
+        return self._service.detokenize(thought.tokens)
+
     def speech_prompt(self) -> list[int]:
         """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
         return self._builder.speech(self._replica, self._thoughts)
@@ -136,13 +147,18 @@ class LlmParticipant:
     def apply(self, operation: ReplicaOperation) -> None:
         """Applique l'opération à la copie ; une troncature replie aussi les
         pensées : celles qui commencent après le marqueur sont jetées, celle
-        qui le traverse est coupée et redevient en cours."""
+        qui le traverse est coupée et redevient en cours — une pensée qui
+        commence au marqueur même est gardée, vide : une action d'un autre à
+        cette frontière ne l'annule pas (spec I.3, III.4)."""
         apply_to_core(self._replica, operation)
-        if operation.kind is ReplicaOperationKind.TRUNCATE:
+        if operation.kind is not ReplicaOperationKind.TRUNCATE:
+            self._builder.invalidate_from(len(self._replica) - 1)
+        else:
             (marker,) = operation.data
+            self._builder.invalidate_from(marker.event_index)
             kept = []
             for thought in self._thoughts:
-                if Marker(thought.event_index, thought.start) >= marker:
+                if Marker(thought.event_index, thought.start) > marker:
                     continue
                 if thought.event_index == marker.event_index and thought.stop > marker.boundary:
                     del thought.tokens[marker.boundary - thought.start :]
@@ -240,6 +256,11 @@ class LlmParticipant:
     ) -> LlmAction:
         raw = {action: score.get(self._digits[n], 0.0) for n, action in enumerate(options)}
         mass = sum(raw.values())
+        if mass < _LOW_MASS:
+            logger.warning(
+                "%s (%d, %d) : masse des numéros possibles %.3f — la question est mal comprise",
+                self._participant_id, event_index, boundary, mass,
+            )
         distribution = corrected(raw, self._sheet.exponent)
         action = draw(distribution, self._rng)
         logger.debug(
@@ -258,7 +279,6 @@ class LlmParticipant:
             self._sheet.constraint, deadline, token,
         )
         thought.tokens += generation.tokens
-        thought.text += generation.text
         if generation.end_of_turn or len(generation.tokens) < count:
             thought.closed = True
             self._drop_if_empty(thought)
@@ -282,24 +302,27 @@ class LlmParticipant:
         )
         context = self._service.context(self._builder.speech(replica, self._thoughts))
         size = self._sheet.segment_tokens
+        limit = _MAX_SEGMENT_GROWTH * self._sheet.segment_tokens
         while True:
             generation = self._service.generate(
                 context, [], size, self._sheet.sampling, self._sheet.constraint, deadline, token
             )
             text, final = generation.text, generation.end_of_turn
-            if final or text != text.rstrip():  # fin de tour, ou mot achevé
-                text = text.rstrip()
-            else:
-                cut = text.rstrip().rfind(" ")
-                if cut > 0 and text[:cut].strip():
-                    text = text[:cut]
-                elif size < _MAX_SEGMENT_GROWTH * self._sheet.segment_tokens:
-                    size *= 2
-                    continue
-            text = text.lstrip() if opening else text.rstrip()
-            if not text.strip():
+            if final or text.endswith(tuple(_SEPARATORS)):  # fin de tour, ou mot achevé
+                text = text.rstrip(_SEPARATORS)
+            else:  # le dernier mot est peut-être coupé : il sera régénéré
+                cut = max(text.rfind(c) for c in _SEPARATORS)
+                text = text[:cut] if cut > 0 else ""
+            if not final and not text.strip(_SEPARATORS) and size < limit:
+                size *= 2  # pas encore de mot entier : demander plus
+                continue
+            text = text.lstrip(_SEPARATORS) if opening else text
+            if not text.strip(_SEPARATORS):
+                if not final:
+                    logger.warning("%s : aucun mot entier généré, fin de locution",
+                                   self._participant_id)
                 return LlmSegment("", True)
-            if not opening and not text[0].isspace():
+            if not opening and not text.startswith(tuple(_SEPARATORS)):
                 text = " " + text
             return LlmSegment(text, final)
 

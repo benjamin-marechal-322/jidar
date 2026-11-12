@@ -167,7 +167,7 @@ def main() -> None:
         for thought in thoughts:
             state = "finie" if thought.closed else "en cours"
             print(f"- événement {thought.event_index}, frontière {thought.start} ({state}) :"
-                  f"{thought.text}")
+                  f" {participant.thought_text(thought).strip()}")
 
     if args.prompt:
         print("\n=== Prompt <parler> de Yoko, tel qu'envoyé ===\n")

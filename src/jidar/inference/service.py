@@ -170,6 +170,10 @@ class InferenceService(Protocol):
         cache : le même texte n'est jamais tokenisé deux fois."""
         ...
 
+    def detokenize(self, tokens: Sequence[int]) -> str:
+        """Le texte de tokens, tokens spéciaux compris (traces, diagnostics)."""
+        ...
+
     def chat_skeleton(self, options: dict[str, Any]) -> ChatSkeleton:
         """Les textes du gabarit de chat ; `options` : celles du gabarit
         (raisonnement désactivé, par exemple)."""

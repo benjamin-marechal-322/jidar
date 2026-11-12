@@ -106,7 +106,7 @@ def test_agir_prompt_lists_the_numbered_actions():
 
 def thought(service, text, start=23, closed=False):
     tokens = service.tokenize(text)
-    return Thought(event_index=1, start=start, tokens=tokens, text=text, closed=closed)
+    return Thought(event_index=1, start=start, tokens=tokens, closed=closed)
 
 
 def test_a_closed_thought_freezes_the_silence_then_it_resumes():
@@ -181,3 +181,16 @@ def test_a_causal_transcript_leaves_out_the_annotations_of_its_frontier():
     assert causal == "[Silence 2.5 s]"
     after = service.detokenize(builder.transcript(replica, Marker(0, 26), causal=True))
     assert after == "[Silence 2.5 s] [Benjamin lève la main] [Silence 0.1 s]"
+
+
+def test_two_thoughts_in_one_silence():
+    service, builder = make_builder()
+    replica = make_replica()
+    replica.add_silence(15)
+    first = Thought(0, 5, service.tokenize(" un deux"), closed=True)
+    second = Thought(0, 10, service.tokenize(" trois quatre"), closed=True)
+    text = service.detokenize(builder.transcript(replica, None, [first, second]))
+    assert text == (
+        "[Silence 0.5 s]\n[Zorro - pensée] un deux [Silence 0.3 s]"
+        "\n[Zorro - pensée] trois quatre [Silence 0.3 s]"
+    )

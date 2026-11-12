@@ -5,10 +5,11 @@ chaque requête ; le serveur retrouve le préfixe dans son cache.
 - `/generate` avec `input_ids` ; une requête groupée pour toutes les fins
   d'un lot, `token_ids_logprob` pour les candidats ; `regex` pour la
   contrainte de caractères ;
-- un identifiant (`rid`) par requête, pour `/abort_request` — requête par
-  requête : SGLang ignore un identifiant qui n'est pas exact quand il n'a
-  qu'un fil de tokenisation, et une annulation arrivée avant la requête ;
-  elle est donc renvoyée tant que l'appel n'est pas revenu ;
+- l'annulation coupe la connexion — l'appel revient aussitôt — et envoie
+  `/abort_request` pour chaque requête, par son identifiant (`rid`) exact :
+  SGLang ignore un identifiant qui n'est pas exact quand il n'a qu'un fil de
+  tokenisation, et une annulation arrivée avant sa requête ; elle est donc
+  renvoyée quelques fois ;
 - la priorité traduit l'échéance (le serveur doit être lancé avec
   `--enable-priority-scheduling --disable-priority-preemption
   --schedule-low-priority-values-first`) ;
@@ -22,6 +23,7 @@ import itertools
 import json
 import math
 import os
+import socket
 import threading
 import time
 from collections.abc import Sequence
@@ -62,18 +64,34 @@ class SGLangService:
         self._timeout = timeout
         self._priority = priority
         self._tokens = TokenCache(self._tokenize_remote)
+        # tokens de fin de tour vus (fin `stop`) ou découverts (gabarit)
+        self._stop_ids: set[int] = set()
         self._ids = itertools.count()
         self._tag = f"jidar-{os.getpid()}-{int(time.time())}"
 
     # --- HTTP -----------------------------------------------------------
 
+    def _connection(self) -> http.client.HTTPConnection:
+        return http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+
     def request(self, method: str, path: str, body: dict | None = None) -> Any:
         """Une requête au serveur ; la réponse JSON (ou texte)."""
-        conn = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+        return self._exchange(self._connection(), method, path, body)
+
+    def _exchange(
+        self,
+        conn: http.client.HTTPConnection,
+        method: str,
+        path: str,
+        body: dict | None,
+        token: CancelToken | None = None,
+    ) -> Any:
         try:
             data = None if body is None else json.dumps(body).encode()
             headers = {"Content-Type": "application/json"} if data else {}
             conn.request(method, path, body=data, headers=headers)
+            if token is not None:
+                token.check()  # annulé avant que la connexion existe
             response = conn.getresponse()
             payload = response.read()
             if response.status >= 400:
@@ -92,33 +110,37 @@ class SGLangService:
         return f"{self._tag}-{next(self._ids)}"
 
     def _post_generate(self, body: dict, rids: list[str], token: CancelToken) -> Any:
-        """`/generate`, interrompue par le jeton : chaque requête est annulée
-        par son identifiant exact, l'annulation renvoyée tant que l'appel
-        n'est pas revenu (elle a pu précéder la requête)."""
-        done = threading.Event()
+        """`/generate`, interrompue par le jeton : la connexion est coupée (l'appel
+        revient aussitôt) et chaque requête est annulée par son identifiant
+        exact, l'annulation renvoyée quelques fois (elle a pu précéder la
+        requête)."""
+        conn = self._connection()
 
-        def abort_until_done() -> None:
+        def abort() -> None:
             for delay in (0.0, *_ABORT_RETRIES):
-                if done.wait(delay):
-                    return
+                time.sleep(delay)
                 for rid in rids:
                     try:
                         self.request("POST", "/abort_request", {"rid": rid})
-                    except (OSError, SGLangError):
+                    except (OSError, http.client.HTTPException, SGLangError):
                         pass
 
         def on_cancel() -> None:
-            threading.Thread(target=abort_until_done, daemon=True).start()
+            sock = conn.sock
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            threading.Thread(target=abort, daemon=True).start()
 
         with token.watch(on_cancel):
             try:
-                return self.request("POST", "/generate", body)
-            except (OSError, SGLangError):
+                return self._exchange(conn, "POST", "/generate", body, token)
+            except (OSError, http.client.HTTPException, SGLangError):
                 if token.cancelled:
                     raise Cancelled() from None
                 raise
-            finally:
-                done.set()
 
     def _priority_field(self, deadline: Deadline) -> dict:
         return {"priority": deadline_priority(deadline)} if self._priority else {}
@@ -161,11 +183,14 @@ class SGLangService:
                     raise SGLangError(f"gabarit de chat : marqueur {mark} mal placé : {text!r}")
         before_system, rest = opening.split(system)
         system_to_user, user_to_assistant = rest.split(user)
+        end_of_turn = answered.split(reply)[1]
+        if end_of_turn:
+            self._stop_ids.add(self.tokenize(end_of_turn)[0])
         return ChatSkeleton(
             before_system=before_system,
             system_to_user=system_to_user,
             user_to_assistant=user_to_assistant,
-            end_of_turn=answered.split(reply)[1],
+            end_of_turn=end_of_turn,
         )
 
     def check_skeleton(
@@ -213,8 +238,13 @@ class SGLangService:
         scores = []
         for result in results:
             meta = result["meta_info"]
+            reason = meta.get("finish_reason") or {}
+            items = (meta.get("output_token_ids_logprobs") or [None])[0]
+            if (isinstance(reason, dict) and reason.get("type") == "abort") or items is None:
+                token.check()
+                raise SGLangError(f"évaluation interrompue par le serveur : {reason}")
             probabilities = {c: 0.0 for c in candidates}
-            for item in (meta.get("output_token_ids_logprobs") or [[]])[0] or []:
+            for item in items:
                 logprob, token_id = item[0], item[1]
                 if logprob is not None and token_id in probabilities:
                     probabilities[token_id] = math.exp(logprob)
@@ -252,8 +282,12 @@ class SGLangService:
             token.check()
             raise SGLangError(f"génération interrompue par le serveur : {reason}")
         tokens = list(out.get("output_ids") or [])
-        end_of_turn = kind == "stop"
         matched = reason.get("matched") if isinstance(reason, dict) else None
-        if end_of_turn and tokens and tokens[-1] == matched:
+        if kind == "stop" and isinstance(matched, int):
+            self._stop_ids.add(matched)
+        # une fin de tour sur le dernier token permis peut être rapportée en
+        # fin `length` selon la version du serveur
+        end_of_turn = kind == "stop" or bool(tokens and tokens[-1] in self._stop_ids)
+        if end_of_turn and tokens and tokens[-1] in (matched, *self._stop_ids):
             tokens.pop()
         return Generation(out.get("text", ""), tuple(tokens), end_of_turn)

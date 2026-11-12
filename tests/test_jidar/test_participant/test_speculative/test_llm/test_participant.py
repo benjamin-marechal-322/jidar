@@ -212,7 +212,12 @@ def test_truncation_folds_the_thoughts(sheet):
     feed(participant, Kind.TRUNCATE, Marker(0, 5))
     (thought,) = participant.thoughts
     assert (len(thought.tokens), thought.closed) == (3, False)
+    # une action d'un autre à la frontière où la pensée commence : elle reste,
+    # vide et en cours
     feed(participant, Kind.TRUNCATE, Marker(0, 2))
+    (thought,) = participant.thoughts
+    assert (thought.tokens, thought.closed) == ([], False)
+    feed(participant, Kind.TRUNCATE, Marker(0, 1))
     assert participant.thoughts == []
 
 
@@ -283,3 +288,34 @@ def test_cancel_without_call_does_nothing(sheet):
     silence(participant, 10)
     participant.cancel()
     assert participant.ask(0, 0, 3) == []
+
+
+def test_a_non_breaking_space_does_not_end_a_word(sheet):
+    service, participant = make(sheet, generator=lambda text: (" Oui, bien sûr !", False))
+    silence(participant, 10)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("Oui, bien", False)
+
+
+def test_blank_generations_are_retried_longer_before_giving_up(sheet):
+    service, participant = make(sheet, generator=lambda text: ("   ", False))
+    silence(participant, 10)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("", True)
+    assert [c.kind for c in service.calls] == ["generate"] * 4
+
+
+def test_a_replaced_event_is_rendered_anew(sheet):
+    """Un événement remplacé par un autre de même forme (même durée, même fin)
+    n'est pas confondu avec lui."""
+    service, participant = make(sheet, generator=lambda text: ("", True))
+    everyone = frozenset({"alice", "benjamin", "zorro"})
+    feed(participant, Kind.ADD_LOCUTION, "alice", "Oui.", (4,), everyone)
+    feed(participant, Kind.END_EVENT, EndCause.STOP_SPEAKING, "alice")
+    first = service.detokenize(participant.speech_prompt())
+    assert "[MJ Alice parle] Oui." in first
+    feed(participant, Kind.TRUNCATE, Marker(0, 0))
+    feed(participant, Kind.ADD_LOCUTION, "alice", "Non.", (4,), everyone)
+    feed(participant, Kind.END_EVENT, EndCause.STOP_SPEAKING, "alice")
+    second = service.detokenize(participant.speech_prompt())
+    assert "[MJ Alice parle] Non." in second and "Oui." not in second

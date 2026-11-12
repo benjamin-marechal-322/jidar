@@ -26,11 +26,12 @@ from jidar.transcript import (
     render_event,
 )
 
-#: Un mot avec les blancs qui le précèdent, ou des blancs en fin de texte.
-_WORD = re.compile(r"\s*\S+|\s+")
+#: Un mot avec les espaces et retours à la ligne qui le précèdent, ou ceux de
+#: la fin du texte. Les espaces insécables ne séparent pas les mots (spec I.4).
+_WORD = re.compile(r"[ \n]*[^ \n]+|[ \n]+")
 
 #: Les unités du pré-remplissage : une balise entière, ou un mot.
-_UNIT = re.compile(r"\[[^\]]*\]|\S+")
+_UNIT = re.compile(r"\[[^\]]*\]|[^ \n]+")
 
 TRANSCRIPT_INTRO = "\n\nTranscript de la partie, jusqu'à l'instant présent :\n\n"
 THOUGHT_HEADER = "[{name} - pensée]"
@@ -51,7 +52,6 @@ class Thought:
     event_index: int
     start: int
     tokens: list[int] = field(default_factory=list)
-    text: str = ""
     closed: bool = False
 
     @property
@@ -89,8 +89,15 @@ class PromptBuilder:
         ]
         self._reply = service.tokenize(skeleton.user_to_assistant)
         # index d'événement -> (signature, tokens) : un événement inchangé n'est
-        # ni rendu ni assemblé de nouveau
+        # ni rendu ni assemblé de nouveau ; le participant invalide les entrées
+        # des événements que ses opérations touchent (`invalidate_from`)
         self._events: dict[int, tuple[tuple, list[int]]] = {}
+
+    def invalidate_from(self, event_index: int) -> None:
+        """Oublie les tokens gardés des événements à partir de cet index : une
+        opération de copie les a modifiés (ou remplacés)."""
+        for index in [i for i in self._events if i >= event_index]:
+            del self._events[index]
 
     # --- morceaux ---------------------------------------------------------
 
@@ -134,9 +141,8 @@ class PromptBuilder:
             own = [t for t in thoughts if t.event_index == index and t.start < boundary]
             drop = cut and causal
             signature = (
-                id(event), boundary, event.duration_ticks, event.end, first, drop,
-                sum(len(a) for a in event.annotations.values()),
-                tuple((t.start, len(t.tokens), t.closed) for t in own),
+                boundary, event.duration_ticks, event.end, first, drop,
+                tuple((t.start, tuple(t.tokens), t.closed) for t in own),
             )
             cached = self._events.get(index)
             if cached is None or cached[0] != signature:
@@ -172,7 +178,8 @@ class PromptBuilder:
         position = 0
         for thought in sorted(thoughts, key=lambda t: t.start):
             if thought.start > position:
-                pieces.append(self._silence(replica, shown, position, thought.start))
+                space = " " if position else ""
+                pieces.append(space + self._silence(replica, shown, position, thought.start))
             pieces.append(self._fmt.event_separator)
             upto = min(thought.stop, boundary)
             pieces += self._thought_pieces(replica, shown, thought, upto)
@@ -236,7 +243,7 @@ class PromptBuilder:
             line = render_event(replica, last, self._me, self._fmt)
         else:
             line = self._fmt.locution.format(name=name)
-            tokens += self.words((self._fmt.event_separator if tokens else "") + line)
+            tokens += self._assemble([self._fmt.event_separator, line] if tokens else [line])
         prefill = " ".join(_UNIT.findall(line)[-self._prefill_units :])
         tail = f"\n<parler> {name}"
         return [*self._head, *tokens, *self.words(tail), *self._reply, *self.words(prefill)]

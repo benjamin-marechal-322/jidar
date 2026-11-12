@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from jidar.inference import Cancelled, CancelToken, Sampling, SGLangService
+from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLangService
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
          "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour."]
@@ -49,10 +49,13 @@ class Server:
                 server.requests.append((self.path, body))
                 out = server.handle(self.path, body)
                 data = json.dumps(out).encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                except OSError:  # le client a coupé la connexion (annulation)
+                    pass
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -135,6 +138,24 @@ def test_score_is_one_grouped_request_with_priority(server):
     assert body["priority"] < SGLangService(server.url)._priority_field((3, 5))["priority"]
 
 
+def test_score_fails_on_an_item_aborted_by_the_server(server):
+    service = SGLangService(server.url)
+    server.score = lambda ids, body: {"meta_info": {"finish_reason": {"type": "abort"}}}
+    with pytest.raises(SGLangError):
+        service.score(service.context([1]), [[10]], [7], None, CancelToken())
+
+
+def test_end_of_turn_on_the_last_allowed_token_is_recognized(server):
+    """Selon la version du serveur, une fin de tour sur le dernier token permis
+    peut être rapportée en fin `length`."""
+    service = SGLangService(server.url)
+    service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
+    server.generate = lambda body: {"text": " a", "output_ids": [10, EOS],
+                                    "meta_info": {"finish_reason": {"type": "length"}}}
+    out = service.generate(service.context([1]), [], 2, Sampling(), None, None, CancelToken())
+    assert (out.text, out.tokens, out.end_of_turn) == (" a", (10,), True)
+
+
 def test_generate_reports_end_of_turn_without_its_token(server):
     service = SGLangService(server.url)
     sampling = Sampling(temperature=0.7, top_k=64)
@@ -167,7 +188,11 @@ def test_cancel_aborts_the_request_by_its_exact_id(server):
     while not any(path == "/generate" for path, _ in server.requests):
         threading.Event().wait(0.01)
     token.cancel()
-    thread.join(5)
-    assert outcome == ["annulé"]
+    thread.join(1)
+    assert outcome == ["annulé"]  # la connexion coupée : l'appel revient aussitôt
     rid = next(b["rid"] for path, b in server.requests if path == "/generate")
+    for _ in range(200):  # l'annulation part en arrière-plan
+        if rid in server.aborted:
+            break
+        threading.Event().wait(0.01)
     assert rid in server.aborted

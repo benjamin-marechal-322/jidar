@@ -934,7 +934,8 @@ crée un par demande du moteur et le passe à tous les appels qu'elle
 déclenche (une demande peut en enchaîner plusieurs, 7.4).
 
 - `tokenize(text) -> list[int]` — un morceau de texte, avec cache : le même
-  texte n'est jamais tokenisé deux fois.
+  texte n'est jamais tokenisé deux fois ; `detokenize(tokens)`, pour les
+  traces.
 - `chat_skeleton(options) -> ChatSkeleton` — les textes du gabarit de chat du
   modèle autour des messages (7.3).
 - `score(context, branches, candidates, deadline, token) -> list[dict]` —
@@ -974,8 +975,10 @@ recentrage.
 lot, `regex` pour la contrainte de caractères, un `rid` par requête pour
 `/abort_request` — à appeler requête par requête : SGLang ignore un
 identifiant qui n'est pas exact quand il n'a qu'un fil de tokenisation, et
-une annulation arrivée avant sa requête ; l'adaptateur la renvoie donc tant
-que l'appel n'est pas revenu ; `/tokenize` pour les morceaux et pour
+une annulation arrivée avant sa requête ; l'adaptateur coupe donc aussi la
+connexion (l'appel revient aussitôt) et renvoie l'annulation quelques fois.
+Une fin de tour sur le dernier token permis est reconnue même rapportée en
+fin `length`. `/tokenize` pour les morceaux et pour
 découvrir le gabarit (`check_skeleton` vérifie que l'assemblage par morceaux
 redonne le rendu du serveur). Priorités sans
 préemption et annulation vérifiées sur la machine de Benjamin
@@ -997,8 +1000,11 @@ préemption et annulation vérifiées sur la machine de Benjamin
   mot** (un mot avec les blancs qui le précèdent) ; puis les listes sont
   mises bout à bout. Le découpage d'un événement ne change pas quand il
   s'allonge : le début du prompt est stable par construction, et seuls les
-  mots nouveaux sont tokenisés. Les tokens de chaque événement rendu sont
-  gardés tant que l'événement ne change pas.
+  mots nouveaux sont tokenisés. Seuls l'espace et le retour à la ligne
+  séparent les mots (pas les espaces insécables, spec I.4). Les tokens de
+  chaque événement rendu sont gardés tant que l'événement ne change pas : le
+  participant les oublie pour les événements que ses opérations de copie
+  touchent.
 - **Transcript** : rendu de la copie (2.9) jusqu'à un marqueur, plus les
   pensées du participant à leur place (spec III.4) : le silence est figé à
   son début, la ligne `[Yoko - pensée]` porte les tokens de la pensée tels
@@ -1056,7 +1062,9 @@ répondre :
 
 **`generate()`** — demande N tokens (fiche), coupe à la dernière frontière
 entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde.
-Un segment vide n'est permis que final (3.5).
+Sans mot entier, il redemande avec deux fois plus de tokens, jusqu'à 8 N,
+puis renonce (segment vide final). Un segment vide n'est permis que final
+(3.5). Le premier segment ne commence pas par une espace, les suivants si.
 
 **`cancel()`** — annule le jeton de l'appel en cours, s'il y en a un (7.2,
 7.6).
@@ -1070,7 +1078,9 @@ proposé (6).
 
 **Pensées** : tenues par le participant, ancrées à des marqueurs de sa copie,
 rendues dans son transcript à leur place (`[Yoko - pensée] …`) ; repliées
-avec l'anticipation quand celle-ci est jetée.
+avec l'anticipation quand celle-ci est jetée — une pensée qui commence au
+marqueur même de la troncature reste, vide : l'action d'un autre à cette
+frontière ne l'annule pas (spec I.3).
 
 ## 7.5 Fiche du modèle
 
