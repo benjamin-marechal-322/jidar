@@ -1,6 +1,6 @@
 """Présentation : rendu texte de la copie d'un participant (conception 2.9)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .model import (
     Annotation,
@@ -211,6 +211,48 @@ def _render_event(
         case EventType.ASIDE_END:
             return _missed_hands(source, event, fmt, fmt.aside_end)
     raise ValueError(f"événement non rendu : {event.type}")
+
+
+def render_event(
+    source: Transcript | TranscriptCore,
+    event: Event,
+    participant_id: str,
+    fmt: TextFormat = TextFormat(),
+) -> str | None:
+    """Rendu texte d'un seul événement porté par la copie (rien pour un slot
+    `SKIP`)."""
+    if event.type is EventType.SKIP:
+        return None
+    return _render_event(source, event, participant_id, fmt)
+
+
+def render_annotation(
+    source: Transcript | TranscriptCore, annotation: Annotation, fmt: TextFormat = TextFormat()
+) -> str:
+    """Rendu texte d'une annotation (sa balise)."""
+    return _annotation_text(annotation, source, fmt)
+
+
+def event_prefix(event: Event, boundary: int) -> Event:
+    """Copie de l'événement réduite à ses `boundary` premiers ticks, comme une
+    troncature au marqueur (conception 2.4) : texte et bornes d'une locution,
+    durée d'un silence, annotations des ticks avant la frontière ; un
+    événement raccourci perd sa fin. L'événement d'origine est inchangé."""
+    if boundary >= event.duration_ticks:
+        return event
+    if boundary < 1 or event.type not in (EventType.LOCUTION, EventType.SILENCE):
+        raise ValueError(f"frontière {boundary} invalide pour un préfixe de {event.type}")
+    annotations = {k: v for k, v in event.annotations.items() if k < boundary}
+    if event.type is EventType.LOCUTION:
+        return replace(
+            event,
+            text=event.text[: event.cuts[boundary - 1]],
+            cuts=event.cuts[:boundary],
+            duration_ticks=boundary,
+            annotations=annotations,
+            end=None,
+        )
+    return replace(event, duration_ticks=boundary, annotations=annotations, end=None)
 
 
 def render_view(

@@ -300,3 +300,32 @@ def test_display_name_from_replica():
     replica = make_replica()
     assert display_name(replica, "alice") == "MJ Alice"
     assert display_name(replica, "charlie") == "Charlie"
+
+
+def test_event_prefix_renders_like_a_truncation():
+    """Le préfixe d'un événement se rend comme la copie tronquée au même
+    marqueur (conception 2.4), sans toucher l'événement d'origine."""
+    from jidar.transcript.presentation import event_prefix, render_event
+
+    replica = scenario_i2_replica()
+    event = replica.event(0)
+    for boundary in range(1, event.duration_ticks + 1):
+        truncated = scenario_i2_replica()
+        truncated.delete_after(Marker(0, boundary))
+        expected = render_view(truncated, "benjamin")
+        assert render_event(replica, event_prefix(event, boundary), "benjamin") == expected
+    assert render_view(replica, "benjamin") == render_view(scenario_i2_replica(), "benjamin")
+
+
+def test_event_prefix_of_a_silence_keeps_earlier_annotations():
+    from jidar.transcript.presentation import event_prefix, render_event
+
+    replica = make_replica()
+    replica.add_silence(5)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", frozenset({"charlie"}))
+    replica.extend_silence(10)
+    event = replica.event(0)
+    assert render_event(replica, event_prefix(event, 3), "charlie") == "[Silence 0.3 s]"
+    assert render_event(replica, event_prefix(event, 8), "charlie") == (
+        "[Silence 0.5 s] [Benjamin lève la main] [Silence 0.3 s]"
+    )

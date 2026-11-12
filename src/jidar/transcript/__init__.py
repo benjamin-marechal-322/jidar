@@ -30,7 +30,14 @@ from .pacing import (
     elapsed_seconds,
     silence_ticks,
 )
-from .presentation import TextFormat, display_name, render_view
+from .presentation import (
+    TextFormat,
+    display_name,
+    event_prefix,
+    render_annotation,
+    render_event,
+    render_view,
+)
 from .vowel_sounds import word_vowel_sound_onsets
 
 __all__ = [
@@ -61,8 +68,11 @@ __all__ = [
     "cut_points",
     "display_name",
     "elapsed_seconds",
+    "event_prefix",
     "normalize",
     "normalize_chunk",
+    "render_annotation",
+    "render_event",
     "render_view",
     "silence_ticks",
     "ticks",

@@ -1,0 +1,167 @@
+"""Construction des prompts, forme A (conception 7.3)."""
+
+from jidar.inference import FAKE_SKELETON
+from jidar.participant.speculative.implementations.llm.prompt import Thought
+from jidar.transcript import AnnotationType, EndCause, Marker
+
+from .helpers import head, make_builder, make_replica, say
+
+ALL = frozenset({"alice", "benjamin", "zorro"})
+
+
+def alice_then_silence():
+    replica = make_replica()
+    say(replica, "alice", "Vous arrivez devant la porte. Que faites-vous ?")
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.add_silence(30)
+    return replica
+
+
+def test_speech_prompt_opens_a_locution_and_prefills_its_header():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    text = service.detokenize(builder.speech(replica))
+    assert text == (
+        head()
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
+        + "[Silence 3.0 s]\n[Zorro parle]\n<parler> Zorro"
+        + FAKE_SKELETON.user_to_assistant
+        + "[Zorro parle]"
+    )
+
+
+def test_speech_prompt_prefills_the_last_units_of_the_open_locution():
+    service, builder = make_builder()
+    replica = make_replica()
+    say(replica, "zorro", "un deux trois quatre cinq six sept huit neuf dix onze douze treize")
+    text = service.detokenize(builder.speech(replica))
+    line = "[Zorro parle] un deux trois quatre cinq six sept huit neuf dix onze douze treize"
+    assert text.endswith(
+        line + "\n<parler> Zorro" + FAKE_SKELETON.user_to_assistant
+        + "deux trois quatre cinq six sept huit neuf dix onze douze treize"
+    )
+
+
+def test_transcript_until_a_marker_cuts_the_event():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    tokens = builder.transcript(replica, Marker(1, 12))
+    assert service.detokenize(tokens) == (
+        "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 1.2 s]"
+    )
+    assert service.detokenize(builder.transcript(replica, Marker(1, 0))) == (
+        "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?"
+    )
+
+
+def test_transcript_mid_word_is_tokenized_with_the_partial_word():
+    service, builder = make_builder()
+    replica = make_replica()
+    say(replica, "alice", "Bonjour")
+    event = replica.event(0)
+    assert event.duration_ticks >= 2
+    text = service.detokenize(builder.transcript(replica, Marker(0, 1)))
+    assert text == "[MJ Alice parle] " + event.text[: event.cuts[0]]
+
+
+def test_transcript_tokens_are_stable_as_an_event_grows():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    event = replica.event(0)
+    word_ends = [b for b in range(1, event.duration_ticks + 1)
+                 if b == event.duration_ticks or event.text[event.cuts[b - 1]] == " "]
+    previous = None
+    for boundary in word_ends:
+        tokens = builder.transcript(replica, Marker(0, boundary))
+        if previous is not None:
+            assert tokens[: len(previous)] == previous
+        previous = tokens
+
+
+def test_unchanged_events_are_not_tokenized_again():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    builder.transcript(replica)
+    before = len(service.tokenized)
+    replica.extend_silence(5)
+    builder.transcript(replica)
+    added = service.tokenized[before:]
+    assert all("Vous" not in text for text in added)
+
+
+def test_agir_prompt_lists_the_numbered_actions():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    transcript = builder.transcript(replica, Marker(1, 23))
+    labels = ["Ne rien faire", "Prendre la parole"]
+    tokens = builder.agir(transcript, "silence depuis 2,3 s", labels)
+    assert service.detokenize(tokens) == (
+        head()
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 2.3 s]"
+        + "\n<agir> Zorro, à cet instant (silence depuis 2,3 s) :\n"
+        + "1. Ne rien faire\n2. Prendre la parole\nRéponds par un seul chiffre."
+        + FAKE_SKELETON.user_to_assistant
+    )
+
+
+def thought(service, text, start=23, closed=False):
+    tokens = service.tokenize(text)
+    return Thought(event_index=1, start=start, tokens=tokens, text=text, closed=closed)
+
+
+def test_a_closed_thought_freezes_the_silence_then_it_resumes():
+    """Exemple de la spec III.4 : silence de 2,3 s, pensée de 6 tokens, puis
+    silence de 1,0 s."""
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    replica.extend_silence(9)
+    done = thought(service, " Suis-je sûr qu'il est vide ?", closed=True)
+    assert len(done.tokens) == 6
+    text = service.detokenize(builder.transcript(replica, None, [done]))
+    assert text.endswith(
+        "[Silence 2.3 s]\n[Zorro - pensée] Suis-je sûr qu'il est vide ? [Silence 1.0 s]"
+    )
+
+
+def test_an_open_thought_shows_its_tokens_up_to_the_marker():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    going = thought(service, " Suis-je sûr qu'il est vide ?")
+    text = service.detokenize(builder.transcript(replica, Marker(1, 25), [going]))
+    assert text.endswith("[Silence 2.3 s]\n[Zorro - pensée] Suis-je sûr")
+
+
+def test_an_annotation_during_a_thought_is_inserted_in_it():
+    service, builder = make_builder()
+    replica = make_replica()
+    replica.add_silence(25)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(10)
+    going = Thought(0, 23, service.tokenize(" un deux trois quatre"), closed=True)
+    text = service.detokenize(builder.transcript(replica, None, [going]))
+    assert text == (
+        "[Silence 2.3 s]\n[Zorro - pensée] un deux [Benjamin lève la main] trois quatre"
+        " [Silence 0.8 s]"
+    )
+
+
+def test_thinking_prompt_prefills_the_thought():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    going = thought(service, " Suis-je")
+    text = service.detokenize(builder.thinking(replica, going, [going]))
+    assert text.endswith(
+        "[Silence 2.3 s]\n[Zorro - pensée] Suis-je\n<penser> Zorro"
+        + FAKE_SKELETON.user_to_assistant + "[Zorro - pensée] Suis-je"
+    )
+
+
+def test_thinking_prompt_for_a_new_thought_opens_its_line():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    new = Thought(event_index=1, start=23)
+    text = service.detokenize(builder.thinking(replica, new, [new]))
+    assert text.endswith(
+        "[Silence 2.3 s]\n[Zorro - pensée]\n<penser> Zorro"
+        + FAKE_SKELETON.user_to_assistant + "[Zorro - pensée]"
+    )

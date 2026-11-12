@@ -1,0 +1,247 @@
+"""Construction des prompts, forme A (conception 7.3) : le gabarit de chat du
+modèle est découvert par le service, et le prompt est assemblé en tokens,
+morceau par morceau.
+
+Chaque morceau — texte du gabarit, consignes, profil, chaque mot du
+transcript, balise — est tokenisé à part (le service garde un cache), puis
+les listes sont mises bout à bout : le début du prompt est stable par
+construction, et seuls les morceaux nouveaux sont tokenisés. Le transcript
+est découpé mot par mot (un mot avec les blancs qui le précèdent) : le
+découpage d'un événement ne change pas quand il s'allonge.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+
+from jidar.inference import ChatSkeleton, InferenceService
+from jidar.transcript import (
+    Event,
+    EventType,
+    Marker,
+    TextFormat,
+    TranscriptCore,
+    event_prefix,
+    render_annotation,
+    render_event,
+)
+
+#: Un mot avec les blancs qui le précèdent, ou des blancs en fin de texte.
+_WORD = re.compile(r"\s*\S+|\s+")
+
+#: Les unités du pré-remplissage : une balise entière, ou un mot.
+_UNIT = re.compile(r"\[[^\]]*\]|\S+")
+
+TRANSCRIPT_INTRO = "\n\nTranscript de la partie, jusqu'à l'instant présent :\n\n"
+THOUGHT_HEADER = "[{name} - pensée]"
+AGIR_REMINDER = "Réponds par un seul chiffre."
+
+#: Un morceau de prompt : du texte à tokeniser, ou des tokens tels quels (une
+#: pensée générée).
+Piece = str | tuple[int, ...]
+
+
+@dataclass
+class Thought:
+    """Une pensée du participant (spec III.4), ancrée dans un silence de sa
+    copie : elle commence à la frontière `start` de l'événement et compte un
+    token par tick ; `closed` quand elle est finie (arrêtée, ou fin de tour du
+    modèle). Ses tokens sont gardés tels que générés."""
+
+    event_index: int
+    start: int
+    tokens: list[int] = field(default_factory=list)
+    text: str = ""
+    closed: bool = False
+
+    @property
+    def stop(self) -> int:
+        """La frontière où s'arrêtent ses tokens."""
+        return self.start + len(self.tokens)
+
+
+class PromptBuilder:
+    """Assemble les prompts d'un participant en tokens (conception 7.3)."""
+
+    def __init__(
+        self,
+        service: InferenceService,
+        skeleton: ChatSkeleton,
+        system_text: str,
+        profile_text: str,
+        participant_id: str,
+        name: str,
+        fmt: TextFormat = TextFormat(),
+        prefill_units: int = 12,
+    ):
+        """`name` : le nom du participant tel qu'au transcript (`display_name`)."""
+        self._service = service
+        self._skeleton = skeleton
+        self._me = participant_id
+        self._name = name
+        self._fmt = fmt
+        self._prefill_units = prefill_units
+        self._head = [
+            *service.tokenize(skeleton.before_system),
+            *service.tokenize(system_text),
+            *service.tokenize(skeleton.system_to_user),
+            *service.tokenize(profile_text + TRANSCRIPT_INTRO),
+        ]
+        self._reply = service.tokenize(skeleton.user_to_assistant)
+        # index d'événement -> (signature, tokens) : un événement inchangé n'est
+        # ni rendu ni assemblé de nouveau
+        self._events: dict[int, tuple[tuple, list[int]]] = {}
+
+    # --- morceaux ---------------------------------------------------------
+
+    def words(self, text: str) -> list[int]:
+        """Les tokens d'un texte, mot par mot."""
+        tokens: list[int] = []
+        for word in _WORD.findall(text):
+            tokens += self._service.tokenize(word)
+        return tokens
+
+    def _assemble(self, pieces: Sequence[Piece]) -> list[int]:
+        tokens: list[int] = []
+        for piece in pieces:
+            tokens += self.words(piece) if isinstance(piece, str) else piece
+        return tokens
+
+    # --- transcript -------------------------------------------------------
+
+    def transcript(
+        self,
+        replica: TranscriptCore,
+        until: Marker | None = None,
+        thoughts: Sequence[Thought] = (),
+    ) -> list[int]:
+        """Les tokens du transcript du participant jusqu'au marqueur (tout, sans
+        marqueur), ses pensées à leur place (spec III.4)."""
+        count = len(replica) if until is None else until.event_index + 1
+        tokens: list[int] = []
+        first = True
+        for index in range(count):
+            event = replica.event(index)
+            boundary = event.duration_ticks
+            if until is not None and index == until.event_index:
+                boundary = until.boundary
+            if event.type is EventType.SKIP or boundary == 0:
+                continue
+            own = [t for t in thoughts if t.event_index == index and t.start < boundary]
+            signature = (
+                id(event), boundary, event.duration_ticks, event.end, first,
+                sum(len(a) for a in event.annotations.values()),
+                tuple((t.start, len(t.tokens), t.closed) for t in own),
+            )
+            cached = self._events.get(index)
+            if cached is None or cached[0] != signature:
+                pieces = self._event_pieces(replica, event, boundary, own)
+                if not pieces:
+                    continue
+                if not first:
+                    pieces = [self._fmt.event_separator, *pieces]
+                cached = (signature, self._assemble(pieces))
+                self._events[index] = cached
+            tokens += cached[1]
+            first = False
+        return tokens
+
+    def _event_pieces(
+        self, replica: TranscriptCore, event: Event, boundary: int, thoughts: Sequence[Thought]
+    ) -> list[Piece]:
+        shown = event_prefix(event, boundary)
+        if not thoughts:
+            text = render_event(replica, shown, self._me, self._fmt)
+            return [text] if text else []
+        pieces: list[Piece] = []
+        position = 0
+        for thought in sorted(thoughts, key=lambda t: t.start):
+            if thought.start > position:
+                pieces.append(self._silence(replica, shown, position, thought.start))
+            pieces.append(self._fmt.event_separator)
+            upto = min(thought.stop, boundary)
+            pieces += self._thought_pieces(replica, shown, thought, upto)
+            position = upto if thought.closed else boundary
+        if position < boundary:
+            pieces.append(" " + self._silence(replica, shown, position, boundary))
+        return pieces
+
+    def _silence(self, replica: TranscriptCore, event: Event, start: int, stop: int) -> str:
+        """Le rendu du silence entre deux frontières, avec ses annotations."""
+        part = replace(
+            event,
+            duration_ticks=stop - start,
+            annotations={
+                p - start: a for p, a in event.annotations.items() if start <= p < stop
+            },
+            end=None,
+        )
+        return render_event(replica, part, self._me, self._fmt)
+
+    def _thought_pieces(
+        self, replica: TranscriptCore, event: Event, thought: Thought, upto: int
+    ) -> list[Piece]:
+        """L'en-tête de la pensée puis ses tokens jusqu'à la frontière `upto`, les
+        annotations perçues insérées à leur frontière (spec III.4)."""
+        pieces: list[Piece] = [THOUGHT_HEADER.format(name=self._name)]
+        done = 0
+        for position, annotations in event.annotations.items():
+            boundary = position + 1
+            if not thought.start < boundary <= upto:
+                continue
+            visible = sorted(
+                (a for a in annotations if self._me in a.visibility), key=lambda a: a.author
+            )
+            if not visible:
+                continue
+            pieces.append(tuple(thought.tokens[done : boundary - thought.start]))
+            done = boundary - thought.start
+            texts = (render_annotation(replica, a, self._fmt) for a in visible)
+            pieces.append(" " + " ".join(texts))
+        pieces.append(tuple(thought.tokens[done : upto - thought.start]))
+        return pieces
+
+    # --- prompts ----------------------------------------------------------
+
+    def agir(self, transcript: Sequence[int], situation: str, labels: Sequence[str]) -> list[int]:
+        """La question `<agir>` (forme `liste_etat`) après le transcript donné."""
+        name = self._name
+        lines = "\n".join(f"{n}. {text}" for n, text in enumerate(labels, start=1))
+        tail = f"\n<agir> {name}, à cet instant ({situation}) :\n{lines}\n{AGIR_REMINDER}"
+        return [*self._head, *transcript, *self.words(tail), *self._reply]
+
+    def speech(self, replica: TranscriptCore, thoughts: Sequence[Thought] = ()) -> list[int]:
+        """Le prompt `<parler>` : tout le transcript, la locution en cours du
+        participant (au moins son en-tête), la balise, puis la réponse
+        pré-remplie des derniers mots de cette locution, balises comprises."""
+        name = self._name
+        tokens = self.transcript(replica, None, thoughts)
+        last = replica.event(len(replica) - 1) if len(replica) else None
+        if last is not None and _is_open_locution(last, self._me):
+            line = render_event(replica, last, self._me, self._fmt)
+        else:
+            line = self._fmt.locution.format(name=name)
+            tokens += self.words((self._fmt.event_separator if tokens else "") + line)
+        prefill = " ".join(_UNIT.findall(line)[-self._prefill_units :])
+        tail = f"\n<parler> {name}"
+        return [*self._head, *tokens, *self.words(tail), *self._reply, *self.words(prefill)]
+
+    def thinking(
+        self, replica: TranscriptCore, thought: Thought, thoughts: Sequence[Thought]
+    ) -> list[int]:
+        """Le prompt `<penser>` : le transcript jusqu'où va la pensée en cours
+        (elle comprise), la balise, puis la réponse pré-remplie de la pensée
+        entière."""
+        name = self._name
+        until = Marker(thought.event_index, thought.stop)
+        tokens = self.transcript(replica, until, thoughts)
+        event = replica.event(thought.event_index)
+        pieces = self._thought_pieces(replica, event, thought, thought.stop)
+        if not thought.tokens:
+            tokens += self._assemble([self._fmt.event_separator, *pieces])
+        tail = f"\n<penser> {name}"
+        return [*self._head, *tokens, *self.words(tail), *self._reply, *self._assemble(pieces)]
+
+
+def _is_open_locution(event: Event, me: str) -> bool:
+    return event.type is EventType.LOCUTION and event.speaker == me and event.end is None

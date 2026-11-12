@@ -1,0 +1,134 @@
+"""Les actions qu'un participant LLM peut choisir à une frontière (spec I.7,
+III.4) : celles du catalogue, plus penser et arrêter de penser qui
+n'existent que pour lui ; leurs libellés et l'état présent dit en clair
+(forme `liste_etat`, conception 7.3).
+"""
+
+from enum import Enum
+
+from jidar.transcript import (
+    SILENCE_TICK_DURATION,
+    Event,
+    EventType,
+    Marker,
+    ParticipantRole,
+    TranscriptCore,
+    display_name,
+)
+
+from ...interface.interruption import InterruptionKind
+
+
+class LlmAction(Enum):
+    """Une réponse à la question `<agir>` ; les valeurs servent de clés aux
+    libellés de la fiche (conception 7.5)."""
+
+    NOTHING = "rien"
+    TAKE_FLOOR = "parole"
+    RAISE_HAND = "lever_main"
+    LOWER_HAND = "baisser_main"
+    START_SILENCE = "interrompre"
+    THINK = "penser"
+    STOP_THINKING = "arreter_penser"
+    REQUEST_ASIDE = "aparte"
+    CANCEL_ASIDE_REQUEST = "annuler_aparte"
+
+
+#: Les actions transmises au moteur, et leur espèce du catalogue (spec I.7) ;
+#: les autres sont internes au participant.
+CATALOG: dict[LlmAction, InterruptionKind] = {
+    LlmAction.TAKE_FLOOR: InterruptionKind.TAKE_FLOOR,
+    LlmAction.RAISE_HAND: InterruptionKind.RAISE_HAND,
+    LlmAction.LOWER_HAND: InterruptionKind.LOWER_HAND,
+    LlmAction.START_SILENCE: InterruptionKind.START_SILENCE,
+    LlmAction.REQUEST_ASIDE: InterruptionKind.REQUEST_ASIDE,
+    LlmAction.CANCEL_ASIDE_REQUEST: InterruptionKind.CANCEL_ASIDE_REQUEST,
+}
+
+_LABELS = {
+    LlmAction.NOTHING: "Ne rien faire",
+    LlmAction.TAKE_FLOOR: "Prendre la parole",
+    LlmAction.RAISE_HAND: "Lever la main",
+    LlmAction.LOWER_HAND: "Baisser la main",
+    LlmAction.START_SILENCE: "T'interrompre (commencer un silence)",
+    LlmAction.THINK: "Te mettre à réfléchir en silence",
+    LlmAction.STOP_THINKING: "Arrêter de réfléchir",
+    LlmAction.REQUEST_ASIDE: "Demander un aparté au MJ",
+    LlmAction.CANCEL_ASIDE_REQUEST: "Annuler ta demande d'aparté",
+}
+
+
+def is_word_boundary(event: Event, boundary: int) -> bool:
+    """La frontière d'une locution est-elle entre deux mots (spec I.4) : suivie
+    d'une espace, ou à la fin du texte connu ?"""
+    if boundary == event.duration_ticks:
+        return True
+    return event.text[event.cuts[boundary - 1]] == " "
+
+
+def possible_actions(
+    replica: TranscriptCore, me: str, marker: Marker, thinking: bool
+) -> list[LlmAction]:
+    """Les actions envisageables par `me` à la frontière (spec I.7, III.4), « ne
+    rien faire » en tête. Le pilotage des apartés par le MJ n'est pas encore
+    proposé."""
+    event = replica.event(marker.event_index)
+    state = replica.state_at(marker)
+    hand = LlmAction.LOWER_HAND if me in state.hands_raised else LlmAction.RAISE_HAND
+    aside = []
+    if replica.participant(me).role is ParticipantRole.PLAYER:
+        requested = me in state.aside_requests
+        aside = [LlmAction.CANCEL_ASIDE_REQUEST if requested else LlmAction.REQUEST_ASIDE]
+    if event.type is EventType.SILENCE:
+        think = LlmAction.STOP_THINKING if thinking else LlmAction.THINK
+        return [LlmAction.NOTHING, LlmAction.TAKE_FLOOR, hand, think, *aside]
+    if event.type is not EventType.LOCUTION:
+        return [LlmAction.NOTHING]
+    if event.speaker == me:
+        actions = [LlmAction.NOTHING, LlmAction.START_SILENCE]
+    else:
+        actions = [LlmAction.NOTHING, LlmAction.TAKE_FLOOR]
+    if is_word_boundary(event, marker.boundary):
+        actions += [hand, *aside]
+    return actions
+
+
+def label(
+    action: LlmAction,
+    replica: TranscriptCore,
+    me: str,
+    marker: Marker,
+    thinking: bool,
+    overrides: dict[str, str],
+) -> str:
+    """Le libellé d'une action dans la liste numérotée ; la fiche peut le
+    remplacer (`overrides`, par valeur d'action)."""
+    if action.value in overrides:
+        return overrides[action.value]
+    event = replica.event(marker.event_index)
+    speaking = event.type is EventType.LOCUTION
+    if action is LlmAction.NOTHING:
+        if speaking and event.speaker == me:
+            return "Ne rien faire (continuer à parler)"
+        if thinking:
+            return "Ne rien faire (continuer à réfléchir)"
+    if action is LlmAction.TAKE_FLOOR and speaking and event.speaker != me:
+        return f"Prendre la parole (tu coupes {display_name(replica, event.speaker)})"
+    return _LABELS[action]
+
+
+def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) -> str:
+    """L'état présent dit en clair : qui parle et si c'est au milieu d'un mot, ou
+    depuis combien de temps dure le silence."""
+    event = replica.event(marker.event_index)
+    if event.type is EventType.SILENCE:
+        seconds = f"{marker.boundary * SILENCE_TICK_DURATION:.1f}".replace(".", ",")
+        text = f"silence depuis {seconds} s"
+        return text + ", tu réfléchis" if thinking else text
+    if event.type is not EventType.LOCUTION:
+        return "aparté"
+    if event.speaker == me:
+        text = "tu parles"
+    else:
+        text = f"{display_name(replica, event.speaker)} est en train de parler"
+    return text if is_word_boundary(event, marker.boundary) else text + ", au milieu d'un mot"
