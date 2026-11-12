@@ -124,3 +124,57 @@ par le gabarit, pré-remplissage laissé ouvert, pas de token de début en doubl
   interpellé (T5) ; dans les silences, il choisit « penser » (0,6 à 1,0).
 - « Penser » attire beaucoup (Gemma, et Zorro chez Qwen3.8) : action sans
   risque, ou réflexion avant de parler, à vérifier dans une séquence complète.
+
+## Itérations sur Gemma 4 26B A4B (12 novembre 2026, nuit)
+
+Menées par Claude via le relais (`exps/jobs/` 001 à 010). Rapports dans
+`results/` (suffixes `parler`, `agir`, `agir-v2`, `agir-v1-etat`, `parler-v2`,
+`parler-v2-sansnom`, `agir-v2-sans-penser`, `agir-v2-sans-penser-T3T9`,
+`agir-v2-penser-long`).
+
+**Pré-remplissage et diversité**
+
+- `balises_espace` (espace après une balise finale) est pire que `balises` :
+  jusqu'à 80-100 % de réponses vides après `[Yoko lève la main]`. On garde
+  `balises`.
+- La diversité monte avec la température : à 1,2, 70 à 80 % de couples de mots
+  distincts contre 55 à 65 % à 0,8, et moins de réponses au même début. Quelques
+  dérapages apparaissent à 1,2 (« réfléchler », « sacré sacré ») : 1,0 paraît
+  le bon compromis pour Gemma (top-k 64).
+- Les consignes v2 (`variantes/consignes_v2.md`) font disparaître un tic : Yoko
+  ne commence plus ses réponses par son propre nom (« Yoko, alors… »), sans
+  qu'il faille retirer le nom de la balise. Retirer le nom (`--parler-sans-nom`)
+  fait au contraire monter les réponses vides à 90 % en T8.
+- T8 : Gemma ne dit pas « vas-y Yoko », mais termine brièvement sa phrase et
+  s'arrête (parfois immédiatement) : c'est une façon acceptable de céder la
+  parole.
+- Zorro reste très peu varié en T2 (« Je vais prendre l'elfe. » 9 fois sur 10) :
+  conforme à son profil laconique, mais à surveiller.
+
+**`agir`**
+
+- Dire l'état présent dans la balise (`liste_etat` :
+  `<agir> Yoko, à cet instant (MJ Alice est en train de parler, au milieu d'un mot) :`)
+  supprime les prises de parole absurdes en plein mot pendant la description du
+  MJ (T3 : 0,88 → 0,00). La transcription seule, coupée en plein mot, laissait
+  croire que le MJ s'était arrêté.
+- « Rappel » (« Réponds par un seul chiffre. ») annule la masse hors chiffres
+  mais rend les distributions encore plus tranchées.
+- **« Penser » est un attracteur** : avec le libellé « Te mettre à réfléchir en
+  silence », Gemma le choisit dans presque tous les silences, dès le premier
+  dixième de seconde, et ne prend jamais la parole, même interpellé.
+  - Sans « penser » dans la liste (diagnostic), le comportement devient
+    plausible : T1 Yoko parle à 0,1 s, Zorro attend ; T4 Yoko parle à 0,4 s,
+    Zorro attend ; T5 Zorro, interpellé, prend la parole à 0,9 s, Yoko attend
+    puis lève la main vers 3 s.
+  - Avec le libellé « Réfléchir longuement en silence, sans parler pendant
+    plusieurs secondes » (consignes v2, `liste_etat`), le comportement reste
+    plausible et « penser » trouve sa place : T1 Yoko parle à 0,2 s, Zorro se
+    met à réfléchir vers 1,7 s ; T4 Yoko parle à 0,4 s ; T5 Zorro prend la
+    parole ou réfléchit (moitié-moitié) vers 0,9 s, Yoko lève la main vers
+    3,5 s.
+- Les distributions de Gemma sont très tranchées (souvent 0,99) : le délai
+  avant d'agir dépend surtout de l'instant où le modèle bascule, et l'exposant
+  correctif (0,5 à 4) le déplace peu. Les délais obtenus (0,2 à 1 s pour
+  répondre) sont cependant du bon ordre : un tour de parole humain s'enchaîne
+  en quelques centaines de millisecondes.
