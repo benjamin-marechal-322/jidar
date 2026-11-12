@@ -26,6 +26,7 @@ import math
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -502,6 +503,24 @@ def run_sequences(runner: Runner, names: list[str], variants: list[str], report:
         report.append("")
 
 
+def wait_for_model(client: Client, expected: str, period: float = 30,
+                   limit: float = 24 * 3600) -> None:
+    """Attend que le serveur réponde et serve le modèle attendu (relancé entre-temps)."""
+    start = time.monotonic()
+    while True:
+        try:
+            info = client.request("GET", "/model_info")
+            if expected.lower() in str(info.get("model_path", "")).lower():
+                return
+            current = info.get("model_path")
+        except Exception as exc:  # serveur arrêté ou en cours de démarrage
+            current = f"injoignable ({type(exc).__name__})"
+        if time.monotonic() - start > limit:
+            raise SystemExit(f"modèle {expected!r} toujours absent (serveur : {current})")
+        print(f"En attente de {expected!r} (serveur : {current})…", flush=True)
+        time.sleep(period)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--url", default="http://localhost:30000")
@@ -524,6 +543,9 @@ def main() -> None:
                         help="balise <parler> / <penser> sans le nom du participant")
     parser.add_argument("--exclure", default="", help="actions retirées, ex. penser")
     parser.add_argument("--libelle-penser", default="", help="libellé de « penser » dans la liste")
+    parser.add_argument("--attendre-modele", default="",
+                        help="attendre que le serveur serve un modèle dont le nom contient ce "
+                             "texte (vérifié toutes les 30 s, 24 h au plus)")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -545,6 +567,8 @@ def main() -> None:
     sampling = {"top_p": args.top_p, "top_k": args.top_k}
 
     client = Client(args.url)
+    if args.attendre_modele:
+        wait_for_model(client, args.attendre_modele)
     info = client.request("GET", "/model_info")
     model = info.get("model_path", "modele")
     runner = Runner(client)
