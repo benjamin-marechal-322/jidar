@@ -201,6 +201,9 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --kv-cache-dtype fp8_e4m3 `
     --swa-full-tokens-ratio 0.15 `
     --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
     --max-running-requests 32 `
     --context-length 65536 `
     --chunked-prefill-size 2048 `
@@ -220,6 +223,10 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
   large marge.
 - 32 requêtes simultanées : sans état récurrent, rien ne s'y oppose ; les 25
   branches d'un lot à cinq passent en une vague.
+- Priorités (conception 7.2) : la plus petite valeur passe d'abord, et la
+  priorité ne fait que choisir quelle requête admettre, sans jamais
+  préempter (vérifié : `exps/sglang_priorite/`). Les mesures ci-dessous ont
+  été faites sans ces options.
 - Le cache en fp8 n'a pas de facteurs d'échelle dans l'export (1,0 par défaut) :
   à surveiller dans la qualité des réponses.
 

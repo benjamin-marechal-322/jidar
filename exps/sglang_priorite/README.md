@@ -39,3 +39,19 @@ précision, **sans** les options de priorité (référence) :
 - sans les options, les courtes passent tout de suite (6 places) ;
 - en pleine précision, Qwen3.8 génère à environ 4 tokens/s (400 tokens en
   95 s) : cette configuration est inutilisable en jeu.
+
+Second passage (12 novembre 2026), sur le serveur Gemma 4 26B A4B **avec**
+les options de priorité et `--max-running-requests 2` (jobs 029 et 030 ; le
+premier passage du 029 était ralenti par l'échauffement) :
+
+- **pas de préemption** : les deux longues finissent (3,0 s, pour 2,6 s seule)
+  avant toutes les courtes, qui ont dû attendre une place ;
+- **priorités respectées** : les courtes, arrivées dans l'ordre 40, 10, 30, 20,
+  finissent dans l'ordre 10 et 20 (3,19 s), puis 30 et 40 (3,37 s) ;
+- **annulation par identifiant exact** : la requête annulée revient 0,01 s
+  après l'annulation, terminée en `abort` (133 tokens produits) ; l'autre va
+  au bout.
+
+Le comportement attendu par la conception (7.2) est confirmé. Pour jouer,
+reprendre la commande Gemma avec les trois options de priorité et
+`--max-running-requests 32`.
