@@ -218,3 +218,61 @@ celles de Gemma.
 **Configuration candidate pour Qwen3.6** : consignes v2 (la v3 n'apporte rien),
 `liste_etat`, libellé de « penser » en réflexion longue, pré-remplissage avec
 balises, température 1,0, top-k 20, exposant correctif autour de 2 à 4.
+
+## Itérations sur Qwen3.8-27B (12 novembre 2026, nuit)
+
+Jobs 017 à 025 (rapports suffixés `q38-…`).
+
+**`agir`** : le meilleur des trois sur la compréhension de la situation, avec
+des distributions souples sur lesquelles l'exposant correctif agit.
+
+- `liste_etat` supprime les prises de parole en plein mot (T3 : 0,87 → 0,03) et
+  la masse hors chiffres.
+- T5 (le MJ interpelle Zorro) : Zorro répond avant Yoko, contrairement à
+  Qwen3.6 (exposant 2 : Zorro 0,2 s, Yoko 0,8 s ; exposant 4 : 0,4 s et
+  1,2 à 1,3 s). T4 : Yoko réagit vers 0,4 s, Zorro se met à réfléchir vers
+  1,3 s. T1 : Yoko parle dès 0,1 s.
+- T9 : avec les consignes v3, lever la main (0,28) l'emporte nettement sur
+  couper la parole (0,02).
+- Trop prompt à l'exposant 1, comme Qwen3.6 ; un exposant de 2 à 4 donne des
+  délais plausibles.
+
+**`parler` : génération défaillante.** Beaucoup de réponses vides ou coupées en
+pleine phrase (« Ah, le n », « Je prends », « L'elfe, c'est moi, c »), surtout
+avec le pré-remplissage avec balises (jusqu'à 100 % de vides en T8 et pour
+Zorro en T10).
+
+- Première cause trouvée et corrigée : la contrainte interdisait l'apostrophe
+  typographique (’), que Qwen3.8 emploie ; « l » suivi d'une apostrophe
+  interdite forçait la fin du tour. Apostrophes et guillemets typographiques
+  sont désormais autorisés (la normalisation les ramène à la forme simple).
+- Mais les coupures persistent sans aucune contrainte (`--sans-contrainte`),
+  avec des consignes demandant d'écrire l'intervention jusqu'au bout
+  (`variantes/consignes_v4_q38.md`), et sur cache vide (`--flush`) : ce n'est
+  ni la contrainte, ni la consigne, ni le cache de préfixes. Le modèle émet
+  lui-même sa fin de tour trop tôt.
+- Piste restante, côté serveur : la précision réduite de l'état récurrent
+  (`--mamba-ssm-dtype bfloat16`, présentée par la doc de SGLang comme un
+  compromis à valider) ou du cache KV (fp8 sans facteurs d'échelle). À tester en
+  fp32 / bf16.
+
+## Synthèse provisoire sur les trois modèles
+
+Commun aux trois :
+
+- dire l'état présent dans `<agir>` (`liste_etat`) supprime ou réduit
+  fortement les prises de parole absurdes en plein mot ;
+- « Réponds par un seul chiffre. » ramène la masse sur les chiffres ;
+- le libellé de « penser » compte : en réflexion longue, il n'attire plus ;
+- les consignes v2 améliorent les locutions (tic du nom chez Gemma, main levée
+  cédée chez Qwen3.6) ;
+- la contrainte de génération doit admettre apostrophes et guillemets
+  typographiques.
+
+Propre à chacun :
+
+| | Gemma 4 26B A4B | Qwen3.6-35B-A3B | Qwen3.8-27B |
+|---|---|---|---|
+| Moment d'agir | ordre juste ; distributions très tranchées, exposant peu efficace | trop prompt ; Yoko répond à la place de Zorro interpellé | ordre juste ; trop prompt à l'exposant 1, exposant efficace |
+| Locutions | justes, courtes, peu variées | riches, très variées, cède la parole | coupées ou vides (défaut non résolu) |
+| Performance (5 participants) | la meilleure | intermédiaire | ne tient pas la cible |
