@@ -225,13 +225,17 @@ def situation(instant: Instant, me: str) -> str:
     return who + ("" if instant.word_boundary else ", au milieu d'un mot")
 
 
+LABELS: dict[str, str] = {}  # libellés remplacés (--libelle-penser)
+
+
 def agir_tail(me: str, actions: list[str], speaker: str | None, variant: str,
               instant: Instant | None = None) -> tuple[str, list]:
     """Balise de fin et correspondance numéro -> action."""
     match variant:
         case "liste" | "liste_rappel" | "liste_etat":
             numbered = list(enumerate(actions, start=1))
-            lines = "\n".join(f"{n}. {list_label(a, speaker, me)}" for n, a in numbered)
+            lines = "\n".join(f"{n}. {LABELS.get(a) or list_label(a, speaker, me)}"
+                              for n, a in numbered)
             reminder = "" if variant == "liste" else "\nRéponds par un seul chiffre."
             state = f" ({situation(instant, me)})" if variant == "liste_etat" and instant else ""
             return f"<agir> {me}, à cet instant{state} :\n{lines}{reminder}", numbered
@@ -489,9 +493,9 @@ def run_sequences(runner: Runner, names: list[str], variants: list[str], report:
                         if median is None and alive <= 0.5:
                             median = t
                     acted = 1 - alive
-                    split = ", ".join(f"{FIXED_LABELS[a]} {p / acted:.0%}"
+                    split = ", ".join(f"{FIXED_LABELS[a]} {min(p / acted, 1):.0%}"
                                       for a, p in sorted(first.items(), key=lambda kv: -kv[1])
-                                      if acted > 0 and p / acted >= 0.05)
+                                      if acted >= 0.01 and p / acted >= 0.05)
                     when = f"{median} s" if median is not None else "> 5 s"
                     parts.append(f"exposant {exponent} : {when}, agi {acted:.0%} ({split})")
                 report.append(f"- **{me}, {variant}** — " + " ; ".join(parts))
@@ -519,6 +523,7 @@ def main() -> None:
     parser.add_argument("--parler-sans-nom", action="store_true",
                         help="balise <parler> / <penser> sans le nom du participant")
     parser.add_argument("--exclure", default="", help="actions retirées, ex. penser")
+    parser.add_argument("--libelle-penser", default="", help="libellé de « penser » dans la liste")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -531,6 +536,8 @@ def main() -> None:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
     EXCLUDED.update(a for a in args.exclure.split(",") if a)
+    if args.libelle_penser:
+        LABELS["penser"] = args.libelle_penser
     if args.consignes:
         TEXTS["consignes"] = (HERE / args.consignes).resolve()
     if args.profils:
