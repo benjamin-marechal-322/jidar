@@ -1,0 +1,318 @@
+"""Le participant LLM (conception 7.4) : il réalise le protocole de la voie
+spéculative avec un vrai modèle, par le service d'inférence partagé.
+
+Il tient sa copie du transcript et ses pensées, construit les questions
+(`PromptBuilder`), tire ses actions (spec III.2) et découpe ses segments
+(spec III.1). Sans mémoire (phase 4a) : le prompt est le transcript entier.
+"""
+
+import logging
+import random
+import threading
+from collections.abc import Sequence
+
+from jidar.inference import Cancelled, CancelToken, InferenceService
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
+from jidar.transcript import (
+    Marker,
+    Participant,
+    ParticipantRole,
+    TextFormat,
+    TranscriptCore,
+    display_name,
+)
+
+from ...interface.interruption import Interruption
+from ...interface.protocol import LlmSegment, RequestCancelled
+from .actions import CATALOG, LlmAction, label, possible_actions, situation
+from .prompt import PromptBuilder, Thought
+from .sheet import ModelSheet
+
+logger = logging.getLogger(__name__)
+
+#: Au-delà de ce multiple de la taille d'un segment sans trouver de fin de mot,
+#: le texte généré est rendu tel quel.
+_MAX_SEGMENT_GROWTH = 8
+
+
+def corrected(probabilities: dict[LlmAction, float], exponent: float) -> dict[LlmAction, float]:
+    """La distribution renormalisée sur les actions envisageables, puis corrigée
+    sur le moment d'agir (spec III.2) : p'(rien) = p(rien)^k, les autres
+    actions se partageant le reste dans leurs proportions."""
+    total = sum(probabilities.values())
+    if total <= 0:
+        return {LlmAction.NOTHING: 1.0}
+    nothing = probabilities.get(LlmAction.NOTHING, 0.0) / total
+    acting = 1 - nothing
+    new_nothing = nothing**exponent
+    out = {LlmAction.NOTHING: new_nothing}
+    for action, p in probabilities.items():
+        if action is not LlmAction.NOTHING:
+            out[action] = (1 - new_nothing) * (p / total) / acting if acting > 0 else 0.0
+    return out
+
+
+def draw(distribution: dict[LlmAction, float], rng: random.Random) -> LlmAction:
+    """Une action tirée selon la distribution (ordre des clés)."""
+    x = rng.random() * sum(distribution.values())
+    for action, p in distribution.items():
+        x -= p
+        if x < 0:
+            return action
+    return LlmAction.NOTHING
+
+
+def common_prefix(lists: Sequence[Sequence[int]]) -> int:
+    """La longueur du plus long préfixe commun."""
+    if not lists:
+        return 0
+    shortest = min(len(tokens) for tokens in lists)
+    for i in range(shortest):
+        token = lists[0][i]
+        if any(tokens[i] != token for tokens in lists):
+            return i
+    return shortest
+
+
+class LlmParticipant:
+    """Participant LLM sans mémoire (phase 4a, conception 7.4)."""
+
+    def __init__(
+        self,
+        participant_id: str,
+        participants: list[Participant],
+        service: InferenceService,
+        sheet: ModelSheet,
+        profile_text: str,
+        rng: random.Random | None = None,
+        fmt: TextFormat = TextFormat(),
+    ):
+        self._participant_id = participant_id
+        self._replica = TranscriptCore(participants)
+        self._service = service
+        self._sheet = sheet
+        self._rng = rng or random.Random()
+        game_master = self._replica.participant(participant_id).role is ParticipantRole.GAME_MASTER
+        self._builder = PromptBuilder(
+            service,
+            service.chat_skeleton(sheet.template_options),
+            sheet.system_text(game_master),
+            profile_text,
+            participant_id,
+            display_name(self._replica, participant_id),
+            fmt,
+            sheet.prefill_units,
+        )
+        self._digits = [self._single_token(str(n)) for n in range(1, 10)]
+        self._thoughts: list[Thought] = []
+        self._lock = threading.Lock()
+        self._token: CancelToken | None = None
+
+    def _single_token(self, text: str) -> int:
+        tokens = self._service.tokenize(text)
+        if len(tokens) != 1:
+            raise ValueError(f"{text!r} n'est pas un token unique pour ce modèle : {tokens}")
+        return tokens[0]
+
+    # --- protocole --------------------------------------------------------
+
+    @property
+    def participant_id(self) -> str:
+        return self._participant_id
+
+    @property
+    def replica(self) -> TranscriptCore:
+        return self._replica
+
+    @property
+    def thoughts(self) -> list[Thought]:
+        """Les pensées du participant, dans l'ordre (trace)."""
+        return list(self._thoughts)
+
+    def apply(self, operation: ReplicaOperation) -> None:
+        """Applique l'opération à la copie ; une troncature replie aussi les
+        pensées : celles qui commencent après le marqueur sont jetées, celle
+        qui le traverse est coupée et redevient en cours."""
+        apply_to_core(self._replica, operation)
+        if operation.kind is ReplicaOperationKind.TRUNCATE:
+            (marker,) = operation.data
+            kept = []
+            for thought in self._thoughts:
+                if Marker(thought.event_index, thought.start) >= marker:
+                    continue
+                if thought.event_index == marker.event_index and thought.stop > marker.boundary:
+                    del thought.tokens[marker.boundary - thought.start :]
+                    thought.closed = False
+                kept.append(thought)
+            self._thoughts = kept
+
+    def cancel(self) -> None:
+        """Annule l'appel en cours, s'il y en a un : il lève `RequestCancelled`.
+        Appelable depuis n'importe quel fil."""
+        with self._lock:
+            token = self._token
+        if token is not None:
+            token.cancel()
+
+    def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
+        with self._call() as token:
+            return self._ask(event_index, start, end, token)
+
+    def generate(self) -> LlmSegment:
+        with self._call() as token:
+            return self._generate(token)
+
+    def _call(self):
+        return _Call(self)
+
+    # --- demande d'action -------------------------------------------------
+
+    def _thought_at(self, event_index: int, boundary: int) -> Thought | None:
+        """La pensée en cours à la frontière, s'il y en a une (commencée avant,
+        et pas encore finie à cette frontière)."""
+        for thought in reversed(self._thoughts):
+            if thought.event_index == event_index and thought.start < boundary:
+                if not thought.closed or boundary <= thought.stop:
+                    return thought
+                return None
+        return None
+
+    def _ask(
+        self, event_index: int, start: int, end: int, token: CancelToken
+    ) -> list[Interruption]:
+        """Résout le lot entier (conception 7.4) : les pensées se déroulent à
+        l'intérieur, le moteur ne voit que l'action finale."""
+        deadline = (event_index, start)
+        position = start
+        while position < end:
+            thought = self._thought_at(event_index, position + 1)
+            if thought is not None and not thought.closed and thought.stop < end:
+                self._think(thought, end - thought.stop, deadline, token)
+            boundaries = list(range(position + 1, end + 1))
+            questions = [self._question(event_index, b) for b in boundaries]
+            prompts = [tokens for tokens, _ in questions]
+            trunk = common_prefix(prompts)
+            context = self._service.context(prompts[0][:trunk])
+            scores = self._service.score(
+                context, [p[trunk:] for p in prompts], self._digits, deadline, token
+            )
+            restart = None
+            for boundary, (_, options), score in zip(boundaries, questions, scores):
+                action = self._decide(event_index, boundary, options, score)
+                if action is LlmAction.NOTHING:
+                    continue
+                if action in CATALOG:
+                    return [Interruption(boundary=boundary, kind=CATALOG[action])]
+                if action is LlmAction.THINK:
+                    self._thoughts.append(Thought(event_index, boundary))
+                else:  # arrêter de penser
+                    current = self._thought_at(event_index, boundary)
+                    del current.tokens[boundary - current.start :]
+                    current.closed = True
+                    self._drop_if_empty(current)
+                restart = boundary
+                break
+            if restart is None:
+                return []
+            position = restart
+        return []
+
+    def _question(self, event_index: int, boundary: int) -> tuple[list[int], list[LlmAction]]:
+        marker = Marker(event_index, boundary)
+        thinking = self._thought_at(event_index, boundary) is not None
+        me = self._participant_id
+        options = possible_actions(self._replica, me, marker, thinking)
+        labels = [
+            label(a, self._replica, me, marker, thinking, self._sheet.labels) for a in options
+        ]
+        transcript = self._builder.transcript(self._replica, marker, self._thoughts)
+        state = situation(self._replica, me, marker, thinking)
+        return self._builder.agir(transcript, state, labels), options
+
+    def _decide(
+        self, event_index: int, boundary: int, options: list[LlmAction], score: dict[int, float]
+    ) -> LlmAction:
+        raw = {action: score.get(self._digits[n], 0.0) for n, action in enumerate(options)}
+        mass = sum(raw.values())
+        distribution = corrected(raw, self._sheet.exponent)
+        action = draw(distribution, self._rng)
+        logger.debug(
+            "%s (%d, %d) : %s (masse des numéros possibles %.2f) -> %s",
+            self._participant_id, event_index, boundary,
+            {a.value: round(p, 3) for a, p in distribution.items()}, mass, action.value,
+        )
+        return action
+
+    def _think(self, thought: Thought, count: int, deadline, token: CancelToken) -> None:
+        """Génère les `count` tokens de pensée suivants (un par tick, spec
+        III.4) ; la pensée finit si le modèle émet sa fin de tour."""
+        prompt = self._builder.thinking(self._replica, thought, self._thoughts)
+        generation = self._service.generate(
+            self._service.context(prompt), [], count, self._sheet.sampling,
+            self._sheet.constraint, deadline, token,
+        )
+        thought.tokens += generation.tokens
+        thought.text += generation.text
+        if generation.end_of_turn or len(generation.tokens) < count:
+            thought.closed = True
+            self._drop_if_empty(thought)
+
+    def _drop_if_empty(self, thought: Thought) -> None:
+        if thought.closed and not thought.tokens:
+            self._thoughts.remove(thought)
+
+    # --- génération -------------------------------------------------------
+
+    def _generate(self, token: CancelToken) -> LlmSegment:
+        """Le segment suivant (spec III.1) : N tokens demandés, coupés à la
+        dernière fin de mot ; final si le modèle a émis sa fin de tour."""
+        replica = self._replica
+        last = len(replica) - 1
+        deadline = (last, replica.event(last).duration_ticks) if last >= 0 else (0, 0)
+        opening = not (
+            last >= 0
+            and replica.event(last).speaker == self._participant_id
+            and replica.event(last).end is None
+        )
+        context = self._service.context(self._builder.speech(replica, self._thoughts))
+        size = self._sheet.segment_tokens
+        while True:
+            generation = self._service.generate(
+                context, [], size, self._sheet.sampling, self._sheet.constraint, deadline, token
+            )
+            text, final = generation.text, generation.end_of_turn
+            if final or text != text.rstrip():  # fin de tour, ou mot achevé
+                text = text.rstrip()
+            else:
+                cut = text.rstrip().rfind(" ")
+                if cut > 0 and text[:cut].strip():
+                    text = text[:cut]
+                elif size < _MAX_SEGMENT_GROWTH * self._sheet.segment_tokens:
+                    size *= 2
+                    continue
+            text = text.lstrip() if opening else text.rstrip()
+            if not text.strip():
+                return LlmSegment("", True)
+            if not opening and not text[0].isspace():
+                text = " " + text
+            return LlmSegment(text, final)
+
+
+class _Call:
+    """Le jeton d'annulation d'un appel du moteur, le temps de l'appel."""
+
+    def __init__(self, participant: LlmParticipant):
+        self._participant = participant
+
+    def __enter__(self) -> CancelToken:
+        token = CancelToken()
+        with self._participant._lock:
+            self._participant._token = token
+        return token
+
+    def __exit__(self, kind, error, traceback) -> bool:
+        with self._participant._lock:
+            self._participant._token = None
+        if isinstance(error, Cancelled):
+            raise RequestCancelled() from error
+        return False

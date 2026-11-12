@@ -19,7 +19,7 @@ from jidar.engine import (
 )
 from jidar.engine.realtime_pilot import _SpeculativeWorker
 from jidar.participant.reactive import ReactiveParticipantRelay
-from jidar.participant.speculative import Interruption
+from jidar.participant.speculative import Interruption, RequestCancelled
 from test_jidar.test_engine.helpers import (
     PEOPLE,
     Action,
@@ -168,6 +168,46 @@ def test_a_cancelled_request_that_has_not_started_is_dropped():
     worker.stop()
     assert gate.asks == [(0, 0, 5)]
     assert reports == [AskAnswered(1, (Interruption(boundary=5, kind=Action.RAISE_HAND),))]
+
+
+class _Cancellable(_Gate):
+    """Un participant dont la première demande bloque jusqu'à son annulation."""
+
+    def __init__(self):
+        super().__init__()
+        self.cancelled = threading.Event()
+
+    def ask(self, event_index, start, end):
+        if not self.asks:
+            self.asks.append((event_index, start, end))
+            self.started.set()
+            self.cancelled.wait(1.0)
+            raise RequestCancelled()
+        self.asks.append((event_index, start, end))
+        return []
+
+    def cancel(self):
+        self.cancelled.set()
+
+
+def test_a_cancelled_request_in_progress_is_interrupted_without_answer():
+    participant = _Cancellable()
+    reports = []
+    worker = _SpeculativeWorker(participant, reports.append)
+    worker.start()
+    worker.submit(Ask(1, "zorro", 0, 0, 5))
+    assert participant.started.wait(1.0)
+    worker.cancel(2)  # une autre demande : la demande en cours continue
+    assert not participant.cancelled.is_set()
+    worker.cancel(1)
+    assert participant.cancelled.is_set()
+    worker.submit(Ask(2, "zorro", 0, 5, 10))
+    deadline = time.monotonic() + 1.0
+    while not reports and time.monotonic() < deadline:
+        time.sleep(0.01)
+    worker.stop()
+    assert participant.asks == [(0, 0, 5), (0, 5, 10)]
+    assert reports == [AskAnswered(2, ())]
 
 
 class _TimedRelay(ReactiveParticipantRelay):

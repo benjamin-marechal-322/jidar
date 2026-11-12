@@ -80,6 +80,9 @@ class ScriptedSpeculativeParticipant:
         apply_to_core(self._replica, operation)
         self._received.append(operation)
 
+    def cancel(self) -> None:
+        """Sans effet : un appel scripté ne bloque pas."""
+
     def generate(self) -> LlmSegment:
         """Le segment scripté suivant ; échoue si le script est épuisé (le moteur a
         demandé plus de segments que prévu).

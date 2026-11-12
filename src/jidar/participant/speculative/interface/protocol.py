@@ -24,11 +24,17 @@ class LlmSegment:
     final: bool
 
 
+class RequestCancelled(Exception):
+    """L'appel en cours (`ask` ou `generate`) a été annulé par `cancel()` : il
+    n'a pas de réponse."""
+
+
 class SpeculativeParticipant(Protocol):
-    """Protocole du participant LLM (conception 3.5) : trois méthodes
-    synchrones — un appel bloque le temps de la réponse. L'asynchronisme
-    (appels concurrents, réponses ignorées après une troncature) est une
-    couche du moteur, pas du participant.
+    """Protocole du participant LLM (conception 3.5, 7.6) : trois méthodes
+    synchrones — un appel bloque le temps de la réponse —, et `cancel`,
+    appelée depuis un autre fil pour interrompre l'appel en cours.
+    L'asynchronisme (appels concurrents, réponses ignorées après une
+    troncature) est une couche du moteur, pas du participant.
 
     La copie reçoit le contenu dès qu'il est ajouté, futur anticipé compris,
     et les troncatures quand l'anticipation est jetée.
@@ -49,4 +55,10 @@ class SpeculativeParticipant(Protocol):
         (spec III.2) : les actions proposées, chacune à une frontière de
         `]start, end]` ; la liste vide signifie « ne pas agir ».
         """
+        ...
+
+    def cancel(self) -> None:
+        """Annule l'appel en cours (`ask` ou `generate`), s'il y en a un : il lève
+        `RequestCancelled`. Appelable depuis n'importe quel fil ; sans appel en
+        cours, sans effet."""
         ...

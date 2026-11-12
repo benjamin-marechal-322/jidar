@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from jidar.participant.reactive import ReactiveParticipantRelay
-from jidar.participant.speculative import SpeculativeParticipant
+from jidar.participant.speculative import RequestCancelled, SpeculativeParticipant
 
 from .engine import Engine
 from .jobs import SpeculativeJob, run_job, without_request
@@ -50,7 +50,9 @@ class _SpeculativeWorker:
     """Le fil d'un participant spéculatif : sa file d'opérations et de
     demandes, traitée dans l'ordre — la copie du participant est ainsi
     toujours à jour quand une demande lui est posée. Annuler une demande la
-    retire de la file si elle n'a pas commencé."""
+    retire de la file si elle n'a pas commencé, et l'interrompt si elle est
+    en cours (`cancel` du participant, conception 7.6) : elle n'a alors pas
+    de réponse."""
 
     def __init__(self, participant: SpeculativeParticipant, report: Callable[[_Item], None]):
         self._participant = participant
@@ -58,6 +60,7 @@ class _SpeculativeWorker:
         self._jobs: deque[SpeculativeJob] = deque()
         self._condition = threading.Condition()
         self._stopping = False
+        self._current: int | None = None  # n° de la demande en cours
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> None:
@@ -71,6 +74,8 @@ class _SpeculativeWorker:
     def cancel(self, request_id: int) -> None:
         with self._condition:
             self._jobs = without_request(self._jobs, request_id)
+            if self._current == request_id:
+                self._participant.cancel()
 
     def stop(self) -> None:
         with self._condition:
@@ -85,11 +90,17 @@ class _SpeculativeWorker:
                 if self._stopping:
                     return
                 job = self._jobs.popleft()
+                self._current = getattr(job, "request_id", None)
             try:
                 answer = run_job(self._participant, job)
+            except RequestCancelled:
+                answer = None
             except BaseException as error:  # remontée au pilote, qui s'arrête
                 self._report(_Failure(error))
                 return
+            finally:
+                with self._condition:
+                    self._current = None
             if answer is not None:
                 self._report(answer)
 

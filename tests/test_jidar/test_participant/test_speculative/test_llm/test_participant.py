@@ -1,0 +1,285 @@
+"""Le participant LLM sur le double déterministe du service (conception 7.4)."""
+
+import random
+import threading
+
+import pytest
+
+from jidar.inference import FakeInferenceService
+from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
+from jidar.participant.speculative import Interruption, InterruptionKind, RequestCancelled
+from jidar.participant.speculative.implementations.llm.actions import (
+    LlmAction,
+    possible_actions,
+)
+from jidar.participant.speculative.implementations.llm.participant import (
+    LlmParticipant,
+    corrected,
+)
+from jidar.participant.speculative.implementations.llm.sheet import ModelSheet
+from jidar.transcript import EndCause, Marker
+
+from .helpers import make_participants, say
+
+Kind = ReplicaOperationKind
+
+
+@pytest.fixture
+def sheet(tmp_path):
+    consignes = tmp_path / "consignes.md"
+    consignes.write_text("En-tête\n\n---\n\n## Tronc\n\nConsignes.\n", encoding="utf-8")
+    return ModelSheet(
+        model="faux", template_options={}, consignes=consignes,
+        player_sections=("Tronc",), game_master_sections=("Tronc",), segment_tokens=4,
+    )
+
+
+def make(sheet, scorer=None, generator=None, seed=0):
+    kwargs = {"scorer": scorer or (lambda text, candidates: {"1": 1.0})}
+    if generator:
+        kwargs["generator"] = generator
+    service = FakeInferenceService(**kwargs)
+    participant = LlmParticipant(
+        "zorro", make_participants(), service, sheet, "Profil.", rng=random.Random(seed)
+    )
+    return service, participant
+
+
+def feed(participant, kind, *data):
+    participant.apply(ReplicaOperation(kind, data))
+
+
+def silence(participant, ticks):
+    feed(participant, Kind.ADD_SILENCE, ticks, frozenset({"alice", "benjamin", "zorro"}))
+
+
+def before_question(text):
+    """La dernière ligne du transcript d'une question `<agir>`."""
+    return text.split("\n<agir>")[0].rsplit("\n", 1)[-1]
+
+
+def choose(rules):
+    """Un évaluateur : le numéro choisi selon la dernière ligne du transcript
+    (égale à l'une des lignes données), « 1 » sinon."""
+    def scorer(text, candidates):
+        line = before_question(text)
+        answer = next((n for expected, n in rules if expected == line), "1")
+        return {answer: 1.0}
+    return scorer
+
+
+# --- tirage -----------------------------------------------------------------
+
+
+def test_correction_renormalizes_then_raises_nothing_to_the_exponent():
+    raw = {LlmAction.NOTHING: 0.25, LlmAction.TAKE_FLOOR: 0.15, LlmAction.RAISE_HAND: 0.1}
+    same = corrected(raw, 1.0)
+    assert same[LlmAction.NOTHING] == pytest.approx(0.5)
+    assert same[LlmAction.TAKE_FLOOR] == pytest.approx(0.3)
+    squared = corrected(raw, 2.0)
+    assert squared[LlmAction.NOTHING] == pytest.approx(0.25)
+    assert squared[LlmAction.TAKE_FLOOR] == pytest.approx(0.75 * 0.6)
+    assert squared[LlmAction.RAISE_HAND] == pytest.approx(0.75 * 0.4)
+    assert corrected({LlmAction.NOTHING: 0.0}, 2.0) == {LlmAction.NOTHING: 1.0}
+
+
+def test_possible_actions_follow_the_moment(sheet):
+    _, participant = make(sheet)
+    replica = participant.replica
+    say(replica, "alice", "Bonjour à tous")
+    event = replica.event(0)
+    mid_word = next(b for b in range(1, event.duration_ticks)
+                    if event.text[event.cuts[b - 1]] != " ")
+    assert possible_actions(replica, "zorro", Marker(0, mid_word), False) == [
+        LlmAction.NOTHING, LlmAction.TAKE_FLOOR,
+    ]
+    assert possible_actions(replica, "zorro", Marker(0, event.duration_ticks), False) == [
+        LlmAction.NOTHING, LlmAction.TAKE_FLOOR, LlmAction.RAISE_HAND, LlmAction.REQUEST_ASIDE,
+    ]
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.add_silence(5)
+    assert possible_actions(replica, "zorro", Marker(1, 3), True) == [
+        LlmAction.NOTHING, LlmAction.TAKE_FLOOR, LlmAction.RAISE_HAND,
+        LlmAction.STOP_THINKING, LlmAction.REQUEST_ASIDE,
+    ]
+
+
+# --- demande d'action ---------------------------------------------------------
+
+
+def test_a_lot_without_action_is_one_grouped_request(sheet):
+    service, participant = make(sheet)
+    silence(participant, 10)
+    assert participant.ask(0, 2, 6) == []
+    (call,) = service.calls
+    assert call.kind == "score"
+    assert call.deadline == (0, 2)
+    assert [before_question(t) for t in call.texts] == [
+        "[Silence 0.3 s]", "[Silence 0.4 s]", "[Silence 0.5 s]", "[Silence 0.6 s]",
+    ]
+    assert "à cet instant (silence depuis 0,3 s) :\n1. Ne rien faire\n2. Prendre la parole" in (
+        call.texts[0]
+    )
+
+
+def test_the_first_action_drawn_ends_the_lot(sheet):
+    service, participant = make(sheet, scorer=choose([("[Silence 0.4 s]", "2")]))
+    silence(participant, 10)
+    assert participant.ask(0, 0, 8) == [Interruption(4, InterruptionKind.TAKE_FLOOR)]
+
+
+def test_numbers_outside_the_list_are_ignored(sheet):
+    service, participant = make(sheet, scorer=lambda text, c: {"9": 0.9, "1": 0.1})
+    silence(participant, 10)
+    assert participant.ask(0, 0, 5) == []
+
+
+# --- pensée -------------------------------------------------------------------
+
+
+def words(n):
+    return "".join(f" m{i}" for i in range(n))
+
+
+def test_thinking_starts_inside_the_lot_and_is_never_sent(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        generator=lambda text: (words(20), False),
+    )
+    silence(participant, 20)
+    assert participant.ask(0, 0, 5) == []
+    (thought,) = participant.thoughts
+    assert (thought.start, len(thought.tokens), thought.closed) == (2, 3, False)
+    kinds = [c.kind for c in service.calls]
+    assert kinds == ["score", "generate", "score"]
+    assert all(c.deadline == (0, 0) for c in service.calls)
+    regenerated = service.calls[2].texts
+    assert [before_question(t) for t in regenerated] == [
+        "[Zorro - pensée] m0", "[Zorro - pensée] m0 m1", "[Zorro - pensée] m0 m1 m2",
+    ]
+    assert "Arrêter de réfléchir" in regenerated[0]
+    assert service.calls[1].texts[0].endswith("[Zorro - pensée]")
+
+
+def test_a_thought_goes_on_one_token_per_tick_in_the_next_lots(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        generator=lambda text: (words(20), False),
+    )
+    silence(participant, 20)
+    participant.ask(0, 0, 5)
+    participant.ask(0, 5, 9)
+    (thought,) = participant.thoughts
+    assert len(thought.tokens) == 7
+    assert service.calls[-2].kind == "generate"
+    assert service.calls[-2].texts[0].endswith("[Zorro - pensée] m0 m1 m2")
+
+
+def test_stopping_a_thought_drops_its_later_tokens(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0.2 s]", "4"), ("[Zorro - pensée] m0 m1", "4")]),
+        generator=lambda text: (words(20), False),
+    )
+    silence(participant, 20)
+    assert participant.ask(0, 0, 8) == []
+    (thought,) = participant.thoughts
+    assert (len(thought.tokens), thought.closed) == (2, True)
+    last = service.calls[-1].texts
+    assert before_question(last[0]) == "[Zorro - pensée] m0 m1 [Silence 0.1 s]"
+
+
+def test_a_thought_ends_with_the_end_of_turn(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        generator=lambda text: (" court", True),
+    )
+    silence(participant, 20)
+    assert participant.ask(0, 0, 6) == []
+    (thought,) = participant.thoughts
+    assert (len(thought.tokens), thought.closed) == (1, True)
+    assert before_question(service.calls[-1].texts[-1]) == (
+        "[Zorro - pensée] court [Silence 0.3 s]"
+    )
+
+
+def test_truncation_folds_the_thoughts(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        generator=lambda text: (words(20), False),
+    )
+    silence(participant, 20)
+    participant.ask(0, 0, 8)
+    feed(participant, Kind.TRUNCATE, Marker(0, 5))
+    (thought,) = participant.thoughts
+    assert (len(thought.tokens), thought.closed) == (3, False)
+    feed(participant, Kind.TRUNCATE, Marker(0, 2))
+    assert participant.thoughts == []
+
+
+# --- génération ---------------------------------------------------------------
+
+
+def test_a_final_segment_opens_the_locution(sheet):
+    service, participant = make(sheet, generator=lambda text: (" Bonjour à tous.", True))
+    silence(participant, 10)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("Bonjour à tous.", True)
+    (call,) = service.calls
+    assert call.deadline == (0, 10)
+    assert call.texts[0].endswith("[Silence 1.0 s]\n[Zorro parle]\n<parler> Zorro"
+                                  "\n</utilisateur><reponse>\n[Zorro parle]")
+
+
+def test_a_segment_is_cut_at_the_last_word_end(sheet):
+    service, participant = make(sheet, generator=lambda text: (" un deux trois quatre cinq", True))
+    silence(participant, 10)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("un deux trois", False)
+
+
+def test_a_continuation_starts_with_a_space(sheet):
+    service, participant = make(sheet, generator=lambda text: (" et voilà.", True))
+    feed(participant, Kind.ADD_LOCUTION, "zorro", "Bonjour", (3, 7),
+         frozenset({"alice", "benjamin", "zorro"}))
+    segment = participant.generate()
+    assert (segment.text, segment.final) == (" et voilà.", True)
+    assert service.calls[0].texts[0].endswith("<reponse>\n[Zorro parle] Bonjour")
+
+
+def test_an_empty_answer_ends_the_locution(sheet):
+    service, participant = make(sheet, generator=lambda text: ("", True))
+    silence(participant, 3)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("", True)
+
+
+# --- annulation ---------------------------------------------------------------
+
+
+def test_cancel_interrupts_the_call_in_progress(sheet):
+    service, participant = make(sheet)
+    silence(participant, 10)
+    service.gate.clear()
+    outcome = []
+
+    def call():
+        try:
+            outcome.append(participant.ask(0, 0, 5))
+        except RequestCancelled:
+            outcome.append("annulé")
+
+    thread = threading.Thread(target=call)
+    thread.start()
+    assert service.waiting.wait(2)
+    participant.cancel()
+    thread.join(2)
+    assert outcome == ["annulé"]
+    service.gate.set()
+    assert participant.ask(0, 0, 5) == []
+
+
+def test_cancel_without_call_does_nothing(sheet):
+    service, participant = make(sheet)
+    silence(participant, 10)
+    participant.cancel()
+    assert participant.ask(0, 0, 3) == []
