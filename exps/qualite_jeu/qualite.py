@@ -337,7 +337,7 @@ class Runner:
     def generate(self, ids: list[int], samples: int, sampling: dict) -> list[dict]:
         out = self.client.request("POST", "/generate", {
             "input_ids": [ids] * samples,
-            "sampling_params": {"max_new_tokens": 150, "regex": ALLOWED_REGEX, **sampling},
+            "sampling_params": {"max_new_tokens": 150, **sampling},
         })
         results = out if isinstance(out, list) else [out]
         return [
@@ -547,6 +547,8 @@ def main() -> None:
     parser.add_argument("--attendre-modele", default="",
                         help="attendre que le serveur serve un modèle dont le nom contient ce "
                              "texte (vérifié toutes les 30 s, 24 h au plus)")
+    parser.add_argument("--sans-contrainte", action="store_true",
+                        help="générer sans contrainte de jeu de caractères (diagnostic)")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -566,6 +568,8 @@ def main() -> None:
     if args.profils:
         TEXTS["profils"] = (HERE / args.profils).resolve()
     sampling = {"top_p": args.top_p, "top_k": args.top_k}
+    if not args.sans_contrainte:
+        sampling["regex"] = ALLOWED_REGEX
 
     client = Client(args.url)
     if args.attendre_modele:
