@@ -59,3 +59,46 @@ Choix propres à l'expérience, à revoir : la ligne « Transcript de la partie,
 jusqu'à l'instant présent : » entre le profil et le transcript ; les douze
 derniers mots (ou balises) repris dans le pré-remplissage ; température 0,8 pour
 les générations.
+
+## Premiers résultats (12 novembre 2026)
+
+Trois modèles, premier jet des consignes, 3 réponses par génération. Rapports
+complets dans `results/` (non commités).
+
+**Gabarits** : rendus corrects pour les trois (bloc de raisonnement vide inséré
+par le gabarit, pré-remplissage laissé ouvert, pas de token de début en double).
+
+**Pré-remplissage de `parler` / `penser`**
+
+- Avec balises (citation) nettement meilleur pour Gemma 4 26B A4B : sans
+  balises, le pré-remplissage d'une prise de parole est vide et Gemma écrit
+  « Yoko », « Zorro - pensée — » ou répète la question du MJ.
+- Quand le pré-remplissage se termine par une balise (`[Zorro parle]`,
+  `[Yoko lève la main]`), les deux Qwen produisent souvent une réponse vide :
+  ils voudraient passer à la ligne ou ouvrir un crochet, ce que la contrainte
+  interdit, et terminent le tour. T8 (après la main levée) : vide pour les deux
+  Qwen avec balises ; Qwen3.6 sans balises cède joliment la parole (« euh,
+  désolé Yoko, je te cède »). Qwen3.8 donne aussi des réponses coupées en plein
+  mot.
+- Qualité du texte quand il y en a : orale, naturelle, conforme aux profils et
+  aux règles (pas de résultat raconté) pour Gemma et Qwen3.6 ; Qwen3.8 plus
+  bref. Les pensées de Qwen3.6 sont longues et analytiques, celles de Gemma
+  brèves.
+
+**`agir`**
+
+- Forme : la liste complète est la plus robuste. Avec `<agir 1 2 3 7>`, Gemma
+  commence souvent sa réponse par « < » (il recopie la forme de la balise) ;
+  avec `<agir>` seule, Gemma répond « ne rien faire » quasi partout,
+  indépendamment de la situation.
+- Qwen3.6 met 30 à 100 % de la masse hors des chiffres, dans toutes les
+  formes : il voudrait parler (« Je », « [M », « Y »). Renormaliser sur les
+  chiffres perd alors une intention corrélée à la prise de parole.
+- Calibrage : aucun modèle n'est à la bonne échelle pour une question posée
+  dix fois par seconde. Qwen3.8 et Qwen3.6 sont bien trop prompts (Yoko :
+  prise de parole à 0,5-0,9 dès le premier dixième de seconde de silence ; en
+  plein mot pendant la description du MJ, jusqu'à 0,5-0,9 pour Yoko). Gemma
+  est bien trop passif : prise de parole à 0,00 partout, y compris pour Zorro
+  interpellé (T5) ; dans les silences, il choisit « penser » (0,6 à 1,0).
+- « Penser » attire beaucoup (Gemma, et Zorro chez Qwen3.8) : action sans
+  risque, ou réflexion avant de parler, à vérifier dans une séquence complète.
