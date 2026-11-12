@@ -178,3 +178,11 @@ Menées par Claude via le relais (`exps/jobs/` 001 à 010). Rapports dans
   correctif (0,5 à 4) le déplace peu. Les délais obtenus (0,2 à 1 s pour
   répondre) sont cependant du bon ordre : un tour de parole humain s'enchaîne
   en quelques centaines de millisecondes.
+
+**Configuration retenue pour Gemma 4 26B A4B** (validée par Benjamin le
+12 novembre 2026 ; les consignes peuvent différer d'un modèle à l'autre) :
+consignes v2 (`variantes/consignes_v2.md`) ; `<agir>` avec l'état présent dit
+en clair et le rappel « Réponds par un seul chiffre. » (`liste_etat`) ; « penser »
+gardé, libellé « Réfléchir longuement en silence, sans parler pendant plusieurs
+secondes » ; pré-remplissage avec balises ; génération à température 1,0,
+top-k 64.
