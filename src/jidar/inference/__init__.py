@@ -15,6 +15,7 @@ from .service import (
     TokenCache,
     deadline_priority,
 )
+from .sglang import SGLangError, SGLangService
 
 __all__ = [
     "BACKGROUND_PRIORITY",
@@ -28,6 +29,8 @@ __all__ = [
     "FakeInferenceService",
     "Generation",
     "InferenceService",
+    "SGLangError",
+    "SGLangService",
     "Sampling",
     "TokenCache",
     "deadline_priority",
