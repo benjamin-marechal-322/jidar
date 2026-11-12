@@ -64,6 +64,12 @@ Livrables :
 - Tranchement du point ouvert II.4 (accès aux documents), et du pilotage
   des documents par le protocole (spec annexe C) : création, octroi,
   révocation, gestion des accès.
+- Convertisseur de nombres pour le texte des humains : le passage
+  contextuel LLM (conception 2.3) remplace le convertisseur factice. Il
+  utilise le service d'inférence de la phase 4a (`doc/service-llm.md`) ;
+  les générations des participants LLM, elles, n'ont pas de chiffres
+  (contrainte de caractères). Si la phase 3 passe avant la 4a, un
+  convertisseur sans LLM peut tenir lieu d'étape.
 
 Critères d'acceptation :
 - Plusieurs humains jouent une table réelle via l'IHM ; le protocole
@@ -84,8 +90,6 @@ Livrables :
   et tirage des actions (III.2) ; pensée (III.4) ; le pilote temps réel
   porte les appels concurrents et le rejet des réponses obsolètes
   (conception 4.6).
-- Convertisseur de nombres : le passage contextuel LLM (conception 2.3)
-  remplace le convertisseur factice.
 - Choix du backend d'inférence, reporté à cette phase : rien dans les
   phases 1 à 3 n'en dépend. Attentes, choix arrêtés (forme des requêtes,
   interface de type `fork`, taille des contextes, deux régimes) et
