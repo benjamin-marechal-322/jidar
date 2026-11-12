@@ -80,7 +80,7 @@ c'est la borne de la phase ; la gestion du contexte arrive en 4b.
 
 Livrables :
 - Implémentation de `SpeculativeParticipant` : génération par
-  segments de N tokens + `<STOP>` (spec III.1) ; lots de M ticks, score
+  segments de N tokens, le dernier terminé par le token de fin de tour (spec III.1) ; lots de M ticks, score
   et tirage des actions (III.2) ; pensée (III.4) ; le pilote temps réel
   porte les appels concurrents et le rejet des réponses obsolètes
   (conception 4.6).

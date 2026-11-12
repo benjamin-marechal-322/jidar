@@ -8,11 +8,12 @@ générales (KV cache, préfixe, batching) dans `references/inference-llm.md`.
 ## 1. Les deux usages du LLM
 
 - **Génération** (III.1) : le participant qui a la parole produit la suite de
-  sa locution, par segments de N tokens terminés par `<STOP>` s'il a fini.
+  sa locution, par segments de N tokens ; le dernier se termine par le token
+  de fin de tour du modèle.
   Génération de texte ordinaire.
 - **Décision d'action** (III.2) : sur un lot de M ticks, M requêtes
   indépendantes par participant, une par frontière. Chacune se termine par la
-  consigne `<act>` et les actions envisageables, numérotées ; on lit la
+  consigne `<agir>` et les actions envisageables, numérotées ; on lit la
   probabilité des numéros au premier token de réponse, puis on tire.
 
 Les M requêtes d'un lot ne diffèrent que par leur fin : le contexte du
@@ -25,8 +26,8 @@ la consigne. Tout l'enjeu est de ne calculer le contexte commun qu'une fois.
   ensuite (pas d'horodatage, durée figée d'un silence terminé, ajouts en fin) ;
   seul le dernier événement, en cours, évolue. Les reconstructions (III.6) sont
   les seuls moments où l'on recalcule.
-- **Consigne de tâche en fin de contexte** : `<generate>` ou `<act>`, expliquées
-  dans les consignes de début.
+- **Consigne de tâche en fin de contexte** : `<parler>`, `<penser>` ou `<agir>`,
+  expliquées dans les consignes de début (§ 3).
 - **Forme A, en tokens** : le gabarit de chat du modèle est appliqué de notre
   côté (fichiers du tokenizer du modèle), la tokenisation est faite par nous,
   de façon incrémentale, morceau par morceau, et le serveur reçoit des numéros
@@ -39,12 +40,56 @@ la consigne. Tout l'enjeu est de ne calculer le contexte commun qu'une fois.
   le tronc, voici M fins, donne-moi les probabilités de ces tokens ». Chaque
   serveur l'implémente à sa façon ; le participant ne dépend d'aucun serveur.
 
-Restent à trancher, avec le format des prompts : génération signalée par
-`<generate>` ou par simple continuation du transcript ; liste des actions
-complète à chaque requête, ou numérotation fixe dans les consignes et seuls
-les numéros autorisés en fin.
+## 3. Format des prompts
 
-## 3. Attentes envers le service
+Arrêté avec Benjamin le 12 novembre 2026 ; premier jet des textes et
+comparaison des variantes dans `exps/qualite_jeu/`.
+
+- **Trois niveaux distincts** : l'assistant (le modèle), le participant qu'il
+  anime (Yoko, par exemple) et le personnage que ce participant joue. Les
+  participants LLM se savent IA et l'assument : leur profil ne leur prête
+  aucune vie hors de la table. Les personnages sont attribués en cours de
+  partie, dans la conversation, comme à une vraie table.
+- **Message système : consignes génériques**, identiques pour tous les
+  participants d'un même rôle — tronc commun (transcript, rythme, tâches,
+  savoir-vivre de la table), puis section propre au rôle (joueur ; MJ à
+  écrire ; séparation non arrêtée). Identique pour tous, ce début de contexte
+  n'est gardé qu'une fois dans le cache du serveur.
+- **Message utilisateur** : le profil du participant (personnalité, manière de
+  jouer, rien de propre à une partie), puis le transcript, puis la balise de
+  tâche.
+- **Balises de tâche en français** (spec 0.3) : `<parler>`, `<penser>`,
+  `<agir>`.
+- **`<parler>` et `<penser>`** : le transcript complet, balises comprises, est
+  côté utilisateur. La réponse de l'assistant est pré-remplie avec les derniers
+  mots de la locution (ou de la pensée) en cours, tels qu'ils figurent dans le
+  transcript — au moins `[Zorro parle]` pour une prise de parole — et la
+  consigne demande de les reprendre puis de continuer, sans balise. Les tokens
+  générés sont contraints à un jeu de caractères autorisé : ni crochets, ni
+  chevrons, ni symboles, ni chiffres. La locution se termine par le token de
+  fin de tour du modèle (spec III.1).
+- **`<agir>`** : la réponse est un numéro ; on lit les probabilités des numéros
+  autorisés et on les renormalise.
+- **Pas de marque de la position du présent** : le transcript s'arrête au
+  présent, ce que disent les consignes.
+- **Le rythme des questions** (une dizaine par seconde) est indiqué dans les
+  consignes (spec III.2).
+
+Variantes à comparer dans l'expérience de qualité : forme de `<agir>` (liste
+complète avec libellés et « ne rien faire » en premier ; numéros autorisés
+seuls, la numérotation étant fixée dans les consignes ; balise seule) ;
+pré-remplissage avec ou sans les balises.
+
+Conséquences :
+
+- les nombres des locutions LLM sont écrits en toutes lettres par
+  construction ; le convertisseur de nombres (conception 2.3) ne sert qu'au
+  texte des humains ;
+- phase 4b : l'attribution du personnage vit dans la conversation ; après une
+  reconstruction, elle doit survivre par les souvenirs, ou par une fiche de
+  personnage remise comme document.
+
+## 4. Attentes envers le service
 
 Exigences :
 
@@ -57,9 +102,10 @@ Exigences :
 - traitement simultané des P × M requêtes courtes d'un lot et d'une génération
   en cours ;
 - assez de mémoire pour garder résidents les contextes des P participants,
-  plus une réserve de reconstruction (§ 4) ;
-- arrêt sur `<STOP>`, annulation d'une génération ;
-- frais fixes par requête faibles (§ 5).
+  plus une réserve de reconstruction (§ 5) ;
+- arrêt sur le token de fin de tour, annulation d'une génération ;
+- génération contrainte à un jeu de caractères (expression régulière) ;
+- frais fixes par requête faibles (§ 6).
 
 Souhait : sessions côté serveur permettant de revenir à une position de token
 et d'y brancher plusieurs suites (évite de renvoyer le contexte).
@@ -67,7 +113,7 @@ et d'y brancher plusieurs suites (évite de renvoyer le contexte).
 Contraintes de la machine de Benjamin : RTX 5090 (32 Go, architecture
 SM120), 64 Go de RAM, Windows ; serveur sous Docker (WSL2).
 
-## 4. Taille des contextes
+## 5. Taille des contextes
 
 Contexte d'un participant LLM, en quatre parties :
 
@@ -93,7 +139,7 @@ tokens par participant plus une réserve de 20 000**, et deux participants ne
 font jamais ce passage en même temps. Le contexte du MJ sera peut-être plus
 gros (scénario, secrets).
 
-## 5. Deux régimes
+## 6. Deux régimes
 
 - **Avec des humains** : temps réel. Un lot n'est diffusé qu'une fois réglé
   par tous les participants LLM, et il est soumis pendant la diffusion du lot
@@ -111,10 +157,10 @@ latence, ou pour le débit et la tenue du cache.
 **Loi de charge** : un participant pose une question par frontière, soit une
 requête par participant et par tick, quelle que soit la taille M des lots. Le
 coût mesuré dépend surtout du nombre de requêtes, peu de la taille du
-contexte (environ 15 ms par requête sur la configuration de § 6) : 5
+contexte (environ 15 ms par requête sur la configuration de § 7) : 5
 participants à des ticks de 0,1 s occupent environ 80 % du GPU.
 
-## 6. Configurations étudiées
+## 7. Configurations étudiées
 
 Serveur retenu pour les essais : **SGLang**. C'est le seul qui coche toutes
 les exigences et qui sauvegarde l'état des modèles hybrides tous les 64

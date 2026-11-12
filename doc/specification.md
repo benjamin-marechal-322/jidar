@@ -764,8 +764,8 @@ paramètre, III.9) :
 
 - un premier segment est généré quand le participant prend la parole ;
 - chaque segment se termine entre deux mots, et indique s'il est le
-  dernier de la locution (`final` — signifié par exemple par un token
-  `<STOP>`) ;
+  dernier de la locution (`final` — signifié par le token de fin de tour
+  du modèle) ;
 - si le segment n'est pas le dernier, le segment suivant est généré dans
   la continuité, par anticipation (III.3) ;
 - si une action de coupure survient avant la fin du segment courant, tout
@@ -1703,7 +1703,7 @@ la perte de la mécanique de dialogue en temps réel synchrone qui est
 l'objectif central de ce projet (§0.1).
 
 Score d'intention par lot plutôt que par frontière (III.2) — au lieu d'une
-question `<act>` posée à chaque frontière, une seule requête par lot et par
+question `<agir>` posée à chaque frontière, une seule requête par lot et par
 participant, dont on lirait à chaque frontière la probabilité d'un token
 spécial signifiant « j'interviens maintenant », le type d'action n'étant
 demandé qu'ensuite. Divise par M le nombre de requêtes. Écarté : rien ne
