@@ -56,7 +56,10 @@ PREFILL_UNITS = 12  # derniers mots (ou balises) repris dans le pré-remplissage
 
 AGIR_SENTENCE = "Les actions possibles suivent, numérotées : réponds par un seul numéro."
 
-AGIR_VARIANTS = ("liste", "liste_rappel", "numeros", "seule")
+AGIR_VARIANTS = ("liste", "liste_rappel", "liste_etat", "numeros", "seule")
+
+# Fichiers de textes, modifiables par --consignes et --profils.
+TEXTS = {"consignes": HERE / "consignes.md", "profils": HERE / "profils.md"}
 PREFILL_VARIANTS = ("balises", "balises_espace", "sans")
 
 # Points de test dont on peut poser la question `parler` aux deux profils (diversité
@@ -144,13 +147,13 @@ def sections(path: Path) -> dict[str, str]:
 
 
 def system_text(variant: str) -> str:
-    parts = sections(HERE / "consignes.md")
+    parts = sections(TEXTS["consignes"])
     text = parts["Tronc commun"] + "\n\n" + parts["Section joueur"]
     if AGIR_SENTENCE not in text:
-        raise RuntimeError("consignes.md : phrase de la tâche <agir> introuvable")
+        raise RuntimeError(f"{TEXTS['consignes']} : phrase de la tâche <agir> introuvable")
     numbering = "; ".join(f"{n} {FIXED_LABELS[a]}" for a, n in FIXED_NUMBERS.items())
     match variant:
-        case "liste" | "liste_rappel":
+        case "liste" | "liste_rappel" | "liste_etat":
             replacement = AGIR_SENTENCE
         case "numeros":
             replacement = (
@@ -170,7 +173,7 @@ def system_text(variant: str) -> str:
 
 
 def profile_text(name: str) -> str:
-    return sections(HERE / "profils.md")[name]
+    return sections(TEXTS["profils"])[name]
 
 
 def user_text(name: str, lines: list[str], tail: str) -> str:
@@ -205,14 +208,26 @@ def prefill(last_line: str, variant: str) -> str:
     return text
 
 
-def agir_tail(me: str, actions: list[str], speaker: str | None, variant: str) -> tuple[str, list]:
+def situation(instant: Instant, me: str) -> str:
+    """L'état présent, dit en clair (variante `liste_etat`)."""
+    if instant.speaker is None:
+        found = re.match(r"\[Silence ([0-9.]+) s\]", instant.lines[-1])
+        seconds = found.group(1).replace(".", ",") if found else "?"
+        return f"silence depuis {seconds} s"
+    who = "tu parles" if instant.speaker == me else f"{instant.speaker} est en train de parler"
+    return who + ("" if instant.word_boundary else ", au milieu d'un mot")
+
+
+def agir_tail(me: str, actions: list[str], speaker: str | None, variant: str,
+              instant: Instant | None = None) -> tuple[str, list]:
     """Balise de fin et correspondance numéro -> action."""
     match variant:
-        case "liste" | "liste_rappel":
+        case "liste" | "liste_rappel" | "liste_etat":
             numbered = list(enumerate(actions, start=1))
             lines = "\n".join(f"{n}. {list_label(a, speaker, me)}" for n, a in numbered)
-            reminder = "\nRéponds par un seul chiffre." if variant == "liste_rappel" else ""
-            return f"<agir> {me}, à cet instant :\n{lines}{reminder}", numbered
+            reminder = "" if variant == "liste" else "\nRéponds par un seul chiffre."
+            state = f" ({situation(instant, me)})" if variant == "liste_etat" and instant else ""
+            return f"<agir> {me}, à cet instant{state} :\n{lines}{reminder}", numbered
         case "numeros":
             numbered = [(FIXED_NUMBERS[a], a) for a in actions]
             return f"<agir {' '.join(str(n) for n, _ in numbered)}> {me}", numbered
@@ -343,7 +358,7 @@ def run_agir(runner: Runner, point: TestPoint, variants: list[str], report: list
             report.append(f"- **{me}, {instant.label}**")
             actions = actions_for(instant, me)
             for variant in variants:
-                tail, numbered = agir_tail(me, actions, instant.speaker, variant)
+                tail, numbered = agir_tail(me, actions, instant.speaker, variant, instant)
                 ids = runner.tokenize_chat(
                     system_text(variant), user_text(me, instant.lines, tail), None
                 )
@@ -382,7 +397,7 @@ def diversity(texts: list[str]) -> dict:
 
 def run_parler(runner: Runner, point: TestPoint, participants: list[str], variants: list[str],
                temperatures: list[float], sampling: dict, samples: int, report: list[str],
-               raw: list, prompts: dict, summary: list):
+               raw: list, prompts: dict, summary: list, name_in_tail: bool = True):
     tag = "<parler>" if point.task == "parler" else "<penser>"
     for me in participants:
         lines = point.lines
@@ -392,7 +407,8 @@ def run_parler(runner: Runner, point: TestPoint, participants: list[str], varian
         for variant in variants:
             start = prefill(lines[-1], variant)
             ids = runner.tokenize_chat(
-                system_text("liste"), user_text(me, lines, f"{tag} {me}"), start
+                system_text("liste"), user_text(me, lines, f"{tag} {me}" if name_in_tail else tag),
+                start
             )
             for temperature in temperatures:
                 results = runner.generate(ids, samples, {**sampling, "temperature": temperature})
@@ -447,7 +463,7 @@ def run_sequences(runner: Runner, names: list[str], variants: list[str], report:
                 for t in ticks:
                     instant = Instant(f"silence {t} s", base + [silence(t)], None)
                     actions = actions_for(instant, me)
-                    tail, numbered = agir_tail(me, actions, None, variant)
+                    tail, numbered = agir_tail(me, actions, None, variant, instant)
                     ids = runner.tokenize_chat(
                         system_text(variant), user_text(me, instant.lines, tail), None
                     )
@@ -491,6 +507,10 @@ def main() -> None:
                         help="poser aussi les questions `parler` de T2 et T10 à l'autre profil")
     parser.add_argument("--sequences", default="",
                         help="calibrage sur les silences, ex. T1,T4,T5 (aucun par défaut)")
+    parser.add_argument("--consignes", default="", help="fichier de consignes (consignes.md)")
+    parser.add_argument("--profils", default="", help="fichier de profils (profils.md)")
+    parser.add_argument("--parler-sans-nom", action="store_true",
+                        help="balise <parler> / <penser> sans le nom du participant")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -502,6 +522,10 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
+    if args.consignes:
+        TEXTS["consignes"] = (HERE / args.consignes).resolve()
+    if args.profils:
+        TEXTS["profils"] = (HERE / args.profils).resolve()
     sampling = {"top_p": args.top_p, "top_k": args.top_k}
 
     client = Client(args.url)
@@ -531,7 +555,8 @@ def main() -> None:
             run_agir(runner, point, agir_variants, report, raw, prompts)
         else:
             run_parler(runner, point, participants, prefill_variants, temperatures, sampling,
-                       args.samples, report, raw, prompts, summary)
+                       args.samples, report, raw, prompts, summary,
+                       name_in_tail=not args.parler_sans_nom)
         report.append("")
 
     if args.sequences:
