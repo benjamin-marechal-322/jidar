@@ -186,3 +186,35 @@ en clair et le rappel « Réponds par un seul chiffre. » (`liste_etat`) ; « pe
 gardé, libellé « Réfléchir longuement en silence, sans parler pendant plusieurs
 secondes » ; pré-remplissage avec balises ; génération à température 1,0,
 top-k 64.
+
+## Itérations sur Qwen3.6-35B-A3B (12 novembre 2026, nuit)
+
+Jobs 011 à 016 (rapports suffixés `q36-…`).
+
+**`parler`** : avec les consignes v2, Qwen3.6 cède joliment la parole après la
+main levée de Yoko (T8 : « … oui Yoko ? », « Euh, désolé, Yoko ? Tu as quelque
+chose ? »), ce qu'il ne faisait pas avec les consignes de départ. Reste 20 à
+70 % de réponses vides selon les séries en T8 (arrêt immédiat, acceptable). Le
+pré-remplissage avec balises convient ; diversité élevée (80 à 95 % de couples
+de mots distincts à température 1,0, top-k 20), réponses plus longues que
+celles de Gemma.
+
+**`agir`**
+
+- `liste_etat` aide aussi : moins de prises de parole en plein mot (T3 : 0,71
+  → 0,16 au pire), moins de masse hors chiffres (0,4-0,6 → 0,1-0,4).
+- « Penser » n'est pas un attracteur pour Qwen3.6.
+- Trop prompt, mais avec des distributions souples : l'exposant correctif agit
+  vraiment (T5, Zorro interpellé : 0,3 s à l'exposant 1, 0,5 s à 2, 1,1 à 1,2 s
+  à 4).
+- **Défaut principal** : quand le MJ s'adresse à Zorro (T5), Yoko prend la
+  parole aussi vite que lui, voire plus vite (exposant 2 : Yoko 0,4 s, Zorro
+  0,5 s). Ni les consignes v3 (`variantes/consignes_v3_qwen.md` : laisser
+  répondre celui qu'on interroge, ne pas réagir à chaque silence, lever la main
+  surtout quand quelqu'un parle), ni le retrait de « relance un joueur resté
+  silencieux » du profil de Yoko n'y changent rien. Gemma, lui, faisait la
+  différence.
+
+**Configuration candidate pour Qwen3.6** : consignes v2 (la v3 n'apporte rien),
+`liste_etat`, libellé de « penser » en réflexion longue, pré-remplissage avec
+balises, température 1,0, top-k 20, exposant correctif autour de 2 à 4.
