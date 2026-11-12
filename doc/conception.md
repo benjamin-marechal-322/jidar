@@ -871,7 +871,179 @@ les situations normales qu'il ignore (message hors tour).
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
 
+- **Participant LLM (section 7).** Conçu, pas encore codé ; `cancel` n'est
+  pas encore dans le protocole (7.6).
 - **Documents.** Le transcript les porte (stockage à part, annotations
   d'octroi et de révocation, état des accès, rendu), mais le protocole ne
   permet pas de les piloter : reporté (spec annexe C). Ce support est
   provisoire et sera revu avec les décisions.
+
+# 7. Participant LLM et service d'inférence (phase 4a)
+
+Conception arrêtée avec Benjamin le 12 novembre 2026 ; pas encore codée.
+Attentes envers le service, format des prompts et choix provisoires :
+`doc/service-llm.md`. Règle directrice : changer de modèle ou de serveur ne
+touche ni au moteur, ni au participant LLM.
+
+## 7.1 Trois couches
+
+- **`LlmParticipant`** — implémente `SpeculativeParticipant` (3.5). Il tient
+  sa copie, le profil du participant, la fiche du modèle (7.5) et ses
+  pensées ; il construit les questions, tire les actions (spec III.2) et
+  découpe les segments.
+- **`PromptBuilder`** — transforme copie, consignes, profil et tâche en
+  tokens (forme A, 7.3).
+- **`InferenceService`** — l'interface du serveur (7.2). **Une seule
+  instance, partagée par tous les participants LLM** : c'est elle qui arbitre
+  entre leurs requêtes (7.2, échéances) et qui porte le cache de
+  tokenisation ; elle est appelée depuis plusieurs fils. Un adaptateur par
+  serveur ; `SGLangService` d'abord.
+
+## 7.2 Le service : contextes, opérations, échéances, annulation
+
+**Contexte.** L'objet central, dans l'esprit du `fork` de SGLang : un
+préfixe de tokens identifié, qui ne fait que s'allonger.
+
+- `service.context(tokens) -> Context`, `context.extend(tokens) -> Context`,
+  `service.release(context)` quand il ne sert plus (après une
+  reconstruction, par exemple).
+- Plusieurs opérations sur un même contexte partagent son calcul : les fins
+  d'un lot, les questions d'une reconstruction (phase 4b), une génération.
+- L'adaptateur SGLang actuel est sans état : un contexte n'est qu'une liste
+  de tokens, concaténée à chaque requête (le serveur retrouve le préfixe dans
+  son cache). Un adaptateur à sessions (retour en arrière par `offset`, ou un
+  autre serveur) pourra en faire une session côté serveur et n'envoyer que
+  les tokens nouveaux, sans rien changer ailleurs.
+
+**Opérations.** Synchrones (l'asynchronisme est l'affaire des pilotes, 4.6) ;
+chacune porte un identifiant de requête choisi par l'appelant, pour
+l'annulation.
+
+- `tokenize(text) -> list[int]` — un morceau de texte, avec cache : le même
+  texte n'est jamais tokenisé deux fois.
+- `chat_skeleton(options) -> ChatSkeleton` — les textes du gabarit de chat du
+  modèle autour des messages (7.3).
+- `score(context, branches, candidates, deadline, request) -> list[dict]` —
+  pour chaque fin (tokens ajoutés au contexte), la probabilité de chaque
+  token candidat au premier token de réponse. Une seule requête au serveur
+  pour toutes les fins.
+- `generate(context, suffix, max_tokens, sampling, deadline, request) ->
+  Generation` — le texte produit, ses tokens, et si le modèle a émis sa fin
+  de tour. `sampling` comprend la contrainte de caractères.
+- `cancel(request)` — interrompt la requête, appelable depuis un autre fil :
+  l'appel en cours revient aussitôt (`Cancelled`).
+
+**Échéance.** La priorité d'une requête est son échéance : le **premier
+marqueur concerné par la réponse** — le début du lot interrogé, le début du
+segment à générer. Les marqueurs se comparent directement (ordre
+lexicographique ; copies denses, indices d'événements communs à tous) : le
+plus petit est le plus urgent. Une requête interne au traitement d'un lot
+(pensée, 7.4) prend l'échéance du lot. Le travail de fond aura aussi une
+échéance, à définir en phase 4b ; en attendant, pas d'échéance signifie
+« après tout le reste ».
+
+La priorité choisit seulement **quelle requête est admise** quand le
+serveur a de la place ; elle ne préempte jamais une requête en cours, ce qui
+nuirait au débit sans gain de latence notable. SGLang : `--enable-priority-
+scheduling --disable-priority-preemption --schedule-low-priority-values-
+first`. L'adaptateur traduit l'échéance en entier qui conserve l'ordre
+(indice d'événement fois une grande constante, plus la frontière), recentré
+sur la plus petite échéance en attente pour ne jamais déborder ; sans
+échéance : la valeur maximale.
+
+**Adaptateur SGLang.** API native : `/generate` avec `input_ids`,
+`token_ids_logprob` (les candidats), une requête groupée pour les fins d'un
+lot, `regex` pour la contrainte de caractères, `rid` pour
+`/abort_request` ; `/tokenize` pour les morceaux et pour découvrir le
+gabarit.
+
+## 7.3 Construction des prompts (forme A)
+
+- **Messages** (`doc/service-llm.md`, § 3) : système = consignes génériques
+  (fichier désigné par la fiche) ; utilisateur = profil du participant, la
+  ligne « Transcript de la partie, jusqu'à l'instant présent : », le
+  transcript, la balise de tâche ; assistant = pré-remplissage éventuel.
+- **Gabarit découvert, pas réécrit.** Au démarrage, le service rend une
+  conversation factice contenant des marqueurs (gabarit du modèle, options de
+  la fiche : raisonnement désactivé) et la découpe autour d'eux : textes
+  avant le système, entre système et utilisateur, entre utilisateur et
+  assistant (ouverture de la réponse).
+- **Tokenisation par morceaux** : chaque morceau (texte du gabarit,
+  consignes, profil, chaque nouvel événement ou tick, balise) est tokenisé à
+  part, puis les listes sont mises bout à bout : le tronc est stable par
+  construction, et seuls les morceaux nouveaux sont tokenisés.
+- **Transcript** : rendu de la copie (2.9) jusqu'à un marqueur, plus les
+  pensées du participant à leur place (spec III.4).
+- **Lot** : le tronc s'arrête à la **dernière frontière entre mots avant le
+  début du lot**, pour qu'un mot coupé au début du lot soit tokenisé entier
+  avec chaque fin. La fin k : le texte jusqu'à la frontière k, un retour à
+  la ligne, puis `<agir> {nom}, à cet instant ({état}) :`, la liste numérotée
+  des actions possibles à cette frontière (spec I.7) et « Réponds par un
+  seul chiffre. » (forme `liste_etat` ; d'autres formes selon la fiche).
+  L'état dit qui parle, si c'est en plein mot, ou depuis combien de temps
+  dure le silence.
+- **Génération** : balise `<parler> {nom}` (ou `<penser> {nom}`), réponse
+  pré-remplie avec les derniers mots de la locution (ou de la pensée) tels
+  qu'au transcript, balises comprises — au moins l'en-tête `[{nom} parle]`.
+
+## 7.4 Le participant LLM
+
+**`ask(event_index, start, end)`** — résout le lot entier avant de
+répondre :
+
+1. construire le tronc et une fin par frontière de `]start, end]` ;
+2. `score` avec tous les chiffres pour candidats ; garder les numéros des
+   actions possibles, renormaliser (la masse tombée ailleurs est un
+   indicateur de diagnostic) ;
+3. appliquer l'exposant correctif de la fiche, tirer frontière par frontière
+   dans l'ordre (spec III.2) ;
+4. à la première action tirée :
+   - une action du catalogue (I.7) : la renvoyer (`Interruption`) ; le lot
+     s'arrête là ;
+   - **commencer à penser** (silence) : la pensée commence aussitôt ; le
+     participant génère ses premiers tokens (un par tick restant du lot,
+     spec III.4), puis se réinterroge sur la suite du lot, la pensée
+     désormais dans son contexte ; pendant la pensée, les actions possibles
+     comprennent « arrêter de penser » ;
+   - **arrêter de penser** : de même, il se réinterroge sur la suite du lot,
+     où il ne pense plus ; les tokens de pensée déjà générés au-delà sont
+     jetés.
+
+   Pendant une pensée, chaque lot commence par générer les tokens de pensée
+   de ses ticks, pour que chaque fin les contienne jusqu'à sa frontière ; la
+   pensée s'arrête aussi d'elle-même quand le modèle émet sa fin de tour.
+
+   Penser et arrêter de penser n'existent que pour lui : le moteur ne les
+   voit jamais (spec III.4). Il ne répond au moteur qu'une fois le lot
+   entièrement résolu, toutes ses requêtes internes portant l'échéance du
+   lot.
+
+**`generate()`** — demande N tokens (fiche), coupe à la dernière frontière
+entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde.
+Un segment vide n'est permis que final (3.5).
+
+**`cancel(request_id)`** — transmet l'annulation au service pour les requêtes
+en cours de la demande.
+
+**Pensées** : tenues par le participant, ancrées à des marqueurs de sa copie,
+rendues dans son transcript à leur place (`[Yoko - pensée] …`) ; repliées
+avec l'anticipation quand celle-ci est jetée.
+
+## 7.5 Fiche du modèle
+
+Un fichier TOML par modèle, en données ; les textes (consignes, profils) sont
+des fichiers à part, hors du code.
+
+- modèle servi, options du gabarit de chat (raisonnement désactivé) ;
+- fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
+  en réflexion longue pour Gemma) ;
+- réglages de tirage (température, top-k, top-p), contrainte de caractères ;
+- exposant correctif (spec III.2) ; N, la taille d'un segment.
+
+## 7.6 Changement du protocole moteur ↔ participant
+
+`SpeculativeParticipant` gagne `cancel(request_id)` (3.5). Le pilote temps
+réel l'appelle, depuis son propre fil, quand le moteur annule une demande
+déjà commencée ; il continue de retirer de la file une demande qui n'a pas
+commencé (4.6). Le pilote virtuel n'en a pas besoin. Les participants scriptés
+l'ignorent.
