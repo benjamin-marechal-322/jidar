@@ -114,28 +114,33 @@ class PromptBuilder:
         replica: TranscriptCore,
         until: Marker | None = None,
         thoughts: Sequence[Thought] = (),
+        causal: bool = False,
     ) -> list[int]:
         """Les tokens du transcript du participant jusqu'au marqueur (tout, sans
-        marqueur), ses pensées à leur place (spec III.4)."""
+        marqueur), ses pensées à leur place (spec III.4). `causal` : pour une
+        décision au marqueur, les annotations de sa frontière en sont exclues
+        — elles relèvent des actions de cette frontière (spec III.2, I.3)."""
         count = len(replica) if until is None else until.event_index + 1
         tokens: list[int] = []
         first = True
         for index in range(count):
             event = replica.event(index)
             boundary = event.duration_ticks
-            if until is not None and index == until.event_index:
+            cut = until is not None and index == until.event_index
+            if cut:
                 boundary = until.boundary
             if event.type is EventType.SKIP or boundary == 0:
                 continue
             own = [t for t in thoughts if t.event_index == index and t.start < boundary]
+            drop = cut and causal
             signature = (
-                id(event), boundary, event.duration_ticks, event.end, first,
+                id(event), boundary, event.duration_ticks, event.end, first, drop,
                 sum(len(a) for a in event.annotations.values()),
                 tuple((t.start, len(t.tokens), t.closed) for t in own),
             )
             cached = self._events.get(index)
             if cached is None or cached[0] != signature:
-                pieces = self._event_pieces(replica, event, boundary, own)
+                pieces = self._event_pieces(replica, event, boundary, own, drop)
                 if not pieces:
                     continue
                 if not first:
@@ -147,9 +152,19 @@ class PromptBuilder:
         return tokens
 
     def _event_pieces(
-        self, replica: TranscriptCore, event: Event, boundary: int, thoughts: Sequence[Thought]
+        self,
+        replica: TranscriptCore,
+        event: Event,
+        boundary: int,
+        thoughts: Sequence[Thought],
+        drop_last: bool = False,
     ) -> list[Piece]:
+        """Les morceaux de l'événement jusqu'à la frontière ; `drop_last` : sans
+        les annotations de cette frontière."""
         shown = event_prefix(event, boundary)
+        if drop_last and boundary - 1 in shown.annotations:
+            kept = {k: v for k, v in shown.annotations.items() if k < boundary - 1}
+            shown = replace(shown, annotations=kept)
         if not thoughts:
             text = render_event(replica, shown, self._me, self._fmt)
             return [text] if text else []

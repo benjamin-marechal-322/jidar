@@ -99,6 +99,10 @@ Livrables :
   participant passe par une interface indépendante du serveur et une fiche
   par modèle (`doc/service-llm.md`, § 8).
 
+État (13 novembre 2026) : participant, service et adaptateur SGLang codés
+(conception 7) ; démo `demos/demo_llm.py` avec une MJ scriptée. Reste : une
+table avec de vrais humains (IHM, phase 3) pour les critères ci-dessous.
+
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.
 - Latence perçue raisonnable (pari optimiste de l'III.3) ; l'interruption

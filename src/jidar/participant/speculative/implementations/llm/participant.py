@@ -229,7 +229,9 @@ class LlmParticipant:
         labels = [
             label(a, self._replica, me, marker, thinking, self._sheet.labels) for a in options
         ]
-        transcript = self._builder.transcript(self._replica, marker, self._thoughts)
+        transcript = self._builder.transcript(
+            self._replica, marker, self._thoughts, causal=True
+        )
         state = situation(self._replica, me, marker, thinking)
         return self._builder.agir(transcript, state, labels), options
 

@@ -165,3 +165,19 @@ def test_thinking_prompt_for_a_new_thought_opens_its_line():
         "[Silence 2.3 s]\n[Zorro - pensée]\n<penser> Zorro"
         + FAKE_SKELETON.user_to_assistant + "[Zorro - pensée]"
     )
+
+
+def test_a_causal_transcript_leaves_out_the_annotations_of_its_frontier():
+    """Spec III.2, I.3 : pour une décision à une frontière, ses annotations
+    relèvent de ce qui suit."""
+    service, builder = make_builder()
+    replica = make_replica()
+    replica.add_silence(25)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(10)
+    seen = service.detokenize(builder.transcript(replica, Marker(0, 25)))
+    assert seen == "[Silence 2.5 s] [Benjamin lève la main]"
+    causal = service.detokenize(builder.transcript(replica, Marker(0, 25), causal=True))
+    assert causal == "[Silence 2.5 s]"
+    after = service.detokenize(builder.transcript(replica, Marker(0, 26), causal=True))
+    assert after == "[Silence 2.5 s] [Benjamin lève la main] [Silence 0.1 s]"

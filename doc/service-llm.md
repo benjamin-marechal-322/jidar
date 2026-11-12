@@ -233,3 +233,8 @@ toucher ni au moteur, ni au participant LLM.
 - **Expériences rejouables** pour tout nouveau candidat : `exps/sglang_lot`
   (performance) et `exps/qualite_jeu` (qualité), avec le relais
   (`exps/relai.py`).
+
+Mise en œuvre (13 novembre 2026) : conception, section 7. La configuration
+de Gemma est la fiche `data/modeles/gemma-4-26b-a4b.toml` ; consignes v2 et
+profils sont dans `data/`. Démo : `demos/demo_llm.py` (lançable par le relais :
+`exps/participant_llm/demo.py`).

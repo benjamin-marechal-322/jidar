@@ -474,7 +474,10 @@ méthodes **synchrones** ; l'asynchronisme est une couche du moteur (4.6) :
   frontière ignore ce qui la suit, annotations de cette frontière
   comprises ;
 - `generate() -> LlmSegment` — « que veux-tu dire ? » : le segment suivant
-  de la locution.
+  de la locution ;
+- `cancel()` — appelée depuis un autre fil : interrompt l'appel en cours
+  (`ask` ou `generate`), qui lève `RequestCancelled` et n'a pas de réponse
+  (7.6).
 
 `Interruption(boundary, kind, payload)` — une action proposée à la
 frontière `boundary` de l'événement interrogé, dans `]start, end]` ; le
@@ -854,7 +857,10 @@ les situations normales qu'il ignore (message hors tour).
 - `jidar.participant` — `action.py`, `operation.py` ; `reactive/`
   (`interface/` : messages et relais ; `implementations/script/`) ;
   `speculative/` (`interface/` : protocole et interruptions ;
-  `implementations/script/`).
+  `implementations/script/` ; `implementations/llm/` : `actions.py`,
+  `prompt.py`, `sheet.py`, `participant.py`, 7).
+- `jidar.inference` — `service.py` (l'interface du service d'inférence),
+  `fake.py` (son double déterministe), `sglang.py` (l'adaptateur SGLang), 7.
 - `jidar.engine` — `engine.py` (le moteur), `actions.py` (règles des
   actions et des gestes), `writer.py` (l'écrivain et la diffusion tick
   par tick), `policies.py`, `signals.py` (événements et ordres),
@@ -862,17 +868,22 @@ les situations normales qu'il ignore (message hors tour).
   `virtual_pilot.py`, `realtime_pilot.py` (4) ; les pilotes sont exportés
   par `jidar.engine`.
 - `jidar.misc` — `BatchQueue`.
+- `data/` — les données hors du code (7.5) : fiches des modèles
+  (`modeles/`), consignes (`consignes/`), profils (`profils.md`).
 - `demos/` — `demo_transcript.py` (le transcript), `demo_speculation.py`
   et `demo_exchange.py` (le moteur en temps virtuel), `demo_engine.py` (une
-  scène en temps réel) ; `tests/` — miroir de `src/`.
+  scène en temps réel), `demo_llm.py` (des LLM réels sur SGLang) ;
+  `tests/` — miroir de `src/`.
 
 # 6. Écarts connus avec le code
 
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
 
-- **Participant LLM (section 7).** Conçu, pas encore codé ; `cancel` n'est
-  pas encore dans le protocole (7.6).
+- **Participant LLM (section 7).** Codé, avec deux manques : le MJ LLM n'a
+  pas encore de section de consignes (la fiche ne lui donne que le tronc
+  commun), et le pilotage des apartés ne lui est pas proposé (7.4) ; les
+  échéances du travail de fond attendent la phase 4b.
 - **Documents.** Le transcript les porte (stockage à part, annotations
   d'octroi et de révocation, état des accès, rendu), mais le protocole ne
   permet pas de les piloter : reporté (spec annexe C). Ce support est
@@ -880,7 +891,7 @@ aligné.
 
 # 7. Participant LLM et service d'inférence (phase 4a)
 
-Conception arrêtée avec Benjamin le 12 novembre 2026 ; pas encore codée.
+Conception arrêtée avec Benjamin le 12 novembre 2026, codée le 13.
 Attentes envers le service, format des prompts et choix provisoires :
 `doc/service-llm.md`. Règle directrice : changer de modèle ou de serveur ne
 touche ni au moteur, ni au participant LLM.
@@ -897,7 +908,9 @@ touche ni au moteur, ni au participant LLM.
   instance, partagée par tous les participants LLM** : c'est elle qui arbitre
   entre leurs requêtes (7.2, échéances) et qui porte le cache de
   tokenisation ; elle est appelée depuis plusieurs fils. Un adaptateur par
-  serveur ; `SGLangService` d'abord.
+  serveur ; `SGLangService` d'abord, et `FakeInferenceService`, double
+  déterministe pour les tests (probabilités et générations données par des
+  fonctions du texte).
 
 ## 7.2 Le service : contextes, opérations, échéances, annulation
 
@@ -951,17 +964,20 @@ La priorité choisit seulement **quelle requête est admise** quand le
 serveur a de la place ; elle ne préempte jamais une requête en cours, ce qui
 nuirait au débit sans gain de latence notable. SGLang : `--enable-priority-
 scheduling --disable-priority-preemption --schedule-low-priority-values-
-first`. L'adaptateur traduit l'échéance en entier qui conserve l'ordre
-(indice d'événement fois une grande constante, plus la frontière), recentré
-sur la plus petite échéance en attente pour ne jamais déborder ; sans
-échéance : la valeur maximale.
+first`. L'adaptateur traduit l'échéance en entier qui conserve l'ordre :
+indice d'événement fois 2^24, plus la frontière ; sans échéance, 2^62. SGLang
+compare les priorités en entiers Python : pas de débordement, donc pas de
+recentrage.
 
 **Adaptateur SGLang.** API native : `/generate` avec `input_ids`,
 `token_ids_logprob` (les candidats), une requête groupée pour les fins d'un
 lot, `regex` pour la contrainte de caractères, un `rid` par requête pour
 `/abort_request` — à appeler requête par requête : SGLang ignore un
-identifiant qui n'est pas exact quand il n'a qu'un fil de tokenisation ;
-`/tokenize` pour les morceaux et pour découvrir le gabarit. Priorités sans
+identifiant qui n'est pas exact quand il n'a qu'un fil de tokenisation, et
+une annulation arrivée avant sa requête ; l'adaptateur la renvoie donc tant
+que l'appel n'est pas revenu ; `/tokenize` pour les morceaux et pour
+découvrir le gabarit (`check_skeleton` vérifie que l'assemblage par morceaux
+redonne le rendu du serveur). Priorités sans
 préemption et annulation vérifiées sur la machine de Benjamin
 (`exps/sglang_priorite/`).
 
@@ -976,15 +992,23 @@ préemption et annulation vérifiées sur la machine de Benjamin
   la fiche : raisonnement désactivé) et la découpe autour d'eux : textes
   avant le système, entre système et utilisateur, entre utilisateur et
   assistant (ouverture de la réponse).
-- **Tokenisation par morceaux** : chaque morceau (texte du gabarit,
-  consignes, profil, chaque nouvel événement ou tick, balise) est tokenisé à
-  part, puis les listes sont mises bout à bout : le tronc est stable par
-  construction, et seuls les morceaux nouveaux sont tokenisés.
+- **Tokenisation par morceaux** : les textes du gabarit, les consignes et le
+  profil sont tokenisés d'un bloc ; le transcript et les balises, **mot par
+  mot** (un mot avec les blancs qui le précèdent) ; puis les listes sont
+  mises bout à bout. Le découpage d'un événement ne change pas quand il
+  s'allonge : le début du prompt est stable par construction, et seuls les
+  mots nouveaux sont tokenisés. Les tokens de chaque événement rendu sont
+  gardés tant que l'événement ne change pas.
 - **Transcript** : rendu de la copie (2.9) jusqu'à un marqueur, plus les
-  pensées du participant à leur place (spec III.4).
-- **Lot** : le tronc s'arrête à la **dernière frontière entre mots avant le
-  début du lot**, pour qu'un mot coupé au début du lot soit tokenisé entier
-  avec chaque fin. La fin k : le texte jusqu'à la frontière k, un retour à
+  pensées du participant à leur place (spec III.4) : le silence est figé à
+  son début, la ligne `[Yoko - pensée]` porte les tokens de la pensée tels
+  que générés (un par tick), les annotations perçues s'y insèrent à leur
+  frontière, et le silence reprend après une pensée finie.
+- **Lot** : chaque fin est construite en entier ; le tronc est leur plus
+  long préfixe commun, qui s'arrête donc à la **dernière frontière entre
+  mots avant le début du lot** : un mot coupé au début du lot est tokenisé
+  entier avec chaque fin. La fin k : le texte jusqu'à la frontière k (sans
+  les annotations de cette frontière, 3.5), un retour à
   la ligne, puis `<agir> {nom}, à cet instant ({état}) :`, la liste numérotée
   des actions possibles à cette frontière (spec I.7) et « Réponds par un
   seul chiffre. » (forme `liste_etat` ; d'autres formes selon la fiche).
@@ -1034,7 +1058,15 @@ répondre :
 entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde.
 Un segment vide n'est permis que final (3.5).
 
-**`cancel(request_id)`** — annule le jeton de la demande (7.2).
+**`cancel()`** — annule le jeton de l'appel en cours, s'il y en a un (7.2,
+7.6).
+
+**Actions envisageables** (spec I.7, III.4) : « ne rien faire » en tête ;
+prendre la parole (ou commencer un silence, sur sa propre locution) ; aux
+frontières entre mots et dans les silences, lever ou baisser la main,
+demander ou annuler un aparté (joueurs) ; dans un silence, penser ou
+arrêter de penser. Le pilotage des apartés par un MJ LLM n'est pas encore
+proposé (6).
 
 **Pensées** : tenues par le participant, ancrées à des marqueurs de sa copie,
 rendues dans son transcript à leur place (`[Yoko - pensée] …`) ; repliées
@@ -1042,8 +1074,9 @@ avec l'anticipation quand celle-ci est jetée.
 
 ## 7.5 Fiche du modèle
 
-Un fichier TOML par modèle, en données ; les textes (consignes, profils) sont
-des fichiers à part, hors du code.
+Un fichier TOML par modèle, en données (`data/modeles/`) ; les textes sont
+des fichiers à part, hors du code : consignes (`data/consignes/`, une
+section par partie, choisies selon le rôle), profils (`data/profils.md`).
 
 - modèle servi, options du gabarit de chat (raisonnement désactivé) ;
 - fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
@@ -1053,8 +1086,12 @@ des fichiers à part, hors du code.
 
 ## 7.6 Changement du protocole moteur ↔ participant
 
-`SpeculativeParticipant` gagne `cancel(request_id)` (3.5). Le pilote temps
-réel l'appelle, depuis son propre fil, quand le moteur annule une demande
-déjà commencée ; il continue de retirer de la file une demande qui n'a pas
-commencé (4.6). Le pilote virtuel n'en a pas besoin. Les participants scriptés
-l'ignorent.
+`SpeculativeParticipant` gagne `cancel()` (3.5), sans argument : il
+interrompt l'appel en cours. Le fil du participant dans le pilote temps réel
+sait quelle demande est en cours ; quand le moteur annule cette demande-là,
+il appelle `cancel()` ; l'appel lève `RequestCancelled` et le fil ne rapporte
+rien. Il continue de retirer de la file une demande qui n'a pas commencé
+(4.6). Une annulation qui arrive entre le début de la demande et la création
+de son jeton est perdue : la demande va au bout et sa réponse est ignorée
+par le moteur, comme avant. Le pilote virtuel n'en a pas besoin. Les
+participants scriptés l'ignorent.
