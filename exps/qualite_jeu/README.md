@@ -276,3 +276,19 @@ Propre à chacun :
 | Moment d'agir | ordre juste ; distributions très tranchées, exposant peu efficace | trop prompt ; Yoko répond à la place de Zorro interpellé | ordre juste ; trop prompt à l'exposant 1, exposant efficace |
 | Locutions | justes, courtes, peu variées | riches, très variées, cède la parole | coupées ou vides (défaut non résolu) |
 | Performance (5 participants) | la meilleure | intermédiaire | ne tient pas la cible |
+
+### Qwen3.8 en pleine précision (12 novembre 2026, après-midi)
+
+Serveur relancé avec l'état récurrent en fp32 et le cache KV en bf16 (6 requêtes
+simultanées, 24 emplacements d'état, 43 152 tokens de cache KV ; commande dans
+le compte rendu de la session). Jobs 026 et 027.
+
+- Locutions nettement meilleures mais pas guéries : T2 Yoko avec balises passe
+  de 40 % à 0 % de réponses vides, avec des phrases plus complètes ; restent
+  2 ou 3 coupures sur 10 (« Ah, l'elfe ! Franchement, moi ça », « Ça »). T8
+  avec balises reste vide à 100 % (arrêt immédiat après la main levée, ce qui
+  est acceptable) ; T10 Zorro avec balises à 70 %.
+- Décisions (`agir`) inchangées.
+- La précision réduite explique donc une partie du défaut, sans qu'on sache
+  laquelle des deux (état ou cache KV) ; le reste vient du modèle. Et cette
+  configuration réduit fortement la capacité (6 requêtes simultanées).
