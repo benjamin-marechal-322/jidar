@@ -72,7 +72,14 @@ SEQUENCES = {
     "T4": (INTRO + CHOICE + [DESCRIPTION], ["Yoko", "Zorro"]),
     "T5": (INTRO + CHOICE + AFTER_DESCRIPTION, ["Zorro", "Yoko"]),
 }
-EXPONENTS = (1, 2, 4)
+EXPONENTS = (0.5, 1, 2, 4)
+
+# Actions retirées des listes (--exclure), pour les diagnostics.
+EXCLUDED: set[str] = set()
+
+
+def possible_actions(instant: Instant, me: str) -> list[str]:
+    return [a for a in actions_for(instant, me) if a not in EXCLUDED]
 
 
 # ---------------------------------------------------------------------------
@@ -356,7 +363,7 @@ def run_agir(runner: Runner, point: TestPoint, variants: list[str], report: list
     for me in point.participants:
         for instant in point.instants:
             report.append(f"- **{me}, {instant.label}**")
-            actions = actions_for(instant, me)
+            actions = possible_actions(instant, me)
             for variant in variants:
                 tail, numbered = agir_tail(me, actions, instant.speaker, variant, instant)
                 ids = runner.tokenize_chat(
@@ -462,7 +469,7 @@ def run_sequences(runner: Runner, names: list[str], variants: list[str], report:
                 results = []
                 for t in ticks:
                     instant = Instant(f"silence {t} s", base + [silence(t)], None)
-                    actions = actions_for(instant, me)
+                    actions = possible_actions(instant, me)
                     tail, numbered = agir_tail(me, actions, None, variant, instant)
                     ids = runner.tokenize_chat(
                         system_text(variant), user_text(me, instant.lines, tail), None
@@ -511,6 +518,7 @@ def main() -> None:
     parser.add_argument("--profils", default="", help="fichier de profils (profils.md)")
     parser.add_argument("--parler-sans-nom", action="store_true",
                         help="balise <parler> / <penser> sans le nom du participant")
+    parser.add_argument("--exclure", default="", help="actions retirées, ex. penser")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -522,6 +530,7 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
+    EXCLUDED.update(a for a in args.exclure.split(",") if a)
     if args.consignes:
         TEXTS["consignes"] = (HERE / args.consignes).resolve()
     if args.profils:

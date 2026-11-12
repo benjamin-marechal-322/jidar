@@ -39,7 +39,7 @@ Options principales :
   profil (diversité entre participants) ;
 - `--sequences T1,T4,T5` : calibrage — la question `<agir>` posée à chaque
   dixième de seconde d'un silence jusqu'à 5 s, et le délai avant la première
-  action selon l'exposant correctif (1, 2, 4) ;
+  action selon l'exposant correctif (0,5, 1, 2, 4) ;
 - `--label` : suffixe du nom du rapport.
 
 Le rapport Markdown et les données brutes (JSON) sont écrits dans `results/`
