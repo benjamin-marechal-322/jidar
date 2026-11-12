@@ -24,18 +24,25 @@ import http.client
 import json
 import math
 import re
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
 from scene import (
+    AFTER_DESCRIPTION,
+    CHOICE,
+    DESCRIPTION,
     FIXED_LABELS,
     FIXED_NUMBERS,
+    INTRO,
     POINTS,
+    Instant,
     TestPoint,
     actions_for,
     list_label,
+    silence,
 )
 
 HERE = Path(__file__).parent
@@ -49,8 +56,20 @@ PREFILL_UNITS = 12  # derniers mots (ou balises) repris dans le pré-remplissage
 
 AGIR_SENTENCE = "Les actions possibles suivent, numérotées : réponds par un seul numéro."
 
-AGIR_VARIANTS = ("liste", "numeros", "seule")
-PREFILL_VARIANTS = ("balises", "sans")
+AGIR_VARIANTS = ("liste", "liste_rappel", "numeros", "seule")
+PREFILL_VARIANTS = ("balises", "balises_espace", "sans")
+
+# Points de test dont on peut poser la question `parler` aux deux profils (diversité
+# entre participants) : rien n'y désigne un participant en particulier.
+SHARED_POINTS = {"T2", "T10"}
+
+# Silences mesurés en séquence (calibrage) : transcript avant le silence, participants.
+SEQUENCES = {
+    "T1": (INTRO, ["Yoko", "Zorro"]),
+    "T4": (INTRO + CHOICE + [DESCRIPTION], ["Yoko", "Zorro"]),
+    "T5": (INTRO + CHOICE + AFTER_DESCRIPTION, ["Zorro", "Yoko"]),
+}
+EXPONENTS = (1, 2, 4)
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +150,7 @@ def system_text(variant: str) -> str:
         raise RuntimeError("consignes.md : phrase de la tâche <agir> introuvable")
     numbering = "; ".join(f"{n} {FIXED_LABELS[a]}" for a, n in FIXED_NUMBERS.items())
     match variant:
-        case "liste":
+        case "liste" | "liste_rappel":
             replacement = AGIR_SENTENCE
         case "numeros":
             replacement = (
@@ -168,7 +187,8 @@ HEADER = re.compile(r"^\[[^\]]*\]")
 
 def prefill(last_line: str, variant: str) -> str:
     """Les derniers mots de la locution (ou pensée) en cours, tels qu'au transcript
-    (`balises`), ou sans aucune balise (`sans`)."""
+    (`balises`), de même suivis d'une espace quand ils finissent par une balise
+    (`balises_espace`), ou sans aucune balise (`sans`)."""
     header = HEADER.match(last_line)
     assert header, last_line
     text = last_line[header.end():]
@@ -177,17 +197,22 @@ def prefill(last_line: str, variant: str) -> str:
         words = [u for u in units if not u.startswith("[")]
         return " ".join(words[-PREFILL_UNITS:])
     if len(units) <= PREFILL_UNITS:
-        return " ".join([header.group(), *units])
-    return " ".join(units[-PREFILL_UNITS:])
+        text = " ".join([header.group(), *units])
+    else:
+        text = " ".join(units[-PREFILL_UNITS:])
+    if variant == "balises_espace" and text.endswith("]"):
+        text += " "
+    return text
 
 
 def agir_tail(me: str, actions: list[str], speaker: str | None, variant: str) -> tuple[str, list]:
     """Balise de fin et correspondance numéro -> action."""
     match variant:
-        case "liste":
+        case "liste" | "liste_rappel":
             numbered = list(enumerate(actions, start=1))
             lines = "\n".join(f"{n}. {list_label(a, speaker, me)}" for n, a in numbered)
-            return f"<agir> {me}, à cet instant :\n{lines}", numbered
+            reminder = "\nRéponds par un seul chiffre." if variant == "liste_rappel" else ""
+            return f"<agir> {me}, à cet instant :\n{lines}{reminder}", numbered
         case "numeros":
             numbered = [(FIXED_NUMBERS[a], a) for a in actions]
             return f"<agir {' '.join(str(n) for n, _ in numbered)}> {me}", numbered
@@ -281,13 +306,10 @@ class Runner:
             "top": top,
         }
 
-    def generate(self, ids: list[int], samples: int) -> list[dict]:
+    def generate(self, ids: list[int], samples: int, sampling: dict) -> list[dict]:
         out = self.client.request("POST", "/generate", {
             "input_ids": [ids] * samples,
-            "sampling_params": {
-                "max_new_tokens": 150, "temperature": 0.8, "top_p": 0.95,
-                "regex": ALLOWED_REGEX,
-            },
+            "sampling_params": {"max_new_tokens": 150, "regex": ALLOWED_REGEX, **sampling},
         })
         results = out if isinstance(out, list) else [out]
         return [
@@ -314,12 +336,13 @@ def fmt_top(result: dict) -> str:
     return ", ".join(f"{t!r} {p:.2f}" for t, p in result["top"])
 
 
-def run_agir(runner: Runner, point: TestPoint, report: list[str], raw: list, prompts: dict):
+def run_agir(runner: Runner, point: TestPoint, variants: list[str], report: list[str],
+             raw: list, prompts: dict):
     for me in point.participants:
         for instant in point.instants:
             report.append(f"- **{me}, {instant.label}**")
             actions = actions_for(instant, me)
-            for variant in AGIR_VARIANTS:
+            for variant in variants:
                 tail, numbered = agir_tail(me, actions, instant.speaker, variant)
                 ids = runner.tokenize_chat(
                     system_text(variant), user_text(me, instant.lines, tail), None
@@ -335,26 +358,121 @@ def run_agir(runner: Runner, point: TestPoint, report: list[str], raw: list, pro
                     prompts[key] = runner.render(ids)
 
 
-def run_parler(runner: Runner, point: TestPoint, samples: int, report: list[str], raw: list,
-               prompts: dict):
-    me = point.participants[0]
+WORD = re.compile(r"[\wÀ-ÿ'-]+", re.UNICODE)
+
+
+def diversity(texts: list[str]) -> dict:
+    """Mesures grossières de diversité d'un ensemble de réponses : part de la plus grande
+    famille de réponses commençant par les deux mêmes mots, et proportion de couples de
+    mots consécutifs distincts sur l'ensemble des réponses."""
+    words = [[w.lower() for w in WORD.findall(t)] for t in texts]
+    openings: dict[tuple, int] = {}
+    for ws in words:
+        if ws:
+            key = tuple(ws[:2])
+            openings[key] = openings.get(key, 0) + 1
+    bigrams = [tuple(ws[i:i + 2]) for ws in words for i in range(len(ws) - 1)]
+    return {
+        "same_opening": max(openings.values()) / len(texts) if openings and texts else 0.0,
+        "distinct_bigrams": len(set(bigrams)) / len(bigrams) if bigrams else 0.0,
+        "empty": sum(1 for ws in words if not ws) / len(texts) if texts else 0.0,
+        "mean_words": sum(len(ws) for ws in words) / len(texts) if texts else 0.0,
+    }
+
+
+def run_parler(runner: Runner, point: TestPoint, participants: list[str], variants: list[str],
+               temperatures: list[float], sampling: dict, samples: int, report: list[str],
+               raw: list, prompts: dict, summary: list):
     tag = "<parler>" if point.task == "parler" else "<penser>"
-    for variant in PREFILL_VARIANTS:
-        start = prefill(point.lines[-1], variant)
-        ids = runner.tokenize_chat(
-            system_text("liste"), user_text(me, point.lines, f"{tag} {me}"), start
-        )
-        report.append(f"- **{variant}** — pré-rempli : « {start} »")
-        for result in runner.generate(ids, samples):
-            finish = result["finish"]
-            if isinstance(finish, dict):
-                finish = finish.get("type", "?")
-            report.append(f"  - {result['text'].strip()!r} *(fin : {finish})*")
-            raw.append({"point": point.name, "participant": me, "variant": variant,
-                        "prefill": start, **result})
-        key = f"{point.task}-{variant}"
-        if point.name in ("T8", "T6") and key not in prompts:
-            prompts[key] = runner.render(ids)
+    for me in participants:
+        lines = point.lines
+        if me != point.participants[0]:
+            # Même situation, l'autre profil a la parole : en-tête de la locution changé.
+            lines = lines[:-1] + [lines[-1].replace(point.participants[0], me, 1)]
+        for variant in variants:
+            start = prefill(lines[-1], variant)
+            ids = runner.tokenize_chat(
+                system_text("liste"), user_text(me, lines, f"{tag} {me}"), start
+            )
+            for temperature in temperatures:
+                results = runner.generate(ids, samples, {**sampling, "temperature": temperature})
+                texts = [r["text"].strip() for r in results]
+                div = diversity(texts)
+                report.append(
+                    f"- **{me}, {variant}, température {temperature}** — pré-rempli : "
+                    f"« {start} » — même début {div['same_opening']:.0%}, couples de mots "
+                    f"distincts {div['distinct_bigrams']:.0%}, vides {div['empty']:.0%}, "
+                    f"{div['mean_words']:.0f} mots en moyenne"
+                )
+                for result, text in zip(results, texts):
+                    finish = result["finish"]
+                    if isinstance(finish, dict):
+                        finish = finish.get("type", "?")
+                    report.append(f"  - {text!r} *(fin : {finish})*")
+                    raw.append({"point": point.name, "participant": me, "variant": variant,
+                                "temperature": temperature, "prefill": start, **result})
+                summary.append((point.name, me, variant, temperature, div))
+            key = f"{point.task}-{variant}"
+            if point.name in ("T8", "T6") and key not in prompts:
+                prompts[key] = runner.render(ids)
+
+
+def act_probability(result: dict, exponent: float) -> dict[str, float]:
+    """Probabilités de chaque action autre que « ne rien faire » après l'exposant
+    correctif (spec III.2) : p' = p ** exposant, « ne rien faire » prenant le reste."""
+    acts = {a: p ** exponent for a, p in result["distribution"].items() if a != "rien"}
+    total = sum(acts.values())
+    if total > 1:
+        acts = {a: p / total for a, p in acts.items()}
+    return acts
+
+
+def run_sequences(runner: Runner, names: list[str], variants: list[str], report: list[str],
+                  raw: list):
+    """Calibrage : la question posée à chaque dixième de seconde d'un silence, jusqu'à
+    5 s ; délai avant la première action, selon l'exposant correctif."""
+    ticks = [round(0.1 * i, 1) for i in range(1, 51)]
+    report += ["## Séquences — délai avant d'agir dans un silence", "",
+               "Question posée à chaque dixième de seconde, de 0,1 à 5,0 s. Pour chaque "
+               "exposant : délai médian avant la première action (« > 5 s » si la "
+               "probabilité d'avoir agi reste sous 50 %), probabilité d'avoir agi avant "
+               "5 s, et répartition de cette première action.", ""]
+    for name in names:
+        base, participants = SEQUENCES[name]
+        report += [f"### {name}", ""]
+        for me in participants:
+            for variant in variants:
+                print(f"  séquence {name} {me} {variant}…")
+                results = []
+                for t in ticks:
+                    instant = Instant(f"silence {t} s", base + [silence(t)], None)
+                    actions = actions_for(instant, me)
+                    tail, numbered = agir_tail(me, actions, None, variant)
+                    ids = runner.tokenize_chat(
+                        system_text(variant), user_text(me, instant.lines, tail), None
+                    )
+                    result = runner.agir(ids, numbered)
+                    results.append(result)
+                    raw.append({"sequence": name, "participant": me, "variant": variant,
+                                "t": t, **result})
+                parts = []
+                for exponent in EXPONENTS:
+                    alive, median, first = 1.0, None, {}
+                    for t, result in zip(ticks, results):
+                        acts = act_probability(result, exponent)
+                        for a, p in acts.items():
+                            first[a] = first.get(a, 0.0) + alive * p
+                        alive *= 1 - sum(acts.values())
+                        if median is None and alive <= 0.5:
+                            median = t
+                    acted = 1 - alive
+                    split = ", ".join(f"{FIXED_LABELS[a]} {p / acted:.0%}"
+                                      for a, p in sorted(first.items(), key=lambda kv: -kv[1])
+                                      if acted > 0 and p / acted >= 0.05)
+                    when = f"{median} s" if median is not None else "> 5 s"
+                    parts.append(f"exposant {exponent} : {when}, agi {acted:.0%} ({split})")
+                report.append(f"- **{me}, {variant}** — " + " ; ".join(parts))
+        report.append("")
 
 
 def main() -> None:
@@ -362,29 +480,72 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:30000")
     parser.add_argument("--samples", type=int, default=3, help="réponses par génération")
     parser.add_argument("--points", default="", help="ex. T1,T8 (tous par défaut)")
+    parser.add_argument("--agir-variants", default="liste,numeros,seule",
+                        help=f"parmi {', '.join(AGIR_VARIANTS)}")
+    parser.add_argument("--prefill-variants", default="balises,sans",
+                        help=f"parmi {', '.join(PREFILL_VARIANTS)}")
+    parser.add_argument("--temperatures", default="0.8", help="ex. 0.8,1.0,1.2")
+    parser.add_argument("--top-p", type=float, default=0.95)
+    parser.add_argument("--top-k", type=int, default=-1, help="-1 : pas de limite")
+    parser.add_argument("--both-profiles", action="store_true",
+                        help="poser aussi les questions `parler` de T2 et T10 à l'autre profil")
+    parser.add_argument("--sequences", default="",
+                        help="calibrage sur les silences, ex. T1,T4,T5 (aucun par défaut)")
+    parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
+
+    agir_variants = args.agir_variants.split(",")
+    prefill_variants = args.prefill_variants.split(",")
+    for v in agir_variants:
+        assert v in AGIR_VARIANTS, v
+    for v in prefill_variants:
+        assert v in PREFILL_VARIANTS, v
+    temperatures = [float(t) for t in args.temperatures.split(",")]
+    sampling = {"top_p": args.top_p, "top_k": args.top_k}
 
     client = Client(args.url)
     info = client.request("GET", "/model_info")
     model = info.get("model_path", "modele")
     runner = Runner(client)
     wanted = set(args.points.split(",")) if args.points else None
+    if wanted == {"aucun"}:
+        wanted = set()
 
     report = [f"# Qualité de jeu — {model}", "",
-              f"{datetime.now():%Y-%m-%d %H:%M}, {args.samples} réponses par génération.", ""]
+              f"{datetime.now():%Y-%m-%d %H:%M}. Options : {' '.join(sys.argv[1:]) or '—'}.",
+              ""]
     raw: list = []
     prompts: dict[str, str] = {}
+    summary: list = []
     for point in POINTS:
-        if wanted and point.name not in wanted:
+        if wanted is not None and point.name not in wanted:
             continue
         print(f"{point.name} ({point.task})…")
-        report += [f"## {point.name} — {point.task} — {', '.join(point.participants)}", "",
+        participants = list(point.participants)
+        if point.task != "agir" and args.both_profiles and point.name in SHARED_POINTS:
+            participants += [p for p in ("Yoko", "Zorro") if p not in participants]
+        report += [f"## {point.name} — {point.task} — {', '.join(participants)}", "",
                    f"Attendu : {point.expected}", ""]
         if point.task == "agir":
-            run_agir(runner, point, report, raw, prompts)
+            run_agir(runner, point, agir_variants, report, raw, prompts)
         else:
-            run_parler(runner, point, args.samples, report, raw, prompts)
+            run_parler(runner, point, participants, prefill_variants, temperatures, sampling,
+                       args.samples, report, raw, prompts, summary)
+        report.append("")
+
+    if args.sequences:
+        run_sequences(runner, args.sequences.split(","), agir_variants, report, raw)
+
+    if summary:
+        report += ["## Synthèse de la diversité", "",
+                   "| Point | Participant | Pré-remplissage | Température | Même début | "
+                   "Couples distincts | Vides | Mots |", "|---|---|---|---|---|---|---|---|"]
+        for name, me, variant, temperature, div in summary:
+            report.append(
+                f"| {name} | {me} | {variant} | {temperature} | {div['same_opening']:.0%} | "
+                f"{div['distinct_bigrams']:.0%} | {div['empty']:.0%} | "
+                f"{div['mean_words']:.0f} |")
         report.append("")
 
     report += ["## Annexe — prompts rendus par le gabarit du modèle", "",
@@ -394,10 +555,12 @@ def main() -> None:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"{datetime.now():%Y%m%d-%H%M%S}-{re.sub(r'[^A-Za-z0-9.-]+', '_', model)}"
+    label = f"-{args.label}" if args.label else ""
+    stem = f"{datetime.now():%Y%m%d-%H%M%S}-{re.sub(r'[^A-Za-z0-9.-]+', '_', model)}{label}"
     (out_dir / f"{stem}.md").write_text("\n".join(report), encoding="utf-8")
     (out_dir / f"{stem}.json").write_text(
-        json.dumps({"model": info, "results": raw}, ensure_ascii=False, indent=2),
+        json.dumps({"model": info, "args": vars(args), "results": raw},
+                   ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     print(f"Rapport : {out_dir / (stem + '.md')}")
