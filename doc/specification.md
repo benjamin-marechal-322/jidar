@@ -821,10 +821,16 @@ voulu, qui reproduit un participant en tension tout au long d'un lot
 plutôt qu'un participant qui ne se prononce qu'une fois. Le modèle qui
 produit ces distributions doit disposer, dans son contexte, du rythme
 auquel ces tirages ont lieu, afin de produire des probabilités calibrées à
-cette granularité. Un paramètre correctif (par exemple un exposant
-appliqué aux probabilités avant tirage) peut être introduit pour ajuster
-empiriquement l'effet de la fréquence des ticks sur le taux d'action
-global, sans changer le mécanisme (III.9, Annexe C).
+cette granularité. Un paramètre correctif ajuste empiriquement l'effet de
+la fréquence des ticks sur le taux d'action global, sans changer le
+mécanisme (III.9, Annexe C). Il corrige le moment d'agir, pas le choix de
+l'action : les probabilités sont d'abord renormalisées sur les actions
+envisageables, puis la probabilité de ne pas agir est élevée à un exposant
+k, p'(ne pas agir) = p(ne pas agir)^k, les autres actions se partageant le
+reste dans leurs proportions. Autrement dit, si le modèle répond comme si
+on lui demandait d'agir dans un horizon plus long que le tick, k ramène sa
+probabilité à l'échelle du tick (avec k = 0,1, dix tirages successifs
+redonnent la probabilité d'origine).
 
 **Intégrité causale.** Le participant reçoit le lot en entier, et souvent
 la suite : il lui appartient de décider de son action à chaque frontière

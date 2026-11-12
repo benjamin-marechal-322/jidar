@@ -916,22 +916,27 @@ préfixe de tokens identifié, qui ne fait que s'allonger.
   les tokens nouveaux, sans rien changer ailleurs.
 
 **Opérations.** Synchrones (l'asynchronisme est l'affaire des pilotes, 4.6) ;
-chacune porte un identifiant de requête choisi par l'appelant, pour
-l'annulation.
+chacune reçoit un **jeton d'annulation** (`CancelToken`) : le participant en
+crée un par demande du moteur et le passe à tous les appels qu'elle
+déclenche (une demande peut en enchaîner plusieurs, 7.4).
 
 - `tokenize(text) -> list[int]` — un morceau de texte, avec cache : le même
   texte n'est jamais tokenisé deux fois.
 - `chat_skeleton(options) -> ChatSkeleton` — les textes du gabarit de chat du
   modèle autour des messages (7.3).
-- `score(context, branches, candidates, deadline, request) -> list[dict]` —
+- `score(context, branches, candidates, deadline, token) -> list[dict]` —
   pour chaque fin (tokens ajoutés au contexte), la probabilité de chaque
   token candidat au premier token de réponse. Une seule requête au serveur
   pour toutes les fins.
-- `generate(context, suffix, max_tokens, sampling, deadline, request) ->
-  Generation` — le texte produit, ses tokens, et si le modèle a émis sa fin
-  de tour. `sampling` comprend la contrainte de caractères.
-- `cancel(request)` — interrompt la requête, appelable depuis un autre fil :
-  l'appel en cours revient aussitôt (`Cancelled`).
+- `generate(context, suffix, max_tokens, sampling, constraint, deadline,
+  token) -> Generation` — le texte produit, ses tokens, et si le modèle a
+  émis sa fin de tour. `sampling` dit comment tirer (température, top-k,
+  top-p) ; `constraint`, parmi quoi (le jeu de caractères autorisé).
+- `token.cancel()` — appelable depuis un autre fil : le service interrompt
+  toutes les requêtes en cours attachées au jeton, les appels en cours
+  reviennent aussitôt (`Cancelled`), et un appel fait ensuite avec ce jeton
+  échoue de même. Les identifiants envoyés au serveur sont l'affaire de
+  l'adaptateur.
 
 **Échéance.** La priorité d'une requête est son échéance : le **premier
 marqueur concerné par la réponse** — le début du lot interrogé, le début du
@@ -953,9 +958,12 @@ sur la plus petite échéance en attente pour ne jamais déborder ; sans
 
 **Adaptateur SGLang.** API native : `/generate` avec `input_ids`,
 `token_ids_logprob` (les candidats), une requête groupée pour les fins d'un
-lot, `regex` pour la contrainte de caractères, `rid` pour
-`/abort_request` ; `/tokenize` pour les morceaux et pour découvrir le
-gabarit.
+lot, `regex` pour la contrainte de caractères, un `rid` par requête pour
+`/abort_request` — à appeler requête par requête : SGLang ignore un
+identifiant qui n'est pas exact quand il n'a qu'un fil de tokenisation ;
+`/tokenize` pour les morceaux et pour découvrir le gabarit. Priorités sans
+préemption et annulation vérifiées sur la machine de Benjamin
+(`exps/sglang_priorite/`).
 
 ## 7.3 Construction des prompts (forme A)
 
@@ -995,8 +1003,12 @@ répondre :
 2. `score` avec tous les chiffres pour candidats ; garder les numéros des
    actions possibles, renormaliser (la masse tombée ailleurs est un
    indicateur de diagnostic) ;
-3. appliquer l'exposant correctif de la fiche, tirer frontière par frontière
-   dans l'ordre (spec III.2) ;
+3. corriger le **moment** d'agir, pas le choix de l'action (spec III.2) :
+   avec h = 1 − p(rien) et q(a) = p(a) / h pour a ≠ rien, l'exposant k de la
+   fiche donne 1 − h' = (1 − h)^k, puis p'(rien) = 1 − h' et
+   p'(a) = h' · q(a) ; autrement dit p'(rien) = p(rien)^k, les autres actions
+   se partageant le reste dans leurs proportions. Puis tirer frontière par
+   frontière, dans l'ordre ;
 4. à la première action tirée :
    - une action du catalogue (I.7) : la renvoyer (`Interruption`) ; le lot
      s'arrête là ;
@@ -1022,8 +1034,7 @@ répondre :
 entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde.
 Un segment vide n'est permis que final (3.5).
 
-**`cancel(request_id)`** — transmet l'annulation au service pour les requêtes
-en cours de la demande.
+**`cancel(request_id)`** — annule le jeton de la demande (7.2).
 
 **Pensées** : tenues par le participant, ancrées à des marqueurs de sa copie,
 rendues dans son transcript à leur place (`[Yoko - pensée] …`) ; repliées
@@ -1038,7 +1049,7 @@ des fichiers à part, hors du code.
 - fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
   en réflexion longue pour Gemma) ;
 - réglages de tirage (température, top-k, top-p), contrainte de caractères ;
-- exposant correctif (spec III.2) ; N, la taille d'un segment.
+- exposant correctif k (spec III.2, 7.4) ; N, la taille d'un segment.
 
 ## 7.6 Changement du protocole moteur ↔ participant
 
