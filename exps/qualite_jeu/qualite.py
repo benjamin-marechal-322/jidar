@@ -367,7 +367,9 @@ class Runner:
                 break
         else:
             return tokens
-        out = self.client.request("POST", "/tokenize", {"prompt": text, "add_special_tokens": False})
+        out = self.client.request(
+            "POST", "/tokenize", {"prompt": text, "add_special_tokens": False}
+        )
         return out["tokens"]
 
     def first_tokens(self, ids: list[int], temperature: float) -> list[tuple[str, float]]:

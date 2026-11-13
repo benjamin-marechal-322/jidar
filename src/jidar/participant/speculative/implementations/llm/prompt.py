@@ -32,6 +32,8 @@ _WORD = re.compile(r"[ \n]*[^ \n]+|[ \n]+")
 
 #: Les unités du pré-remplissage : une balise entière, ou un mot.
 _UNIT = re.compile(r"\[[^\]]*\]|[^ \n]+")
+#: L'en-tête d'une ligne du transcript.
+_HEADER = re.compile(r"\[[^\]]*\]")
 
 TRANSCRIPT_INTRO = "\n\nTranscript de la partie, jusqu'à l'instant présent :\n\n"
 THOUGHT_HEADER = "[{name} - pensée]"
@@ -303,7 +305,10 @@ class PromptBuilder:
     def _quote(self, groups: list[list[Piece]]) -> list[Piece]:
         """Les derniers mots ou balises des groupes (au plus `prefill_units`),
         retours à la ligne gardés ; un token de pensée compte pour un mot. La
-        citation commence par un mot et finit à la fin du transcript."""
+        citation finit à la fin du transcript et commence toujours au début
+        d'une ligne : coupée au milieu d'une ligne, elle en garde l'en-tête
+        (`[MJ Alice parle]`, `[Zorro - pensée]`) suivi de « … », pour que
+        chaque fragment cité reste attribué."""
         pieces: list[Piece] = []
         for group in groups:
             if pieces:
@@ -311,29 +316,64 @@ class PromptBuilder:
             pieces += group
         quoted: list[Piece] = []
         remaining = self._prefill_units
-        for piece in reversed(pieces):
-            if remaining <= 0:
-                break
+        cut: tuple[int, int] | None = None
+        for index in range(len(pieces) - 1, -1, -1):
+            piece = pieces[index]
             units = _units(piece)
+            offset = 0
             if units > remaining:
                 if isinstance(piece, str):
-                    starts = [m.start() for m in _UNIT.finditer(piece)]
-                    piece = piece[starts[-remaining]:]
+                    offset = [m.start() for m in _UNIT.finditer(piece)][-remaining]
                 else:
-                    piece = piece[-remaining:]
+                    offset = len(piece) - remaining
+                piece = piece[offset:]
                 units = remaining
             quoted.insert(0, piece)
             remaining -= units
+            if remaining <= 0:
+                cut = (index, offset)
+                break
+        line = "" if cut is None else _line_before(pieces, *cut)
         while quoted and isinstance(quoted[0], str) and not quoted[0].strip():
-            quoted.pop(0)
+            line += quoted.pop(0)
         if quoted and isinstance(quoted[0], str):
-            quoted[0] = quoted[0].lstrip(" \n")
-        return quoted
+            stripped = quoted[0].lstrip(" \n")
+            line += quoted[0][: len(quoted[0]) - len(stripped)]
+            quoted[0] = stripped
+        if "\n" in line:
+            return quoted
+        header = _HEADER.match(line)
+        if header is None or not quoted:
+            return quoted
+        if not line[header.end():].strip():
+            return [header.group() + " ", *quoted] if isinstance(quoted[0], str) else [
+                header.group(), *quoted]
+        if isinstance(quoted[0], str):
+            return [header.group() + " … ", *quoted]
+        return [header.group() + " …", *quoted]
 
 
 def _units(piece: Piece) -> int:
     """Les mots ou balises d'un morceau ; un token de pensée compte pour un mot."""
     return len(_UNIT.findall(piece)) if isinstance(piece, str) else len(piece)
+
+
+def _line_before(pieces: Sequence[Piece], index: int, offset: int) -> str:
+    """Le texte de la ligne avant la coupure (`index`, `offset`) ; un morceau de
+    tokens y compte pour un caractère quelconque, non blanc."""
+    text = ""
+    for position in range(index, -1, -1):
+        piece = pieces[position]
+        if position == index:
+            piece = piece[:offset]
+        if not isinstance(piece, str):
+            text = ("x" if piece else "") + text
+            continue
+        newline = piece.rfind("\n")
+        if newline >= 0:
+            return piece[newline + 1 :] + text
+        text = piece + text
+    return text
 
 
 def _is_open_locution(event: Event, me: str) -> bool:

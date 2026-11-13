@@ -126,6 +126,8 @@ def main() -> None:
     parser.add_argument("--mj-llm", action="store_true",
                         help="table entièrement LLM : Vera (MJ), Yoko, Zorro, Xéna, Walter, "
                              "sur le scénario du Sanglier Roux")
+    parser.add_argument("--exposant", type=float, default=None,
+                        help="exposant de p(rien) (sinon la fiche) ; < 1 allonge les silences")
     parser.add_argument("--consignes", default="", help="fichier de consignes (sinon la fiche)")
     parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"),
                         help="fichier des profils")
@@ -139,6 +141,8 @@ def main() -> None:
     logging.getLogger("jidar.engine").setLevel(logging.WARNING)
 
     sheet = ModelSheet.load(args.fiche)
+    if args.exposant is not None:
+        sheet = dataclasses.replace(sheet, exponent=args.exposant)
     if args.consignes:
         sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
     service = SGLangService(args.url, priority=True)

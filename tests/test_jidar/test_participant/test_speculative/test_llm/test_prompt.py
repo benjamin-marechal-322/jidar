@@ -33,7 +33,8 @@ def test_speech_prompt_marks_the_reply_and_quotes_the_end_of_the_transcript():
     )
 
 
-def test_the_quote_starts_with_a_word_inside_a_line():
+def test_the_quote_keeps_the_header_of_its_first_line():
+    """Douze unités tombant juste après l'en-tête : la ligne est citée entière."""
     service, builder = make_builder()
     replica = make_replica()
     say(replica, "alice", "un deux trois quatre cinq six sept huit neuf dix")
@@ -41,8 +42,24 @@ def test_the_quote_starts_with_a_word_inside_a_line():
     replica.add_silence(5)
     text = service.detokenize(builder.speech(replica))
     assert text.endswith(
-        FAKE_SKELETON.user_to_assistant + "un deux trois quatre cinq six sept huit neuf dix\n"
+        FAKE_SKELETON.user_to_assistant
+        + "[MJ Alice parle] un deux trois quatre cinq six sept huit neuf dix\n"
         "[Silence 0.5 s]\n[Zorro parle]"
+    )
+
+
+def test_a_quote_cut_inside_a_line_keeps_its_header_and_an_ellipsis():
+    """Coupée au milieu d'une locution, la citation dit encore qui parlait :
+    sans l'en-tête, un fragment de l'autre se lisait comme le sien."""
+    service, builder = make_builder()
+    replica = make_replica()
+    say(replica, "alice", "zéro un deux trois quatre cinq six sept huit neuf dix")
+    replica.end_event(EndCause.TAKE_FLOOR, "zorro")
+    text = service.detokenize(builder.speech(replica))
+    assert text.endswith(
+        FAKE_SKELETON.user_to_assistant
+        + "[MJ Alice parle] … un deux trois quatre cinq six sept huit neuf dix"
+        " [Zorro coupe la parole]\n[Zorro parle]"
     )
 
 
@@ -54,7 +71,7 @@ def test_speech_prompt_prefills_the_last_units_of_the_open_locution():
     line = "[Zorro parle] un deux trois quatre cinq six sept huit neuf dix onze douze treize"
     assert text.endswith(
         line + " <ta parole>\n<parler> Zorro" + FAKE_SKELETON.user_to_assistant
-        + "deux trois quatre cinq six sept huit neuf dix onze douze treize"
+        + "[Zorro parle] … deux trois quatre cinq six sept huit neuf dix onze douze treize"
     )
 
 
@@ -171,6 +188,17 @@ def test_thinking_prompt_prefills_the_thought():
         + FAKE_SKELETON.user_to_assistant
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
         + "[Silence 2.3 s]\n[Zorro - pensée] Suis-je"
+    )
+
+
+def test_a_long_thought_is_quoted_after_its_header_and_an_ellipsis():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    going = thought(service, " un deux trois quatre cinq six sept huit neuf dix onze douze treize")
+    text = service.detokenize(builder.thinking(replica, going, [going]))
+    assert text.endswith(
+        FAKE_SKELETON.user_to_assistant
+        + "[Zorro - pensée] … deux trois quatre cinq six sept huit neuf dix onze douze treize"
     )
 
 
