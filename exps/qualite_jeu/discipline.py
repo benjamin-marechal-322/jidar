@@ -265,7 +265,8 @@ def main() -> None:
     parser.add_argument("--exposant", type=float, default=None)
     parser.add_argument("--generations", type=int, default=3)
     parser.add_argument("--seule", default="", help="préfixe d'une situation (D1…)")
-    parser.add_argument("--prompt", action="store_true", help="la dernière question, en entier")
+    parser.add_argument("--prompt", action="store_true",
+                        help="écrit la dernière question de chacun, en entier, dans prompts/")
     args = parser.parse_args()
     sheet = ModelSheet.load(args.fiche)
     if args.consignes:
@@ -297,8 +298,12 @@ def main() -> None:
                 "".join(f"{a.value[:2]}{p:.2f} " for a, p in raw.items() if a.value != "rien"
                         and p >= 0.05) or "." for raw in scores)
             print(f"          par frontière : {line}")
-            if args.prompt and pid == situation.asked[0]:
-                print(service.detokenize(last))
+            if args.prompt:
+                out = ROOT / "exps" / "qualite_jeu" / "prompts"
+                out.mkdir(exist_ok=True)
+                path = out / f"discipline-{situation.name.split()[0]}-{pid}.txt"
+                path.write_text(service.detokenize(last), encoding="utf-8")
+                print(f"          dernière question : {path.relative_to(ROOT)}")
             if situation.generate and person.role is ParticipantRole.GAME_MASTER:
                 for _ in range(args.generations):
                     prompt = llm._builder.speech(llm.replica, [])
