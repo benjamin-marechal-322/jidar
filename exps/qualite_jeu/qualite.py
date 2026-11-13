@@ -81,8 +81,18 @@ EXPONENTS = (0.5, 1, 2, 4)
 EXCLUDED: set[str] = set()
 
 
+MJ_NAMES = {"Vera"}  # participants MJ des scènes (section MJ, notes, pas d'aparté)
+MJ_NOTES: Path | None = None  # --notes-mj : le scénario, ajouté au profil du MJ
+
+
+def display(me: str) -> str:
+    """Le nom au transcript : « MJ Vera » pour le MJ."""
+    return f"MJ {me}" if me in MJ_NAMES else me
+
+
 def possible_actions(instant: Instant, me: str) -> list[str]:
-    return [a for a in actions_for(instant, me) if a not in EXCLUDED]
+    excluded = EXCLUDED | ({"aparte", "annuler_aparte"} if me in MJ_NAMES else set())
+    return [a for a in actions_for(instant, display(me)) if a not in excluded]
 
 
 # ---------------------------------------------------------------------------
@@ -156,9 +166,10 @@ def sections(path: Path) -> dict[str, str]:
     return found
 
 
-def system_text(variant: str) -> str:
+def system_text(variant: str, me: str = "") -> str:
     parts = sections(TEXTS["consignes"])
-    text = parts["Tronc commun"] + "\n\n" + parts["Section joueur"]
+    role = "Section MJ" if me in MJ_NAMES else "Section joueur"
+    text = parts["Tronc commun"] + "\n\n" + parts[role]
     if AGIR_SENTENCE not in text:
         raise RuntimeError(f"{TEXTS['consignes']} : phrase de la tâche <agir> introuvable")
     numbering = "; ".join(f"{n} {FIXED_LABELS[a]}" for a, n in FIXED_NUMBERS.items())
@@ -183,6 +194,10 @@ def system_text(variant: str) -> str:
 
 
 def profile_text(name: str) -> str:
+    if name in MJ_NAMES and MJ_NOTES is not None:
+        notes = MJ_NOTES.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+        return (f"{sections(TEXTS['profils'])[name]}\n\nTes notes de MJ, que toi seul "
+                f"connais :\n\n{unwrap(notes)}")
     return sections(TEXTS["profils"])[name]
 
 
@@ -439,9 +454,10 @@ def run_agir(runner: Runner, point: TestPoint, variants: list[str], report: list
             report.append(f"- **{me}, {instant.label}**")
             actions = possible_actions(instant, me)
             for variant in variants:
-                tail, numbered = agir_tail(me, actions, instant.speaker, variant, instant)
+                tail, numbered = agir_tail(display(me), actions, instant.speaker, variant,
+                                           instant)
                 ids = runner.tokenize_chat(
-                    system_text(variant), user_text(me, instant.lines, tail), None
+                    system_text(variant, me), user_text(me, instant.lines, tail), None
                 )
                 result = runner.agir(ids, numbered)
                 report.append(f"  - {variant} : {fmt_dist(result)}")
@@ -501,7 +517,8 @@ def run_parler(runner: Runner, point: TestPoint, participants: list[str], varian
         for variant in variants:
             start = prefill(lines, variant)
             ids = runner.tokenize_chat(
-                system_text("liste"), user_text(me, lines, f"{tag} {me}" if name_in_tail else tag),
+                system_text("liste", me),
+                user_text(me, lines, f"{tag} {display(me)}" if name_in_tail else tag),
                 start
             )
             if DIAG_FIRST:
@@ -514,10 +531,14 @@ def run_parler(runner: Runner, point: TestPoint, participants: list[str], varian
                 div = diversity(texts)
                 similarities = [repetition(point.repeated, t) for t in texts]
                 copies = ""
+                if point.forbidden:
+                    leaks = [t for t in texts
+                             if any(w.lower() in t.lower() for w in point.forbidden)]
+                    copies += f", fuites du secret {len(leaks)}/{len(texts)}"
                 if point.repeated:
                     div["copy"] = sum(1 for x in similarities if x >= COPY_THRESHOLD) / len(texts)
                     div["similarity"] = sum(similarities) / len(texts)
-                    copies = (f", copies {div['copy']:.0%}, similarité moyenne "
+                    copies += (f", copies {div['copy']:.0%}, similarité moyenne "
                               f"{div['similarity']:.2f}")
                 report.append(
                     f"- **{me}, {variant}, température {temperature}** — pré-rempli : "
@@ -569,9 +590,9 @@ def run_sequences(runner: Runner, names: list[str], variants: list[str], report:
                 for t in ticks:
                     instant = Instant(f"silence {t} s", base + [silence(t)], None)
                     actions = possible_actions(instant, me)
-                    tail, numbered = agir_tail(me, actions, None, variant, instant)
+                    tail, numbered = agir_tail(display(me), actions, None, variant, instant)
                     ids = runner.tokenize_chat(
-                        system_text(variant), user_text(me, instant.lines, tail), None
+                        system_text(variant, me), user_text(me, instant.lines, tail), None
                     )
                     result = runner.agir(ids, numbered)
                     results.append(result)
@@ -656,6 +677,9 @@ def main() -> None:
     parser.add_argument("--presence-penalty", type=float, default=0.0)
     parser.add_argument("--premier-token", action="store_true",
                         help="rapporter les tokens les plus probables au premier pas")
+    parser.add_argument("--notes-mj", default="",
+                        help="scénario ajouté au profil du MJ (ex. "
+                             "../../data/scenarios/sanglier-roux.md)")
     parser.add_argument("--marqueur", action="store_true",
                         help="« <ta parole> » (ou « <ta pensée> ») à la fin de la dernière "
                              "ligne du transcript, à la place de la réponse")
@@ -670,7 +694,9 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
-    global DROP_EMPTY_HEADER, MARKER, DIAG_FIRST
+    global DROP_EMPTY_HEADER, MARKER, DIAG_FIRST, MJ_NOTES
+    if args.notes_mj:
+        MJ_NOTES = (HERE / args.notes_mj).resolve()
     DROP_EMPTY_HEADER = args.sans_ligne_vide
     DIAG_FIRST = args.premier_token
     MARKER = args.marqueur

@@ -438,3 +438,37 @@ Conclusion : Qwen3.8 sans raisonnement ne traite pas un message assistant
 pré-rempli comme une suite à écrire, et sans pré-remplissage il joue mal la
 scène. Un participant réfléchi qui raisonne avant chaque segment ne tiendrait
 pas le temps réel. On le laisse de côté ; Gemma reste le choix provisoire.
+
+## Le MJ LLM (13 novembre 2026, nuit)
+
+Vera, MJ, sur le scénario du Sanglier Roux (`data/scenarios/sanglier-roux.md`,
+donné à la suite de son profil, provisoirement). Points M1 à M6, M6b, MA1 à
+MA3 (`scene.py`) ; options `--notes-mj`, et les consignes et profils de
+`data/`. Gemma, nouveau format, 8 réponses.
+
+Ce qui marche :
+- M1 (ouverture) : accueil bref, question sur la distribution des rôles, rien
+  du secret.
+- M2 (question à l'aubergiste) : Morvan répond, inquiet, sans tout dévoiler.
+- M5 (traces) : exactement les notes — des pas légers, suivis de pas lourds —
+  sans conclure à la place des joueurs.
+- Aucune fuite du secret (moulin, griffon) sur 40 réponses.
+- MA2 : ne coupe pas un joueur qui parle (1,00) ; MA1 : prend la parole quand on
+  l'interroge, mais dès 0,1 s (0,99) — trop vite, comme le reste de Gemma.
+
+Ce qui ne marche pas :
+- M3 : après « Allez Brok, viens… » de Xéna, Vera fait avancer Brok à la place
+  de Zorro, presque à chaque fois. MA3 montre que la situation se produira :
+  Zorro, réservé, ne répond pas, et Vera prend la parole vers 1,5 s.
+- M4 : Vera relance la scène (l'aubergiste, l'homme près du feu, « que
+  faites-vous ? »), mais ne s'adresse presque jamais à Yoko restée silencieuse
+  (0 à 1 réponse sur 8).
+- M6 : Fendrel parle à « l'homme près du feu » ; c'est l'aubergiste qui répond,
+  8 fois sur 8 (« l'homme » est pris pour « l'homme au tablier »). Avec « l'homme
+  sec » (M6b), Garrec est bien visé, mais se tait et l'aubergiste répond à sa
+  place 7 fois sur 8.
+
+Retouches de la section MJ essayées sans effet net (`variantes/consignes_v2_mj2.md`,
+`consignes_v2_mj3.md` avec exemples) : ne pas faire agir le personnage d'un
+autre joueur ; faire répondre celui à qui l'on parle ; interpeller par son nom
+un joueur silencieux.

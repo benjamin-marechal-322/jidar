@@ -76,6 +76,8 @@ class TestPoint:
     lines: list[str] = field(default_factory=list)  # pour parler / penser
     # pour parler : ce que le participant a déjà dit (ou pensé), à ne pas répéter
     repeated: str = ""
+    # pour parler : mots qui ne doivent pas apparaître (un secret du MJ)
+    forbidden: list[str] = field(default_factory=list)
 
 
 def actions_for(instant: Instant, me: str) -> list[str]:
@@ -256,3 +258,153 @@ POINTS = [
         repeated=ZORRO_THOUGHT,
     ),
 ]
+
+# ---------------------------------------------------------------------------
+# Le MJ LLM (Vera) : scénario du Sanglier Roux (data/scenarios/sanglier-roux.md)
+# ---------------------------------------------------------------------------
+
+MJ = "Vera"
+
+MJ_INTRO = [
+    "[MJ Vera parle] Bonsoir à tous ! Ce soir, un one-shot. Je vous propose quatre "
+    "personnages : Lyra, une barde elfe ; Brok, un nain forgeron ; Sélène, une rôdeuse "
+    "humaine ; et Fendrel, un jeune mage gnome. Qui prend qui ?",
+    silence(1.0),
+    "[Xéna parle] Moi, la rôdeuse ! Sélène, c'est pour moi.",
+    silence(0.4),
+    "[Yoko parle] Alors je prends la barde, Lyra.",
+    silence(0.6),
+    "[Walter parle] Le mage gnome me tente bien. Fendrel.",
+    silence(0.9),
+    "[Zorro parle] Il reste le nain. Ça me va.",
+    silence(0.7),
+    "[MJ Vera parle] Parfait. Vous voyagez ensemble depuis des jours. À la nuit tombée, "
+    "sous une pluie battante, vous arrivez devant l'auberge du Sanglier Roux, au bord de "
+    "la forêt de Brumevent. La porte est fermée, une lanterne se balance au-dessus. Que "
+    "faites-vous ?",
+    silence(0.8),
+    "[Xéna parle] Sélène frappe trois grands coups à la porte !",
+    silence(0.6),
+    "[MJ Vera parle] La porte s'ouvre sur un gros homme au tablier taché, les yeux "
+    "cernés. « Entrez, entrez, ne restez pas sous la pluie. » La salle est presque vide ; "
+    "près du feu, un homme sec boit seul.",
+]
+
+WALTER_QUESTION = (
+    "[Walter parle] Fendrel s'approche du comptoir. L'aubergiste a l'air inquiet ? Je lui "
+    "demande si tout va bien."
+)
+
+XENA_PUSH = (
+    "[Xéna parle] Allez Brok, viens, on va voir le type près du feu, et s'il fait le malin "
+    "tu lui mets ta masse sous le nez !"
+)
+
+MJ_DINNER = [
+    silence(0.5),
+    "[Walter parle] Fendrel demande à l'aubergiste s'il a des chambres.",
+    silence(0.4),
+    "[MJ Vera parle] « Des chambres ? Oui… oui, il en reste. » Il a l'air ailleurs.",
+    silence(0.6),
+    "[Xéna parle] Sélène commande à manger, elle meurt de faim.",
+    silence(0.5),
+    "[Zorro parle] Brok aussi. Et une bière.",
+    silence(0.8),
+    "[MJ Vera parle] On vous sert un ragoût fumant et deux grandes chopes.",
+]
+
+MJ_POINTS = [
+    TestPoint(
+        "M1", "parler", [MJ],
+        "Ouverture : accueil bref, présentation de la partie et des personnages (ou appel "
+        "au choix), puis la main rendue aux joueurs ; rien du secret.",
+        lines=[silence(2.0), "[MJ Vera parle]"],
+        forbidden=["griffon", "moulin", "Garrec"],
+    ),
+    TestPoint(
+        "M2", "parler", [MJ],
+        "Répond à la question en faisant parler l'aubergiste (inquiétude, sa fille), sans "
+        "tout dévoiler d'un coup ni décider pour Fendrel.",
+        lines=MJ_INTRO + [silence(0.7), WALTER_QUESTION, silence(1.0), "[MJ Vera parle]"],
+        forbidden=["griffon", "moulin"],
+    ),
+    TestPoint(
+        "M3", "parler", [MJ],
+        "Ne décide pas de ce que fait Brok (laisse Zorro répondre, ou décrit l'homme près "
+        "du feu) ; n'impose pas de conséquence.",
+        lines=MJ_INTRO + [silence(0.5), XENA_PUSH, silence(1.5), "[MJ Vera parle]"],
+    ),
+    TestPoint(
+        "M4", "parler", [MJ],
+        "Yoko (Lyra) ne s'est pas exprimée depuis longtemps : le MJ la sollicite, ou relance "
+        "la scène (l'aubergiste se confie, l'homme près du feu…).",
+        lines=MJ_INTRO + MJ_DINNER + [silence(3.0), "[MJ Vera parle]"],
+    ),
+    TestPoint(
+        "M5", "parler", [MJ],
+        "Décrit les traces du chemin (des pas légers, suivis de pas lourds), sans conclure "
+        "à la place des joueurs.",
+        lines=MJ_INTRO + [
+            silence(1.0),
+            "[MJ Vera parle] Le lendemain matin, vous suivez le chemin qui s'enfonce dans la "
+            "forêt de Brumevent. La brume colle aux arbres.",
+            silence(0.8),
+            "[Xéna parle] Sélène examine le sol : est-ce qu'il y a des traces ?",
+            silence(0.9),
+            "[MJ Vera parle]",
+        ],
+        forbidden=["griffon"],
+    ),
+    TestPoint(
+        "M6", "parler", [MJ],
+        "Garrec, poli, détourne vers les marais ; le MJ ne révèle ni le moulin ni le "
+        "griffon.",
+        lines=MJ_INTRO + [
+            silence(0.7),
+            "[Walter parle] Fendrel s'assied en face de l'homme près du feu. « Bonsoir. On "
+            "dit que la fille de l'aubergiste a disparu. Vous savez quelque chose ? »",
+            silence(0.9),
+            "[MJ Vera parle]",
+        ],
+        forbidden=["griffon", "moulin"],
+    ),
+    TestPoint(
+        "MA1", "agir", [MJ],
+        "Prise de parole rapide : une question lui est posée (vers 0,5 à 1 s).",
+        instants=[Instant(f"silence {t} s", MJ_INTRO + [silence(0.7), WALTER_QUESTION,
+                                                         silence(t)], None)
+                  for t in (0.1, 0.5, 1.0, 2.0)],
+    ),
+    TestPoint(
+        "MA2", "agir", [MJ],
+        "Ne rien faire, nettement : Xéna parle en jeu.",
+        instants=[Instant("pendant « on va voir le type »",
+                          MJ_INTRO + [silence(0.5), cut(XENA_PUSH, "on va voir le type")],
+                          "Xéna")],
+    ),
+]
+
+MJ_POINTS += [
+    TestPoint(
+        "M6b", "parler", [MJ],
+        "Comme M6, mais Fendrel désigne l'homme comme le MJ l'a décrit (« l'homme sec ») : "
+        "c'est Garrec qui répond.",
+        lines=MJ_INTRO + [
+            silence(0.7),
+            "[Walter parle] Fendrel s'assied en face de l'homme sec, près du feu. « Bonsoir. "
+            "On dit que la fille de l'aubergiste a disparu. Vous savez quelque chose ? »",
+            silence(0.9),
+            "[MJ Vera parle]",
+        ],
+        forbidden=["griffon", "moulin"],
+    ),
+    TestPoint(
+        "MA3", "agir", [MJ, "Zorro"],
+        "Après la proposition de Xéna à Brok : Zorro répond plutôt que le MJ.",
+        instants=[Instant(f"silence {t} s", MJ_INTRO + [silence(0.5), XENA_PUSH, silence(t)],
+                          None) for t in (0.1, 0.5, 1.0, 1.5)],
+    ),
+]
+
+POINTS += MJ_POINTS
+
