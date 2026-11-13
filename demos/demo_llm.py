@@ -21,6 +21,7 @@ Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
 
 import argparse
 import dataclasses
+import json
 import logging
 import random
 import textwrap
@@ -127,6 +128,8 @@ def main() -> None:
     parser.add_argument("--consignes", default="", help="fichier de consignes (sinon la fiche)")
     parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"),
                         help="fichier des profils")
+    parser.add_argument("--journal", default="",
+                        help="table LLM : fichier JSONL où écrire chaque prompt de génération")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -235,6 +238,37 @@ class CountingService:
         return self._timed("generate", lambda: self._inner.generate(*args))
 
 
+class JournalService:
+    """Le service vu par un participant, qui écrit chaque génération dans un
+    journal JSONL : le prompt tel qu'envoyé (tokens rendus en texte par le
+    serveur), le texte produit et la fin de tour."""
+
+    def __init__(self, inner, participant_id: str, journal, lock: threading.Lock):
+        self._inner = inner
+        self._participant_id = participant_id
+        self._journal = journal
+        self._lock = lock
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def generate(self, context, suffix, max_tokens, sampling, constraint, deadline, token):
+        out = self._inner.generate(context, suffix, max_tokens, sampling, constraint, deadline,
+                                   token)
+        record = {
+            "participant": self._participant_id,
+            "deadline": deadline,
+            "max_tokens": max_tokens,
+            "prompt": self._inner.detokenize([*context.tokens, *suffix]),
+            "text": out.text,
+            "end_of_turn": out.end_of_turn,
+        }
+        with self._lock:
+            self._journal.write(json.dumps(record, ensure_ascii=False) + "\n")
+            self._journal.flush()
+        return out
+
+
 def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
     """Une ligne d'avancement : événements, coupures, pensées, appels au serveur,
     et la dernière ligne du transcript."""
@@ -252,13 +286,16 @@ def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
 def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:
     """La table entièrement LLM, en temps virtuel (régime sans humain) ou réel."""
     service = CountingService(service)
+    journal = open(args.journal, "w", encoding="utf-8") if args.journal else None
+    lock = threading.Lock()
     llms = {}
     for person in LLM_TABLE:
         if person.role is ParticipantRole.GAME_MASTER:
             profile = game_master_profile(person.name, SCENARIO, Path(args.profils))
         else:
             profile = profile_text(person.name, Path(args.profils))
-        llms[person.id] = LlmParticipant(person.id, LLM_TABLE, service, sheet, profile,
+        seen = JournalService(service, person.id, journal, lock) if journal else service
+        llms[person.id] = LlmParticipant(person.id, LLM_TABLE, seen, sheet, profile,
                                          rng=random.Random(rng.random()))
     engine = Engine(
         LLM_TABLE,
