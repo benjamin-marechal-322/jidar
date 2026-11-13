@@ -61,17 +61,23 @@ comparaison des variantes dans `exps/qualite_jeu/`.
 - **Balises de tâche en français** (spec 0.3) : `<parler>`, `<penser>`,
   `<agir>`.
 - **`<parler>` et `<penser>`** : le transcript complet, balises comprises, est
-  côté utilisateur. La réponse de l'assistant est pré-remplie avec les derniers
-  mots de la locution (ou de la pensée) en cours, tels qu'ils figurent dans le
-  transcript — au moins `[Zorro parle]` pour une prise de parole — et la
-  consigne demande de les reprendre puis de continuer, sans balise. Les tokens
+  côté utilisateur ; sa dernière ligne est la locution (ou la pensée) en cours,
+  au moins son en-tête `[Zorro parle]`, suivie du marqueur `<ta parole>` (ou
+  `<ta pensée>`) qui dit où s'insère la réponse. La réponse de l'assistant est
+  pré-remplie avec les douze derniers mots ou balises du transcript, à travers
+  les lignes, retours à la ligne gardés ; la consigne demande de les reprendre
+  puis de continuer, sans balise. Le pré-remplissage finit à la fin d'un mot,
+  sans espace : le tokenizer de Gemma (comme la plupart) attache l'espace au
+  début du token suivant (`exps/tokenisation/`), et une espace finale isolée
+  dégrade la génération. Pré-remplir avec la seule locution en cours faisait
+  répéter mot pour mot une phrase précédente (`exps/qualite_jeu/`, T11). Les tokens
   générés sont contraints à un jeu de caractères autorisé : ni crochets, ni
   chevrons, ni symboles, ni chiffres. La locution se termine par le token de
   fin de tour du modèle (spec III.1).
 - **`<agir>`** : la réponse est un numéro ; on lit les probabilités des numéros
   autorisés et on les renormalise.
-- **Pas de marque de la position du présent** : le transcript s'arrête au
-  présent, ce que disent les consignes.
+- **Pas de marque de la position du présent** pour `<agir>` : le transcript
+  s'arrête au présent, ce que disent les consignes.
 - **Le rythme des questions** (une dizaine par seconde) est indiqué dans les
   consignes (spec III.2).
 
@@ -213,7 +219,8 @@ Configuration retenue pour Gemma (`exps/qualite_jeu/README.md`) : consignes v2
 (`exps/qualite_jeu/variantes/consignes_v2.md`) ; `<agir>` avec l'état présent
 dit en clair et « Réponds par un seul chiffre. » ; « penser » libellé
 « Réfléchir longuement en silence, sans parler pendant plusieurs secondes » ;
-pré-remplissage avec balises ; génération à température 1,0, top-k 64 ;
+pré-remplissage des douze derniers mots ou balises du transcript, marqueur de
+réponse (13 novembre 2026, T11-T12) ; génération à température 1,0, top-k 64 ;
 contrainte de caractères admettant apostrophes et guillemets typographiques.
 Serveur : commande dans `exps/sglang_lot/README.md`.
 

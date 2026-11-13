@@ -17,16 +17,32 @@ def alice_then_silence():
     return replica
 
 
-def test_speech_prompt_opens_a_locution_and_prefills_its_header():
+def test_speech_prompt_marks_the_reply_and_quotes_the_end_of_the_transcript():
+    """La place de la réponse est marquée ; la réponse commence par les douze
+    derniers mots ou balises du transcript, à travers les lignes."""
     service, builder = make_builder()
     replica = alice_then_silence()
     text = service.detokenize(builder.speech(replica))
     assert text == (
         head()
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 3.0 s]\n[Zorro parle]\n<parler> Zorro"
+        + "[Silence 3.0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
         + FAKE_SKELETON.user_to_assistant
-        + "[Zorro parle]"
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
+        + "[Silence 3.0 s]\n[Zorro parle]"
+    )
+
+
+def test_the_quote_starts_with_a_word_inside_a_line():
+    service, builder = make_builder()
+    replica = make_replica()
+    say(replica, "alice", "un deux trois quatre cinq six sept huit neuf dix")
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.add_silence(5)
+    text = service.detokenize(builder.speech(replica))
+    assert text.endswith(
+        FAKE_SKELETON.user_to_assistant + "un deux trois quatre cinq six sept huit neuf dix\n"
+        "[Silence 0.5 s]\n[Zorro parle]"
     )
 
 
@@ -37,7 +53,7 @@ def test_speech_prompt_prefills_the_last_units_of_the_open_locution():
     text = service.detokenize(builder.speech(replica))
     line = "[Zorro parle] un deux trois quatre cinq six sept huit neuf dix onze douze treize"
     assert text.endswith(
-        line + "\n<parler> Zorro" + FAKE_SKELETON.user_to_assistant
+        line + " <ta parole>\n<parler> Zorro" + FAKE_SKELETON.user_to_assistant
         + "deux trois quatre cinq six sept huit neuf dix onze douze treize"
     )
 
@@ -151,8 +167,10 @@ def test_thinking_prompt_prefills_the_thought():
     going = thought(service, " Suis-je")
     text = service.detokenize(builder.thinking(replica, going, [going]))
     assert text.endswith(
-        "[Silence 2.3 s]\n[Zorro - pensée] Suis-je\n<penser> Zorro"
-        + FAKE_SKELETON.user_to_assistant + "[Zorro - pensée] Suis-je"
+        "[Silence 2.3 s]\n[Zorro - pensée] Suis-je <ta pensée>\n<penser> Zorro"
+        + FAKE_SKELETON.user_to_assistant
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
+        + "[Silence 2.3 s]\n[Zorro - pensée] Suis-je"
     )
 
 
@@ -162,8 +180,10 @@ def test_thinking_prompt_for_a_new_thought_opens_its_line():
     new = Thought(event_index=1, start=23)
     text = service.detokenize(builder.thinking(replica, new, [new]))
     assert text.endswith(
-        "[Silence 2.3 s]\n[Zorro - pensée]\n<penser> Zorro"
-        + FAKE_SKELETON.user_to_assistant + "[Zorro - pensée]"
+        "[Silence 2.3 s]\n[Zorro - pensée] <ta pensée>\n<penser> Zorro"
+        + FAKE_SKELETON.user_to_assistant
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
+        + "[Silence 2.3 s]\n[Zorro - pensée]"
     )
 
 

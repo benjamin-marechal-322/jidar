@@ -187,10 +187,15 @@ def profile_text(name: str) -> str:
 
 
 DROP_EMPTY_HEADER = False  # --sans-ligne-vide
+MARKER = False  # --marqueur
 
 
 def user_text(name: str, lines: list[str], tail: str) -> str:
-    if DROP_EMPTY_HEADER and lines and HEADER.fullmatch(lines[-1].strip()):
+    if MARKER and tail.startswith(("<parler>", "<penser>")):
+        # la place de la réponse marquée dans le transcript
+        mark = "<ta parole>" if tail.startswith("<parler>") else "<ta pensée>"
+        lines = lines[:-1] + [f"{lines[-1]} {mark}"]
+    elif DROP_EMPTY_HEADER and lines and HEADER.fullmatch(lines[-1].strip()):
         lines = lines[:-1]  # la ligne « [Yoko parle] » vide n'est que dans la réponse
     transcript = "\n".join(lines)
     return (
@@ -603,6 +608,9 @@ def main() -> None:
     parser.add_argument("--sans-ligne-vide", action="store_true",
                         help="pas de ligne d'en-tête vide (« [Yoko parle] ») à la fin du "
                              "transcript : elle n'est que dans le pré-remplissage")
+    parser.add_argument("--marqueur", action="store_true",
+                        help="« <ta parole> » (ou « <ta pensée> ») à la fin de la dernière "
+                             "ligne du transcript, à la place de la réponse")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -614,8 +622,9 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
-    global DROP_EMPTY_HEADER
+    global DROP_EMPTY_HEADER, MARKER
     DROP_EMPTY_HEADER = args.sans_ligne_vide
+    MARKER = args.marqueur
     EXCLUDED.update(a for a in args.exclure.split(",") if a)
     if args.libelle_penser:
         LABELS["penser"] = args.libelle_penser

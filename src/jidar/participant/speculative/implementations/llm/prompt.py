@@ -35,6 +35,9 @@ _UNIT = re.compile(r"\[[^\]]*\]|[^ \n]+")
 
 TRANSCRIPT_INTRO = "\n\nTranscript de la partie, jusqu'à l'instant présent :\n\n"
 THOUGHT_HEADER = "[{name} - pensée]"
+#: La place de la réponse dans le transcript, pour une génération.
+SPEECH_MARK = "<ta parole>"
+THOUGHT_MARK = "<ta pensée>"
 AGIR_REMINDER = "Réponds par un seul chiffre."
 
 #: Un morceau de prompt : du texte à tokeniser, ou des tokens tels quels (une
@@ -234,35 +237,99 @@ class PromptBuilder:
 
     def speech(self, replica: TranscriptCore, thoughts: Sequence[Thought] = ()) -> list[int]:
         """Le prompt `<parler>` : tout le transcript, la locution en cours du
-        participant (au moins son en-tête), la balise, puis la réponse
-        pré-remplie des derniers mots de cette locution, balises comprises."""
+        participant (au moins son en-tête) suivie du marqueur `<ta parole>`, la
+        balise, puis la réponse pré-remplie des derniers mots ou balises du
+        transcript, à travers les lignes."""
         name = self._name
         tokens = self.transcript(replica, None, thoughts)
+        groups = self._last_groups(replica, None, thoughts)
         last = replica.event(len(replica) - 1) if len(replica) else None
-        if last is not None and _is_open_locution(last, self._me):
-            line = render_event(replica, last, self._me, self._fmt)
-        else:
+        if last is None or not _is_open_locution(last, self._me):
             line = self._fmt.locution.format(name=name)
             tokens += self._assemble([self._fmt.event_separator, line] if tokens else [line])
-        prefill = " ".join(_UNIT.findall(line)[-self._prefill_units :])
-        tail = f"\n<parler> {name}"
-        return [*self._head, *tokens, *self.words(tail), *self._reply, *self.words(prefill)]
+            groups.append([line])
+        tokens += self.words(f" {SPEECH_MARK}\n<parler> {name}")
+        return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
 
     def thinking(
         self, replica: TranscriptCore, thought: Thought, thoughts: Sequence[Thought]
     ) -> list[int]:
         """Le prompt `<penser>` : le transcript jusqu'où va la pensée en cours
-        (elle comprise), la balise, puis la réponse pré-remplie de la pensée
-        entière."""
+        (elle comprise) suivi du marqueur `<ta pensée>`, la balise, puis la
+        réponse pré-remplie des derniers mots ou balises du transcript."""
         name = self._name
         until = Marker(thought.event_index, thought.stop)
         tokens = self.transcript(replica, until, thoughts)
-        event = replica.event(thought.event_index)
-        pieces = self._thought_pieces(replica, event, thought, thought.stop)
+        groups = self._last_groups(replica, until, thoughts)
         if not thought.tokens:
+            event = replica.event(thought.event_index)
+            pieces = self._thought_pieces(replica, event, thought, thought.stop)
             tokens += self._assemble([self._fmt.event_separator, *pieces])
-        tail = f"\n<penser> {name}"
-        return [*self._head, *tokens, *self.words(tail), *self._reply, *self._assemble(pieces)]
+            groups.append(pieces)
+        tokens += self.words(f" {THOUGHT_MARK}\n<penser> {name}")
+        return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
+
+    # --- pré-remplissage --------------------------------------------------
+
+    def _last_groups(
+        self, replica: TranscriptCore, until: Marker | None, thoughts: Sequence[Thought]
+    ) -> list[list[Piece]]:
+        """Les morceaux des derniers événements rendus jusqu'au marqueur, un
+        groupe par événement, assez pour le pré-remplissage."""
+        groups: list[list[Piece]] = []
+        budget = self._prefill_units
+        count = len(replica) if until is None else until.event_index + 1
+        for index in range(count - 1, -1, -1):
+            event = replica.event(index)
+            boundary = event.duration_ticks
+            if until is not None and index == until.event_index:
+                boundary = until.boundary
+            if event.type is EventType.SKIP or boundary == 0:
+                continue
+            own = [t for t in thoughts if t.event_index == index and t.start < boundary]
+            pieces = self._event_pieces(replica, event, boundary, own)
+            if not pieces:
+                continue
+            groups.insert(0, pieces)
+            budget -= sum(_units(piece) for piece in pieces)
+            if budget <= 0:
+                break
+        return groups
+
+    def _quote(self, groups: list[list[Piece]]) -> list[Piece]:
+        """Les derniers mots ou balises des groupes (au plus `prefill_units`),
+        retours à la ligne gardés ; un token de pensée compte pour un mot. La
+        citation commence par un mot et finit à la fin du transcript."""
+        pieces: list[Piece] = []
+        for group in groups:
+            if pieces:
+                pieces.append(self._fmt.event_separator)
+            pieces += group
+        quoted: list[Piece] = []
+        remaining = self._prefill_units
+        for piece in reversed(pieces):
+            if remaining <= 0:
+                break
+            units = _units(piece)
+            if units > remaining:
+                if isinstance(piece, str):
+                    starts = [m.start() for m in _UNIT.finditer(piece)]
+                    piece = piece[starts[-remaining]:]
+                else:
+                    piece = piece[-remaining:]
+                units = remaining
+            quoted.insert(0, piece)
+            remaining -= units
+        while quoted and isinstance(quoted[0], str) and not quoted[0].strip():
+            quoted.pop(0)
+        if quoted and isinstance(quoted[0], str):
+            quoted[0] = quoted[0].lstrip(" \n")
+        return quoted
+
+
+def _units(piece: Piece) -> int:
+    """Les mots ou balises d'un morceau ; un token de pensée compte pour un mot."""
+    return len(_UNIT.findall(piece)) if isinstance(piece, str) else len(piece)
 
 
 def _is_open_locution(event: Event, me: str) -> bool:

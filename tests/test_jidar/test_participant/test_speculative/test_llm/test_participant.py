@@ -231,8 +231,8 @@ def test_a_final_segment_opens_the_locution(sheet):
     assert (segment.text, segment.final) == ("Bonjour à tous.", True)
     (call,) = service.calls
     assert call.deadline == (0, 10)
-    assert call.texts[0].endswith("[Silence 1.0 s]\n[Zorro parle]\n<parler> Zorro"
-                                  "\n</utilisateur><reponse>\n[Zorro parle]")
+    assert call.texts[0].endswith("[Silence 1.0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
+                                  "\n</utilisateur><reponse>\n[Silence 1.0 s]\n[Zorro parle]")
 
 
 def test_a_segment_is_cut_at_the_last_word_end(sheet):

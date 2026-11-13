@@ -1020,9 +1020,14 @@ préemption et annulation vérifiées sur la machine de Benjamin
   seul chiffre. » (forme `liste_etat` ; d'autres formes selon la fiche).
   L'état dit qui parle, si c'est en plein mot, ou depuis combien de temps
   dure le silence.
-- **Génération** : balise `<parler> {nom}` (ou `<penser> {nom}`), réponse
-  pré-remplie avec les derniers mots de la locution (ou de la pensée) tels
-  qu'au transcript, balises comprises — au moins l'en-tête `[{nom} parle]`.
+- **Génération** : le transcript finit par la locution (ou la pensée) en
+  cours, au moins son en-tête `[{nom} parle]`, suivie du marqueur
+  `<ta parole>` (`<ta pensée>`) ; puis la balise `<parler> {nom}` (ou
+  `<penser> {nom}`). La réponse est pré-remplie avec les derniers mots ou
+  balises du transcript (douze, fiche), à travers les lignes, retours à la
+  ligne gardés ; un token de pensée y compte pour un mot. Elle commence par un
+  mot et finit à la fin du transcript, sans espace finale (les tokens portent
+  l'espace qui les précède).
 
 ## 7.4 Le participant LLM
 

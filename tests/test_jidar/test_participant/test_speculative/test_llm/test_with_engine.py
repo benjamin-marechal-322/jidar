@@ -37,7 +37,7 @@ def test_zorro_answers_alice_after_a_silence(sheet):  # noqa: F811
 
     def generator(text):
         # la suite de la réplique de Zorro après le pré-remplissage
-        prefill = text.rsplit("<reponse>\n", 1)[1]
+        prefill = text.rsplit("<reponse>\n", 1)[1].rsplit("\n", 1)[-1]
         full = "[Zorro parle] Je frappe à la porte."
         return (full[len(prefill):], True) if full.startswith(prefill) else ("", True)
 

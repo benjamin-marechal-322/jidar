@@ -340,3 +340,32 @@ Copies sur T11 :
 Conclusion proposée : pré-remplissage `transcript` sans ligne vide, consignes v2
 inchangées — la consigne « la réponse reprend les derniers mots du transcript »
 devient exacte au début d'une locution aussi. Rapports : `results/*repetition-*`.
+
+### Marqueur de réponse et pensées (13 novembre 2026)
+
+Proposition de Benjamin : marquer dans le transcript la place de la réponse,
+`[Yoko parle] Je pense que <ta parole>` (`<ta pensée>` pour une pensée), avec le
+pré-remplissage `transcript`. Option `--marqueur` (la dernière ligne garde son
+en-tête, suivi du marqueur) ; consignes v2, ou v6 (v2 plus une phrase qui
+explique le marqueur). Points T2, T6 (pensée), T8, T10, T11, T12 ; base :
+`transcript` sans ligne vide.
+
+- T11 et T12 : aucune copie dans les trois configurations ; aucune réponse vide.
+- T8 (Zorro coupé par une main levée en pleine phrase, « des traces au sol,
+  des ») : sans marqueur, 5 à 6 réponses sur 10 continuent par « traces de
+  pas » (le mot redit dans la même phrase) et une est vide ; avec le marqueur,
+  1 sur 10 (v2) ou aucune (v6), et aucune vide : le modèle continue la phrase
+  là où elle s'arrête (« empreintes, peut-être ? »).
+- T6 (pensée) : pensées brèves et cohérentes dans les trois cas ; plus souvent
+  à la première personne avec le marqueur.
+- v6 n'apporte rien de net sur v2 (diversité plus faible sur T8 et T6).
+
+Retenu : pré-remplissage `transcript` et marqueur, consignes v2 inchangées,
+pour la parole et les pensées.
+
+Espaces (`exps/tokenisation/espaces.py`) : le tokenizer de Gemma attache
+l'espace au début du token (`'Je' | ' pense' | ' que'`) ; « que » et « que »
+précédé d'une espace sont deux tokens différents, et un texte qui finit par une
+espace se termine par un token espace isolé. Le pré-remplissage doit donc
+finir à la fin d'un mot, sans espace — c'était déjà la leçon de
+`balises_espace` (12 novembre).
