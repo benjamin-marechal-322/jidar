@@ -111,6 +111,13 @@ class LlmParticipant:
             sheet.prefill_units,
         )
         self._digits = [self._single_token(str(n)) for n in range(1, 10)]
+        # Une parole commence par une espace : le pré-remplissage finit à la fin
+        # d'un mot (ou d'une balise), et un segment ne s'arrête jamais en plein
+        # mot (spec III.1) — sans cela, le modèle pourrait prolonger le dernier
+        # mot (« chat » -> « chaton »). Une pensée, elle, est un flux de tokens
+        # coupé n'importe où : elle peut reprendre en plein mot.
+        charset = sheet.constraint or r"[^\n]*"
+        self._speech_constraint = f"( {charset})?"
         self._thoughts: list[Thought] = []
         self._lock = threading.Lock()
         self._token: CancelToken | None = None
@@ -305,7 +312,7 @@ class LlmParticipant:
         limit = _MAX_SEGMENT_GROWTH * self._sheet.segment_tokens
         while True:
             generation = self._service.generate(
-                context, [], size, self._sheet.sampling, self._sheet.constraint, deadline, token
+                context, [], size, self._sheet.sampling, self._speech_constraint, deadline, token
             )
             text, final = generation.text, generation.end_of_turn
             if final or text.endswith(tuple(_SEPARATORS)):  # fin de tour, ou mot achevé

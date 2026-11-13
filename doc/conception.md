@@ -1027,7 +1027,11 @@ préemption et annulation vérifiées sur la machine de Benjamin
   balises du transcript (douze, fiche), à travers les lignes, retours à la
   ligne gardés ; un token de pensée y compte pour un mot. Elle commence par un
   mot et finit à la fin du transcript, sans espace finale (les tokens portent
-  l'espace qui les précède).
+  l'espace qui les précède). Une parole générée commence obligatoirement par une
+  espace (contrainte `( {jeu de caractères})?`) : elle ne peut pas prolonger
+  le dernier mot (« chat » → « chaton »), puisqu'un segment ne s'arrête
+  jamais en plein mot. Une pensée n'a pas cette contrainte : flux de tokens
+  coupé n'importe où, elle peut reprendre en plein mot.
 
 ## 7.4 Le participant LLM
 

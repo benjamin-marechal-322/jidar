@@ -69,7 +69,9 @@ comparaison des variantes dans `exps/qualite_jeu/`.
   puis de continuer, sans balise. Le pré-remplissage finit à la fin d'un mot,
   sans espace : le tokenizer de Gemma (comme la plupart) attache l'espace au
   début du token suivant (`exps/tokenisation/`), et une espace finale isolée
-  dégrade la génération. Pré-remplir avec la seule locution en cours faisait
+  dégrade la génération. Symétriquement, une parole générée doit commencer
+  par une espace : la contrainte l'impose, pour qu'elle ne prolonge pas le
+  dernier mot du pré-remplissage. Pré-remplir avec la seule locution en cours faisait
   répéter mot pour mot une phrase précédente (`exps/qualite_jeu/`, T11). Les tokens
   générés sont contraints à un jeu de caractères autorisé : ni crochets, ni
   chevrons, ni symboles, ni chiffres. La locution se termine par le token de

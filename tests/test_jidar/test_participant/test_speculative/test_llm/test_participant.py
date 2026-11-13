@@ -319,3 +319,26 @@ def test_a_replaced_event_is_rendered_anew(sheet):
     feed(participant, Kind.END_EVENT, EndCause.STOP_SPEAKING, "alice")
     second = service.detokenize(participant.speech_prompt())
     assert "[MJ Alice parle] Non." in second and "Oui." not in second
+
+
+def test_speech_cannot_glue_onto_the_last_word(sheet):
+    """« J'aime le chat » ne peut pas devenir « J'aime le chaton » : la parole
+    générée commence par une espace (la contrainte du double la vérifie)."""
+    service, participant = make(sheet, generator=lambda text: ("on du voisin.", True))
+    feed(participant, Kind.ADD_LOCUTION, "zorro", "J'aime le chat", (1, 6, 9, 14),
+         frozenset({"alice", "benjamin", "zorro"}))
+    with pytest.raises(ValueError, match="hors contrainte"):
+        participant.generate()
+    service.generator = lambda text: (" du voisin.", True)
+    assert participant.generate().text == " du voisin."
+
+
+def test_a_thought_may_resume_inside_a_word(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        generator=lambda text: ("ton m1 m2 m3 m4 m5", False),
+    )
+    silence(participant, 20)
+    assert participant.ask(0, 0, 5) == []
+    (thought,) = participant.thoughts
+    assert len(thought.tokens) == 3
