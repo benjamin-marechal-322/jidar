@@ -93,13 +93,13 @@ class Pondering:
     def apply(self, operation):
         self._participant.apply(operation)
 
-    def ask(self, event_index, start, end):
+    def ask(self, event_index, start, end, request_id=None):
         time.sleep(self._latency)
-        return self._participant.ask(event_index, start, end)
+        return self._participant.ask(event_index, start, end, request_id=request_id)
 
-    def generate(self):
+    def generate(self, request_id=None):
         time.sleep(self._latency)
-        return self._participant.generate()
+        return self._participant.generate(request_id=request_id)
 
 
 class Spectator:

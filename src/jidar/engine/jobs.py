@@ -21,9 +21,10 @@ def run_job(participant: SpeculativeParticipant, job: SpeculativeJob) -> Input |
             participant.apply(operation)
             return None
         case Ask(request_id, _, event_index, start, end):
-            return AskAnswered(request_id, tuple(participant.ask(event_index, start, end)))
+            actions = participant.ask(event_index, start, end, request_id=request_id)
+            return AskAnswered(request_id, tuple(actions))
         case Generate(request_id):
-            return SegmentGenerated(request_id, participant.generate())
+            return SegmentGenerated(request_id, participant.generate(request_id=request_id))
 
 
 def without_request(jobs: Iterable[SpeculativeJob], request_id: int) -> deque[SpeculativeJob]:

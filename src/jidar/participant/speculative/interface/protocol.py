@@ -32,7 +32,9 @@ class RequestCancelled(Exception):
 class SpeculativeParticipant(Protocol):
     """Protocole du participant LLM (conception 3.5, 7.6) : trois méthodes
     synchrones — un appel bloque le temps de la réponse —, et `cancel`,
-    appelée depuis un autre fil pour interrompre l'appel en cours.
+    appelée depuis un autre fil pour annuler une demande. Le pilote passe à
+    `ask` et `generate` le numéro de la demande du moteur (`request_id`) ;
+    sans numéro, la demande ne peut pas être annulée.
     L'asynchronisme (appels concurrents, réponses ignorées après une
     troncature) est une couche du moteur, pas du participant.
 
@@ -46,19 +48,23 @@ class SpeculativeParticipant(Protocol):
         """Applique une opération à la copie du transcript."""
         ...
 
-    def generate(self) -> LlmSegment:
+    def generate(self, request_id: int | None = None) -> LlmSegment:
         """« Que veux-tu dire ? » : le segment suivant de la locution (spec III.1)."""
         ...
 
-    def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
+    def ask(
+        self, event_index: int, start: int, end: int, request_id: int | None = None
+    ) -> list[Interruption]:
         """« Veux-tu agir ? » sur le lot des ticks `[start, end[` de l'événement
         (spec III.2) : les actions proposées, chacune à une frontière de
         `]start, end]` ; la liste vide signifie « ne pas agir ».
         """
         ...
 
-    def cancel(self) -> None:
-        """Annule l'appel en cours (`ask` ou `generate`), s'il y en a un : il lève
-        `RequestCancelled`. Appelable depuis n'importe quel fil ; sans appel en
-        cours, sans effet."""
+    def cancel(self, request_id: int) -> None:
+        """Annule la demande n° `request_id` : en cours, son appel lève
+        `RequestCancelled` ; pas encore commencée, son appel le lèvera
+        d'emblée. Appelable depuis n'importe quel fil. Les numéros des demandes
+        croissent : une annulation qui vise une demande déjà finie est oubliée
+        à la demande suivante."""
         ...

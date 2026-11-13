@@ -140,13 +140,13 @@ class _Gate:
     def apply(self, operation):
         pass
 
-    def ask(self, event_index, start, end):
+    def ask(self, event_index, start, end, request_id=None):
         self.started.set()
         self.opened.wait()
         self.asks.append((event_index, start, end))
         return [Interruption(boundary=end, kind=Action.RAISE_HAND)]
 
-    def generate(self):
+    def generate(self, request_id=None):
         raise AssertionError("pas de génération dans ce test")
 
 
@@ -177,7 +177,7 @@ class _Cancellable(_Gate):
         super().__init__()
         self.cancelled = threading.Event()
 
-    def ask(self, event_index, start, end):
+    def ask(self, event_index, start, end, request_id=None):
         if not self.asks:
             self.asks.append((event_index, start, end))
             self.started.set()
@@ -186,7 +186,7 @@ class _Cancellable(_Gate):
         self.asks.append((event_index, start, end))
         return []
 
-    def cancel(self):
+    def cancel(self, request_id):
         self.cancelled.set()
 
 

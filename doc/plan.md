@@ -110,6 +110,16 @@ Critères d'acceptation :
 
 ## Phase 4b — Participant LLM, mémoire à court terme
 
+Piste étudiée et non retenue (13 novembre 2026) : générer le segment suivant
+d'une locution pendant que les lots du segment en cours sont réglés. Gain
+estimé : environ 600 ms de calcul par segment (3 lots d'environ 140 ms, puis
+une génération d'environ 170 ms) ramenées vers 420 ms ; utile seulement sans
+humain (avec des humains, l'anticipation garde déjà plus de 3 fois d'avance
+sur la diffusion, `exps/participant_llm/`), et le gain fond quand les requêtes
+de la mémoire occupent le serveur. Coût : le moteur accepterait une
+génération avec un lot en attente, le participant des appels concurrents, et
+un segment anticipé serait jeté à chaque action pendant le segment courant.
+
 La session longue devient possible : le contexte est géré, plus seulement
 borné.
 

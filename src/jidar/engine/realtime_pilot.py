@@ -75,7 +75,7 @@ class _SpeculativeWorker:
         with self._condition:
             self._jobs = without_request(self._jobs, request_id)
             if self._current == request_id:
-                self._participant.cancel()
+                self._participant.cancel(request_id)
 
     def stop(self) -> None:
         with self._condition:

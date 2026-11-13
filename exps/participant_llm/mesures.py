@@ -84,8 +84,8 @@ class Timed:
     def apply(self, operation) -> None:
         self.inner.apply(operation)
 
-    def cancel(self) -> None:
-        self.inner.cancel()
+    def cancel(self, request_id) -> None:
+        self.inner.cancel(request_id)
 
     def _timed(self, kind, detail, call):
         key = (self.participant_id, kind, detail)
@@ -104,12 +104,12 @@ class Timed:
                               "sent": sent, "start": start, "end": time.monotonic(),
                               "outcome": outcome})
 
-    def ask(self, event_index, start, end):
+    def ask(self, event_index, start, end, request_id=None):
         return self._timed("ask", (event_index, start, end),
-                           lambda: self.inner.ask(event_index, start, end))
+                           lambda: self.inner.ask(event_index, start, end, request_id))
 
-    def generate(self):
-        return self._timed("generate", None, self.inner.generate)
+    def generate(self, request_id=None):
+        return self._timed("generate", None, lambda: self.inner.generate(request_id))
 
 
 def summary(values: list[float]) -> str:

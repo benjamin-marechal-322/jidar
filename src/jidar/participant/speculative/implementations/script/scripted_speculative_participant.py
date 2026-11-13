@@ -80,10 +80,10 @@ class ScriptedSpeculativeParticipant:
         apply_to_core(self._replica, operation)
         self._received.append(operation)
 
-    def cancel(self) -> None:
+    def cancel(self, request_id: int) -> None:
         """Sans effet : un appel scripté ne bloque pas."""
 
-    def generate(self) -> LlmSegment:
+    def generate(self, request_id: int | None = None) -> LlmSegment:
         """Le segment scripté suivant ; échoue si le script est épuisé (le moteur a
         demandé plus de segments que prévu).
         """
@@ -97,7 +97,9 @@ class ScriptedSpeculativeParticipant:
         self._generates += 1
         return LlmSegment(text=text, final=final)
 
-    def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
+    def ask(
+        self, event_index: int, start: int, end: int, request_id: int | None = None
+    ) -> list[Interruption]:
         """Les actions scriptées de l'événement dont la frontière est dans
         `]start, end]`, non encore proposées, dans l'ordre du script.
         """

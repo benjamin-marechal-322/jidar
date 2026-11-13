@@ -269,25 +269,41 @@ def test_cancel_interrupts_the_call_in_progress(sheet):
 
     def call():
         try:
-            outcome.append(participant.ask(0, 0, 5))
+            outcome.append(participant.ask(0, 0, 5, request_id=7))
         except RequestCancelled:
             outcome.append("annulé")
 
     thread = threading.Thread(target=call)
     thread.start()
     assert service.waiting.wait(2)
-    participant.cancel()
+    participant.cancel(6)  # une autre demande : l'appel en cours continue
+    assert thread.is_alive()
+    participant.cancel(7)
     thread.join(2)
     assert outcome == ["annulé"]
     service.gate.set()
-    assert participant.ask(0, 0, 5) == []
+    assert participant.ask(0, 0, 5, request_id=8) == []
 
 
-def test_cancel_without_call_does_nothing(sheet):
+def test_a_request_cancelled_before_its_call_fails_at_once(sheet):
+    """L'annulation arrivée entre le début de la demande dans le pilote et la
+    création de son jeton n'est pas perdue."""
     service, participant = make(sheet)
     silence(participant, 10)
-    participant.cancel()
-    assert participant.ask(0, 0, 3) == []
+    participant.cancel(4)
+    with pytest.raises(RequestCancelled):
+        participant.ask(0, 0, 3, request_id=4)
+    assert service.calls == []
+
+
+def test_a_stale_cancellation_is_forgotten(sheet):
+    """L'annulation d'une demande déjà finie n'atteint pas les suivantes."""
+    service, participant = make(sheet)
+    silence(participant, 10)
+    assert participant.ask(0, 0, 3, request_id=4) == []
+    participant.cancel(4)
+    assert participant.ask(0, 3, 6, request_id=5) == []
+    assert participant.ask(0, 6, 9) == []
 
 
 def test_a_non_breaking_space_does_not_end_a_word(sheet):

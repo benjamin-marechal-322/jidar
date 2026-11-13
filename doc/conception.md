@@ -475,9 +475,9 @@ méthodes **synchrones** ; l'asynchronisme est une couche du moteur (4.6) :
   comprises ;
 - `generate() -> LlmSegment` — « que veux-tu dire ? » : le segment suivant
   de la locution ;
-- `cancel()` — appelée depuis un autre fil : interrompt l'appel en cours
-  (`ask` ou `generate`), qui lève `RequestCancelled` et n'a pas de réponse
-  (7.6).
+- `cancel(request_id)` — appelée depuis un autre fil : annule la demande ;
+  son appel lève `RequestCancelled` et n'a pas de réponse (7.6). Le pilote
+  passe le numéro de la demande à `ask` et `generate` (`request_id`).
 
 `Interruption(boundary, kind, payload)` — une action proposée à la
 frontière `boundary` de l'événement interrogé, dans `]start, end]` ; le
@@ -1075,8 +1075,9 @@ Sans mot entier, il redemande avec deux fois plus de tokens, jusqu'à 8 N,
 puis renonce (segment vide final). Un segment vide n'est permis que final
 (3.5). Le premier segment ne commence pas par une espace, les suivants si.
 
-**`cancel()`** — annule le jeton de l'appel en cours, s'il y en a un (7.2,
-7.6).
+**`cancel(request_id)`** — déclenche le jeton de la demande si elle est en
+cours ; sinon la note, et son appel lèvera `RequestCancelled` dès l'entrée
+(7.2, 7.6).
 
 **Actions envisageables** (spec I.7, III.4) : « ne rien faire » en tête ;
 prendre la parole (ou commencer un silence, sur sa propre locution) ; aux
@@ -1105,12 +1106,14 @@ section par partie, choisies selon le rôle), profils (`data/profils.md`).
 
 ## 7.6 Changement du protocole moteur ↔ participant
 
-`SpeculativeParticipant` gagne `cancel()` (3.5), sans argument : il
-interrompt l'appel en cours. Le fil du participant dans le pilote temps réel
-sait quelle demande est en cours ; quand le moteur annule cette demande-là,
-il appelle `cancel()` ; l'appel lève `RequestCancelled` et le fil ne rapporte
-rien. Il continue de retirer de la file une demande qui n'a pas commencé
-(4.6). Une annulation qui arrive entre le début de la demande et la création
-de son jeton est perdue : la demande va au bout et sa réponse est ignorée
-par le moteur, comme avant. Le pilote virtuel n'en a pas besoin. Les
-participants scriptés l'ignorent.
+`SpeculativeParticipant` gagne `cancel(request_id)` (3.5), et `ask` et
+`generate` reçoivent le numéro de la demande (`request_id`, optionnel : sans
+numéro, une demande ne peut pas être annulée). Le fil du participant dans le
+pilote temps réel retire de la file une demande qui n'a pas commencé (4.6) ;
+pour la demande qu'il a commencée, il appelle `cancel(request_id)`. L'appel
+lève `RequestCancelled` et le fil ne rapporte rien. Une annulation qui arrive
+avant que l'appel ait créé son jeton n'est pas perdue : le participant la
+note, et l'appel échoue dès l'entrée. Les numéros croissent : une annulation
+notée pour une demande déjà finie est oubliée à la demande suivante. Le
+pilote virtuel n'annule rien en cours. Les participants scriptés ignorent
+`cancel`.

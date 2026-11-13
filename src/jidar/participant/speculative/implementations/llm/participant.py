@@ -120,7 +120,9 @@ class LlmParticipant:
         self._speech_constraint = f"( {charset})?"
         self._thoughts: list[Thought] = []
         self._lock = threading.Lock()
-        self._token: CancelToken | None = None
+        self._token: CancelToken | None = None  # le jeton de l'appel en cours
+        self._current: int | None = None  # le numéro de la demande en cours
+        self._cancelled: set[int] = set()  # demandes annulées avant leur début
 
     def _single_token(self, text: str) -> int:
         tokens = self._service.tokenize(text)
@@ -173,24 +175,26 @@ class LlmParticipant:
                 kept.append(thought)
             self._thoughts = kept
 
-    def cancel(self) -> None:
-        """Annule l'appel en cours, s'il y en a un : il lève `RequestCancelled`.
-        Appelable depuis n'importe quel fil."""
+    def cancel(self, request_id: int) -> None:
+        """Annule la demande : en cours, son jeton est déclenché ; pas encore
+        commencée, elle est notée et son appel lèvera `RequestCancelled`
+        d'emblée. Appelable depuis n'importe quel fil."""
         with self._lock:
-            token = self._token
+            token = self._token if self._current == request_id else None
+            if token is None:
+                self._cancelled.add(request_id)
         if token is not None:
             token.cancel()
 
-    def ask(self, event_index: int, start: int, end: int) -> list[Interruption]:
-        with self._call() as token:
+    def ask(
+        self, event_index: int, start: int, end: int, request_id: int | None = None
+    ) -> list[Interruption]:
+        with _Call(self, request_id) as token:
             return self._ask(event_index, start, end, token)
 
-    def generate(self) -> LlmSegment:
-        with self._call() as token:
+    def generate(self, request_id: int | None = None) -> LlmSegment:
+        with _Call(self, request_id) as token:
             return self._generate(token)
-
-    def _call(self):
-        return _Call(self)
 
     # --- demande d'action -------------------------------------------------
 
@@ -335,20 +339,32 @@ class LlmParticipant:
 
 
 class _Call:
-    """Le jeton d'annulation d'un appel du moteur, le temps de l'appel."""
+    """Le jeton d'annulation d'un appel du moteur, le temps de l'appel. Une
+    demande annulée avant son début lève `RequestCancelled` à l'entrée ; les
+    annulations notées pour des demandes plus anciennes sont oubliées (les
+    numéros croissent)."""
 
-    def __init__(self, participant: LlmParticipant):
+    def __init__(self, participant: LlmParticipant, request_id: int | None):
         self._participant = participant
+        self._request_id = request_id
 
     def __enter__(self) -> CancelToken:
-        token = CancelToken()
-        with self._participant._lock:
-            self._participant._token = token
+        participant, request_id = self._participant, self._request_id
+        with participant._lock:
+            if request_id is not None:
+                cancelled = request_id in participant._cancelled
+                participant._cancelled = {i for i in participant._cancelled if i > request_id}
+                if cancelled:
+                    raise RequestCancelled()
+            token = CancelToken()
+            participant._token = token
+            participant._current = request_id
         return token
 
     def __exit__(self, kind, error, traceback) -> bool:
         with self._participant._lock:
             self._participant._token = None
+            self._participant._current = None
         if isinstance(error, Cancelled):
             raise RequestCancelled() from error
         return False
