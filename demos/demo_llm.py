@@ -7,8 +7,8 @@ comprises). La démo vérifie d'abord le serveur et le gabarit de chat, puis
 joue la scène :
 
 - en temps virtuel par défaut (régime sans humain réel, `doc/service-llm.md`
-  § 6) : le temps de jeu ne dépend pas de la vitesse du serveur, et les
-  demandes des deux LLM passent l'une après l'autre ;
+  § 6) : le temps de jeu ne dépend pas de la vitesse du serveur, et la partie
+  avance au plus vite (les LLM sont interrogés en parallèle) ;
 - en temps réel avec `--temps-reel` : un fil par LLM, demandes concurrentes,
   priorités par échéance.
 
@@ -165,7 +165,8 @@ def main() -> None:
             stop.set()
             pump.join()
     else:
-        pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative=llms)
+        pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative=llms,
+                             parallel=True)
         step = 10.0
         until = step
         while until <= args.duree:
@@ -212,7 +213,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
     if args.temps_reel:
         RealTimePilot(engine, speculative=llms).run(args.duree)
     else:
-        pilot = VirtualPilot(engine, speculative=llms)
+        pilot = VirtualPilot(engine, speculative=llms, parallel=True)
         until = 10.0
         while until <= args.duree:
             pilot.run(until=until)

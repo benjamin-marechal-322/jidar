@@ -64,6 +64,7 @@ def table(
     lot_size=5,
     arbitration=None,
     anticipation=None,
+    parallel=False,
 ):
     """Un moteur et son pilote en temps virtuel, avec ces participants."""
     engine = Engine(
@@ -79,6 +80,7 @@ def table(
         reactive={h.participant_id: h for h in humans},
         speculative={m.participant_id: m for m in llms},
         latencies=latencies,
+        parallel=parallel,
     )
     return engine, pilot
 

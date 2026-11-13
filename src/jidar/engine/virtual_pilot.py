@@ -5,6 +5,7 @@ sont reproductibles, pour les tests et les démos."""
 import heapq
 from collections import deque
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import count
 
@@ -54,6 +55,13 @@ class VirtualPilot:
     `commands` trace les ordres exécutés, datés ; `log`, les événements
     rapportés au moteur et les ordres exécutés, dans l'ordre où ils ont eu
     lieu.
+
+    `parallel` : les files des participants spéculatifs sont traitées en
+    même temps, chacune dans son fil, puis les réponses sont rapportées dans
+    l'ordre des files — exactement le déroulé du mode séquentiel, plus vite
+    quand les participants attendent un serveur (de vrais LLM). Le temps de
+    calcul ne compte pas dans le temps virtuel : la partie avance au plus vite
+    (régime sans humain, `doc/service-llm.md`, § 6).
     """
 
     def __init__(
@@ -63,8 +71,10 @@ class VirtualPilot:
         reactive: Mapping[str, ScriptedReactiveParticipant] | None = None,
         speculative: Mapping[str, SpeculativeParticipant] | None = None,
         latencies: Mapping[str, float] | None = None,
+        parallel: bool = False,
     ):
         latencies = latencies or {}
+        self._parallel = parallel
         self._engine = engine
         self._reactive = dict(reactive or {})
         self._lanes = {
@@ -94,7 +104,7 @@ class VirtualPilot:
                 self.log.append((self._now, signal))
                 self._execute(self._engine.handle(signal))
             if lane:
-                self._run_lane(lane)
+                self._run_lanes([lane])
         self._now = max(self._now, until)
 
     def _schedule(self, delay: float, signal: Input | None, lane: str = "") -> None:
@@ -117,21 +127,39 @@ class VirtualPilot:
                     self._cancel(request_id)
                 case Wait(wait_id, seconds):
                     self._schedule(seconds, WaitElapsed(wait_id))
-        for participant_id in self._lanes:
-            self._run_lane(participant_id)
+        self._run_lanes(list(self._lanes))
         self._pump_reactive()
 
     def _cancel(self, request_id: int) -> None:
         for lane in self._lanes.values():
             lane.jobs = without_request(lane.jobs, request_id)
 
-    def _run_lane(self, participant_id: str) -> None:
+    def _run_lanes(self, participant_ids: list[str]) -> None:
+        """Traite les files : dans chacune, les opérations puis la première
+        demande, qui occupe le participant le temps de sa latence. En mode
+        parallèle, les files avancent en même temps ; les réponses sont
+        programmées ensuite, dans l'ordre des files, comme en séquentiel."""
+        ready = [pid for pid in participant_ids if self._lanes[pid].jobs
+                 and not self._lanes[pid].busy]
+        if self._parallel and len(ready) > 1:
+            with ThreadPoolExecutor(max_workers=len(ready)) as pool:
+                answers = list(pool.map(self._advance_lane, ready))
+        else:
+            answers = [self._advance_lane(pid) for pid in ready]
+        for participant_id, answer in zip(ready, answers):
+            if answer is not None:
+                self._schedule(self._lanes[participant_id].latency, answer, participant_id)
+
+    def _advance_lane(self, participant_id: str) -> Input | None:
+        """Exécute les ordres de la file jusqu'à la première demande, qui rend
+        le participant occupé ; renvoie sa réponse (rien si la file s'épuise)."""
         lane = self._lanes[participant_id]
         while lane.jobs and not lane.busy:
             answer = run_job(lane.participant, lane.jobs.popleft())
-            if answer is not None:  # une demande occupe le participant le temps de sa latence
+            if answer is not None:
                 lane.busy = True
-                self._schedule(lane.latency, answer, participant_id)
+                return answer
+        return None
 
     def _pump_reactive(self) -> None:
         messages = []

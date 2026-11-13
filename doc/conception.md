@@ -822,7 +822,12 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   horloge simulée, latences des LLM scriptées, aucune attente réelle :
   déroulés reproductibles à l'octet, pour les tests et les démos. Chaque
   participant LLM a sa file, traitée dans l'ordre ; une demande annulée
-  qui n'a pas commencé est retirée de la file ;
+  qui n'a pas commencé est retirée de la file. En mode parallèle
+  (`parallel=True`), les files avancent en même temps, chacune dans son fil,
+  et les réponses sont rapportées dans l'ordre des files : même déroulé
+  qu'en séquentiel, mais de vrais LLM sont interrogés ensemble. Le temps de
+  calcul ne compte pas dans le temps virtuel : la partie avance au plus vite
+  (régime sans humain) ;
 - le **pilote temps réel** (`RealTimePilot`, `realtime_pilot.py`) —
   attentes réelles. Le moteur n'est touché que par le fil qui appelle
   `run` ; les autres fils lui rapportent par une file :
