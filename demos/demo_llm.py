@@ -133,6 +133,9 @@ def main() -> None:
                         help="fichier des profils")
     parser.add_argument("--journal", default="",
                         help="table LLM : fichier JSONL où écrire chaque prompt de génération")
+    parser.add_argument("--journal-agir", default="",
+                        help="table LLM : identifiants (séparés par des virgules) dont les "
+                             "décisions <agir> vont aussi au journal")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -274,6 +277,27 @@ class JournalService:
         return out
 
 
+#: Les tokens de fin de prompt rendus pour chaque décision journalisée.
+DECISION_TAIL_TOKENS = 250
+
+
+def decision_writer(service, journal, lock: threading.Lock):
+    """Écrit une décision `<agir>` au journal : la fin du prompt, et le prompt
+    entier quand la décision n'est pas « ne rien faire » ou qu'elle était
+    probable (p brute de « rien » sous 0,5)."""
+    def write(record: dict) -> None:
+        prompt = record.pop("prompt")
+        record = {"kind": "agir", **record}
+        if record["action"] != "rien" or record["raw"].get("rien", 0.0) < 0.5:
+            record["prompt"] = service.detokenize(prompt)
+        else:
+            record["tail"] = service.detokenize(prompt[-DECISION_TAIL_TOKENS:])
+        with lock:
+            journal.write(json.dumps(record, ensure_ascii=False) + "\n")
+            journal.flush()
+    return write
+
+
 def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
     """Une ligne d'avancement : événements, coupures, pensées, appels au serveur,
     et la dernière ligne du transcript."""
@@ -302,6 +326,8 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
         seen = JournalService(service, person.id, journal, lock) if journal else service
         llms[person.id] = LlmParticipant(person.id, LLM_TABLE, seen, sheet, profile,
                                          rng=random.Random(rng.random()))
+        if journal and person.id in args.journal_agir.split(","):
+            llms[person.id].decision_journal = decision_writer(service, journal, lock)
     engine = Engine(
         LLM_TABLE,
         reactive_ids=[],

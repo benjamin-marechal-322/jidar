@@ -385,3 +385,15 @@ def test_the_state_says_who_just_started_and_who_cut_me(sheet):
         "MJ Alice est en train de parler et vient de te couper la parole")
     assert situation(replica, "benjamin", Marker(1, late), False) == (
         "MJ Alice est en train de parler")
+
+
+def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
+    service, participant = make(sheet, scorer=choose([("[Silence 0.2 s]", "2")]))
+    records = []
+    participant.decision_journal = records.append
+    silence(participant, 3)
+    participant.ask(0, 0, 3)
+    assert [(r["boundary"], r["action"]) for r in records] == [(1, "rien"), (2, "parole")]
+    assert records[1]["raw"]["parole"] == 1.0
+    text = service.detokenize(records[1]["prompt"])
+    assert "[Silence 0.2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text

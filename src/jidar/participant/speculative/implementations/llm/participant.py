@@ -9,7 +9,7 @@ Il tient sa copie du transcript et ses pensées, construit les questions
 import logging
 import random
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from jidar.inference import Cancelled, CancelToken, InferenceService
 from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
@@ -96,6 +96,10 @@ class LlmParticipant:
     ):
         self._participant_id = participant_id
         self._replica = TranscriptCore(participants)
+        #: Si renseigné, reçoit chaque décision `<agir>` tirée (journal de mise au
+        #: point) : un dictionnaire avec le marqueur, les actions proposées, leurs
+        #: probabilités brutes et corrigées, l'action tirée et les tokens du prompt.
+        self.decision_journal: Callable[[dict], None] | None = None
         self._service = service
         self._sheet = sheet
         self._rng = rng or random.Random()
@@ -228,8 +232,8 @@ class LlmParticipant:
                 context, [p[trunk:] for p in prompts], self._digits, deadline, token
             )
             restart = None
-            for boundary, (_, options), score in zip(boundaries, questions, scores):
-                action = self._decide(event_index, boundary, options, score)
+            for boundary, (prompt, options), score in zip(boundaries, questions, scores):
+                action = self._decide(event_index, boundary, options, score, prompt)
                 if action is LlmAction.NOTHING:
                     continue
                 if action in CATALOG:
@@ -264,7 +268,12 @@ class LlmParticipant:
         return self._builder.agir(transcript, state, labels, hands), options
 
     def _decide(
-        self, event_index: int, boundary: int, options: list[LlmAction], score: dict[int, float]
+        self,
+        event_index: int,
+        boundary: int,
+        options: list[LlmAction],
+        score: dict[int, float],
+        prompt: Sequence[int] = (),
     ) -> LlmAction:
         raw = {action: score.get(self._digits[n], 0.0) for n, action in enumerate(options)}
         mass = sum(raw.values())
@@ -280,6 +289,16 @@ class LlmParticipant:
             self._participant_id, event_index, boundary,
             {a.value: round(p, 3) for a, p in distribution.items()}, mass, action.value,
         )
+        if self.decision_journal is not None:
+            self.decision_journal({
+                "participant": self._participant_id,
+                "event_index": event_index,
+                "boundary": boundary,
+                "raw": {a.value: p for a, p in raw.items()},
+                "corrected": {a.value: p for a, p in distribution.items()},
+                "action": action.value,
+                "prompt": list(prompt),
+            })
         return action
 
     def _think(self, thought: Thought, count: int, deadline, token: CancelToken) -> None:
