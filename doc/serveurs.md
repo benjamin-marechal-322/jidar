@@ -195,3 +195,18 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
 | `--context-length` | taille maximale d'un contexte |
 | `--chunked-prefill-size 2048` | calcule les longs prompts par morceaux, sans bloquer les autres requêtes |
 | `--mem-fraction-static 0.88` | part de la mémoire de la carte prise par SGLang ; ne pas monter (l'affichage Windows en utilise) |
+
+## Si le serveur paraît lent
+
+Le banc d'essai donne une référence rapide (moins d'une minute) :
+
+```powershell
+python exps/sglang_lot/bench.py --sizes 12000 --participants 5 --modes groupe
+```
+
+Avec Gemma, attendu : un contexte de 12 000 tokens calculé en 0,6 s environ
+(sauf le premier, plus long), un lot groupé autour de 150 ms. Le 13 novembre
+2026, tout était environ 4 fois plus lent (contexte en 2,5 s, lot à 500 ms),
+la carte à 100 % d'utilisation mais à 170-210 W sur 575 W, en état P1 ; la
+configuration du serveur était pourtant identique. Un redémarrage du PC a
+tout rétabli.
