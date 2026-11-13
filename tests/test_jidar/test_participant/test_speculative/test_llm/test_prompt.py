@@ -214,3 +214,20 @@ def test_two_thoughts_in_one_silence():
         "[Silence 0.5 s]\n[Zorro - pensée] un deux [Silence 0.3 s]"
         "\n[Zorro - pensée] trois quatre [Silence 0.3 s]"
     )
+
+
+def test_the_quote_leaves_out_discrete_actions():
+    """La citation du pré-remplissage garde les événements et les paroles, pas
+    les mains levées : un silence coupé par une main redevient un seul
+    silence."""
+    service, builder = make_builder()
+    replica = make_replica()
+    say(replica, "alice", "Que faites-vous ?")
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.add_silence(5)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(3)
+    text = service.detokenize(builder.speech(replica))
+    transcript, prefill = text.split(FAKE_SKELETON.user_to_assistant)
+    assert "[Benjamin lève la main]" in transcript
+    assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0.8 s]\n[Zorro parle]"

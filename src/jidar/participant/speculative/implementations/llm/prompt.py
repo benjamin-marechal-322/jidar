@@ -275,7 +275,10 @@ class PromptBuilder:
         self, replica: TranscriptCore, until: Marker | None, thoughts: Sequence[Thought]
     ) -> list[list[Piece]]:
         """Les morceaux des derniers événements rendus jusqu'au marqueur, un
-        groupe par événement, assez pour le pré-remplissage."""
+        groupe par événement, assez pour le pré-remplissage. Sans les
+        annotations (mains levées, demandes d'aparté, documents) : ces actions
+        discrètes restent dans le transcript, mais la citation ne garde que les
+        événements et les paroles, qu'elles hachaient."""
         groups: list[list[Piece]] = []
         budget = self._prefill_units
         count = len(replica) if until is None else until.event_index + 1
@@ -287,7 +290,8 @@ class PromptBuilder:
             if event.type is EventType.SKIP or boundary == 0:
                 continue
             own = [t for t in thoughts if t.event_index == index and t.start < boundary]
-            pieces = self._event_pieces(replica, event, boundary, own)
+            plain = replace(event, annotations={})
+            pieces = self._event_pieces(replica, plain, boundary, own)
             if not pieces:
                 continue
             groups.insert(0, pieces)

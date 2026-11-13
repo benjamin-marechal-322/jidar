@@ -49,6 +49,7 @@ from jidar.participant.speculative.implementations.llm import (
     profile_text,
 )
 from jidar.transcript import (
+    SILENCE_TICK_DURATION,
     EndCause,
     EventType,
     Marker,
@@ -316,6 +317,16 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
                   f"{progress(engine, llms, service)}", flush=True)
             until += 10.0
     print(f"\n=== La partie ({time.monotonic() - started:.0f} s écoulées) ===\n")
+    events = engine.transcript.events
+    silences = sorted(e.duration_ticks * SILENCE_TICK_DURATION for e in events
+                      if e.type is EventType.SILENCE)
+    cuts = sum(1 for e in events if e.type is EventType.LOCUTION and e.end is not None
+               and e.end.cause is EndCause.TAKE_FLOOR)
+    if silences:
+        print(f"{sum(1 for e in events if e.type is EventType.LOCUTION)} locutions, {cuts} "
+              f"coupures ; {len(silences)} silences, médiane "
+              f"{silences[len(silences) // 2]:.1f} s, {sum(1 for x in silences if x < 0.5)} "
+              f"de moins de 0,5 s")
     present = engine.transcript.present
     print(f"(présent : événement {present.event_index}, frontière {present.boundary})\n")
     for line in render_view(llms["vera"].replica, "vera").split("\n"):
