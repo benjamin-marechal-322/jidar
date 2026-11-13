@@ -20,6 +20,7 @@ Usage : `python exps/qualite_jeu/qualite.py --url http://localhost:30000`.
 from __future__ import annotations
 
 import argparse
+import difflib
 import http.client
 import json
 import math
@@ -62,7 +63,7 @@ AGIR_VARIANTS = ("liste", "liste_rappel", "liste_etat", "numeros", "seule")
 
 # Fichiers de textes, modifiables par --consignes et --profils.
 TEXTS = {"consignes": HERE / "consignes.md", "profils": HERE / "profils.md"}
-PREFILL_VARIANTS = ("balises", "balises_espace", "sans")
+PREFILL_VARIANTS = ("balises", "balises_espace", "sans", "transcript")
 
 # Points de test dont on peut poser la question `parler` aux deux profils (diversité
 # entre participants) : rien n'y désigne un participant en particulier.
@@ -185,7 +186,12 @@ def profile_text(name: str) -> str:
     return sections(TEXTS["profils"])[name]
 
 
+DROP_EMPTY_HEADER = False  # --sans-ligne-vide
+
+
 def user_text(name: str, lines: list[str], tail: str) -> str:
+    if DROP_EMPTY_HEADER and lines and HEADER.fullmatch(lines[-1].strip()):
+        lines = lines[:-1]  # la ligne « [Yoko parle] » vide n'est que dans la réponse
     transcript = "\n".join(lines)
     return (
         f"{profile_text(name)}\n\nTranscript de la partie, jusqu'à l'instant présent :\n\n"
@@ -197,7 +203,25 @@ UNIT = re.compile(r"\[[^\]]*\]|\S+")
 HEADER = re.compile(r"^\[[^\]]*\]")
 
 
-def prefill(last_line: str, variant: str) -> str:
+def prefill(lines: list[str], variant: str) -> str:
+    """Le pré-remplissage. `transcript` : les douze derniers mots ou balises du
+    transcript, à travers les lignes (retours à la ligne gardés) ; les autres
+    variantes : ceux de la dernière ligne seulement (voir `prefill_line`)."""
+    if variant != "transcript":
+        return prefill_line(lines[-1], variant)
+    picked: list[str] = []
+    remaining = PREFILL_UNITS
+    for line in reversed(lines):
+        units = UNIT.findall(line)
+        take = units[-remaining:] if remaining < len(units) else units
+        picked.append(" ".join(take))
+        remaining -= len(take)
+        if remaining <= 0:
+            break
+    return "\n".join(reversed(picked))
+
+
+def prefill_line(last_line: str, variant: str) -> str:
     """Les derniers mots de la locution (ou pensée) en cours, tels qu'au transcript
     (`balises`), de même suivis d'une espace quand ils finissent par une balise
     (`balises_espace`), ou sans aucune balise (`sans`)."""
@@ -393,6 +417,19 @@ def run_agir(runner: Runner, point: TestPoint, variants: list[str], report: list
 WORD = re.compile(r"[\wÀ-ÿ'-]+", re.UNICODE)
 
 
+COPY_THRESHOLD = 0.8  # similarité au-delà de laquelle une réponse est une copie
+
+
+def repetition(previous: str, text: str) -> float:
+    """Similarité de deux textes, mot à mot (0 : rien en commun, 1 : identiques) :
+    mesure la répétition de ce que le participant a déjà dit ou pensé."""
+    if not previous:
+        return 0.0
+    a = [w.lower() for w in WORD.findall(previous)]
+    b = [w.lower() for w in WORD.findall(text)]
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
 def diversity(texts: list[str]) -> dict:
     """Mesures grossières de diversité d'un ensemble de réponses : part de la plus grande
     famille de réponses commençant par les deux mêmes mots, et proportion de couples de
@@ -422,7 +459,7 @@ def run_parler(runner: Runner, point: TestPoint, participants: list[str], varian
             # Même situation, l'autre profil a la parole : en-tête de la locution changé.
             lines = lines[:-1] + [lines[-1].replace(point.participants[0], me, 1)]
         for variant in variants:
-            start = prefill(lines[-1], variant)
+            start = prefill(lines, variant)
             ids = runner.tokenize_chat(
                 system_text("liste"), user_text(me, lines, f"{tag} {me}" if name_in_tail else tag),
                 start
@@ -431,22 +468,30 @@ def run_parler(runner: Runner, point: TestPoint, participants: list[str], varian
                 results = runner.generate(ids, samples, {**sampling, "temperature": temperature})
                 texts = [r["text"].strip() for r in results]
                 div = diversity(texts)
+                similarities = [repetition(point.repeated, t) for t in texts]
+                copies = ""
+                if point.repeated:
+                    div["copy"] = sum(1 for x in similarities if x >= COPY_THRESHOLD) / len(texts)
+                    div["similarity"] = sum(similarities) / len(texts)
+                    copies = (f", copies {div['copy']:.0%}, similarité moyenne "
+                              f"{div['similarity']:.2f}")
                 report.append(
                     f"- **{me}, {variant}, température {temperature}** — pré-rempli : "
                     f"« {start} » — même début {div['same_opening']:.0%}, couples de mots "
                     f"distincts {div['distinct_bigrams']:.0%}, vides {div['empty']:.0%}, "
-                    f"{div['mean_words']:.0f} mots en moyenne"
+                    f"{div['mean_words']:.0f} mots en moyenne{copies}"
                 )
-                for result, text in zip(results, texts):
+                for result, text, similarity in zip(results, texts, similarities):
                     finish = result["finish"]
                     if isinstance(finish, dict):
                         finish = finish.get("type", "?")
-                    report.append(f"  - {text!r} *(fin : {finish})*")
+                    note = f", similarité {similarity:.2f}" if point.repeated else ""
+                    report.append(f"  - {text!r} *(fin : {finish}{note})*")
                     raw.append({"point": point.name, "participant": me, "variant": variant,
                                 "temperature": temperature, "prefill": start, **result})
                 summary.append((point.name, me, variant, temperature, div))
             key = f"{point.task}-{variant}"
-            if point.name in ("T8", "T6") and key not in prompts:
+            if point.name in ("T8", "T6", "T11", "T12") and key not in prompts:
                 prompts[key] = runner.render(ids)
 
 
@@ -555,6 +600,9 @@ def main() -> None:
                         help="vider le cache du serveur avant chaque génération (diagnostic)")
     parser.add_argument("--sans-contrainte", action="store_true",
                         help="générer sans contrainte de jeu de caractères (diagnostic)")
+    parser.add_argument("--sans-ligne-vide", action="store_true",
+                        help="pas de ligne d'en-tête vide (« [Yoko parle] ») à la fin du "
+                             "transcript : elle n'est que dans le pré-remplissage")
     parser.add_argument("--label", default="", help="suffixe du nom du rapport")
     parser.add_argument("--out", default=str(HERE / "results"))
     args = parser.parse_args()
@@ -566,6 +614,8 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
+    global DROP_EMPTY_HEADER
+    DROP_EMPTY_HEADER = args.sans_ligne_vide
     EXCLUDED.update(a for a in args.exclure.split(",") if a)
     if args.libelle_penser:
         LABELS["penser"] = args.libelle_penser
@@ -617,12 +667,15 @@ def main() -> None:
     if summary:
         report += ["## Synthèse de la diversité", "",
                    "| Point | Participant | Pré-remplissage | Température | Même début | "
-                   "Couples distincts | Vides | Mots |", "|---|---|---|---|---|---|---|---|"]
+                   "Couples distincts | Vides | Mots | Copies | Similarité |",
+                   "|---|---|---|---|---|---|---|---|---|---|"]
         for name, me, variant, temperature, div in summary:
+            copy = f"{div['copy']:.0%}" if "copy" in div else "—"
+            similarity = f"{div['similarity']:.2f}" if "similarity" in div else "—"
             report.append(
                 f"| {name} | {me} | {variant} | {temperature} | {div['same_opening']:.0%} | "
                 f"{div['distinct_bigrams']:.0%} | {div['empty']:.0%} | "
-                f"{div['mean_words']:.0f} |")
+                f"{div['mean_words']:.0f} | {copy} | {similarity} |")
         report.append("")
 
     report += ["## Annexe — prompts rendus par le gabarit du modèle", "",

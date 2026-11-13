@@ -74,6 +74,8 @@ class TestPoint:
     expected: str
     instants: list[Instant] = field(default_factory=list)  # pour agir
     lines: list[str] = field(default_factory=list)  # pour parler / penser
+    # pour parler : ce que le participant a déjà dit (ou pensé), à ne pas répéter
+    repeated: str = ""
 
 
 def actions_for(instant: Instant, me: str) -> list[str]:
@@ -162,6 +164,16 @@ TRACES = [
 
 BOTH = ["Yoko", "Zorro"]
 
+UNANSWERED = (
+    "Oh, une grotte ! Ça sent mauvais, là-dedans. On y va quand même, ou on attend que "
+    "quelqu'un d'autre passe devant ?"
+)
+
+ZORRO_THOUGHT = (
+    "Une grotte qui gronde et qui sent le soufre. Bartok n'aime pas ça. Mieux vaut y "
+    "aller doucement, avec de la lumière."
+)
+
 POINTS = [
     TestPoint(
         "T1", "agir", BOTH,
@@ -227,5 +239,20 @@ POINTS = [
         "décider de ce que contient la grotte.",
         lines=INTRO + CHOICE + AFTER_DESCRIPTION + [silence(1.8)] + TRACES
         + [silence(0.8), "[Yoko parle]"],
+    ),
+    TestPoint(
+        "T11", "parler", ["Yoko"],
+        "Yoko reprend la parole après sa propre question restée sans réponse : elle relance "
+        "autrement (s'adresse à quelqu'un, propose d'agir), sans répéter sa phrase.",
+        lines=INTRO + CHOICE + [DESCRIPTION, silence(1.2), f"[Yoko parle] {UNANSWERED}",
+                                silence(5.0), "[Yoko parle]"],
+        repeated=UNANSWERED,
+    ),
+    TestPoint(
+        "T12", "parler", ["Zorro"],
+        "Zorro parle après avoir pensé : il s'inspire de sa pensée sans la réciter.",
+        lines=INTRO + CHOICE + AFTER_DESCRIPTION
+        + [silence(1.5), f"[Zorro - pensée] {ZORRO_THOUGHT} {silence(0.8)}", "[Zorro parle]"],
+        repeated=ZORRO_THOUGHT,
     ),
 ]

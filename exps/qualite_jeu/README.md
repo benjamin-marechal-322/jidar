@@ -292,3 +292,51 @@ le compte rendu de la session). Jobs 026 et 027.
 - La précision réduite explique donc une partie du défaut, sans qu'on sache
   laquelle des deux (état ou cache KV) ; le reste vient du modèle. Et cette
   configuration réduit fortement la capacité (6 requêtes simultanées).
+
+## Répétitions au début d'une locution (13 novembre 2026)
+
+Constat dans la démo des participants LLM (`demos/demo_llm.py`) : Yoko, qui
+reprend la parole après sa propre question restée sans réponse, redit sa phrase
+mot pour mot. Deux points ajoutés : **T11** (Yoko reprend la parole cinq
+secondes après sa question) et **T12** (Zorro parle juste après une pensée) ;
+le rapport mesure la similarité mot à mot avec la phrase (ou la pensée)
+précédente, copie au-delà de 0,8. Contrôles : T2, T8, T10. Gemma, consignes v2,
+température 1,0, top-k 64, 10 réponses. Variantes croisées :
+
+- pré-remplissage `balises` (les derniers mots de la locution en cours, au
+  début d'une locution le seul `[Yoko parle]`) ou `transcript` (les douze
+  derniers mots ou balises du transcript, à travers les lignes, retours à la
+  ligne gardés — proposé par Benjamin) ;
+- ligne `[Yoko parle]` vide à la fin du transcript ou non (`--sans-ligne-vide`) ;
+- consignes v2, v5a (la tâche `<parler>` dit que les mots repris situent et ne
+  sont pas à redire, et distingue continuer et commencer), v5d (plus « il ne
+  répète pas mot pour mot ce qu'il a déjà dit ou pensé »).
+
+Copies sur T11 :
+
+| Consignes | Ligne vide | `balises` | `transcript` |
+|---|---|---|---|
+| v2 | avec | 100 % | 0 % (50 % de réponses vides) |
+| v2 | sans | 100 % | **0 %** (0 % vides) |
+| v5a | avec | 0 % | 0 % (70 % vides) |
+| v5a | sans | 10 % | 0 % (0 % vides) |
+| v5d | avec | 100 % | 0 % (60 % vides) |
+| v5d | sans | 100 % | 0 % (0 % vides) |
+
+- Le pré-remplissage `balises` reproduit le défaut à coup sûr ; la phrase « ne
+  répète pas » (v5d) n'y change rien ; v5a le corrige.
+- Le pré-remplissage `transcript` le supprime avec toutes les consignes : Yoko
+  relance autrement (« Vous me laissez un peu en suspens, là ! », « Benjamin, tu
+  veux bien tâter le terrain avec tes sorts ? »).
+- Mais avec la ligne vide en plus, beaucoup de réponses sont vides (fin de tour
+  immédiate) : l'en-tête figure deux fois de suite. Sans la ligne vide, aucune.
+- T12 : aucune configuration ne récite la pensée (similarité autour de 0,1) ;
+  Zorro agit (« Je sors ma torche. »). La pensée prononcée de la démo venait
+  d'une pensée réelle plus longue, non reproduite ici.
+- Les contrôles (T2, T8, T10) restent du même ordre ; avec `transcript`, Yoko
+  commence souvent par « Oh » ou « Oh là là » (même début jusqu'à 90 %), comme
+  avec `balises` (jusqu'à 80 %).
+
+Conclusion proposée : pré-remplissage `transcript` sans ligne vide, consignes v2
+inchangées — la consigne « la réponse reprend les derniers mots du transcript »
+devient exacte au début d'une locution aussi. Rapports : `results/*repetition-*`.
