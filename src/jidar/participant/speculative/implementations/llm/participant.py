@@ -333,8 +333,8 @@ class LlmParticipant:
                     logger.warning("%s : aucun mot entier généré, fin de locution",
                                    self._participant_id)
                 return LlmSegment("", True)
-            if not opening and not text.startswith(tuple(_SEPARATORS)):
-                text = " " + text
+            if not opening:  # une seule espace devant la suite
+                text = " " + text.lstrip(_SEPARATORS)
             return LlmSegment(text, final)
 
 

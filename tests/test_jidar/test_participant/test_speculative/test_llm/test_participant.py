@@ -358,3 +358,10 @@ def test_a_thought_may_resume_inside_a_word(sheet):
     assert participant.ask(0, 0, 5) == []
     (thought,) = participant.thoughts
     assert len(thought.tokens) == 3
+
+
+def test_a_continuation_has_a_single_leading_space(sheet):
+    service, participant = make(sheet, generator=lambda text: ("   et voilà.", True))
+    feed(participant, Kind.ADD_LOCUTION, "zorro", "Bonjour", (3, 7),
+         frozenset({"alice", "benjamin", "zorro"}))
+    assert participant.generate().text == " et voilà."

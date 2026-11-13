@@ -42,6 +42,7 @@ from jidar.participant.speculative.implementations.llm import (
     DATA_DIR,
     LlmParticipant,
     ModelSheet,
+    game_master_profile,
     profile_text,
 )
 from jidar.transcript import Marker, Participant, ParticipantRole, render_view
@@ -53,6 +54,16 @@ PEOPLE = [
     Participant("yoko", "Yoko", ParticipantRole.PLAYER),
     Participant("zorro", "Zorro", ParticipantRole.PLAYER),
 ]
+
+#: La table entièrement LLM (`--mj-llm`) : Vera mène le Sanglier Roux.
+LLM_TABLE = [
+    Participant("vera", "Vera", ParticipantRole.GAME_MASTER),
+    Participant("yoko", "Yoko", ParticipantRole.PLAYER),
+    Participant("zorro", "Zorro", ParticipantRole.PLAYER),
+    Participant("xena", "Xéna", ParticipantRole.PLAYER),
+    Participant("walter", "Walter", ParticipantRole.PLAYER),
+]
+SCENARIO = DATA_DIR / "scenarios" / "sanglier-roux.md"
 
 OPENING = (
     "Bonsoir à tous, on commence. Yoko, tu joues Lyra, une barde elfe ; Zorro, tu "
@@ -101,6 +112,9 @@ def main() -> None:
     parser.add_argument("--graine", type=int, default=1)
     parser.add_argument("--temps-reel", action="store_true")
     parser.add_argument("--details", action="store_true", help="chaque décision tirée")
+    parser.add_argument("--mj-llm", action="store_true",
+                        help="table entièrement LLM : Vera (MJ), Yoko, Zorro, Xéna, Walter, "
+                             "sur le scénario du Sanglier Roux")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -113,6 +127,9 @@ def main() -> None:
     check_server(service, sheet)
 
     rng = random.Random(args.graine)
+    if args.mj_llm:
+        play_llm_table(args, service, sheet, rng)
+        return
     llms = {
         pid: LlmParticipant(pid, PEOPLE, service, sheet, profile_text(name),
                             rng=random.Random(rng.random()))
@@ -172,6 +189,45 @@ def main() -> None:
     if args.prompt:
         print("\n=== Prompt <parler> de Yoko, tel qu'envoyé ===\n")
         print(service.detokenize(llms["yoko"].speech_prompt()))
+
+
+def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:
+    """La table entièrement LLM, en temps virtuel (régime sans humain) ou réel."""
+    llms = {}
+    for person in LLM_TABLE:
+        if person.role is ParticipantRole.GAME_MASTER:
+            profile = game_master_profile(person.name, SCENARIO)
+        else:
+            profile = profile_text(person.name)
+        llms[person.id] = LlmParticipant(person.id, LLM_TABLE, service, sheet, profile,
+                                         rng=random.Random(rng.random()))
+    engine = Engine(
+        LLM_TABLE,
+        reactive_ids=[],
+        speculative_ids=list(llms),
+        config=EngineConfig(silence_block=10, lot_size=5),
+        arbitration=UniformArbitration(args.graine),
+    )
+    started = time.monotonic()
+    if args.temps_reel:
+        RealTimePilot(engine, speculative=llms).run(args.duree)
+    else:
+        pilot = VirtualPilot(engine, speculative=llms)
+        until = 10.0
+        while until <= args.duree:
+            pilot.run(until=until)
+            print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées",
+                  flush=True)
+            until += 10.0
+    print(f"\n=== La partie ({time.monotonic() - started:.0f} s écoulées) ===\n")
+    present = engine.transcript.present
+    print(f"(présent : événement {present.event_index}, frontière {present.boundary})\n")
+    for line in render_view(llms["vera"].replica, "vera").split("\n"):
+        print(textwrap.fill(line, 100, subsequent_indent="    "))
+    for pid, participant in llms.items():
+        for thought in participant.thoughts:
+            print(f"\n[{pid} - pensée, événement {thought.event_index}] "
+                  f"{participant.thought_text(thought).strip()}")
 
 
 if __name__ == "__main__":
