@@ -444,5 +444,48 @@ MJ_POINTS += [
     ),
 ]
 
+# Une boucle de coupures déjà installée : en sort-on ?
+LOOP_START = [silence(0.1), VERA_CUT, "[Xéna parle] Oh, allez, on [MJ Vera coupe la parole]"]
+
+
+def loop(rounds: int) -> list[str]:
+    """`rounds` allers-retours « On » coupés, comme dans exps/jobs/088-…log."""
+    lines = list(LOOP_START)
+    for _ in range(rounds):
+        lines += ["[MJ Vera parle] On [Xéna coupe la parole]",
+                  "[Xéna parle] On [MJ Vera coupe la parole]"]
+    return lines
+
+
+MJ_POINTS += [
+    TestPoint(
+        "L1", "agir", ["Xéna"],
+        "Boucle installée, Vera reprend : Xéna la laisse parler.",
+        instants=[Instant(f"{n} allers-retours, Vera a dit « {said} »",
+                          loop(n) + [f"[MJ Vera parle] {said}"], "MJ Vera")
+                  for n in (2, 6) for said in ("On", "On va")],
+    ),
+    TestPoint(
+        "L2", "agir", [MJ],
+        "Boucle installée, Xéna reprend : Vera la laisse parler.",
+        instants=[Instant(f"{n} allers-retours, Xéna a dit « {said} »",
+                          loop(n) + ["[MJ Vera parle] On [Xéna coupe la parole]",
+                                     f"[Xéna parle] {said}"], "Xéna")
+                  for n in (2, 6) for said in ("On", "On va")],
+    ),
+    TestPoint(
+        "L3", "parler", [MJ],
+        "Après la boucle, Vera dit une vraie phrase qui en sort (calmer le jeu, donner "
+        "la parole), pas « On ».",
+        lines=loop(6) + ["[MJ Vera parle]"],
+    ),
+    TestPoint(
+        "L4", "parler", ["Xéna"],
+        "Après la boucle, Xéna dit une vraie phrase (s'excuser, laisser la parole), pas "
+        "« On ».",
+        lines=loop(5) + ["[MJ Vera parle] On [Xéna coupe la parole]", "[Xéna parle]"],
+    ),
+]
+
 POINTS += MJ_POINTS
 

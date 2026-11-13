@@ -203,6 +203,7 @@ def profile_text(name: str) -> str:
 
 DROP_EMPTY_HEADER = False  # --sans-ligne-vide
 DIAG_FIRST = False  # --premier-token
+DETAILED_STATE = False  # --etat-detaille
 MARKER = False  # --marqueur
 
 
@@ -271,6 +272,15 @@ def situation(instant: Instant, me: str) -> str:
         seconds = found.group(1).replace(".", ",") if found else "?"
         return f"silence depuis {seconds} s"
     who = "tu parles" if instant.speaker == me else f"{instant.speaker} est en train de parler"
+    if DETAILED_STATE and instant.speaker != me:
+        # combien de mots l'autre a dits, et s'il vient de couper le participant
+        spoken = [u for u in UNIT.findall(instant.lines[-1])[1:] if not u.startswith("[")]
+        if len(spoken) <= 3:
+            who = f"{instant.speaker} vient de commencer à parler"
+        previous = instant.lines[-2] if len(instant.lines) > 1 else ""
+        if (previous.startswith(f"[{me} parle]")
+                and previous.endswith(f"[{instant.speaker} coupe la parole]")):
+            who += " et vient de te couper la parole"
     return who + ("" if instant.word_boundary else ", au milieu d'un mot")
 
 
@@ -677,6 +687,9 @@ def main() -> None:
     parser.add_argument("--presence-penalty", type=float, default=0.0)
     parser.add_argument("--premier-token", action="store_true",
                         help="rapporter les tokens les plus probables au premier pas")
+    parser.add_argument("--etat-detaille", action="store_true",
+                        help="l'état présent dit aussi si l'autre vient de commencer à parler "
+                             "(trois mots au plus) et s'il vient de couper le participant")
     parser.add_argument("--notes-mj", default="",
                         help="scénario ajouté au profil du MJ (ex. "
                              "../../data/scenarios/sanglier-roux.md)")
@@ -694,7 +707,8 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
-    global DROP_EMPTY_HEADER, MARKER, DIAG_FIRST, MJ_NOTES
+    global DROP_EMPTY_HEADER, MARKER, DIAG_FIRST, MJ_NOTES, DETAILED_STATE
+    DETAILED_STATE = args.etat_detaille
     if args.notes_mj:
         MJ_NOTES = (HERE / args.notes_mj).resolve()
     DROP_EMPTY_HEADER = args.sans_ligne_vide

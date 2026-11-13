@@ -8,6 +8,7 @@ from enum import Enum
 
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
+    EndCause,
     Event,
     EventType,
     Marker,
@@ -118,8 +119,9 @@ def label(
 
 
 def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) -> str:
-    """L'état présent dit en clair : qui parle et si c'est au milieu d'un mot, ou
-    depuis combien de temps dure le silence."""
+    """L'état présent dit en clair : qui parle, s'il vient de commencer (trois
+    mots au plus) et s'il vient de couper le participant, et si c'est au milieu
+    d'un mot ; ou depuis combien de temps dure le silence."""
     event = replica.event(marker.event_index)
     if event.type is EventType.SILENCE:
         seconds = f"{marker.boundary * SILENCE_TICK_DURATION:.1f}".replace(".", ",")
@@ -130,5 +132,28 @@ def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) 
     if event.speaker == me:
         text = "tu parles"
     else:
-        text = f"{display_name(replica, event.speaker)} est en train de parler"
+        name = display_name(replica, event.speaker)
+        said = event.text[: event.cuts[marker.boundary - 1]] if marker.boundary else ""
+        if len(said.split()) <= JUST_STARTED_WORDS:
+            text = f"{name} vient de commencer à parler"
+        else:
+            text = f"{name} est en train de parler"
+        if _cut_me(replica, me, marker.event_index, event.speaker):
+            text += " et vient de te couper la parole"
     return text if is_word_boundary(event, marker.boundary) else text + ", au milieu d'un mot"
+
+
+#: Jusqu'à ce nombre de mots, une locution « vient de commencer ».
+JUST_STARTED_WORDS = 3
+
+
+def _cut_me(replica: TranscriptCore, me: str, event_index: int, speaker: str) -> bool:
+    """La locution précédente, perçue, était celle de `me`, coupée par `speaker`."""
+    for index in range(event_index - 1, -1, -1):
+        previous = replica.event(index)
+        if previous.type is EventType.SKIP:
+            continue
+        return (previous.type is EventType.LOCUTION and previous.speaker == me
+                and previous.end is not None and previous.end.cause is EndCause.TAKE_FLOOR
+                and previous.end.author == speaker)
+    return False

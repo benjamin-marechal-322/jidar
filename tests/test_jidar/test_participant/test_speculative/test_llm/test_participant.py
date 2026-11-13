@@ -365,3 +365,23 @@ def test_a_continuation_has_a_single_leading_space(sheet):
     feed(participant, Kind.ADD_LOCUTION, "zorro", "Bonjour", (3, 7),
          frozenset({"alice", "benjamin", "zorro"}))
     assert participant.generate().text == " et voilà."
+
+
+def test_the_state_says_who_just_started_and_who_cut_me(sheet):
+    from jidar.participant.speculative.implementations.llm.actions import situation
+
+    _, participant = make(sheet)
+    replica = participant.replica
+    say(replica, "zorro", "Je vais vous dire une chose")
+    replica.end_event(EndCause.TAKE_FLOOR, "alice")
+    say(replica, "alice", "Attends un peu, Zorro, laisse-moi finir")
+    event = replica.event(1)
+    early = next(b for b in range(1, event.duration_ticks + 1)
+                 if event.text[: event.cuts[b - 1]].strip() == "Attends")
+    assert situation(replica, "zorro", Marker(1, early), False).startswith(
+        "MJ Alice vient de commencer à parler et vient de te couper la parole")
+    late = event.duration_ticks
+    assert situation(replica, "zorro", Marker(1, late), False) == (
+        "MJ Alice est en train de parler et vient de te couper la parole")
+    assert situation(replica, "benjamin", Marker(1, late), False) == (
+        "MJ Alice est en train de parler")
