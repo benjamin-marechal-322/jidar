@@ -19,9 +19,11 @@ def make_replica():
     return TranscriptCore(make_participants())
 
 
-def make_builder(service=None):
+def make_builder(service=None, form="liste_etat"):
     service = service or FakeInferenceService()
-    builder = PromptBuilder(service, FAKE_SKELETON, SYSTEM, PROFILE, "zorro", "Zorro")
+    builder = PromptBuilder(
+        service, FAKE_SKELETON, SYSTEM, PROFILE, "zorro", "Zorro", form=form
+    )
     return service, builder
 
 

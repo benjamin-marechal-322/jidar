@@ -94,6 +94,20 @@ def possible_actions(
     return actions
 
 
+#: Forme `question` : chaque action est faite « immédiatement », et ne rien
+#: faire dit ce qui dure (l'occasion d'agir revient au dixième suivant).
+_QUESTION_LABELS = {
+    LlmAction.TAKE_FLOOR: "Prendre la parole immédiatement",
+    LlmAction.RAISE_HAND: "Lever la main immédiatement",
+    LlmAction.LOWER_HAND: "Baisser la main immédiatement",
+    LlmAction.START_SILENCE: "T'interrompre immédiatement (commencer un silence)",
+    LlmAction.THINK: "Te mettre immédiatement à réfléchir en silence",
+    LlmAction.STOP_THINKING: "Arrêter immédiatement de réfléchir",
+    LlmAction.REQUEST_ASIDE: "Demander immédiatement un aparté au MJ",
+    LlmAction.CANCEL_ASIDE_REQUEST: "Annuler immédiatement ta demande d'aparté",
+}
+
+
 def label(
     action: LlmAction,
     replica: TranscriptCore,
@@ -101,6 +115,7 @@ def label(
     marker: Marker,
     thinking: bool,
     overrides: dict[str, str],
+    form: str = "liste_etat",
 ) -> str:
     """Le libellé d'une action dans la liste numérotée ; la fiche peut le
     remplacer (`overrides`, par valeur d'action)."""
@@ -108,6 +123,8 @@ def label(
         return overrides[action.value]
     event = replica.event(marker.event_index)
     speaking = event.type is EventType.LOCUTION
+    if form == "question":
+        return _question_label(action, replica, me, event, thinking)
     if action is LlmAction.NOTHING:
         if speaking and event.speaker == me:
             return "Ne rien faire (continuer à parler)"
@@ -116,6 +133,24 @@ def label(
     if action is LlmAction.TAKE_FLOOR and speaking and event.speaker != me:
         return f"Prendre la parole (tu coupes {display_name(replica, event.speaker)})"
     return _LABELS[action]
+
+
+def _question_label(
+    action: LlmAction, replica: TranscriptCore, me: str, event: Event, thinking: bool
+) -> str:
+    speaking = event.type is EventType.LOCUTION
+    other = display_name(replica, event.speaker) if speaking and event.speaker != me else None
+    if action is LlmAction.NOTHING:
+        if speaking and other is None:
+            return "Ne rien faire (continuer à parler, au moins une syllabe de plus)"
+        if other is not None:
+            return f"Ne rien faire (écouter {other}, au moins une syllabe de plus)"
+        if thinking:
+            return "Ne rien faire (continuer à réfléchir, au moins 0,1 s de plus)"
+        return "Ne rien faire (laisser durer le silence au moins 0,1 s de plus)"
+    if action is LlmAction.TAKE_FLOOR and other is not None:
+        return f"Prendre la parole immédiatement (tu coupes {other})"
+    return _QUESTION_LABELS[action]
 
 
 def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) -> str:

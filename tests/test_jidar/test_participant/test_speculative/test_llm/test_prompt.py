@@ -1,6 +1,10 @@
 """Construction des prompts, forme A (conception 7.3)."""
 
 from jidar.inference import FAKE_SKELETON
+from jidar.participant.speculative.implementations.llm.actions import (
+    label,
+    possible_actions,
+)
 from jidar.participant.speculative.implementations.llm.prompt import Thought
 from jidar.transcript import AnnotationType, EndCause, Marker
 
@@ -296,3 +300,62 @@ def test_the_quote_leaves_out_discrete_actions():
     transcript, prefill = text.split(FAKE_SKELETON.user_to_assistant)
     assert "[Benjamin lève la main]" in transcript
     assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0.8 s]\n[Zorro parle]"
+
+
+# --- forme `question` ---------------------------------------------------------
+
+QUESTION_HEAD = (
+    FAKE_SKELETON.before_system + "Consignes." + FAKE_SKELETON.system_to_user
+    + "Profil de Zorro.\n\n<transcript>\n"
+)
+
+
+def question_labels(replica, marker, thinking=False):
+    options = possible_actions(replica, "zorro", marker, thinking)
+    return [label(a, replica, "zorro", marker, thinking, {}, "question") for a in options]
+
+
+def test_question_form_closes_the_transcript_and_asks_what_happens_now():
+    service, builder = make_builder(form="question")
+    replica = alice_then_silence()
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(3)
+    marker = Marker(1, 32)
+    labels = question_labels(replica, marker)
+    hands = builder.raised_hands(replica, marker, causal=True)
+    tokens = builder.agir(builder.transcript(replica, marker, causal=True),
+                          "silence depuis 3,2 s", labels, hands)
+    assert service.detokenize(tokens) == (
+        QUESTION_HEAD
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
+        + "[Silence 3.0 s] [Benjamin lève la main] [Silence 0.2 s]\n</transcript>\n\n"
+        + "Instant présent : Silence depuis 3,2 s.\nMain levée : Benjamin.\n\n"
+        + "Que fait Zorro à cet instant précis ?\n"
+        + "1. Ne rien faire (laisser durer le silence au moins 0,1 s de plus)\n"
+        + "2. Prendre la parole immédiatement\n3. Lever la main immédiatement\n"
+        + "4. Te mettre immédiatement à réfléchir en silence\n"
+        + "5. Demander immédiatement un aparté au MJ\n"
+        + "Réponds par un seul chiffre." + FAKE_SKELETON.user_to_assistant
+    )
+
+
+def test_question_form_labels_while_someone_speaks():
+    replica = make_replica()
+    say(replica, "alice", "Vous arrivez devant la porte.")
+    assert question_labels(replica, Marker(0, 2)) == [
+        "Ne rien faire (écouter MJ Alice, au moins une syllabe de plus)",
+        "Prendre la parole immédiatement (tu coupes MJ Alice)",
+        "Lever la main immédiatement",
+        "Demander immédiatement un aparté au MJ",
+    ]
+
+
+def test_question_form_speech_prompt_closes_the_transcript_before_the_task():
+    service, builder = make_builder(form="question")
+    text = service.detokenize(builder.speech(alice_then_silence()))
+    assert text.endswith(
+        "[Silence 3.0 s]\n[Zorro parle] <ta parole>\n</transcript>\n\n<parler> Zorro"
+        + FAKE_SKELETON.user_to_assistant
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
+        + "[Silence 3.0 s]\n[Zorro parle]"
+    )

@@ -128,6 +128,8 @@ def main() -> None:
                              "sur le scénario du Sanglier Roux")
     parser.add_argument("--exposant", type=float, default=None,
                         help="exposant de p(rien) (sinon la fiche) ; < 1 allonge les silences")
+    parser.add_argument("--forme-agir", default=None, choices=["liste_etat", "question"],
+                        help="forme de la question d'action (sinon la fiche)")
     parser.add_argument("--consignes", default="", help="fichier de consignes (sinon la fiche)")
     parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"),
                         help="fichier des profils")
@@ -146,6 +148,8 @@ def main() -> None:
     sheet = ModelSheet.load(args.fiche)
     if args.exposant is not None:
         sheet = dataclasses.replace(sheet, exponent=args.exposant)
+    if args.forme_agir is not None:
+        sheet = dataclasses.replace(sheet, agir_form=args.forme_agir)
     if args.consignes:
         sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
     service = SGLangService(args.url, priority=True)

@@ -113,6 +113,7 @@ class LlmParticipant:
             display_name(self._replica, participant_id),
             fmt,
             sheet.prefill_units,
+            sheet.agir_form,
         )
         self._digits = [self._single_token(str(n)) for n in range(1, 10)]
         # Une parole commence par une espace : le pré-remplissage finit à la fin
@@ -258,7 +259,9 @@ class LlmParticipant:
         me = self._participant_id
         options = possible_actions(self._replica, me, marker, thinking)
         labels = [
-            label(a, self._replica, me, marker, thinking, self._sheet.labels) for a in options
+            label(a, self._replica, me, marker, thinking, self._sheet.labels,
+                  self._sheet.agir_form)
+            for a in options
         ]
         transcript = self._builder.transcript(
             self._replica, marker, self._thoughts, causal=True

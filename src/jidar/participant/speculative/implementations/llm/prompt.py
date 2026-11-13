@@ -37,6 +37,12 @@ _UNIT = re.compile(r"\[[^\]]*\]|[^ \n]+")
 _HEADER = re.compile(r"\[[^\]]*\]")
 
 TRANSCRIPT_INTRO = "\n\nTranscript de la partie, jusqu'à l'instant présent :\n\n"
+#: Forme `question` : le transcript entre balises, la fin marquant l'instant
+#: présent ; la balise ouvrante ne prétend pas que c'est le début de la partie.
+QUESTION_INTRO = "\n\n<transcript>\n"
+TRANSCRIPT_CLOSE = "\n</transcript>\n\n"
+#: Les formes de la question `<agir>` (conception 7.3).
+FORMS = ("liste_etat", "question")
 THOUGHT_HEADER = "[{name} - pensée]"
 #: La place de la réponse dans le transcript, pour une génération.
 SPEECH_MARK = "<ta parole>"
@@ -79,8 +85,15 @@ class PromptBuilder:
         name: str,
         fmt: TextFormat = TextFormat(),
         prefill_units: int = 12,
+        form: str = "liste_etat",
     ):
-        """`name` : le nom du participant tel qu'au transcript (`display_name`)."""
+        """`name` : le nom du participant tel qu'au transcript (`display_name`).
+        `form` : `liste_etat` (balise `<agir>`, état entre parenthèses) ou
+        `question` (transcript entre balises, instant présent, puis « Que fait
+        … à cet instant précis ? »)."""
+        if form not in FORMS:
+            raise ValueError(f"forme de question inconnue : {form}")
+        self._form = form
         self._service = service
         self._skeleton = skeleton
         self._me = participant_id
@@ -91,7 +104,9 @@ class PromptBuilder:
             *service.tokenize(skeleton.before_system),
             *service.tokenize(system_text),
             *service.tokenize(skeleton.system_to_user),
-            *service.tokenize(profile_text + TRANSCRIPT_INTRO),
+            *service.tokenize(
+                profile_text + (QUESTION_INTRO if form == "question" else TRANSCRIPT_INTRO)
+            ),
         ]
         self._reply = service.tokenize(skeleton.user_to_assistant)
         # index d'événement -> (signature, tokens) : un événement inchangé n'est
@@ -255,13 +270,21 @@ class PromptBuilder:
     def agir(
         self, transcript: Sequence[int], situation: str, labels: Sequence[str], hands: str = ""
     ) -> list[int]:
-        """La question `<agir>` (forme `liste_etat`) après le transcript donné,
-        précédée de la ligne des mains levées s'il y en a."""
+        """La question d'action après le transcript donné, avec la ligne des
+        mains levées s'il y en a. Forme `liste_etat` : la balise `<agir>` et
+        l'état entre parenthèses ; forme `question` : la fin du transcript,
+        l'instant présent dit en clair, puis la question."""
         name = self._name
         lines = "\n".join(f"{n}. {text}" for n, text in enumerate(labels, start=1))
-        tail = f"\n<agir> {name}, à cet instant ({situation}) :\n{lines}\n{AGIR_REMINDER}"
-        if hands:
-            tail = f"\n{hands}" + tail
+        if self._form == "question":
+            present = situation[:1].upper() + situation[1:]
+            tail = (f"{TRANSCRIPT_CLOSE}Instant présent : {present}.\n"
+                    + (f"{hands}\n" if hands else "")
+                    + f"\nQue fait {name} à cet instant précis ?\n{lines}\n{AGIR_REMINDER}")
+        else:
+            tail = f"\n<agir> {name}, à cet instant ({situation}) :\n{lines}\n{AGIR_REMINDER}"
+            if hands:
+                tail = f"\n{hands}" + tail
         return [*self._head, *transcript, *self.words(tail), *self._reply]
 
     def speech(self, replica: TranscriptCore, thoughts: Sequence[Thought] = ()) -> list[int]:
@@ -278,8 +301,7 @@ class PromptBuilder:
             tokens += self._assemble([self._fmt.event_separator, line] if tokens else [line])
             groups.append([line])
         hands = self.raised_hands(replica)
-        tokens += self.words(f" {SPEECH_MARK}\n" + (f"{hands}\n" if hands else "")
-                             + f"<parler> {name}")
+        tokens += self.words(self._task_tail(SPEECH_MARK, hands, f"<parler> {name}"))
         return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
 
     def thinking(
@@ -298,9 +320,16 @@ class PromptBuilder:
             tokens += self._assemble([self._fmt.event_separator, *pieces])
             groups.append(pieces)
         hands = self.raised_hands(replica, until)
-        tokens += self.words(f" {THOUGHT_MARK}\n" + (f"{hands}\n" if hands else "")
-                             + f"<penser> {name}")
+        tokens += self.words(self._task_tail(THOUGHT_MARK, hands, f"<penser> {name}"))
         return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
+
+    def _task_tail(self, mark: str, hands: str, task: str) -> str:
+        """Après le transcript d'une génération : le marqueur de la réponse, la
+        ligne des mains levées, la balise de la tâche (forme `question` : la
+        balise fermante du transcript avant la ligne des mains)."""
+        if self._form == "question":
+            return f" {mark}{TRANSCRIPT_CLOSE}" + (f"{hands}\n\n" if hands else "") + task
+        return f" {mark}\n" + (f"{hands}\n" if hands else "") + task
 
     # --- pré-remplissage --------------------------------------------------
 
