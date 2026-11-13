@@ -63,7 +63,7 @@ AGIR_VARIANTS = ("liste", "liste_rappel", "liste_etat", "numeros", "seule")
 
 # Fichiers de textes, modifiables par --consignes et --profils.
 TEXTS = {"consignes": HERE / "consignes.md", "profils": HERE / "profils.md"}
-PREFILL_VARIANTS = ("balises", "balises_espace", "sans", "transcript")
+PREFILL_VARIANTS = ("balises", "balises_espace", "sans", "transcript", "aucun")
 
 # Points de test dont on peut poser la question `parler` aux deux profils (diversité
 # entre participants) : rien n'y désigne un participant en particulier.
@@ -187,6 +187,7 @@ def profile_text(name: str) -> str:
 
 
 DROP_EMPTY_HEADER = False  # --sans-ligne-vide
+DIAG_FIRST = False  # --premier-token
 MARKER = False  # --marqueur
 
 
@@ -208,10 +209,12 @@ UNIT = re.compile(r"\[[^\]]*\]|\S+")
 HEADER = re.compile(r"^\[[^\]]*\]")
 
 
-def prefill(lines: list[str], variant: str) -> str:
+def prefill(lines: list[str], variant: str) -> str | None:
     """Le pré-remplissage. `transcript` : les douze derniers mots ou balises du
     transcript, à travers les lignes (retours à la ligne gardés) ; les autres
     variantes : ceux de la dernière ligne seulement (voir `prefill_line`)."""
+    if variant == "aucun":
+        return None  # pas de pré-remplissage : la réponse s'ouvre normalement
     if variant != "transcript":
         return prefill_line(lines[-1], variant)
     picked: list[str] = []
@@ -320,8 +323,40 @@ class Runner:
                 continue
             if assistant is not None:
                 self.template_mode = mode
-            return out["tokens"]
+            tokens = out["tokens"]
+            if assistant is not None and self.strip_empty_thinking:
+                tokens = self._without_empty_thinking(tokens)
+            return tokens
         raise RuntimeError("tokenisation des messages impossible :\n" + "\n".join(errors))
+
+    strip_empty_thinking = False  # --sans-bloc-pensee
+
+    def _without_empty_thinking(self, tokens: list[int]) -> list[int]:
+        """Le même prompt sans le bloc de raisonnement vide que le gabarit met en
+        tête de la réponse quand le raisonnement est désactivé."""
+        text = self.render(tokens)
+        for block in ("<think>\n\n</think>\n\n", "<think>\n</think>\n", "<think></think>"):
+            if block in text:
+                head, _, tail = text.rpartition(block)
+                text = head + tail
+                break
+        else:
+            return tokens
+        out = self.client.request("POST", "/tokenize", {"prompt": text, "add_special_tokens": False})
+        return out["tokens"]
+
+    def first_tokens(self, ids: list[int], temperature: float) -> list[tuple[str, float]]:
+        """Les tokens les plus probables au premier pas de la réponse (diagnostic)."""
+        out = self.client.request("POST", "/generate", {
+            "input_ids": ids,
+            "sampling_params": {"max_new_tokens": 1, "temperature": temperature},
+            "return_logprob": True,
+            "top_logprobs_num": 8,
+            "return_text_in_logprobs": True,
+        })
+        items = (out["meta_info"].get("output_top_logprobs") or [[]])[0] or []
+        return [(item[2] if len(item) > 2 and item[2] is not None else str(item[1]),
+                 math.exp(item[0])) for item in items if item[0] is not None]
 
     def render(self, ids: list[int]) -> str:
         out = self.client.request(
@@ -469,6 +504,10 @@ def run_parler(runner: Runner, point: TestPoint, participants: list[str], varian
                 system_text("liste"), user_text(me, lines, f"{tag} {me}" if name_in_tail else tag),
                 start
             )
+            if DIAG_FIRST:
+                top = runner.first_tokens(ids, 1.0)
+                report.append("- **Premier token** (température 1) : " + ", ".join(
+                    f"{text!r} {p:.2f}" for text, p in top))
             for temperature in temperatures:
                 results = runner.generate(ids, samples, {**sampling, "temperature": temperature})
                 texts = [r["text"].strip() for r in results]
@@ -611,6 +650,12 @@ def main() -> None:
     parser.add_argument("--sans-ligne-vide", action="store_true",
                         help="pas de ligne d'en-tête vide (« [Yoko parle] ») à la fin du "
                              "transcript : elle n'est que dans le pré-remplissage")
+    parser.add_argument("--sans-bloc-pensee", action="store_true",
+                        help="retirer le bloc de raisonnement vide (<think></think>) que le "
+                             "gabarit met avant le pré-remplissage")
+    parser.add_argument("--presence-penalty", type=float, default=0.0)
+    parser.add_argument("--premier-token", action="store_true",
+                        help="rapporter les tokens les plus probables au premier pas")
     parser.add_argument("--marqueur", action="store_true",
                         help="« <ta parole> » (ou « <ta pensée> ») à la fin de la dernière "
                              "ligne du transcript, à la place de la réponse")
@@ -625,8 +670,9 @@ def main() -> None:
     for v in prefill_variants:
         assert v in PREFILL_VARIANTS, v
     temperatures = [float(t) for t in args.temperatures.split(",")]
-    global DROP_EMPTY_HEADER, MARKER
+    global DROP_EMPTY_HEADER, MARKER, DIAG_FIRST
     DROP_EMPTY_HEADER = args.sans_ligne_vide
+    DIAG_FIRST = args.premier_token
     MARKER = args.marqueur
     EXCLUDED.update(a for a in args.exclure.split(",") if a)
     if args.libelle_penser:
@@ -636,6 +682,8 @@ def main() -> None:
     if args.profils:
         TEXTS["profils"] = (HERE / args.profils).resolve()
     sampling = {"top_p": args.top_p, "top_k": args.top_k}
+    if args.presence_penalty:
+        sampling["presence_penalty"] = args.presence_penalty
     if not args.sans_contrainte:
         sampling["regex"] = ALLOWED_REGEX
 
@@ -646,6 +694,7 @@ def main() -> None:
     model = info.get("model_path", "modele")
     runner = Runner(client)
     runner.flush_before_generate = args.flush
+    runner.strip_empty_thinking = args.sans_bloc_pensee
     wanted = set(args.points.split(",")) if args.points else None
     if wanted == {"aucun"}:
         wanted = set()

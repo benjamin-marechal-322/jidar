@@ -410,3 +410,31 @@ Pistes non testées : réglages de tirage recommandés par Qwen sans
 raisonnement (température 0,7, top-p 0,8, top-k 20) ; le pré-remplissage placé
 après un bloc de raisonnement vide (`<think>\n\n</think>`), que le modèle a pu
 peu voir à l'entraînement.
+
+### Qwen3.8 : d'où vient la fin de tour (13 novembre 2026, nuit, suite)
+
+Précision élevée, nouveau format sauf mention. Nouvelles options :
+`--premier-token` (les huit tokens les plus probables au premier pas, à
+température 1), `--sans-bloc-pensee` (retire le bloc de raisonnement vide
+`<think>\n\n</think>\n\n` que le gabarit met avant le pré-remplissage),
+`--presence-penalty`, pré-remplissage `aucun`.
+
+- **La fin de tour est une décision franche du modèle, dès le premier token**
+  (job 056) : probabilité 0,92 en T8, 0,70 en T6, 0,53 en T12, 0,15 en T11 ;
+  0,01 à 0,04 en T2 et T10. Pas un accident de tirage ni de précision.
+- **Sans le bloc de raisonnement vide, c'est pire** : fin de tour à 0,98-1,00
+  partout, avec ou sans contrainte (jobs 057, 062). Le modèle tient le message
+  assistant pré-rempli pour une réponse complète et le clôt.
+- **Réglages de tirage recommandés par Qwen sans raisonnement** (température
+  0,7, top-p 0,8, top-k 20, pénalité de présence 1,5 ; job 058) : rien de mieux.
+- **Sans pré-remplissage** (jobs 060-061) : presque plus de réponses vides (T8
+  0 %, T11 0-10 %, T6 encore 50-60 %), mais des réponses médiocres : courtes,
+  coupées (« Kira se fig »), de la narration à la troisième personne (« Ça me
+  va — puis Yoko leva la main, et Zorro s'interrompit en plein mot »), des
+  confusions (T11 : « Je prends l'elfe Kira »), et des chiffres parmi les
+  premiers tokens probables (bloqués par la contrainte).
+
+Conclusion : Qwen3.8 sans raisonnement ne traite pas un message assistant
+pré-rempli comme une suite à écrire, et sans pré-remplissage il joue mal la
+scène. Un participant réfléchi qui raisonne avant chaque segment ne tiendrait
+pas le temps réel. On le laisse de côté ; Gemma reste le choix provisoire.
