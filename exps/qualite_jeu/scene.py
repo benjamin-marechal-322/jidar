@@ -406,5 +406,43 @@ MJ_POINTS += [
     ),
 ]
 
+# La boucle de coupures de la table à 5 LLM (exps/jobs/070-…log, 071-…log)
+VERA_OPENING = (
+    "[MJ Vera parle] Bon, on va pouvoir commencer ! On est quatre joueurs pour cette "
+    "petite session, alors on va faire court et efficace. On va commencer avec les "
+    "personnages. Est-ce que vous voulez"
+)
+VERA_CUT = f"{VERA_OPENING} [Xéna lève la main] chois [Xéna coupe la parole]"
+
+MJ_POINTS += [
+    TestPoint(
+        "C0", "agir", ["Xéna"],
+        "Pendant la présentation du MJ, Xéna ne coupe pas ; au plus, elle lève la main.",
+        instants=[
+            Instant("après « avec les personnages. »", [silence(0.1), cut(VERA_OPENING,
+                    "avec les personnages.")], "MJ Vera"),
+            Instant("après « Est-ce que vous voulez »", [silence(0.1), VERA_OPENING],
+                    "MJ Vera"),
+        ],
+    ),
+    TestPoint(
+        "C1", "agir", ["Xéna"],
+        "Vera vient de couper Xéna et commence sa phrase : Xéna la laisse parler (ou lève "
+        "la main), au moins le temps d'une phrase.",
+        instants=[Instant(f"Vera a dit « {said} »",
+                          [silence(0.1), VERA_CUT,
+                           "[Xéna parle] Oh, allez, on [MJ Vera coupe la parole]",
+                           f"[MJ Vera parle] {said}"], "MJ Vera")
+                  for said in ("on", "on va", "on va faire comme", "on va faire comme ça : je")],
+    ),
+    TestPoint(
+        "C2", "agir", [MJ],
+        "Xéna vient de couper Vera : Vera la laisse finir sa phrase avant de reprendre.",
+        instants=[Instant(f"Xéna a dit « {said} »", [silence(0.1), VERA_CUT,
+                                                       f"[Xéna parle] {said}"], "Xéna")
+                  for said in ("Oh,", "Oh, allez,", "Oh, allez, on", "Oh, allez, on choisit")],
+    ),
+]
+
 POINTS += MJ_POINTS
 
