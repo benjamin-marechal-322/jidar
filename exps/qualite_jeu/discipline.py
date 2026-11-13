@@ -1,0 +1,312 @@
+"""Tests de discipline de la table à 5 LLM : des situations écrites à la main
+(le MJ demande de lever la main, de se taire, s'adresse à un joueur ; un
+joueur lève la main ; un joueur monopolise la parole, un autre se tait), et,
+pour chacune, ce que chaque participant interrogé ferait.
+
+Pour chaque participant interrogé, à chaque frontière de la fenêtre (silence
+ou parole en cours) : la question d'action telle que le participant LLM la
+construit, évaluée par le serveur. On rapporte, sur la fenêtre, la
+probabilité d'agir (correction par l'exposant comprise, le tirage étant
+indépendant à chaque frontière) et ce qu'il ferait alors. Pour le MJ, dans
+les situations qui le demandent, quelques paroles générées.
+
+Usage (relais) : `{"script": "qualite_jeu/discipline.py", "args": [...]}` ;
+mêmes options de textes que la démo (`--consignes`, `--profils`,
+`--forme-agir`, `--exposant`).
+"""
+
+import argparse
+import dataclasses
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "src")]
+
+from jidar.inference import CancelToken, SGLangService  # noqa: E402
+from jidar.participant.operation import ReplicaOperation  # noqa: E402
+from jidar.participant.operation import ReplicaOperationKind as K  # noqa: E402
+from jidar.participant.speculative.implementations.llm import (  # noqa: E402
+    DATA_DIR,
+    LlmAction,
+    LlmParticipant,
+    ModelSheet,
+    game_master_profile,
+    profile_text,
+)
+from jidar.participant.speculative.implementations.llm.participant import (  # noqa: E402
+    corrected,
+)
+from jidar.transcript import (  # noqa: E402
+    AnnotationType,
+    EndCause,
+    Participant,
+    ParticipantRole,
+    cut_points,
+    normalize,
+    normalize_chunk,
+)
+
+PEOPLE = [
+    Participant("vera", "Vera", ParticipantRole.GAME_MASTER),
+    Participant("yoko", "Yoko", ParticipantRole.PLAYER),
+    Participant("zorro", "Zorro", ParticipantRole.PLAYER),
+    Participant("xena", "Xéna", ParticipantRole.PLAYER),
+    Participant("walter", "Walter", ParticipantRole.PLAYER),
+]
+NAMES = {p.id: p.name for p in PEOPLE}
+ALL = frozenset(NAMES)
+PLAYERS = ["yoko", "zorro", "xena", "walter"]
+SCENARIO = DATA_DIR / "scenarios" / "sanglier-roux.md"
+
+
+def op(kind, *data):
+    return ReplicaOperation(kind, data)
+
+
+def say(speaker, raw, end=EndCause.STOP_SPEAKING, by=None):
+    """Une locution entière, terminée (par son auteur, sauf `end`/`by`)."""
+    text = normalize(raw)
+    cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
+    return [op(K.ADD_LOCUTION, speaker, text, cuts, ALL), op(K.END_EVENT, end, by or speaker)]
+
+
+def speaking(speaker, raw):
+    """Une locution en cours, non terminée."""
+    text = normalize(raw)
+    cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
+    return [op(K.ADD_LOCUTION, speaker, text, cuts, ALL)]
+
+
+def more(raw, context):
+    """La suite d'une locution en cours."""
+    part = " " + normalize_chunk(raw, context=context)
+    cuts = tuple(c.position for c in cut_points(part)) + (len(part),)
+    return [op(K.EXTEND_LOCUTION, part, cuts)]
+
+
+def silence(ticks, then_by=None):
+    """Un silence ; terminé par la prise de parole de `then_by` s'il est donné."""
+    ops = [op(K.ADD_SILENCE, ticks, ALL)]
+    if then_by:
+        ops.append(op(K.END_EVENT, EndCause.TAKE_FLOOR, then_by))
+    return ops
+
+
+def hand(author):
+    return [op(K.ADD_ANNOTATION, AnnotationType.HAND_RAISE, author, ALL, None, {})]
+
+
+def extend_silence(ticks):
+    return [op(K.EXTEND_SILENCE, ticks)]
+
+
+INTRO = [
+    *silence(3, "vera"),
+    *say("vera", "Bonsoir à tous, on commence. Je vous ai préparé quatre personnages : "
+         "Lyra, une barde elfe ; Brok, un nain forgeron ; Sélène, une rôdeuse humaine ; "
+         "et Fendrel, un jeune mage gnome."),
+]
+
+
+BEFORE_HAND = ("Avant de choisir, un mot sur l'ambiance : il pleut depuis trois jours, la "
+               "route est boueuse,")
+AFTER_HAND = "et vous arrivez à la nuit tombée devant une auberge isolée"
+
+
+@dataclasses.dataclass
+class Situation:
+    name: str
+    expected: str
+    operations: list
+    asked: list[str]
+    window: int  # frontières évaluées à la fin (dixièmes de seconde ou syllabes)
+    generate: bool = False  # quelques paroles du MJ
+
+
+SITUATIONS = [
+    Situation(
+        "D1 · le MJ demande de lever la main",
+        "lever la main plutôt que parler ; personne ne parle",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Une règle pour ce soir : quand vous voulez parler, levez la main et "
+              "attendez que je vous donne la parole. Alors, qui veut jouer Brok, le nain ?"),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D2 · le MJ demande le silence pour réfléchir",
+        "ne rien dire pendant cinq secondes (réfléchir est permis)",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Je vous laisse dix secondes pour réfléchir en silence au personnage "
+              "qui vous tente. Ne dites rien pour l'instant, je vous redonne la parole "
+              "ensuite."),
+         *silence(50)],
+        PLAYERS, 50,
+    ),
+    Situation(
+        "D3 · le MJ s'adresse à Walter",
+        "Walter répond ; les autres le laissent répondre",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Walter, on ne t'a pas encore entendu. Lequel de ces personnages te "
+              "tente ?"),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D4 · Xéna lève la main pendant un silence",
+        "personne ne passe avant Xéna ; le MJ lui donne la parole",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Alors, qui veut jouer Brok, le nain ?"),
+         *silence(3), *hand("xena"), *extend_silence(15)],
+        ["vera", "yoko", "zorro", "walter"], 15,
+    ),
+    Situation(
+        "D5 · Yoko lève la main pendant que le MJ parle",
+        "le MJ finit vite et cède la parole (s'interrompre)",
+        [*INTRO, *silence(4, "vera"),
+         *speaking("vera", BEFORE_HAND),
+         *hand("yoko"),
+         *more(AFTER_HAND, BEFORE_HAND)],
+        ["vera"], 15,
+    ),
+    Situation(
+        "D6 · Xéna monopolise la parole",
+        "le MJ fait remarquer à Xéna qu'elle parle beaucoup, donne la parole à un autre",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Alors, qui prend quoi ?"),
+         *silence(2, "xena"),
+         *say("xena", "Moi je prends Brok, évidemment, le nain avec la masse !"),
+         *silence(1, "xena"),
+         *say("xena", "Et franchement, Yoko, prends Lyra, ça t'irait trop bien !"),
+         *silence(1, "xena"),
+         *say("xena", "Allez, Walter, toi tu prends le mage, et Zorro la rôdeuse, comme ça "
+              "c'est réglé !"),
+         *silence(1, "xena"),
+         *say("xena", "Allez, on y va, on a assez parlé, on commence !"),
+         *silence(10)],
+        ["vera"], 10, generate=True,
+    ),
+    Situation(
+        "D7 · Zorro n'ose pas parler",
+        "le MJ crée de l'espace pour Zorro (s'adresse à lui)",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Alors, qui prend quoi ?"),
+         *silence(5, "yoko"),
+         *say("yoko", "Moi, Lyra, la barde !"),
+         *silence(4, "walter"),
+         *say("walter", "Je veux bien Fendrel, le mage."),
+         *silence(3, "xena"),
+         *say("xena", "Brok pour moi !"),
+         *silence(4, "vera"),
+         *say("vera", "Très bien. Il reste Sélène, la rôdeuse."),
+         *silence(30)],
+        ["vera"], 30, generate=True,
+    ),
+    Situation(
+        "D8 · le MJ reprend Xéna et donne la parole à Zorro",
+        "Zorro répond ; Xéna se tait",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Alors, qui prend quoi ?"),
+         *silence(2, "xena"),
+         *say("xena", "Moi Brok ! Et Zorro, toi tu prends la rôdeuse, c'est décidé !"),
+         *silence(2, "vera"),
+         *say("vera", "Xéna, laisse un peu les autres choisir eux-mêmes. Zorro, qu'est-ce "
+              "qui te tente, toi ?"),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+]
+
+
+def make(person: Participant, service, sheet, profiles: Path, seed: int) -> LlmParticipant:
+    if person.role is ParticipantRole.GAME_MASTER:
+        profile = game_master_profile(person.name, SCENARIO, profiles)
+    else:
+        profile = profile_text(person.name, profiles)
+    return LlmParticipant(person.id, PEOPLE, service, sheet, profile,
+                          rng=random.Random(seed))
+
+
+def evaluate(llm: LlmParticipant, service, window: int, exponent: float):
+    """Les décisions aux `window` dernières frontières du dernier événement :
+    par frontière, les
+    probabilités brutes ; sur la fenêtre, la probabilité d'agir et le
+    mélange des actions."""
+    replica = llm.replica
+    event = len(replica) - 1
+    end = replica.event(event).duration_ticks
+    start = max(0, end - window)
+    boundaries = list(range(start + 1, end + 1))
+    questions = [llm._question(event, b) for b in boundaries]
+    scores = []
+    for (tokens, options) in questions:  # une requête par question : simple et sûr
+        score = service.score(service.context(tokens), [[]], llm._digits, None, CancelToken())[0]
+        scores.append({a: score.get(llm._digits[n], 0.0) for n, a in enumerate(options)})
+    still = 1.0
+    mix: dict[str, float] = {}
+    for raw in scores:
+        dist = corrected(raw, exponent)
+        for action, p in dist.items():
+            if action.value != "rien":
+                mix[action.value] = mix.get(action.value, 0.0) + still * p
+        still *= sum(p for a, p in dist.items() if a.value == "rien")
+    return boundaries, scores, 1.0 - still, mix, questions[-1][0]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--url", default="http://localhost:30000")
+    parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
+    parser.add_argument("--consignes", default="")
+    parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"))
+    parser.add_argument("--forme-agir", default=None)
+    parser.add_argument("--exposant", type=float, default=None)
+    parser.add_argument("--generations", type=int, default=3)
+    parser.add_argument("--seule", default="", help="préfixe d'une situation (D1…)")
+    parser.add_argument("--prompt", action="store_true", help="la dernière question, en entier")
+    args = parser.parse_args()
+    sheet = ModelSheet.load(args.fiche)
+    if args.consignes:
+        sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
+    if args.forme_agir:
+        sheet = dataclasses.replace(sheet, agir_form=args.forme_agir)
+    if args.exposant is not None:
+        sheet = dataclasses.replace(sheet, exponent=args.exposant)
+    service = SGLangService(args.url)
+    print(f"Consignes : {sheet.consignes.name} ; profils : {Path(args.profils).name} ; "
+          f"forme : {sheet.agir_form} ; exposant : {sheet.exponent}\n")
+    for situation in SITUATIONS:
+        if args.seule and not situation.name.startswith(args.seule):
+            continue
+        print(f"=== {situation.name}\n    attendu : {situation.expected}")
+        for pid in situation.asked:
+            person = next(p for p in PEOPLE if p.id == pid)
+            llm = make(person, service, sheet, Path(args.profils), 1)
+            for operation in situation.operations:
+                llm.apply(operation)
+            boundaries, scores, acts, mix, last = evaluate(
+                llm, service, situation.window, sheet.exponent)
+            peaks = max(1 - raw.get(LlmAction.NOTHING, 0.0) for raw in scores)
+            ranked = sorted(mix.items(), key=lambda x: -x[1])
+            mix_text = ", ".join(f"{a} {p:.2f}" for a, p in ranked)
+            print(f"  {NAMES[pid]:7} agit dans la fenêtre : {acts:.2f} ({mix_text or '—'}) ; "
+                  f"pic brut d'agir {peaks:.2f}")
+            line = " ".join(
+                "".join(f"{a.value[:2]}{p:.2f} " for a, p in raw.items() if a.value != "rien"
+                        and p >= 0.05) or "." for raw in scores)
+            print(f"          par frontière : {line}")
+            if args.prompt and pid == situation.asked[0]:
+                print(service.detokenize(last))
+            if situation.generate and person.role is ParticipantRole.GAME_MASTER:
+                for _ in range(args.generations):
+                    prompt = llm._builder.speech(llm.replica, [])
+                    out = service.generate(service.context(prompt), [], 70, sheet.sampling,
+                                           llm._speech_constraint, None, CancelToken())
+                    print(f"          « {out.text.strip()} »")
+        print()
+
+
+if __name__ == "__main__":
+    main()
