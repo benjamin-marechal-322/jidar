@@ -1,11 +1,15 @@
 """Construction des prompts, forme A (conception 7.3)."""
 
-from jidar.inference import FAKE_SKELETON
+from jidar.inference import FAKE_SKELETON, FakeInferenceService
 from jidar.participant.speculative.implementations.llm.actions import (
     label,
     possible_actions,
 )
-from jidar.participant.speculative.implementations.llm.prompt import Thought
+from jidar.participant.speculative.implementations.llm.prompt import (
+    PromptBuilder,
+    Thought,
+    table_line,
+)
 from jidar.transcript import AnnotationType, EndCause, Marker
 
 from .helpers import head, make_builder, make_replica, say
@@ -359,3 +363,18 @@ def test_question_form_speech_prompt_closes_the_transcript_before_the_task():
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
         + "[Silence 3.0 s]\n[Zorro parle]"
     )
+
+
+def test_the_table_line_names_everyone_and_marks_the_participant():
+    assert table_line(make_replica(), "zorro") == (
+        "Autour de la table : MJ Alice, Benjamin et Zorro (toi)."
+    )
+
+
+def test_the_table_line_follows_the_profile():
+    service = FakeInferenceService()
+    builder = PromptBuilder(service, FAKE_SKELETON, "Consignes.", "Profil de Zorro.", "zorro",
+                            "Zorro", table=table_line(make_replica(), "zorro"))
+    text = service.detokenize(builder.speech(alice_then_silence()))
+    assert ("Profil de Zorro.\n\nAutour de la table : MJ Alice, Benjamin et Zorro (toi).\n\n"
+            "Transcript de la partie") in text

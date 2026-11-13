@@ -25,7 +25,7 @@ from jidar.transcript import (
 from ...interface.interruption import Interruption
 from ...interface.protocol import LlmSegment, RequestCancelled
 from .actions import CATALOG, LlmAction, label, possible_actions, situation
-from .prompt import PromptBuilder, Thought
+from .prompt import PromptBuilder, Thought, table_line
 from .sheet import ModelSheet
 
 logger = logging.getLogger(__name__)
@@ -114,6 +114,7 @@ class LlmParticipant:
             fmt,
             sheet.prefill_units,
             sheet.agir_form,
+            table_line(self._replica, participant_id),
         )
         self._digits = [self._single_token(str(n)) for n in range(1, 10)]
         # Une parole commence par une espace : le pré-remplissage finit à la fin

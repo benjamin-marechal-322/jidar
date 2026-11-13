@@ -86,11 +86,13 @@ class PromptBuilder:
         fmt: TextFormat = TextFormat(),
         prefill_units: int = 12,
         form: str = "liste_etat",
+        table: str = "",
     ):
         """`name` : le nom du participant tel qu'au transcript (`display_name`).
         `form` : `liste_etat` (balise `<agir>`, état entre parenthèses) ou
         `question` (transcript entre balises, instant présent, puis « Que fait
-        … à cet instant précis ? »)."""
+        … à cet instant précis ? »). `table` : la ligne qui dit qui est autour
+        de la table (`table_line`), après le profil."""
         if form not in FORMS:
             raise ValueError(f"forme de question inconnue : {form}")
         self._form = form
@@ -105,7 +107,9 @@ class PromptBuilder:
             *service.tokenize(system_text),
             *service.tokenize(skeleton.system_to_user),
             *service.tokenize(
-                profile_text + (QUESTION_INTRO if form == "question" else TRANSCRIPT_INTRO)
+                profile_text
+                + (f"\n\n{table}" if table else "")
+                + (QUESTION_INTRO if form == "question" else TRANSCRIPT_INTRO)
             ),
         ]
         self._reply = service.tokenize(skeleton.user_to_assistant)
@@ -411,6 +415,18 @@ class PromptBuilder:
         if isinstance(quoted[0], str):
             return [header.group() + " … ", *quoted]
         return [header.group() + " …", *quoted]
+
+
+def table_line(replica: TranscriptCore, me: str) -> str:
+    """Qui est autour de la table, dans l'ordre des participants, le
+    participant animé marqué « (toi) » : sans cela, qui n'a pas encore parlé
+    n'existe pour personne."""
+    names = [
+        display_name(replica, p.id) + (" (toi)" if p.id == me else "")
+        for p in replica.participants.values()
+    ]
+    joined = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} et {names[-1]}"
+    return f"Autour de la table : {joined}."
 
 
 def _units(piece: Piece) -> int:
