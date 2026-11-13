@@ -84,4 +84,6 @@ options et une recommandation argumentée, puis attendre la décision.
 - `doc/plan.md` — le découpage en phases et leur état.
 - `doc/service-llm.md` — attentes envers le service d'inférence, choix arrêtés,
   configurations étudiées.
+- `doc/serveurs.md` — commandes pour lancer et vérifier les serveurs
+  d'inférence, et ce qui s'en sert (démo, relais, expériences).
 - `README.md` — développement et démos.

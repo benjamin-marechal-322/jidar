@@ -27,7 +27,9 @@ Les deux principaux cas d'usage :
 - `doc/conception.md` — structures de données, protocole moteur ↔
   participants, moteur ;
 - `doc/moteur-cas.md` — le comportement du moteur, cas par cas ;
-- `doc/plan.md` — le découpage en phases.
+- `doc/plan.md` — le découpage en phases ;
+- `doc/service-llm.md` — le service d'inférence : attentes, choix, modèles étudiés ;
+- `doc/serveurs.md` — lancer les serveurs d'inférence (commandes).
 
 ## Développement
 

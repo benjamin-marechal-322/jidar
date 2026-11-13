@@ -1,0 +1,188 @@
+# Serveurs d'inférence : lancer, vérifier, utiliser
+
+Aide-mémoire pour faire tourner les LLM sur la machine de Benjamin (Windows,
+PowerShell, Docker Desktop, une carte graphique). Le pourquoi des réglages et
+les mesures sont ailleurs : `doc/service-llm.md` (attentes et choix),
+`exps/sglang_lot/README.md` (performance), `exps/qualite_jeu/README.md`
+(qualité).
+
+## En bref
+
+1. Lancer le serveur Gemma (commande ci-dessous) dans un terminal ; il est prêt
+   quand le journal affiche `The server is fired up and ready to roll!`.
+2. Au besoin, lancer le relais dans un autre terminal, depuis la racine du
+   dépôt : `python exps/relai.py` (pour que Claude enchaîne les expériences).
+3. Arrêter : Ctrl+C dans le terminal du serveur (et du relais). Le conteneur
+   est supprimé à l'arrêt (`--rm`) ; le modèle téléchargé reste.
+
+Un seul serveur à la fois : ils écoutent tous sur le port 30000 et occupent
+toute la carte.
+
+## Le serveur de référence : Gemma 4 26B A4B
+
+Choix provisoire de la phase 4a (`doc/service-llm.md`, § 8), celui que décrit
+la fiche `data/modeles/gemma-4-26b-a4b.toml`.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/Gemma-4-26B-A4B-NVFP4 `
+    --trust-remote-code `
+    --moe-runner-backend flashinfer_cutlass `
+    --kv-cache-dtype fp8_e4m3 `
+    --swa-full-tokens-ratio 0.15 `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 32 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+Les trois options de priorité sont nécessaires au participant LLM : les
+requêtes les plus urgentes passent d'abord, sans interrompre celles qui
+tournent (conception 7.2).
+
+## Les autres modèles étudiés
+
+Écartés pour l'instant, gardés pour les comparaisons. Pour y faire tourner la
+démo des participants LLM, ajouter les trois options de priorité de la
+commande Gemma.
+
+### Qwen3.8-27B, précision réduite
+
+État récurrent en bf16, cache en fp8 : la configuration rapide, mesurée dans
+`exps/sglang_lot/`.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/Qwen3.8-27B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --kv-cache-dtype fp8_e4m3 `
+    --mamba-ssm-dtype bfloat16 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
+    --max-running-requests 12 `
+    --max-mamba-cache-size 48 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+### Qwen3.8-27B, précision élevée
+
+État récurrent en fp32, cache dans la précision du modèle (bf16). Charge
+réduite pour tenir en mémoire ; environ 4 tokens/s, assez pour les
+expériences de qualité seulement.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/Qwen3.8-27B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --mamba-ssm-dtype float32 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
+    --max-running-requests 6 `
+    --max-mamba-cache-size 24 `
+    --context-length 32768 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+### Qwen3.6-35B-A3B
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/Qwen3.6-35B-A3B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --moe-runner-backend flashinfer_cutlass `
+    --kv-cache-dtype fp8_e4m3 `
+    --mamba-ssm-dtype bfloat16 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
+    --max-running-requests 16 `
+    --max-mamba-cache-size 80 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+## Télécharger un modèle à part
+
+Le premier lancement télécharge le modèle dans le volume Docker `hf-cache`
+(il y reste d'un lancement à l'autre). Pour le télécharger à part, avec la
+progression visible et reprise en cas de coupure :
+
+```powershell
+docker run --rm -it -v hf-cache:/root/.cache/huggingface lmsysorg/sglang:latest `
+  hf download nvidia/Gemma-4-26B-A4B-NVFP4
+```
+
+(`huggingface-cli download` si la commande `hf` n'existe pas. Si l'accès est
+refusé : accepter la licence sur la page du modèle, et passer un jeton de
+lecture par `-e HF_TOKEN=<jeton>`, ici et au lancement du serveur.)
+
+## Vérifier quel serveur tourne
+
+```powershell
+python exps/serveur_info.py
+```
+
+Affiche le modèle servi, les précisions (`kv_cache_dtype`, `mamba_ssm_dtype`),
+la charge et si les priorités sont actives. Utile après un changement de
+serveur : le nom du modèle seul ne distingue pas deux configurations.
+
+## Utiliser le serveur
+
+- **Démo des participants LLM** (Yoko et Zorro face à une MJ scriptée) :
+  `uv run python demos/demo_llm.py --temps-reel --duree 45` ; sans
+  `--temps-reel`, en temps virtuel ; `--details` affiche chaque décision,
+  `--prompt` le prompt de Yoko.
+- **Relais** : `python exps/relai.py` exécute les expériences que Claude dépose
+  dans `exps/jobs/` (voir sa docstring) ; la démo y est lançable par
+  `exps/participant_llm/demo.py`.
+- **Expériences** (voir leurs README) :
+  - performance : `python exps/sglang_lot/bench.py` ;
+  - qualité de jeu : `python exps/qualite_jeu/qualite.py` ;
+  - priorités et annulation : `python exps/sglang_priorite/test.py` (avec
+    `--max-running-requests 2` au lancement du serveur, pour ce test seulement) ;
+  - découpage du tokenizer : `python exps/tokenisation/espaces.py`.
+
+## Ce que font les options
+
+| Option | Rôle |
+|---|---|
+| `--rm` | supprime le conteneur à l'arrêt (le modèle téléchargé reste dans `hf-cache`) |
+| `--gpus all --ipc=host` | accès à la carte graphique, mémoire partagée pour SGLang |
+| `-p 30000:30000` | le serveur répond sur `http://localhost:30000` |
+| `-v hf-cache:/root/.cache/huggingface` | volume où sont gardés les modèles téléchargés |
+| `--kv-cache-dtype fp8_e4m3` | cache des contextes en 8 bits : deux fois plus de tokens en mémoire |
+| `--mamba-ssm-dtype` | précision de l'état récurrent des modèles hybrides (Qwen) |
+| `--swa-full-tokens-ratio 0.15` | part de la mémoire pour les couches d'attention complète de Gemma (les autres ont une fenêtre glissante) |
+| `--radix-eviction-policy slru` | garde en cache les débuts de prompt les plus réutilisés (les troncs communs) |
+| `--mamba-radix-cache-strategy extra_buffer_lazy` | cache de préfixes pour les modèles hybrides |
+| `--enable-priority-scheduling`, `--disable-priority-preemption`, `--schedule-low-priority-values-first` | priorités par échéance, sans interruption des requêtes en cours (conception 7.2) |
+| `--max-running-requests` | requêtes traitées en même temps |
+| `--context-length` | taille maximale d'un contexte |
+| `--chunked-prefill-size 2048` | calcule les longs prompts par morceaux, sans bloquer les autres requêtes |
+| `--mem-fraction-static 0.88` | part de la mémoire de la carte prise par SGLang ; ne pas monter (l'affichage Windows en utilise) |
