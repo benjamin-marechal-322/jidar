@@ -472,3 +472,30 @@ Retouches de la section MJ essayées sans effet net (`variantes/consignes_v2_mj2
 `consignes_v2_mj3.md` avec exemples) : ne pas faire agir le personnage d'un
 autre joueur ; faire répondre celui à qui l'on parle ; interpeller par son nom
 un joueur silencieux.
+
+### La boucle de coupures (13 novembre 2026, soir)
+
+Table à 5 LLM (`demos/demo_llm.py --mj-llm`) : Vera et Xéna finissent par se
+couper la parole mot à mot (`exps/jobs/070` à `095`). Points C0-C2 (une coupure,
+une riposte) et L1-L4 (une boucle installée : en sort-on ?).
+
+- Le profil de Xéna (« il lui arrive de couper la parole quand elle s'emballe »)
+  porte la riposte : coupée par Vera, elle reprend la parole quasi à coup sûr.
+  Une phrase de profil (« quand on la coupe à son tour, elle laisse finir ») et
+  une règle de savoir-vivre (`variantes/consignes_v2_coupures2.md` : une seule
+  personne parle à la fois, couper est un acte fort qui se justifie, couper
+  quelqu'un qui vient de prendre la parole est très impoli) font tomber les
+  ripostes de C1 et C2 à zéro.
+- Une boucle installée (L1, L2) persiste avec les seuls textes ; l'état présent
+  détaillé (« MJ Vera vient de commencer à parler et vient de te couper la
+  parole », option `--etat-detaille`, désormais dans le participant) l'atténue
+  nettement, surtout pour une longue boucle, sans l'éteindre.
+- Après une boucle, toute génération commence par « On » (L3, L4) : la citation
+  du pré-remplissage n'est plus que la boucle.
+- Parties de 90 s avec textes `coupures2` et état détaillé : graine 2, 5
+  coupures et une vraie partie (attribution des personnages, questions au MJ) ;
+  graines 3 et 4, la boucle repart vers 55 s. Nouveau motif : un participant
+  termine le mot coupé de l'autre (« Tr » → « trêve », « mag » → « magique »).
+- Les mesures de `agir` varient d'un lancement à l'autre (ex. C1 à « on va » :
+  0,31 puis 0,93 avec les mêmes textes) : Gemma tranche près de 0 ou de 1, un
+  petit écart numérique fait basculer.
