@@ -94,3 +94,21 @@ def sections(path: Path) -> dict[str, str]:
 def profile_text(name: str, path: Path = DATA_DIR / "profils.md") -> str:
     """Le profil d'un participant : sa section du fichier des profils."""
     return sections(path)[name]
+
+
+#: Le titre des notes du MJ dans son profil (provisoire, en attendant les
+#: documents, spec I.9).
+NOTES_TITLE = "Tes notes de MJ, que toi seul connais :"
+
+
+def scenario_text(path: Path) -> str:
+    """Le scénario d'un fichier : ce qui suit sa première ligne `---`, lignes
+    recollées."""
+    text = path.read_text(encoding="utf-8")
+    return unwrap(text.split("\n---\n", 1)[1].strip())
+
+
+def game_master_profile(name: str, scenario: Path, path: Path = DATA_DIR / "profils.md") -> str:
+    """Le profil d'un MJ suivi de ses notes, le scénario. Provisoire : à terme,
+    le scénario sera un document remis au MJ (spec I.9)."""
+    return f"{profile_text(name, path)}\n\n{NOTES_TITLE}\n\n{scenario_text(scenario)}"

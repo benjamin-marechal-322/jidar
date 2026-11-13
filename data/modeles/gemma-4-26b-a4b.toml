@@ -11,7 +11,7 @@ gabarit = { enable_thinking = false }
 consignes = "consignes/v2.md"
 # Sections des consignes, dans l'ordre, selon le rôle du participant.
 sections_joueur = ["Tronc commun", "Section joueur"]
-sections_mj = ["Tronc commun"]
+sections_mj = ["Tronc commun", "Section MJ"]
 forme_agir = "liste_etat"
 # Mots (ou balises) du transcript repris dans le pré-remplissage.
 unites_prefill = 12
