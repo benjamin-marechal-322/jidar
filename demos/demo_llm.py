@@ -47,7 +47,14 @@ from jidar.participant.speculative.implementations.llm import (
     game_master_profile,
     profile_text,
 )
-from jidar.transcript import Marker, Participant, ParticipantRole, render_view
+from jidar.transcript import (
+    EndCause,
+    EventType,
+    Marker,
+    Participant,
+    ParticipantRole,
+    render_view,
+)
 
 Action = ParticipantActionKind
 
@@ -200,8 +207,51 @@ def main() -> None:
         print(service.detokenize(llms["yoko"].speech_prompt()))
 
 
+class CountingService:
+    """Le service, avec le compte et la durée cumulée de ses appels (avancement)."""
+
+    def __init__(self, inner: SGLangService):
+        self._inner = inner
+        self.counts = {"score": 0, "generate": 0}
+        self.seconds = {"score": 0.0, "generate": 0.0}
+        self.branches = 0
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def _timed(self, kind, call):
+        start = time.monotonic()
+        try:
+            return call()
+        finally:
+            self.counts[kind] += 1
+            self.seconds[kind] += time.monotonic() - start
+
+    def score(self, context, branches, *rest):
+        self.branches += len(branches)
+        return self._timed("score", lambda: self._inner.score(context, branches, *rest))
+
+    def generate(self, *args):
+        return self._timed("generate", lambda: self._inner.generate(*args))
+
+
+def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
+    """Une ligne d'avancement : événements, coupures, pensées, appels au serveur,
+    et la dernière ligne du transcript."""
+    transcript = engine.transcript
+    cuts = sum(1 for e in transcript.events if e.end is not None
+               and e.end.cause is EndCause.TAKE_FLOOR and e.type is EventType.LOCUTION)
+    thinking = sum(1 for p in llms.values() for t in p.thoughts if not t.closed)
+    last = render_view(llms["vera"].replica, "vera").rsplit("\n", 1)[-1][-90:]
+    calls = ", ".join(f"{k} {service.counts[k]} ({service.seconds[k]:.0f} s)"
+                      for k in service.counts)
+    return (f"{len(transcript)} événements, {cuts} coupures, {thinking} pensées ouvertes ; "
+            f"appels : {calls}, {service.branches} fins\n    dernière ligne : {last}")
+
+
 def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:
     """La table entièrement LLM, en temps virtuel (régime sans humain) ou réel."""
+    service = CountingService(service)
     llms = {}
     for person in LLM_TABLE:
         if person.role is ParticipantRole.GAME_MASTER:
@@ -225,8 +275,8 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
         until = 10.0
         while until <= args.duree:
             pilot.run(until=until)
-            print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées",
-                  flush=True)
+            print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées : "
+                  f"{progress(engine, llms, service)}", flush=True)
             until += 10.0
     print(f"\n=== La partie ({time.monotonic() - started:.0f} s écoulées) ===\n")
     present = engine.transcript.present
