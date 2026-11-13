@@ -369,3 +369,44 @@ précédé d'une espace sont deux tokens différents, et un texte qui finit par 
 espace se termine par un token espace isolé. Le pré-remplissage doit donc
 finir à la fin d'un mot, sans espace — c'était déjà la leçon de
 `balises_espace` (12 novembre).
+
+### Qwen3.8 avec le nouveau format (13 novembre 2026, nuit)
+
+Question : les réponses vides et coupées de Qwen3.8 venaient-elles d'une
+histoire d'espaces, ou du format des prompts ? Points T2, T6, T8, T10, T11,
+T12, consignes v2, température 1,0, top-k 64, 10 réponses ; ancien format
+(`balises`) et nouveau (`transcript` + `--marqueur`), en précision réduite
+(état récurrent bf16, cache fp8 : jobs 047-048) et élevée (état récurrent
+fp32, cache bf16 : jobs 052-053, configuration vérifiée par
+`exps/serveur_info.py` ; les jobs 049-050 ont pu partir avant le redémarrage
+du serveur et ne comptent pas).
+
+Réponses vides :
+
+| Point | Réduite, ancien | Réduite, nouveau | Élevée, ancien | Élevée, nouveau |
+|---|---|---|---|---|
+| T2 (Yoko) | 20 % | 0 % | 0 % | 0 % |
+| T6 (Zorro, pensée) | 90 % | 30 % | 10 % | 50 % |
+| T8 (Zorro, main levée) | 100 % | 80 % | 100 % | 100 % |
+| T10 (Yoko) | 10 % | 20 % | 50 % | 0 % |
+| T11 (Yoko) | 80 % | 20 % | 40 % | 30 % |
+| T12 (Zorro) | 60 % | 80 % | 0 % | 50 % |
+
+- Pas les espaces : le pré-remplissage ne finissait jamais par une espace, et
+  le prompt était tokenisé d'un bloc par le serveur.
+- Pas la contrainte : sans elle (job 054), mêmes résultats (T8 90 %, T6 80 %).
+- Toutes les fins sont le token de fin de tour (248046) ; les coupures en pleine
+  phrase restent (« Moi je », « Ah oui, le nain », « Oh là là, des g »).
+- Le nouveau format aide les prises de parole de Yoko, la précision élevée
+  aussi un peu ; ni l'un ni l'autre ne règle le défaut, surtout pour Zorro.
+- Profils croisés (job 055) : la pensée de T6 est vide pour Zorro à 90 %,
+  pour Yoko à 60 % — le profil réservé de Zorro y contribue, sans tout
+  expliquer (T8 et T12 croisés ne sont pas interprétables : la scène y fait
+  parler Bartok).
+- T8 à 100 % de vides partout : Qwen3.8 lit peut-être « il termine brièvement
+  sa phrase et lui donne la parole » comme « s'arrêter aussitôt ».
+
+Pistes non testées : réglages de tirage recommandés par Qwen sans
+raisonnement (température 0,7, top-p 0,8, top-k 20) ; le pré-remplissage placé
+après un bloc de raisonnement vide (`<think>\n\n</think>`), que le modèle a pu
+peu voir à l'entraînement.

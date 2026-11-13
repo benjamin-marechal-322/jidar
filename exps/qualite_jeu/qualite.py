@@ -588,6 +588,9 @@ def main() -> None:
     parser.add_argument("--temperatures", default="0.8", help="ex. 0.8,1.0,1.2")
     parser.add_argument("--top-p", type=float, default=0.95)
     parser.add_argument("--top-k", type=int, default=-1, help="-1 : pas de limite")
+    parser.add_argument("--profils-croises", default="",
+                        help="points `parler`/`penser` posés aussi à l'autre profil, "
+                             "ex. T6,T8,T12 (en plus de T2 et T10 avec --both-profiles)")
     parser.add_argument("--both-profiles", action="store_true",
                         help="poser aussi les questions `parler` de T2 et T10 à l'autre profil")
     parser.add_argument("--sequences", default="",
@@ -658,7 +661,9 @@ def main() -> None:
             continue
         print(f"{point.name} ({point.task})…")
         participants = list(point.participants)
-        if point.task != "agir" and args.both_profiles and point.name in SHARED_POINTS:
+        crossed = set(filter(None, args.profils_croises.split(",")))
+        shared = (args.both_profiles and point.name in SHARED_POINTS) or point.name in crossed
+        if point.task != "agir" and shared:
             participants += [p for p in ("Yoko", "Zorro") if p not in participants]
         report += [f"## {point.name} — {point.task} — {', '.join(participants)}", "",
                    f"Attendu : {point.expected}", ""]
