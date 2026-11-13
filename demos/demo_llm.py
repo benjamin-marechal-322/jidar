@@ -20,11 +20,13 @@ Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
 """
 
 import argparse
+import dataclasses
 import logging
 import random
 import textwrap
 import threading
 import time
+from pathlib import Path
 
 import demo_helpers  # noqa: F401 — sortie UTF-8
 
@@ -115,6 +117,9 @@ def main() -> None:
     parser.add_argument("--mj-llm", action="store_true",
                         help="table entièrement LLM : Vera (MJ), Yoko, Zorro, Xéna, Walter, "
                              "sur le scénario du Sanglier Roux")
+    parser.add_argument("--consignes", default="", help="fichier de consignes (sinon la fiche)")
+    parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"),
+                        help="fichier des profils")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -123,6 +128,8 @@ def main() -> None:
     logging.getLogger("jidar.engine").setLevel(logging.WARNING)
 
     sheet = ModelSheet.load(args.fiche)
+    if args.consignes:
+        sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
     service = SGLangService(args.url, priority=True)
     check_server(service, sheet)
 
@@ -131,7 +138,8 @@ def main() -> None:
         play_llm_table(args, service, sheet, rng)
         return
     llms = {
-        pid: LlmParticipant(pid, PEOPLE, service, sheet, profile_text(name),
+        pid: LlmParticipant(pid, PEOPLE, service, sheet,
+                            profile_text(name, Path(args.profils)),
                             rng=random.Random(rng.random()))
         for pid, name in (("yoko", "Yoko"), ("zorro", "Zorro"))
     }
@@ -197,9 +205,9 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
     llms = {}
     for person in LLM_TABLE:
         if person.role is ParticipantRole.GAME_MASTER:
-            profile = game_master_profile(person.name, SCENARIO)
+            profile = game_master_profile(person.name, SCENARIO, Path(args.profils))
         else:
-            profile = profile_text(person.name)
+            profile = profile_text(person.name, Path(args.profils))
         llms[person.id] = LlmParticipant(person.id, LLM_TABLE, service, sheet, profile,
                                          rng=random.Random(rng.random()))
     engine = Engine(
