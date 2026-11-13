@@ -137,6 +137,42 @@ def test_agir_prompt_lists_the_numbered_actions():
     )
 
 
+def test_the_raised_hands_are_recalled_before_the_task():
+    """À la fin du message utilisateur, juste avant la balise : qui a la main
+    levée, ton participant compris (« toi »)."""
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(3)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "zorro", ALL)
+    replica.extend_silence(3)
+    text = service.detokenize(builder.speech(replica))
+    assert "[Zorro parle] <ta parole>\nMains levées : Benjamin et toi.\n<parler> Zorro" in text
+    labels = ["Ne rien faire"]
+    one = builder.raised_hands(replica, Marker(1, 32))
+    assert one == "Main levée : Benjamin."
+    tokens = builder.agir(builder.transcript(replica, Marker(1, 32)), "silence", labels, one)
+    assert "\nMain levée : Benjamin.\n<agir> Zorro, à cet instant (silence)" in (
+        service.detokenize(tokens)
+    )
+
+
+def test_a_causal_question_does_not_see_the_hands_raised_at_its_frontier():
+    service, builder = make_builder()
+    replica = alice_then_silence()
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(3)
+    assert builder.raised_hands(replica, Marker(1, 30), causal=True) == ""
+    assert builder.raised_hands(replica, Marker(1, 30)) == "Main levée : Benjamin."
+    assert builder.raised_hands(replica, Marker(1, 31), causal=True) == "Main levée : Benjamin."
+
+
+def test_nobody_with_a_raised_hand_adds_no_line():
+    service, builder = make_builder()
+    text = service.detokenize(builder.speech(alice_then_silence()))
+    assert "<ta parole>\n<parler> Zorro" in text
+
+
 def thought(service, text, start=23, closed=False):
     tokens = service.tokenize(text)
     return Thought(event_index=1, start=start, tokens=tokens, closed=closed)
@@ -194,7 +230,8 @@ def test_thinking_prompt_prefills_the_thought():
 def test_a_long_thought_is_quoted_after_its_header_and_an_ellipsis():
     service, builder = make_builder()
     replica = alice_then_silence()
-    going = thought(service, " un deux trois quatre cinq six sept huit neuf dix onze douze treize")
+    words = " un deux trois quatre cinq six sept huit neuf dix onze douze treize"
+    going = thought(service, words, start=10)
     text = service.detokenize(builder.thinking(replica, going, [going]))
     assert text.endswith(
         FAKE_SKELETON.user_to_assistant

@@ -260,7 +260,8 @@ class LlmParticipant:
             self._replica, marker, self._thoughts, causal=True
         )
         state = situation(self._replica, me, marker, thinking)
-        return self._builder.agir(transcript, state, labels), options
+        hands = self._builder.raised_hands(self._replica, marker, causal=True)
+        return self._builder.agir(transcript, state, labels, hands), options
 
     def _decide(
         self, event_index: int, boundary: int, options: list[LlmAction], score: dict[int, float]

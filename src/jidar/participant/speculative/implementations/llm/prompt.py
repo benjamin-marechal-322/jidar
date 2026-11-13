@@ -21,6 +21,7 @@ from jidar.transcript import (
     Marker,
     TextFormat,
     TranscriptCore,
+    display_name,
     event_prefix,
     render_annotation,
     render_event,
@@ -230,11 +231,37 @@ class PromptBuilder:
 
     # --- prompts ----------------------------------------------------------
 
-    def agir(self, transcript: Sequence[int], situation: str, labels: Sequence[str]) -> list[int]:
-        """La question `<agir>` (forme `liste_etat`) après le transcript donné."""
+    def raised_hands(
+        self, replica: TranscriptCore, until: Marker | None = None, causal: bool = False
+    ) -> str:
+        """La ligne qui dit qui a la main levée à l'instant présent (au
+        marqueur), vide si personne ; `causal` : sans les annotations de la
+        frontière, comme le transcript d'une décision."""
+        if until is None:
+            hands = replica.state.hands_raised
+        else:
+            boundary = until.boundary - 1 if causal and until.boundary else until.boundary
+            boundary = min(boundary, replica.event(until.event_index).duration_ticks)
+            hands = replica.state_at(Marker(until.event_index, boundary)).hands_raised
+        names = sorted(display_name(replica, p) for p in hands if p != self._me)
+        if self._me in hands:
+            names.append("toi")
+        if not names:
+            return ""
+        if len(names) == 1:
+            return f"Main levée : {names[0]}."
+        return f"Mains levées : {', '.join(names[:-1])} et {names[-1]}."
+
+    def agir(
+        self, transcript: Sequence[int], situation: str, labels: Sequence[str], hands: str = ""
+    ) -> list[int]:
+        """La question `<agir>` (forme `liste_etat`) après le transcript donné,
+        précédée de la ligne des mains levées s'il y en a."""
         name = self._name
         lines = "\n".join(f"{n}. {text}" for n, text in enumerate(labels, start=1))
         tail = f"\n<agir> {name}, à cet instant ({situation}) :\n{lines}\n{AGIR_REMINDER}"
+        if hands:
+            tail = f"\n{hands}" + tail
         return [*self._head, *transcript, *self.words(tail), *self._reply]
 
     def speech(self, replica: TranscriptCore, thoughts: Sequence[Thought] = ()) -> list[int]:
@@ -250,7 +277,9 @@ class PromptBuilder:
             line = self._fmt.locution.format(name=name)
             tokens += self._assemble([self._fmt.event_separator, line] if tokens else [line])
             groups.append([line])
-        tokens += self.words(f" {SPEECH_MARK}\n<parler> {name}")
+        hands = self.raised_hands(replica)
+        tokens += self.words(f" {SPEECH_MARK}\n" + (f"{hands}\n" if hands else "")
+                             + f"<parler> {name}")
         return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
 
     def thinking(
@@ -268,7 +297,9 @@ class PromptBuilder:
             pieces = self._thought_pieces(replica, event, thought, thought.stop)
             tokens += self._assemble([self._fmt.event_separator, *pieces])
             groups.append(pieces)
-        tokens += self.words(f" {THOUGHT_MARK}\n<penser> {name}")
+        hands = self.raised_hands(replica, until)
+        tokens += self.words(f" {THOUGHT_MARK}\n" + (f"{hands}\n" if hands else "")
+                             + f"<penser> {name}")
         return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
 
     # --- pré-remplissage --------------------------------------------------
