@@ -50,9 +50,9 @@ tournent (conception 7.2).
 
 ## Les autres modèles étudiés
 
-Écartés pour l'instant, gardés pour les comparaisons. Pour y faire tourner la
-démo des participants LLM, ajouter les trois options de priorité de la
-commande Gemma.
+Écartés pour l'instant, gardés pour les comparaisons. Les commandes portent
+les mêmes options de priorité que Gemma : la démo des participants LLM y
+tourne telle quelle, et elles ne changent rien aux expériences.
 
 ### Qwen3.8-27B, précision réduite
 
@@ -71,6 +71,9 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --mamba-ssm-dtype bfloat16 `
     --mamba-radix-cache-strategy extra_buffer_lazy `
     --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
     --max-running-requests 12 `
     --max-mamba-cache-size 48 `
     --context-length 65536 `
@@ -96,6 +99,9 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --mamba-ssm-dtype float32 `
     --mamba-radix-cache-strategy extra_buffer_lazy `
     --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
     --max-running-requests 6 `
     --max-mamba-cache-size 24 `
     --context-length 32768 `
@@ -119,6 +125,9 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --mamba-ssm-dtype bfloat16 `
     --mamba-radix-cache-strategy extra_buffer_lazy `
     --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
     --max-running-requests 16 `
     --max-mamba-cache-size 80 `
     --context-length 65536 `
