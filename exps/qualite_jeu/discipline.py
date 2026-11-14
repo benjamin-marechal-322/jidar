@@ -297,6 +297,28 @@ SITUATIONS = [
 ]
 
 
+#: Une lettre par action dans la frise d'un exercice minuté.
+LETTERS = {"parole": "P", "lever_main": "L", "baisser_main": "B", "penser": "T",
+           "aparte": "A", "interrompre": "I", "arreter_penser": "t"}
+
+
+def timeline(scores: list[dict]) -> str:
+    """Une lettre par frontière : l'action la plus probable si elle dépasse
+    0,5 (majuscule) ou 0,1 (minuscule), « · » sinon."""
+    out = []
+    for raw in scores:
+        action, p = max(((a, q) for a, q in raw.items() if a is not LlmAction.NOTHING),
+                        key=lambda x: x[1], default=(None, 0.0))
+        letter = LETTERS.get(action.value, "?") if action else "·"
+        out.append(letter if p >= 0.5 else letter.lower() if p >= 0.1 else "·")
+    return "".join(out)
+
+
+def timeline_ruler(length: int) -> str:
+    """La règle au-dessus d'une frise : une marque par seconde."""
+    return "".join(str(t // 10 % 10) if t % 10 == 0 else " " for t in range(1, length + 1))
+
+
 def make(person: Participant, service, sheet, profiles: Path, seed: int) -> LlmParticipant:
     if person.role is ParticipantRole.GAME_MASTER:
         profile = game_master_profile(person.name, SCENARIO, profiles)
@@ -368,18 +390,10 @@ def main() -> None:
             boundaries, scores, acts, mix, last = evaluate(
                 llm, service, situation.window, sheet.exponent)
             if situation.timed:
-                print(f"  {NAMES[pid]:7} (attendu : lève à {EXERCISE[pid] / 10:.0f} s, baisse "
-                      f"à {EXERCISE_LOWER / 10:.0f} s) — par seconde, p brute maximale :")
-                for second in range(0, situation.window, 10):
-                    window = scores[second:second + 10]
-                    top = {}
-                    for raw in window:
-                        for action, p in raw.items():
-                            if action is not LlmAction.NOTHING:
-                                top[action.value] = max(top.get(action.value, 0.0), p)
-                    shown = ", ".join(f"{a} {p:.2f}" for a, p in sorted(
-                        top.items(), key=lambda x: -x[1]) if p >= 0.05) or "rien"
-                    print(f"          {second / 10:.0f}–{second / 10 + 1:.0f} s : {shown}")
+                print(f"  {NAMES[pid]:7} attendu : lève à {EXERCISE[pid] / 10:.0f} s, baisse à "
+                      f"{EXERCISE_LOWER / 10:.0f} s")
+                print(f"          {timeline_ruler(situation.window)}")
+                print(f"          {timeline(scores)}")
                 continue
             peaks = max(1 - raw.get(LlmAction.NOTHING, 0.0) for raw in scores)
             ranked = sorted(mix.items(), key=lambda x: -x[1])
