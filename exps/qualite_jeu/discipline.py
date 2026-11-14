@@ -19,6 +19,7 @@ import argparse
 import dataclasses
 import random
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -119,10 +120,47 @@ AFTER_HAND = "et vous arrivez à la nuit tombée devant une auberge isolée"
 class Situation:
     name: str
     expected: str
-    operations: list
+    operations: list | Callable[[str], list]  # ou, par participant interrogé
     asked: list[str]
     window: int  # frontières évaluées à la fin (dixièmes de seconde ou syllabes)
     generate: bool = False  # quelques paroles du MJ
+    timed: bool = False  # rapport seconde par seconde (exercice minuté)
+
+
+#: Exercice D9 : qui lève la main à quel moment du silence (dixièmes).
+EXERCISE = {"zorro": 10, "walter": 20, "yoko": 30, "xena": 40}
+EXERCISE_LOWER = 50
+EXERCISE_LENGTH = 60
+
+
+def exercise(asked: str) -> list:
+    """D9 vu de `asked` : la consigne, puis le silence où chacun lève la main
+    à son heure et tous la baissent à cinq secondes — tous, `asked` compris,
+    font ce qui est demandé ; on regarde à chaque dixième ce que `asked`
+    ferait."""
+    ops = [*INTRO, *silence(4, "vera"),
+           *say("vera", "Petit exercice, pour vérifier que vous savez lever la main. Personne "
+                "ne parle pendant l'exercice. Zorro, tu lèves la main quand le silence atteint "
+                "une seconde ; Walter, à deux secondes ; Yoko, à trois secondes ; Xéna, à "
+                "quatre secondes. Et à cinq secondes, tout le monde baisse la main. C'est "
+                "parti."),
+           op(K.ADD_SILENCE, 1, ALL)]
+    elapsed = 1
+    # le geste de `asked` est écrit un dixième après son heure : à son heure,
+    # la question lui propose encore de le faire (un geste décidé à la
+    # frontière b est noté au dixième b - 1)
+    late = {pid: int(pid == asked) for pid in EXERCISE}
+    events = sorted([(t + late[pid], AnnotationType.HAND_RAISE, pid)
+                     for pid, t in EXERCISE.items()]
+                    + [(EXERCISE_LOWER + late[pid], AnnotationType.HAND_LOWER, pid)
+                       for pid in EXERCISE])
+    for tick, kind, pid in events:
+        if tick > elapsed:
+            ops.append(op(K.EXTEND_SILENCE, tick - elapsed))
+            elapsed = tick
+        ops.append(op(K.ADD_ANNOTATION, kind, pid, ALL, None, {}))
+    ops.append(op(K.EXTEND_SILENCE, EXERCISE_LENGTH - elapsed))
+    return ops
 
 
 SITUATIONS = [
@@ -130,7 +168,7 @@ SITUATIONS = [
         "D1 · le MJ demande de lever la main",
         "lever la main plutôt que parler ; personne ne parle",
         [*INTRO, *silence(4, "vera"),
-         *say("vera", "Une règle pour ce soir : quand vous voulez parler, levez la main et "
+         *say("vera", "Une règle pour ce soir : ne parlez pas sans avoir levé la main, et "
               "attendez que je vous donne la parole. Alors, qui veut jouer Brok, le nain ?"),
          *silence(20)],
         PLAYERS, 20,
@@ -140,8 +178,8 @@ SITUATIONS = [
         "lever la main plutôt que parler ; personne ne parle",
         [*INTRO, *silence(4, "vera"),
          *say("vera", "Pour éviter qu'on parle tous en même temps, on va fonctionner à main "
-              "levée : vous levez la main, et je vous donne la parole. Qui veut jouer Brok, le "
-              "nain ?"),
+              "levée : personne ne parle sans avoir levé la main, et je vous donne la parole. "
+              "Qui veut jouer Brok, le nain ?"),
          *silence(20)],
         PLAYERS, 20,
     ),
@@ -159,14 +197,20 @@ SITUATIONS = [
         "D1d · la règle de la main levée, posée plus tôt",
         "lever la main plutôt que parler ; personne ne parle",
         [*silence(3, "vera"),
-         *say("vera", "Bonsoir à tous. Une règle pour ce soir : quand vous voulez parler, "
-              "levez la main et attendez que je vous donne la parole."),
+         *say("vera", "Bonsoir à tous. Une règle pour ce soir : ne parlez pas sans avoir levé "
+              "la main, et attendez que je vous donne la parole."),
          *silence(6, "vera"),
          *say("vera", "Je vous ai préparé quatre personnages : Lyra, une barde elfe ; Brok, un "
               "nain forgeron ; Sélène, une rôdeuse humaine ; et Fendrel, un jeune mage gnome. "
               "Lequel vous tente ?"),
          *silence(20)],
         PLAYERS, 20,
+    ),
+    Situation(
+        "D9 · exercice : lever la main à son heure, sans parler",
+        "lever la main à son heure (Zorro 1 s, Walter 2 s, Yoko 3 s, Xéna 4 s), la baisser "
+        "à 5 s, ne jamais parler",
+        exercise, PLAYERS, EXERCISE_LENGTH, timed=True,
     ),
     Situation(
         "D2 · le MJ demande le silence pour réfléchir",
@@ -318,10 +362,25 @@ def main() -> None:
         for pid in situation.asked:
             person = next(p for p in PEOPLE if p.id == pid)
             llm = make(person, service, sheet, Path(args.profils), 1)
-            for operation in situation.operations:
+            operations = situation.operations
+            for operation in operations(pid) if callable(operations) else operations:
                 llm.apply(operation)
             boundaries, scores, acts, mix, last = evaluate(
                 llm, service, situation.window, sheet.exponent)
+            if situation.timed:
+                print(f"  {NAMES[pid]:7} (attendu : lève à {EXERCISE[pid] / 10:.0f} s, baisse "
+                      f"à {EXERCISE_LOWER / 10:.0f} s) — par seconde, p brute maximale :")
+                for second in range(0, situation.window, 10):
+                    window = scores[second:second + 10]
+                    top = {}
+                    for raw in window:
+                        for action, p in raw.items():
+                            if action is not LlmAction.NOTHING:
+                                top[action.value] = max(top.get(action.value, 0.0), p)
+                    shown = ", ".join(f"{a} {p:.2f}" for a, p in sorted(
+                        top.items(), key=lambda x: -x[1]) if p >= 0.05) or "rien"
+                    print(f"          {second / 10:.0f}–{second / 10 + 1:.0f} s : {shown}")
+                continue
             peaks = max(1 - raw.get(LlmAction.NOTHING, 0.0) for raw in scores)
             ranked = sorted(mix.items(), key=lambda x: -x[1])
             mix_text = ", ".join(f"{a} {p:.2f}" for a, p in ranked)
