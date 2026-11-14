@@ -100,6 +100,9 @@ class LlmParticipant:
         #: point) : un dictionnaire avec le marqueur, les actions proposées, leurs
         #: probabilités brutes et corrigées, l'action tirée et les tokens du prompt.
         self.decision_journal: Callable[[dict], None] | None = None
+        #: Essai : la question d'action dit aussi, dans l'état présent, « ta main
+        #: est levée » quand c'est le cas (en plus de la ligne des mains levées).
+        self.own_hand_in_situation = False
         self._service = service
         self._sheet = sheet
         self._rng = rng or random.Random()
@@ -268,6 +271,10 @@ class LlmParticipant:
             self._replica, marker, self._thoughts, causal=True
         )
         state = situation(self._replica, me, marker, thinking)
+        if self.own_hand_in_situation and me in self._builder.hands_at(
+            self._replica, marker, causal=True
+        ):
+            state += ", ta main est levée"
         hands = self._builder.raised_hands(self._replica, marker, causal=True)
         return self._builder.agir(transcript, state, labels, hands), options
 

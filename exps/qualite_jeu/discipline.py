@@ -362,6 +362,8 @@ def main() -> None:
     parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"))
     parser.add_argument("--forme-agir", default=None)
     parser.add_argument("--exposant", type=float, default=None)
+    parser.add_argument("--main-dans-instant", action="store_true",
+                        help="essai : « ta main est levée » dans la ligne Instant présent")
     parser.add_argument("--generations", type=int, default=3)
     parser.add_argument("--seule", default="", help="préfixe d'une situation (D1…)")
     parser.add_argument("--prompt", action="store_true",
@@ -376,7 +378,8 @@ def main() -> None:
         sheet = dataclasses.replace(sheet, exponent=args.exposant)
     service = SGLangService(args.url)
     print(f"Consignes : {sheet.consignes.name} ; profils : {Path(args.profils).name} ; "
-          f"forme : {sheet.agir_form} ; exposant : {sheet.exponent}\n")
+          f"forme : {sheet.agir_form} ; exposant : {sheet.exponent}"
+          + (" ; main dans l'instant présent" if args.main_dans_instant else "") + "\n")
     for situation in SITUATIONS:
         if args.seule and not situation.name.startswith(args.seule):
             continue
@@ -384,6 +387,7 @@ def main() -> None:
         for pid in situation.asked:
             person = next(p for p in PEOPLE if p.id == pid)
             llm = make(person, service, sheet, Path(args.profils), 1)
+            llm.own_hand_in_situation = args.main_dans_instant
             operations = situation.operations
             for operation in operations(pid) if callable(operations) else operations:
                 llm.apply(operation)

@@ -17,7 +17,7 @@ from jidar.participant.speculative.implementations.llm.participant import (
     corrected,
 )
 from jidar.participant.speculative.implementations.llm.sheet import ModelSheet
-from jidar.transcript import EndCause, Marker
+from jidar.transcript import AnnotationType, EndCause, Marker
 
 from .helpers import make_participants, say
 
@@ -397,3 +397,16 @@ def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
     assert records[1]["raw"]["parole"] == 1.0
     text = service.detokenize(records[1]["prompt"])
     assert "[Silence 0.2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text
+
+
+def test_the_own_hand_can_be_said_in_the_present_state(sheet):
+    service, participant = make(sheet)
+    silence(participant, 2)
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "zorro",
+         frozenset({"alice", "benjamin", "zorro"}), None, {})
+    feed(participant, Kind.EXTEND_SILENCE, 3)
+    tokens, _ = participant._question(0, 5)
+    assert "ta main est levée" not in service.detokenize(tokens)
+    participant.own_hand_in_situation = True
+    tokens, _ = participant._question(0, 5)
+    assert "(silence depuis 0,5 s, ta main est levée)" in service.detokenize(tokens)

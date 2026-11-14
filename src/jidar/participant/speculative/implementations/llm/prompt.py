@@ -250,18 +250,24 @@ class PromptBuilder:
 
     # --- prompts ----------------------------------------------------------
 
+    def hands_at(
+        self, replica: TranscriptCore, until: Marker | None = None, causal: bool = False
+    ) -> frozenset[str]:
+        """Qui a la main levée à l'instant présent (au marqueur) ; `causal` :
+        sans les annotations de la frontière."""
+        if until is None:
+            return replica.state.hands_raised
+        boundary = until.boundary - 1 if causal and until.boundary else until.boundary
+        boundary = min(boundary, replica.event(until.event_index).duration_ticks)
+        return replica.state_at(Marker(until.event_index, boundary)).hands_raised
+
     def raised_hands(
         self, replica: TranscriptCore, until: Marker | None = None, causal: bool = False
     ) -> str:
         """La ligne qui dit qui a la main levée à l'instant présent (au
         marqueur), vide si personne ; `causal` : sans les annotations de la
         frontière, comme le transcript d'une décision."""
-        if until is None:
-            hands = replica.state.hands_raised
-        else:
-            boundary = until.boundary - 1 if causal and until.boundary else until.boundary
-            boundary = min(boundary, replica.event(until.event_index).duration_ticks)
-            hands = replica.state_at(Marker(until.event_index, boundary)).hands_raised
+        hands = self.hands_at(replica, until, causal)
         names = sorted(display_name(replica, p) for p in hands if p != self._me)
         if self._me in hands:
             names.append("toi")
