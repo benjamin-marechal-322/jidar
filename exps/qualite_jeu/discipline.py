@@ -430,8 +430,13 @@ def main() -> None:
                 path.write_text(service.detokenize(last), encoding="utf-8")
                 print(f"          dernière question : {path.relative_to(ROOT)}")
             if situation.generate and person.role is ParticipantRole.GAME_MASTER:
+                prompt = llm._builder.speech(llm.replica, [])
+                if args.prompt:
+                    path = (ROOT / "exps" / "qualite_jeu" / "prompts"
+                            / f"discipline-{situation.name.split()[0]}-{pid}-parole.txt")
+                    path.write_text(service.detokenize(prompt), encoding="utf-8")
+                    print(f"          prompt de parole : {path.relative_to(ROOT)}")
                 for _ in range(args.generations):
-                    prompt = llm._builder.speech(llm.replica, [])
                     out = service.generate(service.context(prompt), [], 70, sheet.sampling,
                                            llm._speech_constraint, None, CancelToken())
                     print(f"          « {out.text.strip()} »")
