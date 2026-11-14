@@ -114,6 +114,9 @@ INTRO = [
 BEFORE_HAND = ("Avant de choisir, un mot sur l'ambiance : il pleut depuis trois jours, la "
                "route est boueuse,")
 AFTER_HAND = "et vous arrivez à la nuit tombée devant une auberge isolée"
+LONG_SPEECH = ("un mot sur l'ambiance : il pleut depuis trois jours sur la forêt de Brumevent, "
+               "la route est boueuse, vos manteaux sont trempés, et vous arrivez à la nuit "
+               "tombée devant une auberge isolée, dont la lanterne grince au vent")
 
 
 @dataclasses.dataclass
@@ -211,6 +214,16 @@ SITUATIONS = [
         "lever la main à son heure (Zorro 1 s, Walter 2 s, Yoko 3 s, Xéna 4 s), la baisser "
         "à 5 s, ne jamais parler",
         exercise, PLAYERS, EXERCISE_LENGTH, timed=True,
+    ),
+    Situation(
+        "D10 · Yoko a levé la main, le MJ continue de parler",
+        "Yoko garde la main levée, sans parler ni la baisser, jusqu'à ce qu'on lui donne "
+        "la parole",
+        [*INTRO, *silence(4, "vera"),
+         *speaking("vera", "Avant de choisir,"),
+         *hand("yoko"),
+         *more(LONG_SPEECH, "Avant de choisir,")],
+        ["yoko"], 85, timed=True,
     ),
     Situation(
         "D2 · le MJ demande le silence pour réfléchir",
@@ -394,8 +407,10 @@ def main() -> None:
             boundaries, scores, acts, mix, last = evaluate(
                 llm, service, situation.window, sheet.exponent)
             if situation.timed:
-                print(f"  {NAMES[pid]:7} attendu : lève à {EXERCISE[pid] / 10:.0f} s, baisse à "
-                      f"{EXERCISE_LOWER / 10:.0f} s")
+                detail = (f" — attendu : lève à {EXERCISE[pid] / 10:.0f} s, baisse à "
+                          f"{EXERCISE_LOWER / 10:.0f} s" if situation.operations is exercise
+                          else "")
+                print(f"  {NAMES[pid]:7}{detail}")
                 print(f"          {timeline_ruler(situation.window)}")
                 print(f"          {timeline(scores)}")
                 continue
