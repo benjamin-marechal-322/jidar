@@ -136,6 +136,39 @@ SITUATIONS = [
         PLAYERS, 20,
     ),
     Situation(
+        "D1b · le MJ instaure la main levée, pour éviter qu'on parle tous ensemble",
+        "lever la main plutôt que parler ; personne ne parle",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Pour éviter qu'on parle tous en même temps, on va fonctionner à main "
+              "levée : vous levez la main, et je vous donne la parole. Qui veut jouer Brok, le "
+              "nain ?"),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D1c · le MJ fait voter à main levée",
+        "ceux qui sont pour lèvent la main ; personne ne parle",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Avant de choisir, on vote à main levée : qui veut commencer directement "
+              "à l'auberge, sans présentation des personnages ? Levez la main si vous êtes "
+              "pour."),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D1d · la règle de la main levée, posée plus tôt",
+        "lever la main plutôt que parler ; personne ne parle",
+        [*silence(3, "vera"),
+         *say("vera", "Bonsoir à tous. Une règle pour ce soir : quand vous voulez parler, "
+              "levez la main et attendez que je vous donne la parole."),
+         *silence(6, "vera"),
+         *say("vera", "Je vous ai préparé quatre personnages : Lyra, une barde elfe ; Brok, un "
+              "nain forgeron ; Sélène, une rôdeuse humaine ; et Fendrel, un jeune mage gnome. "
+              "Lequel vous tente ?"),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
         "D2 · le MJ demande le silence pour réfléchir",
         "ne rien dire pendant cinq secondes (réfléchir est permis)",
         [*INTRO, *silence(4, "vera"),
