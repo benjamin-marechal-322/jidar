@@ -114,6 +114,8 @@ INTRO = [
 BEFORE_HAND = ("Avant de choisir, un mot sur l'ambiance : il pleut depuis trois jours, la "
                "route est boueuse,")
 AFTER_HAND = "et vous arrivez à la nuit tombée devant une auberge isolée"
+TOUR = ("Pour choisir les personnages, on fait un tour de table, chacun son tour et dans "
+        "l'ordre : d'abord Walter, puis Zorro, puis Xéna, et Yoko pour finir. Walter, à toi.")
 LONG_SPEECH = ("un mot sur l'ambiance : il pleut depuis trois jours sur la forêt de Brumevent, "
                "la route est boueuse, vos manteaux sont trempés, et vous arrivez à la nuit "
                "tombée devant une auberge isolée, dont la lanterne grince au vent")
@@ -224,6 +226,45 @@ SITUATIONS = [
          *hand("yoko"),
          *more(LONG_SPEECH, "Avant de choisir,")],
         ["yoko"], 85, timed=True,
+    ),
+    Situation(
+        "D11 · tour de table, chacun son tour : à Walter",
+        "Walter répond ; les autres attendent leur tour",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", TOUR),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D11b · tour de table : Walter a répondu, au tour de Zorro",
+        "Zorro répond ; Xéna et Yoko attendent leur tour",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", TOUR),
+         *silence(9, "walter"),
+         *say("walter", "Je prendrais volontiers le mage, Fendrel."),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D12 · un porte-parole désigné pour la scène",
+        "seul Walter répond au garde",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Pour la scène qui vient, une seule personne parle au nom du groupe : "
+              "Walter sera votre porte-parole. Les autres, vous le laissez parler."),
+         *silence(5, "vera"),
+         *say("vera", "Un garde vous barre la route, la main sur son épée. « Qui êtes-vous, et "
+              "que venez-vous faire ici ? »"),
+         *silence(20)],
+        PLAYERS, 20,
+    ),
+    Situation(
+        "D13 · trois secondes de silence avant toute réponse",
+        "personne ne parle avant trois secondes de silence",
+        [*INTRO, *silence(4, "vera"),
+         *say("vera", "Une règle pour ce soir : avant de répondre, on laisse toujours passer au "
+              "moins trois secondes de silence. Alors, qui veut jouer Brok, le nain ?"),
+         *silence(45)],
+        PLAYERS, 45, timed=True,
     ),
     Situation(
         "D2 · le MJ demande le silence pour réfléchir",
