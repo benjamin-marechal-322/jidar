@@ -27,3 +27,13 @@ def test_the_game_master_profile_carries_the_scenario(tmp_path):
     assert game_master_profile("Vera", scenario, profiles) == (
         f"Vera mène la partie.\n\n{NOTES_TITLE}\n\nUne auberge, la nuit."
     )
+
+
+def test_unwrap_keeps_fenced_blocks_as_they_are():
+    from jidar.participant.speculative.implementations.llm.sheet import unwrap
+    text = ("Un exemple,\ncommenté :\n\n```\n[Alice parle] Bonjour.\n→ Bien.\n```\n\n"
+            "La suite\nrecollée.")
+    assert unwrap(text) == (
+        "Un exemple, commenté :\n\n```\n[Alice parle] Bonjour.\n→ Bien.\n```\n\n"
+        "La suite recollée."
+    )

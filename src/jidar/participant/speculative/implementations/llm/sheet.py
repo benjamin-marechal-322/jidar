@@ -66,10 +66,19 @@ class ModelSheet:
 
 def unwrap(text: str) -> str:
     """Recolle les lignes coupées à la main : une ligne qui ne commence ni un
-    élément de liste ni un titre prolonge la précédente."""
+    élément de liste ni un titre prolonge la précédente. Un bloc entre
+    clôtures « ``` » (un extrait de transcript) est gardé tel quel."""
     out: list[str] = []
+    fenced = False
     for line in text.split("\n"):
         stripped = line.strip()
+        if stripped.startswith("```"):
+            fenced = not fenced
+            out.append(line.rstrip())
+            continue
+        if fenced:
+            out.append(line.rstrip())
+            continue
         starts_block = not stripped or stripped.startswith(("- ", "#"))
         if out and out[-1].strip() and not starts_block:
             out[-1] = out[-1].rstrip() + " " + stripped
