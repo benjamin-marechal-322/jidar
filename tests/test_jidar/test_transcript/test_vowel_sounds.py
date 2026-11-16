@@ -142,5 +142,12 @@ def test_onsets_accent_insensitive():
     assert word_vowel_sound_onsets("gateau") == word_vowel_sound_onsets("gâteau") == [1, 3]
 
 
+def test_a_letter_whose_folding_is_several_characters_keeps_positions():
+    # une syllabe coréenne se décompose en plusieurs lettres : les positions
+    # restent celles du mot, sans exception
+    assert word_vowel_sound_onsets("한a") == [1]
+    assert ticks("한a") == ["한", "a"]
+
+
 def test_empty_word_has_no_onsets():
     assert word_vowel_sound_onsets("") == []

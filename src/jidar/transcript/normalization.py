@@ -1,13 +1,15 @@
 """Normalisation du texte brut d'une locution (spec I.4, conception 2.3)."""
 
 import re
+import unicodedata
 from typing import Protocol
 
 
 class NumberConverter(Protocol):
-    """Écrit en toutes lettres une portée numérique, selon son contexte (texte
-    qui précède). Le convertisseur de production sera un appel LLM
-    (phase 4) ; `FakeNumberConverter` sert aux tests.
+    """Écrit en toutes lettres une portée numérique, selon son contexte : le
+    texte normalisé qui la précède, nombre compris — jamais ce qui la suit
+    (spec I.4). Le convertisseur de production sera un appel LLM (phase 3) ;
+    `FakeNumberConverter` sert aux tests.
     """
 
     def convert(self, number: str, context: str) -> str: ...
@@ -40,18 +42,6 @@ DEFAULT_SYMBOL_MAP: dict[str, str] = {
     "Δ": "delta",
 }
 
-# Abréviations développées (spec I.4) : une abréviation n'est développée
-# qu'en début de mot et suivie d'une espace (sécable ou insécable), qui
-# devient sécable — « M.⍽Dupont » → « Monsieur Dupont ».
-DEFAULT_ABBREVIATION_MAP: dict[str, str] = {
-    "M.": "Monsieur",
-    "MM.": "Messieurs",
-    "Mme": "Madame",
-    "Mmes": "Mesdames",
-    "Mlle": "Mademoiselle",
-    "Mlles": "Mesdemoiselles",
-}
-
 APOSTROPHE_REPLACEMENTS = {"\u2019": "'", "\u02bc": "'"}
 
 NUMBER_PATTERN = re.compile(r"\d+(?:[.,]\d+)*")
@@ -66,17 +56,20 @@ class FakeNumberConverter:
         return " ".join(self._DIGITS[int(c)] for c in number if c.isdigit())
 
 
-def _expand_abbreviations(text: str, abbreviation_map: dict[str, str]) -> str:
-    """Développe les abréviations en début de mot (début du texte ou après
-    un espace) suivies d'une espace sécable ou insécable ; l'espace qui
-    suit devient sécable (spec I.4). Plus longue d'abord."""
-    if not abbreviation_map:
-        return text
-    alternatives = "|".join(
-        re.escape(a) for a in sorted(abbreviation_map, key=len, reverse=True)
-    )
-    pattern = re.compile(rf"(?<!\S)({alternatives})[ \u00a0]")
-    return pattern.sub(lambda m: abbreviation_map[m.group(1)] + " ", text)
+def _convert_numbers(text: str, number_converter: NumberConverter, context: str) -> str:
+    """Passe chaque nombre au convertisseur avec le texte normalisé qui le
+    précède, nombre compris : `context`, puis le début de `text` où les
+    nombres déjà rencontrés figurent convertis."""
+    prefix = context + " " if context else ""
+    pieces: list[str] = []
+    position = 0
+    for match in NUMBER_PATTERN.finditer(text):
+        pieces.append(text[position : match.start()])
+        before = re.sub(r" +", " ", prefix + "".join(pieces) + match.group(0)).strip()
+        pieces.append(number_converter.convert(match.group(0), before))
+        position = match.end()
+    pieces.append(text[position:])
+    return "".join(pieces)
 
 
 def normalize_chunk(
@@ -84,21 +77,21 @@ def normalize_chunk(
     *,
     number_converter: NumberConverter | None = None,
     symbol_map: dict[str, str] = DEFAULT_SYMBOL_MAP,
-    abbreviation_map: dict[str, str] = DEFAULT_ABBREVIATION_MAP,
     context: str = "",
 ) -> str:
-    """Normalise un morceau de locution (conception 2.3), le convertisseur de
-    nombres recevant le texte qui précède (`context`) : la conversion ne
-    dépend jamais du texte qui suit. Même pipeline que `normalize`.
+    """Normalise un morceau de locution (conception 2.3) ; `context` est le
+    texte normalisé qui le précède dans la locution. Aucune règle ne dépend
+    du texte qui suit, qu'on ne connaît pas encore : le résultat ne dépend
+    pas de l'endroit où la locution a été découpée en morceaux. Même
+    pipeline que `normalize`.
     """
+    text = unicodedata.normalize("NFC", text)
     for old, new in APOSTROPHE_REPLACEMENTS.items():
         text = text.replace(old, new)
-    text = _expand_abbreviations(text, abbreviation_map)
     for symbol in sorted(symbol_map, key=len, reverse=True):
         text = text.replace(symbol, f" {symbol_map[symbol]} ")
     if number_converter is not None:
-        full = re.sub(r" +", " ", (context + " " + text) if context else text)
-        text = NUMBER_PATTERN.sub(lambda m: number_converter.convert(m.group(0), full), text)
+        text = _convert_numbers(text, number_converter, context)
     return re.sub(r" +", " ", text).strip()
 
 
@@ -107,13 +100,11 @@ def normalize(
     *,
     number_converter: NumberConverter | None = None,
     symbol_map: dict[str, str] = DEFAULT_SYMBOL_MAP,
-    abbreviation_map: dict[str, str] = DEFAULT_ABBREVIATION_MAP,
 ) -> str:
     """Normalise une locution avant son découpage en ticks.
 
+    - lettres accentuées recomposées (un seul caractère par lettre),
     - apostrophes typographiques -> apostrophe simple,
-    - abréviations développées (table configurable : « M.⍽Dupont » ->
-      « Monsieur Dupont »),
     - symboles écrits en toutes lettres (table configurable, plus long d'abord),
     - plages numériques passées au convertisseur fourni (optionnel),
     - doubles espaces (U+0020) supprimés ; l'insécable (U+00A0) est
@@ -124,5 +115,4 @@ def normalize(
         text,
         number_converter=number_converter,
         symbol_map=symbol_map,
-        abbreviation_map=abbreviation_map,
     )

@@ -1,9 +1,21 @@
+from jidar.transcript.cut_points import ticks
 from jidar.transcript.normalization import (
-    DEFAULT_ABBREVIATION_MAP,
     DEFAULT_SYMBOL_MAP,
     FakeNumberConverter,
     normalize,
+    normalize_chunk,
 )
+
+
+class SpyConverter:
+    """Un convertisseur qui note le contexte reçu pour chaque nombre."""
+
+    def __init__(self):
+        self.contexts = []
+
+    def convert(self, number: str, context: str) -> str:
+        self.contexts.append(context)
+        return "N"
 
 
 def test_double_spaces_removed():
@@ -59,24 +71,33 @@ def test_symbol_map_is_configurable():
     assert "€" in DEFAULT_SYMBOL_MAP
 
 
-def test_abbreviations_expanded_before_a_space():
-    # Spec I.4 : « M.⍽Dupont » (insécable) ou « M. Dupont » → « Monsieur
-    # Dupont » — l'espace qui suit l'abréviation devient sécable.
-    assert normalize("M.\u00a0Dupont arrive.") == "Monsieur Dupont arrive."
-    assert normalize("Bonjour M. Dupont") == "Bonjour Monsieur Dupont"
-    assert normalize("Mme Dupont et MM. Martin") == "Madame Dupont et Messieurs Martin"
-    assert normalize("Mlles Durand") == "Mesdemoiselles Durand"
+def test_abbreviations_are_left_as_written():
+    # Une locution arrive par morceaux : on ne peut pas savoir ce qui suit
+    # « M. ». C'est au participant d'écrire « Monsieur » en toutes lettres.
+    assert normalize("Bonjour M. Dupont") == "Bonjour M. Dupont"
 
 
-def test_abbreviations_only_at_word_start_and_before_a_space():
-    # pas en fin de texte (rien ne dit que c'est une abréviation), ni au
-    # milieu d'un mot.
-    assert normalize("J'ai vu M.") == "J'ai vu M."
-    assert normalize("TOM. Dupont") == "TOM. Dupont"
-    assert normalize("Mmexy") == "Mmexy"
+def test_number_context_stops_at_the_number():
+    # spec I.4 : la conversion d'un nombre ne dépend que du texte qui le
+    # précède, jamais du texte qui le suit ; les nombres déjà convertis
+    # figurent convertis dans le contexte.
+    spy = SpyConverter()
+    assert normalize("J'ai 21 pommes et 3 poires", number_converter=spy) == (
+        "J'ai N pommes et N poires"
+    )
+    assert spy.contexts == ["J'ai 21", "J'ai N pommes et 3"]
 
 
-def test_abbreviation_map_is_configurable():
-    assert normalize("Dr Watson", abbreviation_map={"Dr": "Docteur"}) == "Docteur Watson"
-    assert normalize("M. Dupont", abbreviation_map={}) == "M. Dupont"
-    assert DEFAULT_ABBREVIATION_MAP["M."] == "Monsieur"
+def test_number_context_of_a_chunk_starts_with_the_preceding_text():
+    spy = SpyConverter()
+    chunk = normalize_chunk(" et 3 poires !", number_converter=spy, context="J'ai N pommes")
+    assert chunk == "et N poires !"
+    assert spy.contexts == ["J'ai N pommes et 3"]
+
+
+def test_decomposed_text_is_recomposed():
+    # un « é » écrit e + accent combinant (certains copier-coller) redevient
+    # une seule lettre : sinon l'accent, qui n'est pas une lettre, couperait
+    # le mot en deux.
+    assert normalize("cre\u0301ancier") == "créancier"
+    assert ticks(normalize("cre\u0301ancier")) == ["cr", "é", "anc", "i", "er"]

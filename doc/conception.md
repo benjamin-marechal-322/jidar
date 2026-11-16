@@ -129,22 +129,29 @@ n'est vide, n'est un espace seul ni ne finit par un espace.
 ## 2.3 Normalisation et contenu canonique
 
 `normalization.py` normalise le texte brut (spec I.4), dans cet ordre :
-apostrophes typographiques (U+2019, U+02BC) → `'` ; abréviations
-(`DEFAULT_ABBREVIATION_MAP`, en début de mot et suivies d'une espace
-sécable ou insécable, qui devient sécable) ; symboles
-(`DEFAULT_SYMBOL_MAP`, plus long d'abord, entourés d'espaces) ; nombres
-(`NUMBER_PATTERN`, passés au `NumberConverter`) ; enfin espaces multiples
-réduites et bordures retirées — l'insécable est préservé à l'intérieur.
+lettres accentuées recomposées (NFC : un seul caractère par lettre, le
+découpage en ticks le suppose) ; apostrophes typographiques (U+2019,
+U+02BC) → `'` ; symboles (`DEFAULT_SYMBOL_MAP`, plus long d'abord,
+entourés d'espaces) ; nombres (`NUMBER_PATTERN`, passés au
+`NumberConverter`) ; enfin espaces multiples réduites et bordures
+retirées — l'insécable est préservé à l'intérieur.
+
+**Aucune règle ne regarde le texte qui suit.** Une locution arrive par
+morceaux (ci-dessous) : on ne connaît pas la suite, et le résultat ne
+doit pas dépendre de l'endroit où la locution a été découpée. Les
+abréviations ne sont donc pas développées (« M. » reste « M. ») : c'est
+au participant d'écrire les mots tels qu'il les prononce.
 
 - `NumberConverter.convert(number, context)` — interface du convertisseur
-  de nombres. Le convertisseur de production sera un appel LLM sur la seule
-  portée numérique et son contexte (phase 4) ; `FakeNumberConverter`
+  de nombres ; le contexte est le texte normalisé qui précède le nombre,
+  nombre compris (les nombres déjà convertis y figurent convertis). Le
+  convertisseur de production sera un appel LLM sur la seule portée
+  numérique et son contexte (phase 3) ; `FakeNumberConverter`
   (chiffre à chiffre) sert aux tests. Le module transcript ne fait lui-même
   aucun appel réseau ni LLM.
 - `normalize(text)` normalise un texte entier ; `normalize_chunk(text,
-  context=…)` normalise un morceau de locution, le convertisseur de nombres
-  recevant le texte normalisé qui précède comme contexte — la conversion
-  ne dépend jamais du texte qui suit.
+  context=…)` normalise un morceau de locution, `context` étant le texte
+  normalisé qui le précède dans la locution.
 
 **Contrat de frontière de mot.** Une locution est produite par morceaux
 coupés entre deux mots (spec I.4) : le texte brut d'un morceau qui
