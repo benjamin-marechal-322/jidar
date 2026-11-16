@@ -265,18 +265,20 @@ points de coupure.
   sont retirés ;
 - l'espace insécable est préservé à l'intérieur du texte : il n'est ni
   converti ni plié, il soude les caractères qu'il entoure (voir le
-  découpage ci-dessous) ; il est retiré aux bordures comme tout espace ;
+  découpage ci-dessous) ; il est retiré aux bordures comme tout espace.
+  L'espace fine insécable (U+202F) se comporte de même ;
 - les apostrophes droites et typographiques sont unifiées (`'`) ;
-- les abréviations courantes sont développées, selon une table
-  configurable : « M.⍽Dupont » ou « M. Dupont » → « Monsieur Dupont »,
-  « Mme Dupont » → « Madame Dupont » ; une abréviation n'est développée
-  que suivie d'une espace (sécable ou insécable), qui devient sécable ;
 - les symboles sont écrits en toutes lettres, selon une table configurable
   (`€`, `%`, lettres grecques, …) ;
 - les nombres sont écrits en toutes lettres, de manière contextuellement
   correcte (« 1853 » → « mille huit cent cinquante-trois », « 3,5 » →
   « trois virgule cinq ») ; la conversion d'un nombre ne dépend que du
   texte qui le précède, jamais du texte qui le suit.
+
+Aucune de ces règles ne dépend du texte qui suit : une locution arrive par
+morceaux, et ce qui vient ensuite n'est pas encore connu. Les abréviations
+ne sont donc pas développées (« M. Dupont » reste tel quel) : c'est au
+participant d'écrire les mots tels qu'il les prononce.
 
 **Découpage en ticks.** Le texte est une suite de **groupes** — les suites
 maximales de caractères autres que l'espace sécable (U+0020) — séparés par
