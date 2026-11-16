@@ -93,10 +93,23 @@ CORPUS = [
     ("héroïne", ["h", "ér", "o", "ïne"]),
     ("Noël", ["N", "o", "ël"]),
     ("Caïn", ["C", "a", "ïn"]),
-    ("païen", ["p", "a", "ïen"]),
-    # exception : « aïe » se dit d'une seule émission, malgré son tréma
+    ("haïe", ["h", "a", "ïe"]),
+    ("haïes", ["h", "a", "ïes"]),
+    ("Isaïe", ["Is", "a", "ïe"]),
+    ("ouïe", ["ou", "ïe"]),
+    # ... mais devant une voyelle prononcée, le ï vaut « ille » : il ne porte
+    # pas de son et reste avec ce qui précède
+    ("aïeul", ["aï", "eul"]),
+    ("aïeux", ["aï", "eux"]),
+    ("païen", ["p", "aï", "en"]),
+    ("faïence", ["f", "aï", "ence"]),
+    ("glaïeul", ["gl", "aï", "eul"]),
+    ("baïonnette", ["b", "aï", "onn", "ette"]),
+    # exceptions : « aïe » et « thaïe » se disent comme « ail », malgré leur
+    # e final
     ("aïe", ["aïe"]),
     ("Aïe", ["Aïe"]),
+    ("thaïe", ["th", "aïe"]),
     # ... sauf le circonflexe, et le « ù » de « où », qui ne séparent pas
     ("où", ["où"]),
     ("goût", ["g", "oût"]),

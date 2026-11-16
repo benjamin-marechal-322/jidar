@@ -112,6 +112,9 @@ texte selon une famille.
   commence pas d'unité et ne se fond pas dans celle qui la précède
   (`r|é|un|ion`, `m|a|ïs`, `p|o|ète`) — sauf le circonflexe et le ù de
   « où », qui ne séparent pas (`g|oût`, `m|aître`) ;
+- le ï devant une voyelle prononcée vaut « ille » : il ne porte pas de son
+  et reste avec ce qui précède (`aï|eul`, `p|aï|en`, `f|aï|ence`) ; devant
+  une consonne ou un e final muet, c'est un son (`m|a|ïs`, `h|a|ïe`) ;
 - une semi-voyelle et la voyelle qui la suit sont deux sons (`cr|é|anc|i|er`,
   `m|u|et`) : « ue » n'est un digramme que dans « cueil » (`c|ue|ill|ir`) ;
 - u silencieux devant une consonne, après œ ou après un e déjà pris dans
@@ -119,7 +122,8 @@ texte selon une famille.
 - e muet devant une voyelle et en fin de mot (`t|able`, `l|angue`), sauf
   dans les mots courts (`le`, `les`, …) et devant un z final (`parl|ez`) ;
 - quelques mots échappent aux règles et sont donnés tels quels
-  (`EXCEPTIONS`) : « aïe », un seul son malgré son tréma.
+  (`EXCEPTIONS`) : « aïe » et « thaïe », qui se disent comme « ail » malgré
+  leur e final.
 
 Le **corpus de mots de test**
 (`test_vowel_sounds.py`) est le contrat d'extensibilité : chaque mot qui

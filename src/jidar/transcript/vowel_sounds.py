@@ -26,9 +26,9 @@ SCHWA_WORDS = frozenset(
 )
 
 # Mots qui échappent aux règles : le mot, en minuscules, et le début de
-# chacun de ses sons voyelles. « aïe » se dit d'une seule émission, malgré
-# son tréma.
-EXCEPTIONS: dict[str, tuple[int, ...]] = {"aïe": (0,)}
+# chacun de ses sons voyelles. « aïe » et « thaïe » se disent comme « ail » :
+# leur ï vaut « ille » bien qu'un e final muet le suive (voir `_is_glide`).
+EXCEPTIONS: dict[str, tuple[int, ...]] = {"aïe": (0,), "thaïe": (2,), "thaïes": (2,)}
 
 
 def _is_vowel_char(c: str) -> bool:
@@ -41,6 +41,7 @@ def _is_vowel_char(c: str) -> bool:
 # ré|union, ma|ïs, po|ète.
 CIRCUMFLEX = "\u0302"
 GRAVE = "\u0300"
+DIAERESIS = "\u0308"
 
 
 def _marks(char: str) -> frozenset[str]:
@@ -60,6 +61,16 @@ def _fold(char: str) -> str:
 
 def _folded(word: str) -> str:
     return "".join(_fold(c) for c in word)
+
+
+def _is_glide(f: str, marks: list[frozenset[str]], i: int) -> bool:
+    """Le ï en `i` vaut-il « ille » ? Oui devant une voyelle prononcée : il ne
+    porte alors pas de son et reste avec ce qui précède (aï|eul, p|aï|en).
+    Devant une consonne, en fin de mot ou devant un e final muet, c'est un
+    son à part entière (m|a|ïs, h|a|ïe)."""
+    if f[i] != "i" or marks[i] != {DIAERESIS}:
+        return False
+    return _is_vowel_char(f[i + 1 : i + 2]) and f[i + 1 :] not in ("e", "es")
 
 
 def _nasal_holds(f: str, i: int, length: int, n: int) -> bool:
@@ -183,6 +194,9 @@ def word_vowel_sound_onsets(word: str) -> list[int]:
     onsets: list[int] = []
     i = 0
     while i < n:
+        if _is_glide(f, marks, i):
+            i += 1
+            continue
         length, onset = _match_unit(f, plain, mergeable, i, n)
         if onset is not None:
             onsets.append(i + onset)
