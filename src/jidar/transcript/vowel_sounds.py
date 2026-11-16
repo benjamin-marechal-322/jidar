@@ -10,7 +10,8 @@ OEMIN = "œ"
 # « oe » = un son /œ/ dans les mots écrits avec ce digramme (oeil, oeuf, choeur) ;
 # la ligature œ est une voyelle à elle seule, suivie d'un u silencieux dans « œu »
 # (cœur, œuf : un seul son).
-DIPHTHONGS = frozenset({"au", "ou", "oi", "oy", "ai", "ei", "eu", "ue", "ui", "oe"})
+# « ue » n'en est un que dans « cueil » : voir `_is_diphthong`.
+DIPHTHONGS = frozenset({"au", "ou", "oi", "oy", "ai", "ei", "eu", "ui", "oe"})
 NASAL_UNITS = frozenset(
     {"on", "om", "an", "am", "en", "em", "in", "im", "un", "um", "ain", "ien", "ym"}
 )
@@ -100,6 +101,13 @@ def _is_diphthong(f: str, i: int) -> bool:
 
 
 def _is_silent_e(f: str, i: int, n: int) -> bool:
+    """Le e sans accent en `i` est-il muet ?
+
+    - Au milieu du mot (autre chose que des s ou des z le suit) : muet
+      seulement devant une voyelle (geai) ; sonore sinon (petit, parler).
+    - En fin de mot, suivi au plus de s ou de z : sonore s'il commence le
+      mot (es), devant un z (parlez, nez) et dans les mots courts (le,
+      les) ; muet sinon (table, tables)."""
     k = i + 1
     while k < n and f[k] in "sz":
         k += 1
