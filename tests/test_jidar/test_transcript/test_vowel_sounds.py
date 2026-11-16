@@ -94,6 +94,9 @@ CORPUS = [
     ("Noël", ["N", "o", "ël"]),
     ("Caïn", ["C", "a", "ïn"]),
     ("païen", ["p", "a", "ïen"]),
+    # exception : « aïe » se dit d'une seule émission, malgré son tréma
+    ("aïe", ["aïe"]),
+    ("Aïe", ["Aïe"]),
     # ... sauf le circonflexe, et le « ù » de « où », qui ne séparent pas
     ("où", ["où"]),
     ("goût", ["g", "oût"]),

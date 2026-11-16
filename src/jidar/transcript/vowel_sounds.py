@@ -25,6 +25,11 @@ SCHWA_WORDS = frozenset(
     }
 )
 
+# Mots qui échappent aux règles : le mot, en minuscules, et le début de
+# chacun de ses sons voyelles. « aïe » se dit d'une seule émission, malgré
+# son tréma.
+EXCEPTIONS: dict[str, tuple[int, ...]] = {"aïe": (0,)}
+
 
 def _is_vowel_char(c: str) -> bool:
     return c in VOWEL_LETTERS or c == OEMIN
@@ -164,8 +169,12 @@ def word_vowel_sound_onsets(word: str) -> list[int]:
     Le son peut s'écrire avec plusieurs lettres et certaines lettres n'en
     portent pas : le u de « guépard » ne porte pas de son, « paon » n'a qu'un
     son nasal, « créancier » a deux sons voyelles adjacents, « oe » est un
-    seul son (« oeil » → `oe|il`).
+    seul son (« oeil » → `oe|il`). Quelques mots échappent aux règles
+    (`EXCEPTIONS`).
     """
+    exception = EXCEPTIONS.get(word.lower())
+    if exception is not None:
+        return list(exception)
     f = _folded(word)
     n = len(f)
     marks = [_marks(c) for c in word]

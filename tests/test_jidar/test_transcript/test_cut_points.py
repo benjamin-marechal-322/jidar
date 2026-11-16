@@ -191,7 +191,7 @@ def test_punctuation_stays_with_its_word():
     # n'est pas séparée de son mot par une espace sécable (spec I.4).
     assert ticks("Il dit (bonjour).") == ["Il", " d", "it", " (b", "onj", "our)."]
     assert ticks("\u00ab\u00a0oui\u00a0\u00bb") == ["\u00ab\u00a0ou", "i\u00a0\u00bb"]
-    assert ticks("(aïe)") == ["(a", "ïe)"]
+    assert ticks("(aïe)") == ["(aïe)"]
     assert ticks("Bonjour\u00a0!") == ["B", "onj", "our\u00a0!"]
     # séparée par une espace sécable, la ponctuation forme un groupe, donc
     # un tick : c'est au participant d'écrire l'espace insécable.
@@ -211,7 +211,7 @@ def test_first_vowel_sound_without_preceding_letter_is_not_cut():
     # Spec I.4, critère 2 : pas de coupure avant le premier son voyelle du
     # groupe s'il n'est précédé d'aucune lettre.
     assert ticks("aime oeil") == ["aime", " oe", "il"]
-    assert ticks("(ah)") == ["(ah)"]
+    assert ticks("(aïe)") == ["(aïe)"]
     assert ticks("\u00ab\u00a0oui") == ["\u00ab\u00a0ou", "i"]
 
 

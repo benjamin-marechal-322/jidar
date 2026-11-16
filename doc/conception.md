@@ -117,7 +117,9 @@ texte selon une famille.
 - u silencieux devant une consonne, après œ ou après un e déjà pris dans
   une unité (`c|œur`, `gu|eule`) ;
 - e muet devant une voyelle et en fin de mot (`t|able`, `l|angue`), sauf
-  dans les mots courts (`le`, `les`, …) et devant un z final (`parl|ez`).
+  dans les mots courts (`le`, `les`, …) et devant un z final (`parl|ez`) ;
+- quelques mots échappent aux règles et sont donnés tels quels
+  (`EXCEPTIONS`) : « aïe », un seul son malgré son tréma.
 
 Le **corpus de mots de test**
 (`test_vowel_sounds.py`) est le contrat d'extensibilité : chaque mot qui
