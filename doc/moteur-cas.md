@@ -109,7 +109,7 @@ en parallèle (case « — » : la partie ne fait rien à cette ligne).
 - La diffusion est une séquence d'`OPERATION` (une par tick), chaque
   opération portant le contenu du tick (cuts) et la visibilité ;
   noms et formes d'opérations comme dans
-  `jidar/participant/operation.py` (`ADD_LOCUTION` / `EXTEND_LOCUTION`,
+  `jidar/protocol/operation.py` (`ADD_LOCUTION` / `EXTEND_LOCUTION`,
   `ADD_SILENCE` / `EXTEND_SILENCE`).
 - Le présent avance avant l'envoi de chaque opération : au moment de
   l'envoi, il est déjà à la fin du tick diffusé ; à la création d'un

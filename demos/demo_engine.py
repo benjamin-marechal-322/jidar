@@ -31,16 +31,20 @@ import time
 import demo_helpers  # noqa: F401 — sortie UTF-8
 
 from jidar.engine import Engine, EngineConfig, RealTimePilot, UniformArbitration
-from jidar.participant import ParticipantAction, ParticipantActionKind
-from jidar.participant.operation import ReplicaOperationKind, apply_to_core
-from jidar.participant.reactive import (
+from jidar.participants import (
     HumanScriptStep,
+    ScriptedReactiveParticipant,
+    ScriptedSpeculativeParticipant,
+)
+from jidar.protocol import (
+    Action,
+    ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
     ReactiveParticipantRelay,
-    ScriptedReactiveParticipant,
+    ReplicaOperationKind,
+    apply_to_core,
 )
-from jidar.participant.speculative import ScriptedSpeculativeParticipant
 from jidar.transcript import (
     AnnotationType,
     Marker,
@@ -52,7 +56,6 @@ from jidar.transcript import (
     render_view,
 )
 
-Action = ParticipantActionKind
 Op = ReplicaOperationKind
 
 PEOPLE = [

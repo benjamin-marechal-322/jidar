@@ -26,18 +26,19 @@ import textwrap
 import demo_helpers  # noqa: F401 — sortie UTF-8
 
 from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
-from jidar.participant import ParticipantAction, ParticipantActionKind
-from jidar.participant.reactive import (
+from jidar.participants import (
     HumanScriptStep,
+    ScriptedReactiveParticipant,
+    ScriptedSpeculativeParticipant,
+)
+from jidar.protocol import (
+    Action,
+    ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
     ReactiveParticipantRelay,
-    ScriptedReactiveParticipant,
 )
-from jidar.participant.speculative import ScriptedSpeculativeParticipant
 from jidar.transcript import Marker, Participant, ParticipantRole, render_view
-
-Action = ParticipantActionKind
 
 PEOPLE = [
     Participant("alice", "Alice", ParticipantRole.GAME_MASTER),

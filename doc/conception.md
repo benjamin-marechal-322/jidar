@@ -392,7 +392,14 @@ l'aparté]`, `[{name} termine l'aparté]` ; une fin naturelle et la fin d'un
 silence ne rendent rien, l'événement suivant le dit (le rendu des « … »
 viendra plus tard) ; les slots `SKIP` ne rendent rien.
 
-# 3. Protocole moteur ↔ participants (`jidar.participant`)
+# 3. Protocole moteur ↔ participants (`jidar.protocol`, `jidar.participants`)
+
+`jidar.protocol` porte ce que le moteur et les participants s'échangent,
+et rien de ce qui joue ; `jidar.participants` porte les participants
+eux-mêmes — les doubles scriptés (3.6), le participant LLM (7), plus tard
+l'interface des humains. Le moteur ne dépend que du protocole, à une
+exception près : le pilote en temps virtuel fait jouer les participants
+réactifs scriptés (4.6).
 
 ## 3.1 Principes
 
@@ -419,7 +426,7 @@ viendra plus tard) ; les slots `SKIP` ne rendent rien.
 
 ## 3.2 Opérations de copie
 
-`participant/operation.py` : une `ReplicaOperation(kind, data)` porte les
+`protocol/operation.py` : une `ReplicaOperation(kind, data)` porte les
 arguments exacts de l'opération du cœur ; `apply_to_core(core, op)`
 l'applique, à l'identique sur les deux voies.
 
@@ -449,15 +456,17 @@ ajout.
 
 ## 3.3 Catalogue d'actions
 
-`participant/action.py` : `ParticipantActionKind`, source unique des
-actions participant → moteur, partagée par les deux voies (spec I.7,
-I.8) : `TAKE_FLOOR`, `STOP_SPEAKING`, `START_SILENCE`, `RAISE_HAND`,
-`LOWER_HAND`,
+`protocol/action.py` : `Action`, source unique des actions participant →
+moteur, partagée par les deux voies (spec I.7, I.8) : `TAKE_FLOOR`,
+`STOP_SPEAKING`, `START_SILENCE`, `RAISE_HAND`, `LOWER_HAND`,
 `REQUEST_ASIDE`, `CANCEL_ASIDE_REQUEST`, `ASIDE_START`, `ASIDE_END`,
 `ASIDE_ADD`, `ASIDE_REMOVE` (valeurs : les identifiants de la spec,
 `take_floor`, …). `ParticipantAction(kind, payload)` porte une action de la
 voie réactive ; l'`Interruption` de la voie spéculative y ajoute la
-frontière (3.5).
+frontière (3.5). Les deux voies portent aujourd'hui le même catalogue ;
+si l'interface des humains (phase 3) demandait des actions propres à une
+voie, chacune définirait les siennes dans son module (`reactive.py`,
+`speculative.py`), `action.py` gardant la partie commune.
 
 Payloads : `ASIDE_START` — `participants` (liste, MJ compris) ;
 `ASIDE_ADD` / `ASIDE_REMOVE` — `participant` ; les autres actions n'en
@@ -474,9 +483,10 @@ ont pas. Correspondance avec le transcript :
 
 ## 3.4 Voie réactive
 
-Le **relais** (`ReactiveParticipantRelay`) est le canal unique entre le
-moteur et un participant réactif : deux files (`BatchQueue`), une par
-sens. Le participant réel (IHM, phase 3) ou scripté ne parle au moteur que
+Le **relais** (`ReactiveParticipantRelay`, `protocol/relay.py`) est le
+canal unique entre le moteur et un participant réactif : deux files
+(`BatchQueue`), une par sens ; les messages sont dans
+`protocol/reactive.py`. Le participant réel (IHM, phase 3) ou scripté ne parle au moteur que
 par lui.
 
 **Moteur → participant** (`EngineMessage`) :
@@ -506,7 +516,7 @@ geste (main, demande d'aparté), contre l'état déclaré (4.2).
 
 ## 3.5 Voie spéculative
 
-`SpeculativeParticipant` (`speculative/interface/protocol.py`) — trois
+`SpeculativeParticipant` (`protocol/speculative.py`) — trois
 méthodes **synchrones**, `apply`, `ask` et `generate`, et `cancel` pour
 annuler une demande depuis un autre fil ; l'asynchronisme est une couche
 du moteur (4.6) :
@@ -525,8 +535,8 @@ du moteur (4.6) :
 
 `Interruption(boundary, kind, payload)` — une action proposée à la
 frontière `boundary` de l'événement interrogé, dans `]start, end]` ; le
-moteur coupe au marqueur `(event_index, boundary)`. `InterruptionKind`
-est un alias de `ParticipantActionKind`. Un LLM n'y propose pas
+moteur coupe au marqueur `(event_index, boundary)`. `kind` est une
+`Action` du catalogue (3.3). Un LLM n'y propose pas
 `stop_speaking` : la fin naturelle de sa locution est son dernier segment
 (spec I.7).
 
@@ -541,7 +551,8 @@ participant : le moteur ne voit que les actions retenues.
 ## 3.6 Participants scriptés
 
 Doubles déterministes de phase 2, sans LLM ni réseau, qui tiennent la
-place des participants réels sur les mêmes interfaces :
+place des participants réels sur les mêmes interfaces
+(`participants/scripted_human.py`, `participants/scripted_llm.py`) :
 
 - `ScriptedReactiveParticipant` — derrière son relais ; `step()` consomme
   les messages du moteur (applique les opérations à sa copie, compte les
@@ -903,10 +914,13 @@ les situations normales qu'il ignore (message hors tour).
 - `jidar.transcript` — `model/` (`entities.py`, `core.py`, `transcript.py`),
   `cut_points.py`, `vowel_sounds.py`, `normalization.py`, `pacing.py`,
   `presentation.py`.
-- `jidar.participant` — `action.py`, `operation.py` ; `reactive/`
-  (`interface/` : messages et relais ; `implementations/script/`) ;
-  `speculative/` (`interface/` : protocole et interruptions ;
-  `implementations/script/` ; `implementations/llm/` : `actions.py`,
+- `jidar.protocol` — ce que le moteur et les participants s'échangent
+  (3) : `action.py` (le catalogue), `operation.py` (les opérations de
+  copie), `reactive.py` (les messages de la voie réactive), `relay.py`
+  (le relais et sa file, `BatchQueue`), `speculative.py` (le protocole
+  de la voie spéculative, `LlmSegment`, `Interruption`).
+- `jidar.participants` — ceux qui jouent : `scripted_human.py` et
+  `scripted_llm.py` (les doubles scriptés, 3.6), `llm/` (`actions.py`,
   `prompt.py`, `sheet.py`, `participant.py`, 7).
 - `jidar.inference` — `service.py` (l'interface du service d'inférence),
   `fake.py` (son double déterministe), `sglang.py` (l'adaptateur SGLang), 7.
@@ -916,7 +930,6 @@ les situations normales qu'il ignore (message hors tour).
   `jobs.py` (le travail d'un participant LLM, commun aux pilotes),
   `virtual_pilot.py`, `realtime_pilot.py` (4) ; les pilotes sont exportés
   par `jidar.engine`.
-- `jidar.misc` — `BatchQueue`.
 - `data/` — les données hors du code (7.5) : fiches des modèles
   (`modeles/`), consignes (`consignes/`), profils (`profils.md`).
 - `demos/` — `demo_transcript.py` (le transcript), `demo_speculation.py`

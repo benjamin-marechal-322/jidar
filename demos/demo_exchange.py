@@ -42,20 +42,23 @@ from jidar.engine import (
     UniformArbitration,
     VirtualPilot,
 )
-from jidar.participant import ParticipantAction, ParticipantActionKind
-from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
-from jidar.participant.reactive import (
-    EngineMessageType,
+from jidar.participants import (
     HumanScriptStep,
+    ScriptedReactiveParticipant,
+    ScriptedSpeculativeParticipant,
+)
+from jidar.protocol import (
+    Action,
+    EngineMessageType,
+    ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
     ReactiveParticipantRelay,
-    ScriptedReactiveParticipant,
+    ReplicaOperation,
+    ReplicaOperationKind,
 )
-from jidar.participant.speculative import ScriptedSpeculativeParticipant
 from jidar.transcript import Marker, Participant, ParticipantRole, render_view
 
-Action = ParticipantActionKind
 Op = ReplicaOperationKind
 
 PEOPLE = [

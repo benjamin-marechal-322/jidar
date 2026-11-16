@@ -5,7 +5,7 @@ exécution synchrone, et le retrait d'une demande annulée de sa file."""
 from collections import deque
 from collections.abc import Iterable
 
-from jidar.participant.speculative import SpeculativeParticipant
+from jidar.protocol import SpeculativeParticipant
 
 from .signals import ApplyToSpeculative, Ask, AskAnswered, Generate, Input, SegmentGenerated
 

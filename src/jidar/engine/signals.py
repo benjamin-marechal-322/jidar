@@ -4,9 +4,13 @@ ordres et rapporte les événements."""
 
 from dataclasses import dataclass
 
-from jidar.participant.operation import ReplicaOperation
-from jidar.participant.reactive import EngineMessage, ParticipantMessage
-from jidar.participant.speculative import Interruption, LlmSegment
+from jidar.protocol import (
+    EngineMessage,
+    Interruption,
+    LlmSegment,
+    ParticipantMessage,
+    ReplicaOperation,
+)
 
 # --- Événements reçus par le moteur -----------------------------------------
 

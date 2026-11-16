@@ -10,8 +10,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from jidar.participant.reactive import ReactiveParticipantRelay
-from jidar.participant.speculative import RequestCancelled, SpeculativeParticipant
+from jidar.protocol import ReactiveParticipantRelay, RequestCancelled, SpeculativeParticipant
 
 from .engine import Engine
 from .jobs import SpeculativeJob, run_job, without_request

@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import count
 
-from jidar.participant.reactive import ScriptedReactiveParticipant
-from jidar.participant.speculative import SpeculativeParticipant
+from jidar.participants import ScriptedReactiveParticipant
+from jidar.protocol import SpeculativeParticipant
 
 from .engine import Engine
 from .jobs import SpeculativeJob, run_job, without_request

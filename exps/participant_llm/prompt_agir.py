@@ -15,14 +15,9 @@ Usage : `uv run python exps/participant_llm/prompt_agir.py [--url http://localho
 import argparse
 
 from jidar.inference import FakeInferenceService, SGLangService
-from jidar.participant.operation import ReplicaOperation
-from jidar.participant.operation import ReplicaOperationKind as K
-from jidar.participant.speculative.implementations.llm import (
-    DATA_DIR,
-    LlmParticipant,
-    ModelSheet,
-    profile_text,
-)
+from jidar.participants.llm import DATA_DIR, LlmParticipant, ModelSheet, profile_text
+from jidar.protocol import ReplicaOperation
+from jidar.protocol import ReplicaOperationKind as K
 from jidar.transcript import (
     AnnotationType,
     EndCause,

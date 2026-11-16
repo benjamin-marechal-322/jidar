@@ -4,7 +4,7 @@ en temps virtuel avec des participants scriptés (X = 10, M = 5)."""
 import pytest
 
 from jidar.engine import Ask, Cancel, SendToReactive, Wait
-from jidar.participant.reactive import EngineMessageType
+from jidar.protocol import EngineMessageType
 from jidar.transcript import EndCause, EventType, Marker
 from test_jidar.test_engine.helpers import (
     EVERYONE,

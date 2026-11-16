@@ -1,0 +1,123 @@
+"""La fiche du modèle et les textes des prompts (conception 7.5) : des
+données hors du code, un fichier TOML par modèle et des fichiers Markdown
+pour les consignes et les profils.
+"""
+
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from jidar.inference import Sampling
+
+#: Le dossier des données du dépôt (fiches, consignes, profils).
+DATA_DIR = Path(__file__).resolve().parents[4] / "data"
+
+
+@dataclass(frozen=True)
+class ModelSheet:
+    """Les réglages propres à un modèle (conception 7.5)."""
+
+    model: str
+    template_options: dict[str, Any]
+    consignes: Path
+    player_sections: tuple[str, ...]
+    game_master_sections: tuple[str, ...]
+    agir_form: str = "liste_etat"
+    prefill_units: int = 12
+    labels: dict[str, str] = field(default_factory=dict)
+    sampling: Sampling = Sampling()
+    constraint: str | None = None
+    exponent: float = 1.0
+    segment_tokens: int = 16
+
+    @classmethod
+    def load(cls, path: Path | str, data_dir: Path = DATA_DIR) -> "ModelSheet":
+        """Lit une fiche ; ses chemins sont relatifs à `data_dir`."""
+        with open(path, "rb") as file:
+            raw = tomllib.load(file)
+        model, prompts, drawing = raw["modele"], raw["prompts"], raw.get("tirage", {})
+        return cls(
+            model=model["nom"],
+            template_options=dict(model.get("gabarit", {})),
+            consignes=data_dir / prompts["consignes"],
+            player_sections=tuple(prompts["sections_joueur"]),
+            game_master_sections=tuple(prompts["sections_mj"]),
+            agir_form=prompts.get("forme_agir", "liste_etat"),
+            prefill_units=prompts.get("unites_prefill", 12),
+            labels=dict(raw.get("libelles", {})),
+            sampling=Sampling(
+                temperature=drawing.get("temperature", 1.0),
+                top_k=drawing.get("top_k"),
+                top_p=drawing.get("top_p"),
+            ),
+            constraint=drawing.get("contrainte"),
+            exponent=raw.get("decision", {}).get("exposant", 1.0),
+            segment_tokens=raw.get("generation", {}).get("tokens_par_segment", 16),
+        )
+
+    def system_text(self, game_master: bool) -> str:
+        """Le message système : les sections des consignes propres au rôle."""
+        parts = sections(self.consignes)
+        names = self.game_master_sections if game_master else self.player_sections
+        return "\n\n".join(parts[name] for name in names)
+
+
+def unwrap(text: str) -> str:
+    """Recolle les lignes coupées à la main : une ligne qui ne commence ni un
+    élément de liste ni un titre prolonge la précédente. Un bloc entre
+    clôtures « ``` » (un extrait de transcript) est gardé tel quel."""
+    out: list[str] = []
+    fenced = False
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            fenced = not fenced
+            out.append(line.rstrip())
+            continue
+        if fenced:
+            out.append(line.rstrip())
+            continue
+        starts_block = not stripped or stripped.startswith(("- ", "#"))
+        if out and out[-1].strip() and not starts_block:
+            out[-1] = out[-1].rstrip() + " " + stripped
+        else:
+            out.append(line.rstrip())
+    return "\n".join(out)
+
+
+def sections(path: Path) -> dict[str, str]:
+    """Les sections `## Titre` d'un fichier de textes, après sa première ligne
+    `---` (ce qui précède la décrit), lignes recollées."""
+    text = path.read_text(encoding="utf-8")
+    body = text.split("\n---\n", 1)[1]
+    found: dict[str, str] = {}
+    for chunk in re.split(r"^## ", body, flags=re.M)[1:]:
+        title, _, content = chunk.partition("\n")
+        content = re.sub(r"\n---\s*$", "", content.strip()).strip()
+        found[title.strip()] = unwrap(content)
+    return found
+
+
+def profile_text(name: str, path: Path = DATA_DIR / "profils.md") -> str:
+    """Le profil d'un participant : sa section du fichier des profils."""
+    return sections(path)[name]
+
+
+#: Le titre des notes du MJ dans son profil (provisoire, en attendant les
+#: documents, spec I.9).
+NOTES_TITLE = "Tes notes de MJ, que toi seul connais :"
+
+
+def scenario_text(path: Path) -> str:
+    """Le scénario d'un fichier : ce qui suit sa première ligne `---`, lignes
+    recollées."""
+    text = path.read_text(encoding="utf-8")
+    return unwrap(text.split("\n---\n", 1)[1].strip())
+
+
+def game_master_profile(name: str, scenario: Path, path: Path = DATA_DIR / "profils.md") -> str:
+    """Le profil d'un MJ suivi de ses notes, le scénario. Provisoire : à terme,
+    le scénario sera un document remis au MJ (spec I.9)."""
+    return f"{profile_text(name, path)}\n\n{NOTES_TITLE}\n\n{scenario_text(scenario)}"

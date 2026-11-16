@@ -3,7 +3,7 @@ nature, lieu permis, validité contre l'état du jeu."""
 
 from typing import Any
 
-from jidar.participant import ParticipantActionKind
+from jidar.protocol import Action
 from jidar.transcript import (
     AnnotationType,
     Event,
@@ -13,8 +13,6 @@ from jidar.transcript import (
     ParticipantRole,
     Transcript,
 )
-
-Action = ParticipantActionKind
 
 #: Les axes de l'état déclaré d'un humain (spec II.1), chacun désigné par
 #: l'annotation qui le pose, avec l'annotation qui le lève.

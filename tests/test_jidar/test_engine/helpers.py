@@ -3,19 +3,21 @@ participants scriptés. Par convention, Alice (MJ), Benjamin et Charlie sont
 humains ; Yoko et Zorro sont des LLM."""
 
 from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
-from jidar.participant import ParticipantAction, ParticipantActionKind
-from jidar.participant.operation import ReplicaOperationKind
-from jidar.participant.reactive import (
+from jidar.participants import (
     HumanScriptStep,
+    ScriptedReactiveParticipant,
+    ScriptedSpeculativeParticipant,
+)
+from jidar.protocol import (
+    Action,
+    ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
     ReactiveParticipantRelay,
-    ScriptedReactiveParticipant,
+    ReplicaOperationKind,
 )
-from jidar.participant.speculative import ScriptedSpeculativeParticipant
 from jidar.transcript import EventType, Marker, Participant, ParticipantRole
 
-Action = ParticipantActionKind
 Op = ReplicaOperationKind
 
 PEOPLE = [

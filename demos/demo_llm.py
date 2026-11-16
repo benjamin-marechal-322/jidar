@@ -33,20 +33,20 @@ import demo_helpers  # noqa: F401 — sortie UTF-8
 
 from jidar.engine import Engine, EngineConfig, RealTimePilot, UniformArbitration, VirtualPilot
 from jidar.inference import SGLangService
-from jidar.participant import ParticipantAction, ParticipantActionKind
-from jidar.participant.reactive import (
-    HumanScriptStep,
-    ParticipantMessage,
-    ParticipantMessageType,
-    ReactiveParticipantRelay,
-    ScriptedReactiveParticipant,
-)
-from jidar.participant.speculative.implementations.llm import (
+from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant
+from jidar.participants.llm import (
     DATA_DIR,
     LlmParticipant,
     ModelSheet,
     game_master_profile,
     profile_text,
+)
+from jidar.protocol import (
+    Action,
+    ParticipantAction,
+    ParticipantMessage,
+    ParticipantMessageType,
+    ReactiveParticipantRelay,
 )
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
@@ -57,8 +57,6 @@ from jidar.transcript import (
     ParticipantRole,
     render_view,
 )
-
-Action = ParticipantActionKind
 
 PEOPLE = [
     Participant("alice", "Alice", ParticipantRole.GAME_MASTER),

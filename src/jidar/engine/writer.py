@@ -4,7 +4,7 @@
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
+from jidar.protocol import ReplicaOperation, ReplicaOperationKind
 from jidar.transcript import (
     Annotation,
     AnnotationType,

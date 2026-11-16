@@ -18,8 +18,7 @@ from jidar.engine import (
     WaitElapsed,
 )
 from jidar.engine.realtime_pilot import _SpeculativeWorker
-from jidar.participant.reactive import ReactiveParticipantRelay
-from jidar.participant.speculative import Interruption, RequestCancelled
+from jidar.protocol import Interruption, ReactiveParticipantRelay, RequestCancelled
 from test_jidar.test_engine.helpers import (
     PEOPLE,
     Action,

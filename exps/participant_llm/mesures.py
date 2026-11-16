@@ -32,18 +32,9 @@ from jidar.engine import (  # noqa: E402
 )
 from jidar.engine.signals import Ask, Generate  # noqa: E402
 from jidar.inference import SGLangService  # noqa: E402
-from jidar.participant.reactive import (  # noqa: E402
-    HumanScriptStep,
-    ReactiveParticipantRelay,
-    ScriptedReactiveParticipant,
-)
-from jidar.participant.speculative import RequestCancelled  # noqa: E402
-from jidar.participant.speculative.implementations.llm import (  # noqa: E402
-    DATA_DIR,
-    LlmParticipant,
-    ModelSheet,
-    profile_text,
-)
+from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant  # noqa: E402
+from jidar.participants.llm import DATA_DIR, LlmParticipant, ModelSheet, profile_text  # noqa: E402
+from jidar.protocol import ReactiveParticipantRelay, RequestCancelled  # noqa: E402
 from jidar.transcript import Marker  # noqa: E402
 
 LOCK = threading.Lock()

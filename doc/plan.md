@@ -15,7 +15,7 @@ Module `jidar.transcript` : le modèle de données commun (conception 2).
 Événements (locution, silence, apartés, documents), ticks et points de
 coupure, normalisation, rythme, présent partagé et commit, troncature,
 copies denses par participant, présentation, état du jeu porté par le
-cœur. Interfaces des participants (`jidar.participant`, conception 3) et
+cœur. Interfaces des participants (`jidar.protocol`, conception 3) et
 participants scriptés. Démo déterministe `demos/demo_transcript.py`.
 
 ## Phase 2 — Le moteur, participants scriptés (terminée)
@@ -39,7 +39,7 @@ Livrables :
   voies ; validation et arbitrage des actions (spec I.6) ; moteur sans
   entrées-sorties, pilote en temps virtuel et pilote temps réel.
 - Participants scriptés (humain et LLM) derrière les interfaces de la
-  phase 1 (`participant/reactive`, `participant/speculative`) : comportements
+  phase 1 (`jidar.participants`) : comportements
   déterministes qui honorent le protocole — valident bout-en-bout
   l'échange moteur/participants.
 

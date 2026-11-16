@@ -26,9 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src")]
 
 from jidar.inference import CancelToken, SGLangService  # noqa: E402
-from jidar.participant.operation import ReplicaOperation  # noqa: E402
-from jidar.participant.operation import ReplicaOperationKind as K  # noqa: E402
-from jidar.participant.speculative.implementations.llm import (  # noqa: E402
+from jidar.participants.llm import (  # noqa: E402
     DATA_DIR,
     LlmAction,
     LlmParticipant,
@@ -36,9 +34,9 @@ from jidar.participant.speculative.implementations.llm import (  # noqa: E402
     game_master_profile,
     profile_text,
 )
-from jidar.participant.speculative.implementations.llm.participant import (  # noqa: E402
-    corrected,
-)
+from jidar.participants.llm.participant import corrected  # noqa: E402
+from jidar.protocol import ReplicaOperation  # noqa: E402
+from jidar.protocol import ReplicaOperationKind as K  # noqa: E402
 from jidar.transcript import (  # noqa: E402
     AnnotationType,
     EndCause,

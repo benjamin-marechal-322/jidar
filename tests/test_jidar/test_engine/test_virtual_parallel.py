@@ -4,7 +4,7 @@ celui du mode séquentiel."""
 
 import threading
 
-from jidar.participant.speculative import ScriptedSpeculativeParticipant
+from jidar.participants import ScriptedSpeculativeParticipant
 from test_jidar.test_engine.helpers import PEOPLE, Action, act, at, human, llm, say, table
 
 

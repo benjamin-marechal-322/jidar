@@ -7,15 +7,16 @@ import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from jidar.participant import ParticipantActionKind
-from jidar.participant.operation import ReplicaOperation
-from jidar.participant.reactive import (
+from jidar.protocol import (
+    Action,
     EngineMessage,
     EngineMessageType,
+    Interruption,
+    LlmSegment,
     ParticipantMessage,
     ParticipantMessageType,
+    ReplicaOperation,
 )
-from jidar.participant.speculative import Interruption, LlmSegment
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
     AnnotationType,
@@ -59,8 +60,6 @@ from .signals import (
 from .writer import TranscriptWriter, annotation_operation, end_operation, tick_operations
 
 logger = logging.getLogger(__name__)
-
-Action = ParticipantActionKind
 
 
 @dataclass(frozen=True)
