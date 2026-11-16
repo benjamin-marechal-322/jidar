@@ -133,7 +133,7 @@ def test_oe_onsets():
     assert word_vowel_sound_onsets("oeil") == [0, 2]
     assert word_vowel_sound_onsets("oeuf") == [0]
     assert word_vowel_sound_onsets("choeur") == [2]
-    # « oui » est inchangé : « ou » puis « i », deux sons.
+    # « oui » : « ou » puis « i », deux sons.
     assert word_vowel_sound_onsets("oui") == [0, 2]
 
 

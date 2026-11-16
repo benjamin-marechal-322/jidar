@@ -1,25 +1,24 @@
 from collections.abc import Sequence
 
 from jidar.transcript.pacing import (
+    DEFAULT_LOCUTION_TICK_DURATION,
     SILENCE_TICK_DURATION,
+    PacingPolicy,
     UniformPacing,
-    elapsed_seconds,
-    silence_ticks,
 )
+
+
+def elapsed_seconds(ticks: Sequence[str], policy: PacingPolicy) -> float:
+    """Durée totale des ticks d'une locution selon la politique."""
+    return round(sum(policy.tick_duration(i, ticks) for i in range(len(ticks))), 9)
 
 
 def test_silence_tick_duration_is_a_parameter():
     assert SILENCE_TICK_DURATION == 0.1
 
 
-def test_silence_ticks():
-    assert silence_ticks(0.5) == 5
-    assert silence_ticks(0.1) == 1
-    assert silence_ticks(0.13) == 1
-    assert silence_ticks(1.0) == 10
-
-
 def test_uniform_pacing_default():
+    assert DEFAULT_LOCUTION_TICK_DURATION == 0.1
     pacing = UniformPacing()
     assert pacing.tick_duration(0, ["a", "b"]) == 0.1
     assert pacing.tick_duration(1, ["a", "b"]) == 0.1

@@ -89,8 +89,8 @@ Les écarts connus entre ce document et le code sont listés en section 6.
   autres que U+0020) ;
 - **points primaires** (`CutPoint(secondary=False)`, famille restreinte) :
   les espaces sécables précédées et suivies d'un caractère non espace
-  (« espace » incluant U+00A0) ; la position est celle de l'espace, qui
-  ouvre le tick suivant ;
+  (« espace » incluant les insécables, U+00A0 et l'espace fine U+202F) ;
+  la position est celle de l'espace, qui ouvre le tick suivant ;
 - **points secondaires** (famille complète seulement) : pour chaque son
   voyelle d'un groupe, la position juste après la dernière lettre qui le
   précède dans le groupe ; aucune si aucune lettre ne le précède ;
@@ -334,10 +334,9 @@ La ligne de temps d'une copie (`start_tick`) est la somme des durées des
 - `PacingPolicy.tick_duration(tick_index, ticks)` — durée d'un tick de
   locution, à partir de son index et de la liste des ticks de sa locution
   (son seul contexte : jamais les événements voisins). `UniformPacing`
-  attribue la même durée à chaque tick (0,1 s par défaut).
+  attribue la même durée à chaque tick (par défaut
+  `DEFAULT_LOCUTION_TICK_DURATION`, 0,1 s).
 - `SILENCE_TICK_DURATION` — durée d'un tick de silence (0,1 s).
-- `silence_ticks(seconds)` et `elapsed_seconds(ticks, policy)` —
-  conversions entre durée et ticks.
 
 Le module transcript ne lit jamais d'horloge : le temps est entièrement
 dérivé des ticks ; c'est le moteur qui en fixe le rythme réel.
@@ -347,6 +346,11 @@ dérivé des ticks ; c'est le moteur qui en fixe le rythme réel.
 `presentation.py` transforme une copie en texte : `render_view(replica,
 participant_id, fmt=TextFormat())`. La présentation est interchangeable :
 un autre consommateur (IHM, construction de prompt) fournit la sienne.
+Elle se compose aussi morceau par morceau : `render_event` rend un seul
+événement (rien pour un slot `SKIP`), `render_annotation` une balise,
+`display_name` le nom d'affichage d'un participant — la construction des
+prompts s'en sert (7.3), avec `event_prefix` (2.4) pour rendre un
+événement jusqu'à une frontière.
 
 Format texte par défaut (`TextFormat`) :
 
@@ -371,8 +375,9 @@ un silence, une annotation visible le coupe à sa frontière — le silence
 (`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; un ajout à
 un aparté ou une fin d'aparté portant l'état des mains est précédé des
 changements de main que la copie a manqués — l'écart entre l'état perçu
-avant l'événement et celui porté par l'événement (`[Benjamin lève la
-main] [Fin d'aparté]`), aucun pour qui a suivi l'aparté ; une locution
+avant l'événement et celui porté par l'événement, par ordre d'auteur
+(`[Benjamin lève la main] [Fin d'aparté]`), aucun pour qui a suivi
+l'aparté ; une locution
 interrompue — dont la fin n'est pas `stop_speaking` — se termine par une
 balise, après ses annotations : `[{name} coupe la parole]`,
 `[{name} s'interrompt]`, `[{name} commence un aparté]`, `[{name} modifie

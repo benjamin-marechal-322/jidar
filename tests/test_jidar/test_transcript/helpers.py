@@ -13,7 +13,7 @@ def make_participants():
         Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
         Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
         Participant(id="charlie", name="Charlie", role=ParticipantRole.PLAYER),
-        Participant(id="david", name="David", role=ParticipantRole.PLAYER),
+        Participant(id="denis", name="Denis", role=ParticipantRole.PLAYER),
     ]
 
 

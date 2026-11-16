@@ -12,7 +12,6 @@ Aucun test du filtrage ici — le filtrage est un point du moteur (conception 2.
 
 import pytest
 
-from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
 from jidar.transcript.model import (
     INITIAL_STATE,
     AnnotationType,
@@ -40,8 +39,8 @@ def test_replica_is_dense_and_aligned_with_transcript_indices():
         "charlie", "Un secret.", visibility=frozenset({"charlie", "alice"})
     )  # ev1 : non porté par la réplique
     replica.skip_event()
-    transcript.add_locution("david", "Et vous ?")  # ev2 : porté
-    replica.add_locution("david", *locution_content("Et vous ?"))
+    transcript.add_locution("denis", "Et vous ?")  # ev2 : porté
+    replica.add_locution("denis", *locution_content("Et vous ?"))
     assert [e.type is not EventType.SKIP for e in replica.events] == [
         True,
         False,
@@ -69,11 +68,11 @@ def test_replica_holds_local_copies():
     replica.extend_locution(*extension_content(" les chatons", "J'aime"))
     assert replica.event(0).text == "J'aime les chatons"
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     assert replica.event(0).annotations == {}
     replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     assert transcript.event(0).annotations
 
@@ -120,9 +119,9 @@ def test_replica_add_and_extend_operations():
     replica.extend_silence(41)
     assert replica.event(1).duration_ticks == 44
     annotation = replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
-    assert annotation.author == "david"
+    assert annotation.author == "denis"
     # l'annotation se rattache au dernier tick du silence : 44 - 1 = 43.
     assert replica.event(1).annotations[43] == [annotation]
     replica.add_event(
@@ -262,7 +261,7 @@ def test_replica_data_checks():
         replica.extend_locution(" sans espace", (1, 2))
     with pytest.raises(ValueError):
         replica.add_annotation(
-            AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+            AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
         )
     silence = make_replica()
     silence.add_silence(2)
@@ -297,12 +296,12 @@ def test_replica_truncation_drops_annotations_beyond_cut():
     replica = make_replica()
     transcript.add_locution("charlie", "J'aime")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     transcript.extend_locution(" les chatons")
     replica.add_locution("charlie", *locution_content("J'aime"))
     replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     replica.extend_locution(*extension_content(" les chatons", "J'aime"))
     assert len(replica.event(0).annotations) == 1
@@ -320,7 +319,7 @@ def test_replica_truncation_beyond_replica_is_noop():
     replica = make_replica()
     transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
     replica.add_locution("charlie", *locution_content("Bonjour."))
-    transcript.add_locution("david", "Salut.")  # ev1 : non porté
+    transcript.add_locution("denis", "Salut.")  # ev1 : non porté
     # coupure sur l'événement 1 (au-delà de la queue de la réplique) :
     # le transcript tronque sa locution, la réplique n'a rien à tronquer.
     transcript.delete_after(Marker(event_index=1, boundary=1))
@@ -341,8 +340,8 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
         "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # ev1 : non porté
     replica.skip_event()
-    transcript.add_locution("david", "Et vous ?")  # ev2 : porté
-    replica.add_locution("david", *locution_content("Et vous ?"))
+    transcript.add_locution("denis", "Et vous ?")  # ev2 : porté
+    replica.add_locution("denis", *locution_content("Et vous ?"))
     # coupure au début de l'événement 1 (slot vide) : tout ce qui suit la
     # coupure est supprimé de part et d'autre.
     transcript.delete_after(Marker(event_index=1, boundary=0))
@@ -364,8 +363,8 @@ def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
         "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )
     replica.skip_event()
-    transcript.add_locution("david", "Et vous ?")
-    replica.add_locution("david", *locution_content("Et vous ?"))
+    transcript.add_locution("denis", "Et vous ?")
+    replica.add_locution("denis", *locution_content("Et vous ?"))
     # coupure à la fin de l'événement 1 (un tick) :
     # le slot SKIP est gardé, l'événement 2 est supprimé.
     transcript.delete_after(Marker(event_index=1, boundary=1))
@@ -398,8 +397,8 @@ def test_replica_start_tick_follows_replica_timeline():
         "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # 1 tick, non porté
     replica.skip_event()
-    transcript.add_locution("david", "Et vous ?")
-    replica.add_locution("david", *locution_content("Et vous ?"))
+    transcript.add_locution("denis", "Et vous ?")
+    replica.add_locution("denis", *locution_content("Et vous ?"))
     assert replica.absolute_tick(0) == 0
     # l'événement 2 de la réplique démarre après l'événement 0 porté : le
     # slot vide n'ajoute pas de durée.
@@ -413,24 +412,24 @@ def test_replica_state_is_state_of_carried_content():
     # est à l'état initial.
     replica = make_replica()
     assert replica.state == INITIAL_STATE
-    # une main levée à visibilité {david, alice} : la réplique de David
+    # une main levée à visibilité {denis, alice} : la réplique de Denis
     # (qui porte l'annotation) la voit, celle de Benjamin (qui ne la
     # porte pas) non — deux états divergents, aucune référence au moteur.
     transcript = make_transcript()
     transcript.add_silence(2)
-    replica_david = make_replica()
+    replica_denis = make_replica()
     replica_benjamin = make_replica()
-    replica_david.add_silence(2)
+    replica_denis.add_silence(2)
     replica_benjamin.add_silence(2)
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
-    # l'annotation est diffusée à David (visible) et non à Benjamin :
+    # l'annotation est diffusée à Denis (visible) et non à Benjamin :
     # la réplique de Benjamin ne la porte pas.
-    replica_david.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+    replica_denis.add_annotation(
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
-    assert replica_david.state.hands_raised == frozenset({"david"})
+    assert replica_denis.state.hands_raised == frozenset({"denis"})
     assert replica_benjamin.state == INITIAL_STATE
 
 
@@ -462,18 +461,18 @@ def test_replica_event_state_snapshot_is_replica_state_at_insertion():
     transcript.add_silence(2)
     replica.add_silence(2)
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     # la locution ajoutée ensuite snapshot l'état de la réplique AVANT
-    # elle (main de David levée), et ce snapshot est invariant.
+    # elle (main de Denis levée), et ce snapshot est invariant.
     transcript.add_locution("charlie", "Bonsoir.")
     first = replica.add_locution("charlie", *locution_content("Bonsoir."))
-    assert first.state.hands_raised == frozenset({"david"})
+    assert first.state.hands_raised == frozenset({"denis"})
     replica.add_silence(1)
-    assert replica.event(1).state.hands_raised == frozenset({"david"})
+    assert replica.event(1).state.hands_raised == frozenset({"denis"})
     assert first.state == replica.event(1).state
     assert first.state != INITIAL_STATE
 
@@ -487,29 +486,29 @@ def test_replica_state_at_traverses_the_skip_hole():
     transcript.add_silence(2)
     replica.add_silence(2)
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     # l'événement 1 n'est pas porté par la réplique : slot SKIP portant
-    # l'état perçu (main de David levée).
+    # l'état perçu (main de Denis levée).
     transcript.add_locution(
         "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )
     replica.skip_event()
     assert replica.event(1).type is EventType.SKIP
     assert replica.event(1).duration_ticks == 0
-    assert replica.event(1).state.hands_raised == frozenset({"david"})
+    assert replica.event(1).state.hands_raised == frozenset({"denis"})
     # la frontière du trou : l'état perçu du préfixe porté.
     assert replica.state_at(Marker(event_index=1, boundary=0)).hands_raised == frozenset(
-        {"david"}
+        {"denis"}
     )
     # un tick dans le trou : pas d'espace de marqueur au-delà de la
     # frontière (durée 0).
     with pytest.raises(ValueError):
         replica.state_at(Marker(event_index=1, boundary=1))
-    # au-delà de la queue : le refus existant est conservé.
+    # au-delà de la queue : refusé.
     with pytest.raises(ValueError):
         replica.state_at(Marker(event_index=3, boundary=0))
 
@@ -527,8 +526,8 @@ def test_replica_delete_after_on_skip_slot():
         "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # ev1 : SKIP
     replica.skip_event()
-    transcript.add_locution("david", "Et vous ?")  # ev2 : porté
-    replica.add_locution("david", *locution_content("Et vous ?"))
+    transcript.add_locution("denis", "Et vous ?")  # ev2 : porté
+    replica.add_locution("denis", *locution_content("Et vous ?"))
     # un marqueur au-delà de la durée de l'événement du transcript
     # (un tick) : valide sur la réplique dont le slot est
     # SKIP — le slot est gardé, la suite est supprimée, aucune exception.
@@ -539,7 +538,7 @@ def test_replica_delete_after_on_skip_slot():
     replica2 = make_replica()
     replica2.add_locution("charlie", *locution_content("Bonjour."))
     replica2.skip_event()
-    replica2.add_locution("david", *locution_content("Et vous ?"))
+    replica2.add_locution("denis", *locution_content("Et vous ?"))
     replica2.delete_after(Marker(event_index=1, boundary=0))
     assert len(replica2) == 1
     assert replica2.events[0].text == "Bonjour."
@@ -557,8 +556,8 @@ def test_replica_skip_slot_density_and_timeline():
         "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
     )  # 1 tick, non porté
     replica.skip_event()
-    transcript.add_locution("david", "Et vous ?")
-    replica.add_locution("david", *locution_content("Et vous ?"))
+    transcript.add_locution("denis", "Et vous ?")
+    replica.add_locution("denis", *locution_content("Et vous ?"))
     assert len(replica) == len(transcript) == 3
     assert [event.type for event in replica.events] == [
         EventType.LOCUTION,
@@ -600,13 +599,11 @@ def test_replica_delete_after_state_rollback_traverses_skip_slot():
 
 def test_replica_removes_an_annotation_it_carries_and_ignores_the_others():
     replica = make_replica()
-    everyone = frozenset({"alice", "benjamin", "charlie", "david"})
+    everyone = frozenset({"alice", "benjamin", "charlie", "denis"})
     replica.add_silence(2, visibility=everyone)
     replica.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)
-    remove = ReplicaOperation(
-        ReplicaOperationKind.REMOVE_ANNOTATION, (AnnotationType.HAND_RAISE, "charlie")
-    )
-    apply_to_core(replica, remove)
+    removed = replica.remove_annotation(AnnotationType.HAND_RAISE, "charlie")
+    assert removed.author == "charlie"
     assert replica.event(0).annotations == {}
     assert replica.state.hands_raised == frozenset()
     # une annotation que la copie ne porte pas, ou un dernier slot SKIP

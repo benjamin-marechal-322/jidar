@@ -1,3 +1,6 @@
+"""Le transcript (conception 2) : modèle de données, découpage en ticks,
+normalisation, rythme et présentation ; re-exporte l'API publique."""
+
 from .cut_points import CutPoint, Family, cut_points, ticks
 from .model import (
     INITIAL_STATE,
@@ -24,11 +27,10 @@ from .normalization import (
     normalize_chunk,
 )
 from .pacing import (
+    DEFAULT_LOCUTION_TICK_DURATION,
     SILENCE_TICK_DURATION,
     PacingPolicy,
     UniformPacing,
-    elapsed_seconds,
-    silence_ticks,
 )
 from .presentation import (
     TextFormat,
@@ -42,6 +44,7 @@ from .vowel_sounds import word_vowel_sound_onsets
 __all__ = [
     "Annotation",
     "AnnotationType",
+    "DEFAULT_LOCUTION_TICK_DURATION",
     "DEFAULT_SYMBOL_MAP",
     "CutPoint",
     "Document",
@@ -65,14 +68,12 @@ __all__ = [
     "UniformPacing",
     "cut_points",
     "display_name",
-    "elapsed_seconds",
     "event_prefix",
     "normalize",
     "normalize_chunk",
     "render_annotation",
     "render_event",
     "render_view",
-    "silence_ticks",
     "ticks",
     "word_vowel_sound_onsets",
 ]

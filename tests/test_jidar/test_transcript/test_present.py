@@ -58,7 +58,7 @@ def test_commit_to_inside_silence_bounded_by_accumulated_duration():
 def test_delete_after_truncates_containing_event_and_drops_tail():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.add_locution("david", "J'aime les chiens")
+    transcript.add_locution("denis", "J'aime les chiens")
     transcript.add_locution("alice", "J'aime les chats")
     transcript.delete_after(Marker(event_index=1, boundary=2))
     assert len(transcript) == 2
@@ -70,7 +70,7 @@ def test_delete_after_truncates_containing_event_and_drops_tail():
 def test_delete_after_marker_at_event_start_drops_the_event():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
-    transcript.add_locution("david", "Salut.")
+    transcript.add_locution("denis", "Salut.")
     transcript.add_locution("alice", "Bonsoir.")
     transcript.delete_after(Marker(event_index=1, boundary=0))
     assert len(transcript) == 1
@@ -86,8 +86,8 @@ def test_delete_after_keeps_annotations_before_cut():
     transcript.add_locution("charlie", "J'aime")
     annotation = transcript.add_annotation(
         AnnotationType.HAND_RAISE,
-        "david",
-        frozenset({"david", "alice"}),
+        "denis",
+        frozenset({"denis", "alice"}),
     )  # dernier tick dérivé de « J'aime » : 1
     transcript.extend_locution(" les chatons")
     assert transcript.event(0).annotations == {1: [annotation]}
@@ -103,8 +103,8 @@ def test_delete_after_drops_annotations_beyond_cut():
     transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_annotation(
         AnnotationType.HAND_RAISE,
-        "david",
-        frozenset({"david", "alice"}),
+        "denis",
+        frozenset({"denis", "alice"}),
     )  # dernier tick dérivé : 6
     transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.event(0).text == "J"
@@ -161,7 +161,7 @@ def test_delete_after_normalizes_present_when_boundary_event_dropped():
     # l'événement précédent.
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")
-    transcript.add_locution("david", "Salut.")
+    transcript.add_locution("denis", "Salut.")
     transcript.commit_to(Marker(event_index=0, boundary=3))  # "Bonjour." : 3 ticks
     transcript.delete_after(Marker(event_index=1, boundary=0))
     assert len(transcript) == 1

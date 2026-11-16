@@ -23,11 +23,11 @@ def test_event_state_is_state_at_event_start():
     first = transcript.add_locution("charlie", "Bonsoir.")
     assert first.state == INITIAL_STATE
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     assert first.state == INITIAL_STATE
     second = transcript.add_silence(1)
-    assert second.state == GameState(hands_raised=frozenset({"david"}))
+    assert second.state == GameState(hands_raised=frozenset({"denis"}))
 
 
 def test_event_default_state_is_initial():
@@ -45,7 +45,7 @@ def test_event_states_track_full_sequence():
     transcript = make_transcript()
     e0 = transcript.add_locution("charlie", "Bonsoir.")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     e1 = transcript.add_silence(2)
     transcript.add_annotation(
@@ -68,18 +68,18 @@ def test_event_states_track_full_sequence():
     )
     e6 = transcript.add_event(EventType.ASIDE_END)
     assert e0.state == INITIAL_STATE
-    assert e1.state == GameState(hands_raised=frozenset({"david"}))
+    assert e1.state == GameState(hands_raised=frozenset({"denis"}))
     assert e2.state == GameState(
-        hands_raised=frozenset({"david"}), aside_requests=frozenset({"benjamin"})
+        hands_raised=frozenset({"denis"}), aside_requests=frozenset({"benjamin"})
     )
     assert e3.state == e2.state
     assert e4.state == GameState(
-        hands_raised=frozenset({"david"}),
+        hands_raised=frozenset({"denis"}),
         aside_requests=frozenset({"benjamin"}),
         aside=frozenset({"alice", "benjamin"}),
     )
     assert e5.state == GameState(
-        hands_raised=frozenset({"david"}),
+        hands_raised=frozenset({"denis"}),
         aside_requests=frozenset({"benjamin"}),
         aside=frozenset({"alice", "benjamin", "charlie"}),
     )
@@ -87,9 +87,8 @@ def test_event_states_track_full_sequence():
 
 
 def test_ongoing_aside_keeps_pending_requests():
-    # conception 2.6 : le déclenchement de l'aparté ne consomme pas la demande en
-    # attente — seule l'annulation la lève ; la consommation par le
-    # déclenchement est un point du moteur (phase 2).
+    # spec I.7, conception 2.6 : le déclenchement de l'aparté ne consomme pas
+    # la demande en attente — seule l'annulation la lève.
     transcript = make_transcript()
     transcript.add_silence(1)
     transcript.add_annotation(
@@ -109,11 +108,11 @@ def test_transcript_state_is_current_tail_state():
     assert transcript.state == INITIAL_STATE
     transcript.add_locution("charlie", "Bonsoir.")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
-    assert transcript.state == GameState(hands_raised=frozenset({"david"}))
+    assert transcript.state == GameState(hands_raised=frozenset({"denis"}))
     transcript.add_annotation(
-        AnnotationType.HAND_LOWER, "david", transcript.all_participant_ids
+        AnnotationType.HAND_LOWER, "denis", transcript.all_participant_ids
     )
     assert transcript.state == INITIAL_STATE
 
@@ -136,11 +135,11 @@ def test_hand_raise_rejects_already_raised():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonsoir.")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+            AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
         )
 
 
@@ -150,13 +149,13 @@ def test_hand_lower_requires_raised_hand():
     transcript.add_locution("charlie", "Bonsoir.")
     with pytest.raises(ValueError):
         transcript.add_annotation(
-            AnnotationType.HAND_LOWER, "david", transcript.all_participant_ids
+            AnnotationType.HAND_LOWER, "denis", transcript.all_participant_ids
         )
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     transcript.add_annotation(
-        AnnotationType.HAND_LOWER, "david", transcript.all_participant_ids
+        AnnotationType.HAND_LOWER, "denis", transcript.all_participant_ids
     )
     assert transcript.state == INITIAL_STATE
 
@@ -167,12 +166,12 @@ def test_parallel_hand_raises_are_allowed():
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonsoir.")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "benjamin", transcript.all_participant_ids
     )
-    assert transcript.state.hands_raised == frozenset({"david", "benjamin"})
+    assert transcript.state.hands_raised == frozenset({"denis", "benjamin"})
 
 
 def test_aside_request_rejects_game_master():
@@ -423,15 +422,15 @@ def test_delete_after_rolls_back_annotation_effect():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
-    assert transcript.state.hands_raised == frozenset({"david"})
+    assert transcript.state.hands_raised == frozenset({"denis"})
     transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.state == INITIAL_STATE
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
-    assert transcript.state.hands_raised == frozenset({"david"})
+    assert transcript.state.hands_raised == frozenset({"denis"})
 
 
 def test_delete_after_rolls_back_ongoing_aside():
@@ -459,16 +458,16 @@ def test_delete_after_all_restores_initial_state():
     transcript = make_transcript()
     transcript.add_silence(2)
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     transcript.delete_after(Marker(event_index=-1, boundary=0))
     assert len(transcript) == 0
     assert transcript.state == INITIAL_STATE
     transcript.add_silence(1)
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
-    assert transcript.state.hands_raised == frozenset({"david"})
+    assert transcript.state.hands_raised == frozenset({"denis"})
 
 
 def test_state_is_world_state_regardless_of_visibility():
@@ -478,12 +477,12 @@ def test_state_is_world_state_regardless_of_visibility():
     transcript = make_transcript()
     transcript.add_silence(2)
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     transcript.add_annotation(
         AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
     )
-    assert transcript.state.hands_raised == frozenset({"david"})
+    assert transcript.state.hands_raised == frozenset({"denis"})
     assert transcript.state.aside_requests == frozenset({"benjamin"})
 
 
@@ -498,7 +497,7 @@ def test_projects_to_visible_events_only():
     assert transcript.projects_to(event, "charlie")
     assert transcript.projects_to(event, "alice")
     assert not transcript.projects_to(event, "benjamin")
-    assert not transcript.projects_to(event, "david")
+    assert not transcript.projects_to(event, "denis")
 
 
 def test_aside_add_and_end_carry_the_world_hands():
@@ -508,7 +507,7 @@ def test_aside_add_and_end_carry_the_world_hands():
     transcript = make_transcript()
     transcript.add_locution("alice", "Avant.")
     transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "david", transcript.all_participant_ids
+        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
     )
     transcript.add_event(
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
@@ -519,10 +518,10 @@ def test_aside_add_and_end_carry_the_world_hands():
     add = transcript.add_event(
         EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
     )
-    assert add.payload["hands_raised"] == ["benjamin", "david"]
+    assert add.payload["hands_raised"] == ["benjamin", "denis"]
     end = transcript.add_event(EventType.ASIDE_END)
-    assert end.payload["hands_raised"] == ["benjamin", "david"]
-    assert transcript.state.hands_raised == frozenset({"benjamin", "david"})
+    assert end.payload["hands_raised"] == ["benjamin", "denis"]
+    assert transcript.state.hands_raised == frozenset({"benjamin", "denis"})
     assert transcript.state.aside == frozenset()
 
 

@@ -3,7 +3,6 @@ terminé une locution ou un silence, et son auteur."""
 
 import pytest
 
-from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
 from jidar.transcript.model import EndCause, EventEnd, EventType, Marker
 from jidar.transcript.presentation import render_view
 from test_jidar.test_transcript.helpers import locution_content, make_replica, make_transcript
@@ -26,9 +25,9 @@ def test_an_ended_event_cannot_be_extended_nor_ended_again():
     with pytest.raises(ValueError):
         transcript.extend_locution(" comment ?")
     with pytest.raises(ValueError):
-        transcript.end_event(TAKE_FLOOR, "david")
+        transcript.end_event(TAKE_FLOOR, "denis")
     transcript.add_silence(2)
-    transcript.end_event(TAKE_FLOOR, "david")
+    transcript.end_event(TAKE_FLOOR, "denis")
     with pytest.raises(ValueError):
         transcript.extend_silence(1)
 
@@ -60,34 +59,26 @@ def test_a_truncated_event_loses_its_end_a_whole_one_keeps_it():
     assert transcript.event(0).end == EventEnd(EndCause.STOP_SPEAKING, "charlie")
     transcript.delete_after(Marker(event_index=0, boundary=3))
     assert transcript.event(0).end is None
-    transcript.end_event(TAKE_FLOOR, "david")
-    assert transcript.event(0).end == EventEnd(TAKE_FLOOR, "david")
-
-
-def test_a_replica_receives_the_end():
-    replica = make_replica()
-    replica.add_locution("charlie", *locution_content("Bonjour."))
-    end = ReplicaOperation(ReplicaOperationKind.END_EVENT, (TAKE_FLOOR, "david"))
-    apply_to_core(replica, end)
-    assert replica.event(0).end == EventEnd(TAKE_FLOOR, "david")
+    transcript.end_event(TAKE_FLOOR, "denis")
+    assert transcript.event(0).end == EventEnd(TAKE_FLOOR, "denis")
 
 
 @pytest.mark.parametrize(
     ("cause", "tag"),
     [
-        (EndCause.TAKE_FLOOR, "[David coupe la parole]"),
-        (EndCause.START_SILENCE, "[David s'interrompt]"),
-        (EndCause.ASIDE_START, "[David commence un aparté]"),
-        (EndCause.ASIDE_ADD, "[David modifie l'aparté]"),
-        (EndCause.ASIDE_REMOVE, "[David modifie l'aparté]"),
-        (EndCause.ASIDE_END, "[David termine l'aparté]"),
+        (EndCause.TAKE_FLOOR, "[Denis coupe la parole]"),
+        (EndCause.START_SILENCE, "[Denis s'interrompt]"),
+        (EndCause.ASIDE_START, "[Denis commence un aparté]"),
+        (EndCause.ASIDE_ADD, "[Denis modifie l'aparté]"),
+        (EndCause.ASIDE_REMOVE, "[Denis modifie l'aparté]"),
+        (EndCause.ASIDE_END, "[Denis termine l'aparté]"),
     ],
 )
 def test_an_interrupted_locution_ends_with_a_tag(cause, tag):
     # l'auteur n'importe pas au rendu : seule la cause choisit la balise
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("Anticonstitu"))
-    replica.end_event(cause, "david")
+    replica.end_event(cause, "denis")
     assert render_view(replica, "alice") == f"[Charlie parle] Anticonstitu {tag}"
 
 
@@ -96,5 +87,5 @@ def test_a_natural_end_and_the_end_of_a_silence_render_nothing():
     replica.add_locution("charlie", *locution_content("Merci."))
     replica.end_event(EndCause.STOP_SPEAKING, "charlie")
     replica.add_silence(4)
-    replica.end_event(TAKE_FLOOR, "david")
+    replica.end_event(TAKE_FLOOR, "denis")
     assert render_view(replica, "alice") == "[Charlie parle] Merci.\n[Silence 0.4 s]"

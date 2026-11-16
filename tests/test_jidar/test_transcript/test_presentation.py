@@ -3,8 +3,10 @@
 La réplique est totalement rendable (conception 2.7) : les tests construisent la
 réplique par les opérations du cœur (le test joue le moteur — le filtrage
 par visibilité est un point du moteur, conception 2.7) et rendent la réplique pour
-un participant donné. Le format texte par défaut est inchangé (conception 2.9).
+un participant donné, au format texte par défaut (conception 2.9).
 """
+
+import pytest
 
 from jidar.transcript.model import (
     AnnotationType,
@@ -59,7 +61,7 @@ def test_spec_scenario_i2_other_participants_view():
     replica = scenario_i2_replica()
     expected = "[Charlie parle] J'accepte qu'on me bande les yeux mais pas qu'on me lie les mains."
     assert render_view(replica, "charlie") == expected
-    assert render_view(replica, "david") == expected
+    assert render_view(replica, "denis") == expected
 
 
 def test_game_master_locution_head():
@@ -94,9 +96,9 @@ def test_silence_annotation_marker():
     replica = make_replica()
     replica.add_silence(3)
     replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )  # dernier tick dérivé du silence : 2
-    assert render_view(replica, "david") == "[Silence 0.3 s] [David lève la main]"
+    assert render_view(replica, "denis") == "[Silence 0.3 s] [Denis lève la main]"
     assert render_view(replica, "charlie") == "[Silence 0.3 s]"
 
 
@@ -110,15 +112,15 @@ def test_annotation_splits_the_silence():
     )
     replica.extend_silence(10)
     replica.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "david", frozenset({"david", "alice"})
+        AnnotationType.ASIDE_REQUEST, "denis", frozenset({"denis", "alice"})
     )
     replica.extend_silence(5)
     assert render_view(replica, "charlie") == (
         "[Silence 2.3 s] [Benjamin lève la main] [Silence 1.5 s]"
     )
-    assert render_view(replica, "david") == (
+    assert render_view(replica, "denis") == (
         "[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s] "
-        "[David demande un aparté] [Silence 0.5 s]"
+        "[Denis demande un aparté] [Silence 0.5 s]"
     )
 
 
@@ -128,12 +130,12 @@ def test_hand_raise_annotation():
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("Un"))
     replica.add_annotation(
-        AnnotationType.HAND_RAISE, "david", frozenset({"david", "benjamin", "charlie", "alice"})
+        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "benjamin", "charlie", "alice"})
     )  # dernier tick dérivé de « Un » : 0
     replica.extend_locution(*extension_content(" long discours.", "Un"))
     assert (
-        render_view(replica, "david")
-        == "[Charlie parle] Un [David lève la main] long discours."
+        render_view(replica, "denis")
+        == "[Charlie parle] Un [Denis lève la main] long discours."
     )
 
 
@@ -142,13 +144,13 @@ def test_hand_lower_annotation():
     # baisser, les deux rattachés au même tick.
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("Un"))
-    all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
-    replica.add_annotation(AnnotationType.HAND_RAISE, "david", all_ids)
-    replica.add_annotation(AnnotationType.HAND_LOWER, "david", all_ids)
+    all_ids = frozenset({"denis", "benjamin", "charlie", "alice"})
+    replica.add_annotation(AnnotationType.HAND_RAISE, "denis", all_ids)
+    replica.add_annotation(AnnotationType.HAND_LOWER, "denis", all_ids)
     replica.extend_locution(*extension_content(" long discours.", "Un"))
     assert (
-        render_view(replica, "david")
-        == "[Charlie parle] Un [David lève la main] [David baisse la main] long discours."
+        render_view(replica, "denis")
+        == "[Charlie parle] Un [Denis lève la main] [Denis baisse la main] long discours."
     )
 
 
@@ -234,6 +236,71 @@ def test_joiner_discovers_hand_changes_just_before_joining():
     assert benjamin_replica.state.hands_raised == frozenset()
 
 
+def test_missed_hand_changes_are_rendered_in_author_order():
+    # spec I.2 : les annotations d'une même frontière s'affichent par ordre
+    # d'auteur — les changements de main manqués aussi, levées et baissées
+    # mêlées.
+    replica = make_replica()
+    replica.add_silence(2)
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "benjamin", replica.all_participant_ids
+    )
+    replica.add_event(
+        EventType.ASIDE_START, payload={"participants": ["alice", "benjamin", "charlie"]}
+    )
+    replica.skip_event()  # pendant l'aparté : Alice et Charlie lèvent, Benjamin baisse
+    replica.add_event(EventType.ASIDE_END, payload={"hands_raised": ["alice", "charlie"]})
+    assert render_view(replica, "denis").split("\n")[-1] == (
+        "[MJ Alice lève la main] [Benjamin baisse la main] [Charlie lève la main] "
+        "[Fin d'aparté]"
+    )
+
+
+def test_annotations_of_a_same_frontier_are_rendered_in_author_order():
+    # spec I.2 : quel que soit l'ordre dans lequel le moteur les a inscrites.
+    everyone = frozenset({"alice", "benjamin", "charlie", "denis"})
+    replica = make_replica()
+    replica.add_locution("alice", *locution_content("Bien"))
+    replica.add_annotation(AnnotationType.HAND_RAISE, "denis", everyone)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", everyone)
+    replica.extend_locution(*extension_content(" sûr.", "Bien"))
+    replica.add_silence(3)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)
+    replica.add_annotation(AnnotationType.HAND_LOWER, "benjamin", everyone)
+    assert render_view(replica, "alice") == (
+        "[MJ Alice parle] Bien [Benjamin lève la main] [Denis lève la main] sûr.\n"
+        "[Silence 0.3 s] [Benjamin baisse la main] [Charlie lève la main]"
+    )
+
+
+def test_aside_request_and_its_cancellation():
+    members = frozenset({"alice", "benjamin"})
+    replica = make_replica()
+    replica.add_silence(2)
+    replica.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin", members)
+    replica.extend_silence(4)
+    replica.add_annotation(AnnotationType.ASIDE_REQUEST_CANCEL, "benjamin", members)
+    assert render_view(replica, "alice") == (
+        "[Silence 0.2 s] [Benjamin demande un aparté] "
+        "[Silence 0.4 s] [Benjamin annule sa demande d'aparté]"
+    )
+    assert render_view(replica, "charlie") == "[Silence 0.6 s]"
+
+
+def test_an_event_is_only_rendered_for_a_participant_who_perceives_it():
+    # la copie d'un participant ne porte que ce qui lui est visible : rendre
+    # pour lui un événement qu'il ne perçoit pas est une erreur du moteur.
+    replica = make_replica()
+    replica.add_locution(
+        "alice", *locution_content("Un secret."), visibility=frozenset({"alice", "benjamin"})
+    )
+    with pytest.raises(ValueError):
+        render_view(replica, "charlie")
+    assert render_event(replica, replica.event(0), "benjamin") == "[MJ Alice parle] Un secret."
+    replica.skip_event()
+    assert render_event(replica, replica.event(1), "charlie") is None
+
+
 def test_document_annotations_rendering():
     # octroi et révocation : annotations sur l'événement principal en cours
     # — la réplique porte ses propres documents (copies locales, conception 2.7).
@@ -242,12 +309,12 @@ def test_document_annotations_rendering():
         Document(id="lettre", content="Cher ami...", metadata={"title": "Lettre du port"})
     )
     replica.add_locution("alice", *locution_content("Voici la lettre"))
-    all_ids = frozenset({"david", "benjamin", "charlie", "alice"})
+    all_ids = frozenset({"denis", "benjamin", "charlie", "alice"})
     replica.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
         "alice",
         all_ids,
-        payload={"document_id": "lettre", "participants": ["charlie", "david"]},
+        payload={"document_id": "lettre", "participants": ["charlie", "denis"]},
     )
     replica.extend_locution(*extension_content(" du port.", "Voici la lettre"))
     replica.add_silence(6)
@@ -255,15 +322,15 @@ def test_document_annotations_rendering():
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
         all_ids,
-        payload={"document_id": "lettre", "participants": ["david"]},
+        payload={"document_id": "lettre", "participants": ["denis"]},
     )  # dernier tick dérivé de la durée : 5
     replica.extend_silence(4)
     rendered = render_view(replica, "charlie")
     assert rendered.startswith("[MJ Alice parle]")
-    assert '[Le document "Lettre du port" est remis à : Charlie, David]' in rendered
+    assert '[Le document "Lettre du port" est remis à : Charlie, Denis]' in rendered
     # la révocation coupe le silence à sa frontière (spec I.5)
     assert rendered.endswith(
-        '[Silence 0.6 s] [Le document "Lettre du port" est retiré à : David] [Silence 0.4 s]'
+        '[Silence 0.6 s] [Le document "Lettre du port" est retiré à : Denis] [Silence 0.4 s]'
     )
 
 
@@ -280,7 +347,7 @@ def test_truncated_locution_renders_truncated_text():
     replica = make_replica()
     replica.add_locution("charlie", *locution_content("J'aime les chatons"))
     replica.delete_after(Marker(event_index=0, boundary=2))
-    assert render_view(replica, "david") == "[Charlie parle] J'aime"
+    assert render_view(replica, "denis") == "[Charlie parle] J'aime"
 
 
 def test_replica_skip_slot_renders_nothing():
@@ -289,12 +356,12 @@ def test_replica_skip_slot_renders_nothing():
     gapped = make_replica()
     gapped.add_locution("charlie", *locution_content("Bonjour."))
     gapped.skip_event()  # locution secrète non portée : slot SKIP
-    gapped.add_locution("david", *locution_content("Et vous ?"))
+    gapped.add_locution("denis", *locution_content("Et vous ?"))
     dense = make_replica()
     dense.add_locution("charlie", *locution_content("Bonjour."))
-    dense.add_locution("david", *locution_content("Et vous ?"))
-    assert render_view(gapped, "david") == render_view(dense, "david")
-    assert render_view(gapped, "david") == "[Charlie parle] Bonjour.\n[David parle] Et vous ?"
+    dense.add_locution("denis", *locution_content("Et vous ?"))
+    assert render_view(gapped, "denis") == render_view(dense, "denis")
+    assert render_view(gapped, "denis") == "[Charlie parle] Bonjour.\n[Denis parle] Et vous ?"
 
 
 def test_display_name_from_replica():

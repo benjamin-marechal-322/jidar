@@ -153,16 +153,17 @@ def _missed_hands(
     """Les changements de main que la copie a manqués pendant l'aparté
     (spec I.8), rendus juste avant le marqueur de l'événement : l'écart
     entre l'état des mains perçu avant l'événement et celui du monde porté
-    par l'événement. Aucun écart pour qui a suivi l'aparté."""
+    par l'événement, par ordre d'auteur (spec I.2). Aucun écart pour qui a
+    suivi l'aparté."""
     if "hands_raised" not in event.payload:
         return marker
     world = frozenset(event.payload["hands_raised"])
     perceived = event.state.hands_raised
     pieces = [
-        fmt.hand_raise.format(name=display_name(source, p)) for p in sorted(world - perceived)
-    ]
-    pieces += [
-        fmt.hand_lower.format(name=display_name(source, p)) for p in sorted(perceived - world)
+        (fmt.hand_raise if author in world else fmt.hand_lower).format(
+            name=display_name(source, author)
+        )
+        for author in sorted(world ^ perceived)
     ]
     return " ".join([*pieces, marker])
 
@@ -188,7 +189,7 @@ def _render_event(
     event: Event,
     participant_id: str,
     fmt: TextFormat,
-) -> str | None:
+) -> str:
     """Rendu d'un événement porté par la copie, en entier."""
     if participant_id not in event.visibility:
         raise ValueError("la copie porte un événement invisible du participant")
@@ -242,11 +243,8 @@ def render_view(
     participant ; la présentation n'affiche en plus que les annotations
     visibles de lui.
     """
-    pieces = []
-    for event in replica.events:
-        if event.type is EventType.SKIP:
-            continue
-        piece = _render_event(replica, event, participant_id, fmt)
-        if piece:
-            pieces.append(piece)
-    return fmt.event_separator.join(pieces)
+    return fmt.event_separator.join(
+        _render_event(replica, event, participant_id, fmt)
+        for event in replica.events
+        if event.type is not EventType.SKIP
+    )

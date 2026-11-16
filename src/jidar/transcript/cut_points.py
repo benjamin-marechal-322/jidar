@@ -112,8 +112,9 @@ def cut_points(text: str) -> list[CutPoint]:
                     k -= 1
                 if k >= group_start:
                     secondary.add(k + 1)
+    # un point secondaire suit une lettre : il n'est jamais sur une espace
     points = [CutPoint(p) for p in primary]
-    points.extend(CutPoint(p, True) for p in secondary - primary)
+    points.extend(CutPoint(p, True) for p in secondary)
     points.sort(key=lambda c: c.position)
     return points
 

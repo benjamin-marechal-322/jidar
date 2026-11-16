@@ -1,4 +1,3 @@
-
 from jidar.transcript.cut_points import Family, cut_points, ticks
 
 
@@ -70,6 +69,8 @@ def test_non_breaking_space_glues():
     # l'insécable n'est jamais un point de coupure : il soude (spec I.4).
     assert [c.position for c in cut_points("Bonjour\u00a0!") if not c.secondary] == []
     assert ticks("Bonjour\u00a0!", Family.FULL) == ["B", "onj", "our\u00a0!"]
+    # l'espace fine insécable (U+202F) soude de même
+    assert ticks("Bonjour\u202f!", Family.FULL) == ["B", "onj", "our\u202f!"]
 
 
 def test_space_before_apostrophe_word():

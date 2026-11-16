@@ -3,8 +3,12 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-# Durée d'un tick de silence (paramètre du système, spec I.3) : 0,1 s par défaut.
+#: Durée d'un tick de silence (spec I.3), en secondes.
 SILENCE_TICK_DURATION = 0.1
+
+#: Durée par défaut d'un tick de locution, celle de `UniformPacing`
+#: (spec I.3), en secondes.
+DEFAULT_LOCUTION_TICK_DURATION = 0.1
 
 
 class PacingPolicy(Protocol):
@@ -21,19 +25,11 @@ class PacingPolicy(Protocol):
 
 
 class UniformPacing:
-    def __init__(self, duration: float = SILENCE_TICK_DURATION):
+    """La politique par défaut : la même durée pour chaque tick."""
+
+    def __init__(self, duration: float = DEFAULT_LOCUTION_TICK_DURATION):
         self._duration = duration
 
     def tick_duration(self, tick_index: int, ticks: Sequence[str]) -> float:
         return self._duration
 
-
-def silence_ticks(duration_s: float) -> int:
-    """Nombre de ticks pour une durée de silence (ex. 0,5 s -> 5 ticks)."""
-    return round(duration_s / SILENCE_TICK_DURATION)
-
-
-def elapsed_seconds(ticks: Sequence[str], policy: PacingPolicy) -> float:
-    """Durée totale des ticks d'une locution selon la politique : le temps est
-    dérivé des ticks, sans horloge."""
-    return round(sum(policy.tick_duration(i, ticks) for i in range(len(ticks))), 9)
