@@ -101,6 +101,9 @@ class Pondering:
         time.sleep(self._latency)
         return self._participant.generate(request_id=request_id)
 
+    def cancel(self, request_id):
+        self._participant.cancel(request_id)
+
 
 class Spectator:
     """Charlie : il regarde, et affiche chaque opération à son arrivée."""
