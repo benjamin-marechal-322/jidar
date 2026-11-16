@@ -302,7 +302,8 @@ certaines lettres ne portent aucun son :
 | guépard | `gu\|ép\|ard` | le u de « gue » ne porte pas de son ; le son démarre à l'accentué |
 | paon | `p\|aon` | une nasale est un seul son |
 | gateau | `g\|at\|eau` | « eau » est un seul son |
-| créancier | `cr\|é\|anc\|i\|er` | une voyelle accentuée est toujours un son à part entière |
+| créancier | `cr\|é\|anc\|i\|er` | une voyelle accentuée est un son à part entière |
+| aïeul | `aï\|eul` | devant une voyelle prononcée, le ï vaut « ille » : il ne porte pas de son |
 | les | `l\|es` | le e final des mots courts (le, les, mes…) est prononcé |
 | oeil, œil | `oe\|il`, `œ\|il` | « oe » est un seul son, comme la ligature œ (« œu » aussi : `c\|œur`) |
 
