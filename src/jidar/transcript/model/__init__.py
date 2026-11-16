@@ -1,10 +1,9 @@
 """Modèle du transcript (conception 2) : données (`entities`), cœur des
-opérations (`core`) et couche moteur (`engine`) ; re-exporte l'API
-publique.
+opérations (`core`) et transcript du moteur (`transcript`) ; re-exporte
+l'API publique.
 """
 
-from .core import TranscriptCore
-from .engine import Transcript
+from .core import TranscriptCore, event_prefix
 from .entities import (
     INITIAL_STATE,
     Annotation,
@@ -19,6 +18,7 @@ from .entities import (
     Participant,
     ParticipantRole,
 )
+from .transcript import Transcript
 
 __all__ = [
     "Annotation",
@@ -35,4 +35,5 @@ __all__ = [
     "ParticipantRole",
     "Transcript",
     "TranscriptCore",
+    "event_prefix",
 ]

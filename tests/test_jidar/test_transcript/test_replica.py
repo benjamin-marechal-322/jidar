@@ -13,7 +13,14 @@ Aucun test du filtrage ici — le filtrage est un point du moteur (conception 2.
 import pytest
 
 from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
-from jidar.transcript.model import INITIAL_STATE, AnnotationType, EventType, Marker, Transcript
+from jidar.transcript.model import (
+    INITIAL_STATE,
+    AnnotationType,
+    EndCause,
+    EventType,
+    Marker,
+    Transcript,
+)
 from test_jidar.test_transcript.helpers import (
     extension_content,
     locution_content,
@@ -124,6 +131,40 @@ def test_replica_add_and_extend_operations():
     assert replica.event(2).type is EventType.ASIDE_START
 
 
+def test_core_add_event_only_takes_aside_events():
+    # locutions, silences et slots `SKIP` ont leur propre opération
+    # (conception 2.4) ; le cœur est aussi celui des copies, qui n'ont pas
+    # la validation du transcript du moteur.
+    replica = make_replica()
+    for type in (EventType.LOCUTION, EventType.SILENCE, EventType.SKIP):
+        with pytest.raises(ValueError):
+            replica.add_event(type)
+    assert len(replica) == 0
+
+
+def test_core_rejects_malformed_markers():
+    replica = make_replica()
+    replica.add_silence(2)
+    for marker in (Marker(-2, 0), Marker(-1, 1), Marker(0, -1), Marker(5, -1)):
+        with pytest.raises(ValueError):
+            replica.delete_after(marker)
+    assert replica.event(0).duration_ticks == 2
+
+
+def test_core_stack_operations_on_an_empty_core():
+    replica = make_replica()
+    with pytest.raises(ValueError):
+        replica.end_event(EndCause.TAKE_FLOOR, "alice")
+    assert replica.remove_annotation(AnnotationType.HAND_RAISE, "alice") is None
+
+
+def test_core_rejects_an_annotation_on_an_aside_event():
+    replica = make_replica()
+    replica.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    with pytest.raises(ValueError):
+        replica.add_annotation(AnnotationType.HAND_RAISE, "charlie", frozenset({"charlie"}))
+
+
 def test_core_add_locution_rejects_malformed_cuts():
     # Invariants structurels (conception 2.1) : le cœur reçoit le texte normalisé et
     # les bornes des ticks fermés — les bornes sont non vides, strictement
@@ -148,7 +189,7 @@ def test_core_extend_locution_rejects_malformed_input():
     # La partie d'extension porte ses bornes de coupures (conception 2.1) : des
     # bornes non croissantes, à 0 ou ne fermant pas le texte sont refusées,
     # comme une partie vide. L'espace de tête n'est pas exigé par le cœur
-    # (contrat du texte brut, couche moteur — voir le test intra-mot).
+    # (contrat du texte brut, transcript du moteur — voir le test intra-mot).
     replica = make_replica()
     with pytest.raises(ValueError):
         replica.extend_locution("Bonjour", (7,))
@@ -173,7 +214,7 @@ def test_core_extend_locution_accepts_an_intra_word_tick():
     # La diffusion tick par tick de la voie réactive prolonge la réplique
     # d'un tick à la fois, intra-mot compris : « B|onj|our.| » arrive en
     # `B|`, `onj|`, `our.|` — le cœur reçoit du contenu canonique, le
-    # contrat d'espace de tête porte sur le texte brut (couche moteur).
+    # contrat d'espace de tête porte sur le texte brut (transcript du moteur).
     replica = make_replica()
     replica.add_locution("alice", "B", (1,))
     replica.extend_locution("onj", (3,))

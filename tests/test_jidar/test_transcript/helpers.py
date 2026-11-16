@@ -27,8 +27,8 @@ def make_replica():
 
 def locution_content(raw_text):
     """Le contenu canonique d'une locution (conception 2.4, 2.1, 2.7) : le texte
-    normalisé et les bornes des ticks fermés — la forme que la couche
-    moteur calcule sur le texte brut et diffuse au cœur de la réplique."""
+    normalisé et les bornes des ticks fermés — la forme que le transcript
+    du moteur calcule sur le texte brut et diffuse au cœur de la réplique."""
     text = normalize(raw_text)
     return text, tuple(c.position for c in cut_points(text)) + (len(text),)
 

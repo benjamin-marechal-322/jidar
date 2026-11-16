@@ -14,6 +14,7 @@ from .model import (
     ParticipantRole,
     Transcript,
     TranscriptCore,
+    event_prefix,
 )
 from .normalization import (
     DEFAULT_SYMBOL_MAP,
@@ -32,7 +33,6 @@ from .pacing import (
 from .presentation import (
     TextFormat,
     display_name,
-    event_prefix,
     render_annotation,
     render_event,
     render_view,

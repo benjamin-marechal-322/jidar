@@ -5,6 +5,7 @@ import pytest
 
 from jidar.transcript.model import (
     AnnotationType,
+    EventType,
     Marker,
 )
 from test_jidar.test_transcript.helpers import make_transcript
@@ -129,6 +130,19 @@ def test_delete_after_truncation_of_silence_keeps_positive_duration_or_drops():
     assert transcript.event(0).duration_ticks == 1
     transcript.delete_after(Marker(event_index=0, boundary=0))
     assert len(transcript) == 0
+
+
+def test_delete_after_at_the_end_of_an_aside_event_keeps_it():
+    # un événement d'aparté dure un tick : le marqueur `(i, 1)` le garde
+    # entier, avec son effet sur l'état.
+    transcript = make_transcript()
+    transcript.add_silence(2)
+    transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    transcript.add_silence(3, visibility=frozenset({"alice"}))
+    transcript.delete_after(Marker(event_index=1, boundary=1))
+    assert len(transcript) == 2
+    assert transcript.event(1).type is EventType.ASIDE_START
+    assert transcript.state.aside == frozenset({"alice"})
 
 
 def test_delete_after_rejects_committed_content():

@@ -1,12 +1,12 @@
-"""Couche moteur du transcript (conception 2.7) : le présent, la validation
-des actions et le calcul du contenu canonique au-dessus du cœur.
+"""Le transcript du moteur (conception 2.7) : le cœur, plus le présent, la
+validation des actions et le calcul du contenu canonique.
 """
 
 from typing import Any
 
 from ..cut_points import cut_points
 from ..normalization import NumberConverter, normalize, normalize_chunk
-from .core import TranscriptCore, _validate_marker
+from .core import TranscriptCore
 from .entities import (
     Annotation,
     AnnotationType,
@@ -67,9 +67,7 @@ class Transcript:
         """Le nom canonique d'un instant : à la jonction de deux événements, le
         début du suivant."""
         index = marker.event_index
-        at_end = index < 0 or marker.boundary == self._core.event_tick_count(
-            self._core.event(index)
-        )
+        at_end = index < 0 or marker.boundary == self._core.event(index).duration_ticks
         if at_end and index + 1 < len(self._core):
             return Marker(index + 1, 0)
         return marker
@@ -113,10 +111,6 @@ class Transcript:
 
     def __len__(self) -> int:
         return len(self._core)
-
-    def event_tick_count(self, event: Event) -> int:
-        """Durée de l'événement en ticks (`duration_ticks`)."""
-        return self._core.event_tick_count(event)
 
     def absolute_tick(self, event_index: int) -> int:
         """Tick absolu du début de l'événement (`start_tick`)."""
@@ -344,7 +338,7 @@ class Transcript:
         le marqueur doit désigner une frontière existante. Le présent prend le
         nom canonique de l'instant.
         """
-        _validate_marker(marker, self._core)
+        self._core.validate_marker(marker)
         marker = self._canonical(marker)
         if marker < self._present:
             raise ValueError("le présent ne recule pas")
@@ -357,7 +351,7 @@ class Transcript:
         un événement supprimé, il est réexprimé à la fin de l'événement
         précédent, le même instant.
         """
-        _validate_marker(marker, self._core)
+        self._core.validate_marker(marker)
         if self._canonical(marker) < self._present:
             raise ValueError("on ne supprime pas du contenu commité")
         self._core.delete_after(marker)
@@ -367,7 +361,7 @@ class Transcript:
         if self._present.event_index >= kept:
             end = kept - 1
             self._present = (
-                Marker(end, self._core.event_tick_count(self._core.event(end)))
+                Marker(end, self._core.event(end).duration_ticks)
                 if end >= 0
                 else Marker(event_index=-1, boundary=0)
             )
@@ -381,7 +375,7 @@ class Transcript:
         if len(self._core) == 0:
             raise ValueError("le transcript est vide")
         last = len(self._core) - 1
-        if Marker(last, self._core.event_tick_count(self._core.event(last))) <= self._present:
+        if Marker(last, self._core.event(last).duration_ticks) <= self._present:
             raise ValueError("on ne retire pas une annotation entendue")
         removed = self._core.remove_annotation(type, author)
         if removed is None:

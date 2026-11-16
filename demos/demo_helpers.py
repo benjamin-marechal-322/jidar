@@ -65,8 +65,8 @@ def canonical_content(
     raw_text: str, converter: NumberConverter | None = None
 ) -> tuple[str, tuple[int, ...]]:
     """Le contenu canonique d'une locution (conception 2.4, 2.1, 2.7) : le texte
-    normalisé et les bornes des ticks fermés — la forme que la couche
-    moteur calcule sur le texte brut et que le cœur de la réplique reçoit
+    normalisé et les bornes des ticks fermés — la forme que le transcript
+    du moteur calcule sur le texte brut et que le cœur de la réplique reçoit
     (les démos jouent le moteur)."""
     text = normalize(raw_text, number_converter=converter)
     return text, tuple(c.position for c in cut_points(text)) + (len(text),)

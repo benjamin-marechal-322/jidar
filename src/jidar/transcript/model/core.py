@@ -1,6 +1,6 @@
 """Cœur du transcript (conception 2.7) : l'état du jeu (conception 2.6),
 les opérations de données sur du contenu canonique (`TranscriptCore`,
-conception 2.4) et le contrôle de portée des marqueurs."""
+conception 2.4) et le préfixe d'un événement (`event_prefix`)."""
 
 from dataclasses import replace
 from typing import Any
@@ -67,8 +67,6 @@ def _apply_annotation_state(state: GameState, annotation: Annotation) -> GameSta
             return replace(state, documents=state.documents | _document_pairs(annotation))
         case AnnotationType.DOCUMENT_REVOKE:
             return replace(state, documents=state.documents - _document_pairs(annotation))
-        case _:
-            return state
 
 
 def _document_pairs(annotation: Annotation) -> set[tuple[str, str]]:
@@ -92,7 +90,7 @@ def _check_locution_cuts(cuts: tuple[int, ...], text: str) -> None:
     """Invariants des bornes de ticks (conception 2.1) : non vides,
     strictement croissantes, la première dans le texte, la dernière à la fin
     du texte. Leur contenu (les points de coupure du texte) est la
-    responsabilité de la couche moteur : le cœur ne recalcule rien."""
+    responsabilité du transcript du moteur : le cœur ne recalcule rien."""
     if not cuts:
         raise ValueError("les coupures d'une locution doivent être non vides")
     if not all(a < b for a, b in zip(cuts, cuts[1:])):
@@ -101,6 +99,47 @@ def _check_locution_cuts(cuts: tuple[int, ...], text: str) -> None:
         raise ValueError("la première coupure doit être dans le texte")
     if cuts[-1] != len(text):
         raise ValueError("la coupure finale doit fermer le texte")
+
+
+#: Les événements instantanés, ajoutés par `add_event`.
+_ASIDE_EVENT_TYPES = frozenset(
+    {
+        EventType.ASIDE_START,
+        EventType.ASIDE_END,
+        EventType.ASIDE_ADD_PARTICIPANT,
+        EventType.ASIDE_REMOVE_PARTICIPANT,
+    }
+)
+
+
+def _prefix_fields(event: Event, boundary: int) -> dict[str, Any]:
+    """Ce que deviennent les champs d'un événement réduit à ses `boundary`
+    premiers ticks, de 1 à sa durée (conception 2.4) : texte et bornes d'une
+    locution, durée, annotations des ticks avant la frontière ; un événement
+    raccourci perd sa fin, gardé entier il la garde."""
+    fields: dict[str, Any] = {
+        "duration_ticks": boundary,
+        "annotations": {k: v for k, v in event.annotations.items() if k < boundary},
+        "end": event.end if boundary == event.duration_ticks else None,
+    }
+    if event.type is EventType.LOCUTION:
+        # la frontière `boundary` est la fin du tick `boundary - 1`
+        fields["text"] = event.text[: event.cuts[boundary - 1]]
+        fields["cuts"] = event.cuts[:boundary]
+    return fields
+
+
+def event_prefix(event: Event, boundary: int) -> Event:
+    """Copie de l'événement réduite à ses `boundary` premiers ticks, comme
+    une troncature au marqueur (conception 2.4) ; entière si la frontière
+    atteint sa durée. L'événement d'origine est inchangé. Une locution ou
+    un silence se réduit à un tick au moins ; un événement d'aparté,
+    instantané, ne se réduit pas."""
+    if boundary >= event.duration_ticks:
+        return replace(event, annotations=dict(event.annotations))
+    if boundary < 1 or event.type not in (EventType.LOCUTION, EventType.SILENCE):
+        raise ValueError(f"frontière {boundary} invalide pour un préfixe de {event.type}")
+    return replace(event, **_prefix_fields(event, boundary))
 
 
 class TranscriptCore:
@@ -122,7 +161,7 @@ class TranscriptCore:
     Il porte l'état de ses événements (`state`, conception 2.6) : l'état du
     monde pour le transcript du moteur, l'état perçu pour une copie. Il ne
     porte ni présent, ni validation, ni logique de visibilité : c'est la
-    couche moteur et le moteur.
+    transcript du moteur (`Transcript`) et le moteur.
     """
 
     def __init__(self, participants: list[Participant]):
@@ -165,20 +204,15 @@ class TranscriptCore:
         """L'état au marqueur (conception 2.6) : l'état de début de
         l'événement plus les annotations des ticks avant la frontière.
 
-        Domaine : l'index dans `[-1, len)`. `(-1, 0)` et `(0, 0)` donnent
+        Domaine : celui de `validate_marker`. `(-1, 0)` donne
         `INITIAL_STATE` ; `(i, 0)` l'état de début de l'événement i ;
         `(i, durée)` son état de fin. Sur un slot `SKIP`, seul `(i, 0)` est
         valide.
         """
+        self.validate_marker(marker)
         i, t = marker.event_index, marker.boundary
-        if i < -1 or (i == -1 and t != 0):
-            raise ValueError("marqueur hors du transcript")
         if i < 0:
             return INITIAL_STATE
-        if i == 0 and t == 0:
-            return INITIAL_STATE
-        if i >= len(self._events):
-            raise ValueError("marqueur hors du transcript")
         event = self._events[i]
         if t == 0:
             return event.state
@@ -187,17 +221,29 @@ class TranscriptCore:
         if t == event.duration_ticks:
             return _event_tail_state(event)
         state = event.state
-        for tick in range(t):
-            for annotation in event.annotations.get(tick, []):
-                state = _apply_annotation_state(state, annotation)
+        for tick, annotations in event.annotations.items():
+            if tick < t:
+                for annotation in annotations:
+                    state = _apply_annotation_state(state, annotation)
         return state
+
+    def validate_marker(self, marker: Marker) -> None:
+        """Contrôle de portée d'un marqueur : l'index dans `[-1, len)`, la
+        frontière dans la durée de l'événement — sauf sur un slot `SKIP`,
+        où toute frontière est acceptée (un marqueur valide sur le
+        transcript du moteur s'applique à la copie)."""
+        index, boundary = marker.event_index, marker.boundary
+        if boundary < 0 or index < -1 or index >= len(self._events):
+            raise ValueError("marqueur hors du transcript")
+        if index == -1 and boundary != 0:
+            raise ValueError("marqueur hors du transcript")
+        if index >= 0:
+            event = self._events[index]
+            if event.type is not EventType.SKIP and boundary > event.duration_ticks:
+                raise ValueError("marqueur au-delà du contenu de l'événement")
 
     def __len__(self) -> int:
         return len(self._events)
-
-    def event_tick_count(self, event: Event) -> int:
-        """Durée de l'événement en ticks (`duration_ticks`)."""
-        return event.duration_ticks
 
     def absolute_tick(self, event_index: int) -> int:
         """Tick absolu du début de l'événement (`start_tick`). Sur une copie,
@@ -222,10 +268,8 @@ class TranscriptCore:
     ) -> Event:
         """Ajoute un événement d'aparté (un tick). Les locutions passent par
         `add_locution`, les silences par `add_silence`."""
-        if type is EventType.SILENCE:
-            raise ValueError(
-                "les silences passent par add_silence (durée initiale strictement positive)"
-            )
+        if type not in _ASIDE_EVENT_TYPES:
+            raise ValueError(f"pas un événement d'aparté : {type}")
         event = Event(
             type=type,
             visibility=self._resolve_visibility(visibility),
@@ -330,7 +374,7 @@ class TranscriptCore:
     def end_event(self, cause: EndCause, author: str) -> EventEnd:
         """Fixe la fin du dernier événement, une locution ou un silence qui
         n'en a pas encore (spec I.2, conception 2.4). Les contrôles d'auteur
-        sont ceux de la couche moteur."""
+        sont ceux du transcript du moteur."""
         if not self._events:
             raise ValueError("le transcript est vide")
         event = self._events[-1]
@@ -367,8 +411,8 @@ class TranscriptCore:
     ) -> Annotation:
         """Rattache une annotation au dernier tick du dernier événement, une
         locution ou un silence (conception 2.5) ; applique son effet
-        d'état. Les contrôles (auteur, visibilité, état) sont ceux de la
-        couche moteur."""
+        d'état. Les contrôles (auteur, visibilité, état) sont ceux du
+        transcript du moteur."""
         if not self._events:
             raise ValueError("le transcript est vide")
         event = self._events[-1]
@@ -418,13 +462,9 @@ class TranscriptCore:
         refusé. Sur un slot `SKIP`, il n'y a rien à tronquer : le slot est
         gardé si le marqueur n'est pas à son début.
         """
-        if marker.boundary < 0 or marker.event_index < -1:
-            raise ValueError("marqueur hors du transcript")
-        if marker.event_index == -1 and marker.boundary != 0:
-            raise ValueError("marqueur hors du transcript")
-        if marker.event_index >= len(self._events):
+        if marker.event_index >= len(self._events) and marker.boundary >= 0:
             return
-        _validate_marker(marker, self)
+        self.validate_marker(marker)
         index, tick = marker.event_index, marker.boundary
         kept_from = 0 if index == -1 else index
         if index >= 0:
@@ -440,26 +480,19 @@ class TranscriptCore:
             self._state = INITIAL_STATE
 
     def _truncate_event_to_tick(self, event_index: int, tick: int) -> None:
-        """Tronque un événement à la frontière `tick` (≥ 1) : texte et bornes
-        d'une locution, durée d'un silence ; seules les annotations des ticks
-        avant la frontière sont gardées. Un événement raccourci perd sa fin :
-        il redevient le dernier, en cours ; gardé entier, il la garde. Rien
-        à faire sur un slot `SKIP`."""
+        """Tronque en place un événement à la frontière `tick` (≥ 1), selon
+        `_prefix_fields` : un événement raccourci redevient le dernier, en
+        cours. Rien à faire sur un slot `SKIP`."""
         event = self._events[event_index]
         if event.type is EventType.SKIP:
             return
-        if tick < event.duration_ticks:
-            event.end = None
-        if event.type is EventType.LOCUTION:
-            # la frontière `tick` est la fin du tick `tick - 1`
-            event.text = event.text[: event.cuts[tick - 1]]
-            event.cuts = event.cuts[:tick]
-            event.duration_ticks = tick
-        elif event.type is EventType.SILENCE:
-            event.duration_ticks = tick
-        event.annotations = {k: v for k, v in event.annotations.items() if k < tick}
+        for name, value in _prefix_fields(event, tick).items():
+            setattr(event, name, value)
 
     def add_document(self, document: Document) -> None:
+        """Enregistre un document ; son identifiant doit être libre."""
+        if document.id in self._documents:
+            raise ValueError(f"document déjà enregistré : {document.id}")
         self._documents[document.id] = document
 
     @property
@@ -468,18 +501,3 @@ class TranscriptCore:
 
     def document(self, document_id: str) -> Document:
         return self._documents[document_id]
-
-
-def _validate_marker(marker: Marker, core: TranscriptCore) -> None:
-    """Contrôle de portée d'un marqueur : l'index dans `[-1, len)`, la
-    frontière dans la durée de l'événement — sauf sur un slot `SKIP`, où
-    toute frontière est acceptée (un marqueur valide sur le transcript
-    s'applique à la copie)."""
-    if marker.boundary < 0 or marker.event_index < -1 or marker.event_index >= len(core):
-        raise ValueError("marqueur hors du transcript")
-    if marker.event_index == -1 and marker.boundary != 0:
-        raise ValueError("marqueur hors du transcript")
-    if marker.event_index >= 0:
-        event = core.event(marker.event_index)
-        if event.type is not EventType.SKIP and marker.boundary > event.duration_ticks:
-            raise ValueError("marqueur au-delà du contenu de l'événement")

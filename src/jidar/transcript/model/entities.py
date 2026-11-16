@@ -35,7 +35,7 @@ class EventType(Enum):
 
 class AnnotationType(Enum):
     HAND_RAISE = "hand_raise"
-    HAND_LOWER = "lower_hand"
+    HAND_LOWER = "hand_lower"
     ASIDE_REQUEST = "aside_request"
     ASIDE_REQUEST_CANCEL = "aside_request_cancel"
     DOCUMENT_GRANT = "document_grant"

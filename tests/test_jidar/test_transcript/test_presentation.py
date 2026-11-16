@@ -11,8 +11,9 @@ from jidar.transcript.model import (
     Document,
     EventType,
     Marker,
+    event_prefix,
 )
-from jidar.transcript.presentation import TextFormat, display_name, render_view
+from jidar.transcript.presentation import TextFormat, display_name, render_event, render_view
 from test_jidar.test_transcript.helpers import (
     extension_content,
     locution_content,
@@ -305,8 +306,6 @@ def test_display_name_from_replica():
 def test_event_prefix_renders_like_a_truncation():
     """Le préfixe d'un événement se rend comme la copie tronquée au même
     marqueur (conception 2.4), sans toucher l'événement d'origine."""
-    from jidar.transcript.presentation import event_prefix, render_event
-
     replica = scenario_i2_replica()
     event = replica.event(0)
     for boundary in range(1, event.duration_ticks + 1):
@@ -318,8 +317,6 @@ def test_event_prefix_renders_like_a_truncation():
 
 
 def test_event_prefix_of_a_silence_keeps_earlier_annotations():
-    from jidar.transcript.presentation import event_prefix, render_event
-
     replica = make_replica()
     replica.add_silence(5)
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", frozenset({"charlie"}))

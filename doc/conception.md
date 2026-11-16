@@ -99,8 +99,8 @@ Les écarts connus entre ce document et le code sont listés en section 6.
   termine pas — un mot composé est analysé d'un bloc.
 
 `cut_points()` ne renvoie que des coupures **internes**
-(0 < position < longueur) ; la borne finale est ajoutée par la couche qui
-construit le contenu canonique (2.3). `ticks(text, family)` découpe un
+(0 < position < longueur) ; la borne finale est ajoutée par le transcript
+du moteur, qui construit le contenu canonique (2.3). `ticks(text, family)` découpe un
 texte selon une famille.
 
 `vowel_sounds.py` repère le début des sons voyelles d'un mot
@@ -156,10 +156,12 @@ au participant d'écrire les mots tels qu'il les prononce.
 **Contrat de frontière de mot.** Une locution est produite par morceaux
 coupés entre deux mots (spec I.4) : le texte brut d'un morceau qui
 prolonge une locution commence par une espace. Ce contrat porte sur le
-**texte brut** et vit dans la couche moteur (`Transcript.extend_locution`) ;
+**texte brut** et vit dans le transcript du moteur
+(`Transcript.extend_locution`) ;
 il garantit que les ticks déjà calculés ne changent jamais.
 
-**Contenu canonique.** La couche moteur calcule, à partir du texte brut,
+**Contenu canonique.** Le transcript du moteur (`Transcript`, 2.7) calcule,
+à partir du texte brut,
 le texte normalisé et les bornes des ticks (`cut_points` + la borne
 finale) ; le cœur (2.7) reçoit ce contenu tel quel et ne recalcule rien.
 Pour une extension, les bornes sont exprimées dans l'espace de la partie
@@ -176,7 +178,8 @@ Le transcript ne s'écrit qu'à sa fin. Les opérations ne portent que sur le
 
 - `add_locution`, `add_silence(ticks)`, `add_event(type, payload)` —
   ajout en queue (un silence a une durée initiale strictement positive,
-  une locution un texte non vide ; `add_event` refuse `SILENCE`) ;
+  une locution un texte non vide ; `add_event` n'accepte que les
+  événements d'aparté) ;
 - `extend_locution`, `extend_silence(ticks)` — prolongent le dernier
   événement ;
 - `add_annotation` — rattache une annotation au **dernier tick** du dernier
@@ -195,6 +198,12 @@ Le transcript ne s'écrit qu'à sa fin. Les opérations ne portent que sur le
   perd sa fin : il redevient le dernier, en cours ; un événement gardé
   entier garde la sienne.
 
+`event_prefix(event, boundary)` rend une copie d'un événement réduite à
+ses premiers ticks, selon la même règle que la troncature (les deux
+passent par `_prefix_fields`) : la construction des prompts s'en sert
+pour montrer un événement jusqu'à une frontière sans toucher la copie
+(7.3).
+
 Pour agir à une frontière intérieure, le moteur tronque d'abord
 (`delete_after`), puis ajoute en queue : c'est ainsi qu'une action « remet
 en cause tout ce qui suit » (spec I.3). Conséquence : le préfixe gardé
@@ -210,7 +219,7 @@ l'annotation ferme vers la liste de ses annotations : l'annotation a lieu
 position ; elles sont rendues par ordre d'auteur. À la troncature au
 marqueur `(i, b)`, une annotation est gardée si et seulement si k < b.
 
-Contrôles de la couche moteur : l'auteur est connu et perçoit
+Contrôles du transcript du moteur : l'auteur est connu et perçoit
 l'annotation ; la visibilité de l'annotation est incluse dans celle de
 l'événement ; un octroi ou une révocation référence un document
 enregistré.
@@ -228,10 +237,10 @@ participant). L'axe locution n'est pas stocké : il se lit sur le dernier
 - L'état courant (`state`) est maintenu en O(1) : effet propre des
   événements d'aparté, puis effet de chaque annotation.
 - **Mains et aparté.** L'ajout d'un participant et la fin d'un aparté
-  portent l'état des mains du monde (`hands_raised` du payload, posé par la
-  couche moteur) ; leur effet l'adopte. Sans effet sur l'état du monde, il
-  remet à jour l'état perçu d'une copie qui a manqué des changements de
-  main — celle d'un absent, qui n'a pas reçu les annotations de l'aparté, à
+  portent l'état des mains du monde (`hands_raised` du payload, posé par le
+  transcript du moteur) ; leur effet l'adopte. Sans effet sur l'état du
+  monde, il remet à jour l'état perçu d'une copie qui a manqué des
+  changements de main — celle d'un absent, qui n'a pas reçu les annotations de l'aparté, à
   la fin ; celle du participant ajouté, à son arrivée. Le moteur ne
   transmet l'état des mains d'un ajout qu'à la copie du participant ajouté
   (3.2) : les autres absents ne doivent rien apprendre avant la fin.
@@ -245,8 +254,8 @@ participant). L'axe locution n'est pas stocké : il se lit sur le dernier
   (une demande d'aparté) le modifie quand même ; la visibilité est filtrée
   à la consommation.
 
-**Validation** (couche moteur, `ValueError`) : jamais lever une main levée
-ni baisser une main baissée ; demande d'aparté réservée aux joueurs, une
+**Validation** (transcript du moteur, `ValueError`) : jamais lever une main
+levée ni baisser une main baissée ; demande d'aparté réservée aux joueurs, une
 seule en attente par joueur, annulation seulement d'une demande en
 attente ; pas d'aparté imbriqué, participants d'un `ASIDE_START` non vides,
 sans doublon, connus et incluant le MJ ; ajout d'un non-membre, retrait
@@ -256,16 +265,19 @@ octroi sans doublon, révocation d'un accès existant, destinataires connus.
 La validation refuse l'impossible ; l'arbitrage des actions concurrentes
 est l'affaire du moteur (4.4).
 
-## 2.7 Le cœur, la couche moteur et les copies
+## 2.7 Le cœur, le transcript du moteur et les copies
 
 **Le cœur** (`TranscriptCore`, `model/core.py`) porte la structure — le
 répertoire des participants, les slots des événements, les documents — et
 les opérations de données de 2.4, sur du contenu canonique. Il porte
 l'état de ses événements (2.6). Il ne porte ni présent, ni validation, ni
-logique de visibilité.
+logique de visibilité. Il ne contrôle que la forme des données : la
+portée d'un marqueur (`validate_marker` : l'index dans `[-1, len)`, la
+frontière dans la durée de l'événement), les bornes d'une locution, un
+identifiant de document libre à l'enregistrement.
 
-**La couche moteur** (`Transcript`, `model/engine.py`) est le transcript du
-moteur : le cœur, plus
+**Le transcript du moteur** (`Transcript`, `model/transcript.py`) est le
+cœur, plus
 
 - la normalisation et le calcul du contenu canonique (2.3) —
   `add_locution(speaker, raw_text)`, et `extend_locution(raw_text)` qui
@@ -873,7 +885,7 @@ les situations normales qu'il ignore (message hors tour).
 
 # 5. Organisation du code
 
-- `jidar.transcript` — `model/` (`entities.py`, `core.py`, `engine.py`),
+- `jidar.transcript` — `model/` (`entities.py`, `core.py`, `transcript.py`),
   `cut_points.py`, `vowel_sounds.py`, `normalization.py`, `pacing.py`,
   `presentation.py`.
 - `jidar.participant` — `action.py`, `operation.py` ; `reactive/`

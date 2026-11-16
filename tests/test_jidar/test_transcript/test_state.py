@@ -296,6 +296,8 @@ def test_aside_add_requires_ongoing_aside_and_valid_participant():
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     with pytest.raises(ValueError):
+        transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT)  # pendant l'aparté, sans payload
+    with pytest.raises(ValueError):
         transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "nobody"})
     with pytest.raises(ValueError):
         transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "benjamin"})
@@ -561,6 +563,41 @@ def test_state_at_marker_is_the_prefix_state():
     after = transcript.state_at(Marker(event_index=1, boundary=1))
     assert after.aside == frozenset({"alice", "benjamin"})
     assert after.hands_raised == frozenset({"charlie"})
+
+
+def test_state_at_inside_an_event_counts_the_annotations_up_to_the_boundary():
+    # conception 2.6 : à une frontière intérieure, l'état compte les
+    # annotations des ticks avant la frontière — celles de la frontière
+    # comprises —, pas les suivantes. C'est l'état contre lequel une action à
+    # cette frontière est validée.
+    transcript = make_transcript()
+    everyone = transcript.all_participant_ids
+    transcript.add_silence(2)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)  # frontière 2
+    transcript.extend_silence(3)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", everyone)  # frontière 5
+    transcript.extend_silence(3)
+    assert transcript.state_at(Marker(0, 1)).hands_raised == frozenset()
+    assert transcript.state_at(Marker(0, 2)).hands_raised == {"charlie"}
+    assert transcript.state_at(Marker(0, 4)).hands_raised == {"charlie"}
+    assert transcript.state_at(Marker(0, 5)).hands_raised == {"charlie", "benjamin"}
+    assert transcript.state_at(Marker(0, 8)).hands_raised == {"charlie", "benjamin"}
+
+
+def test_state_at_rejects_a_negative_boundary():
+    transcript = make_transcript()
+    transcript.add_silence(3)
+    with pytest.raises(ValueError):
+        transcript.state_at(Marker(event_index=0, boundary=-1))
+
+
+def test_state_at_on_an_empty_transcript_only_takes_the_start_marker():
+    # le domaine est l'index dans [-1, len) : `(0, 0)` désigne un événement
+    # qui n'existe pas encore.
+    transcript = make_transcript()
+    assert transcript.state_at(Marker(event_index=-1, boundary=0)) is INITIAL_STATE
+    with pytest.raises(ValueError):
+        transcript.state_at(Marker(event_index=0, boundary=0))
 
 
 def test_state_at_rejects_malformed_negative_markers():

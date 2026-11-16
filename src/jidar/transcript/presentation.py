@@ -1,6 +1,6 @@
 """Présentation : rendu texte de la copie d'un participant (conception 2.9)."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from .model import (
     Annotation,
@@ -231,28 +231,6 @@ def render_annotation(
 ) -> str:
     """Rendu texte d'une annotation (sa balise)."""
     return _annotation_text(annotation, source, fmt)
-
-
-def event_prefix(event: Event, boundary: int) -> Event:
-    """Copie de l'événement réduite à ses `boundary` premiers ticks, comme une
-    troncature au marqueur (conception 2.4) : texte et bornes d'une locution,
-    durée d'un silence, annotations des ticks avant la frontière ; un
-    événement raccourci perd sa fin. L'événement d'origine est inchangé."""
-    if boundary >= event.duration_ticks:
-        return event
-    if boundary < 1 or event.type not in (EventType.LOCUTION, EventType.SILENCE):
-        raise ValueError(f"frontière {boundary} invalide pour un préfixe de {event.type}")
-    annotations = {k: v for k, v in event.annotations.items() if k < boundary}
-    if event.type is EventType.LOCUTION:
-        return replace(
-            event,
-            text=event.text[: event.cuts[boundary - 1]],
-            cuts=event.cuts[:boundary],
-            duration_ticks=boundary,
-            annotations=annotations,
-            end=None,
-        )
-    return replace(event, duration_ticks=boundary, annotations=annotations, end=None)
 
 
 def render_view(

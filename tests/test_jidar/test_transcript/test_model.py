@@ -10,6 +10,7 @@ from jidar.transcript.model import (
     Participant,
     ParticipantRole,
     Transcript,
+    event_prefix,
 )
 from test_jidar.test_transcript.helpers import make_participants, make_transcript
 
@@ -145,6 +146,13 @@ def test_add_event_rejects_silence():
         transcript.add_event(EventType.SILENCE)
 
 
+def test_add_locution_rejects_unknown_speaker():
+    transcript = make_transcript()
+    with pytest.raises(ValueError):
+        transcript.add_locution("inconnu", "Bonsoir.")
+    assert len(transcript) == 0
+
+
 def test_add_locution_rejects_empty_text():
     # une locution a toujours une durée (points de coupure de son texte) :
     # une locution vide serait une « locution sans durée » (conception 2.4).
@@ -252,6 +260,15 @@ def test_annotation_author_must_perceive_it():
         )
 
 
+def test_annotation_author_must_be_known():
+    transcript = make_transcript()
+    transcript.add_silence(2)
+    with pytest.raises(ValueError):
+        transcript.add_annotation(
+            AnnotationType.HAND_RAISE, "inconnu", transcript.all_participant_ids | {"inconnu"}
+        )
+
+
 def test_documents_are_stored_separately_and_referenced():
     # l'octroi d'un document est une annotation (I.2) portant document_id et
     # destinataires dans son payload ; le document lui-même reste stocké à part.
@@ -298,6 +315,16 @@ def test_document_annotation_requires_registered_document():
         payload={"document_id": "lettre", "participants": ["charlie"]},
     )
     assert len(transcript.event(0).annotations) == 1
+
+
+def test_document_identifier_is_unique():
+    # un document enregistré n'est pas remplacé en silence : des octrois
+    # peuvent déjà le référencer.
+    transcript = make_transcript()
+    transcript.add_document(Document(id="lettre", content="Version 1"))
+    with pytest.raises(ValueError):
+        transcript.add_document(Document(id="lettre", content="Version 2"))
+    assert transcript.document("lettre").content == "Version 1"
 
 
 def test_annotations_never_carry_annotations():
@@ -398,20 +425,6 @@ def test_start_tick_invariant_across_mutations():
     assert first.duration_ticks == 2
 
 
-def test_event_tick_count_by_type():
-    # conception 2.1 : event_tick_count == duration_ticks stockée (O(1), plus de
-    # matérialisation des ticks).
-    transcript = make_transcript()
-    locution = transcript.add_locution("charlie", "J'aime les chatons")
-    silence = transcript.add_silence(5)
-    assert transcript.event_tick_count(silence) == 5  # durée initiale
-    transcript.extend_silence(5)
-    assert transcript.event_tick_count(silence) == 10
-    aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
-    assert transcript.event_tick_count(locution) == len(locution.ticks)
-    assert transcript.event_tick_count(aside) == 1
-
-
 def test_extend_locution_recomputes_text_and_cuts():
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "J'aime")
@@ -435,9 +448,9 @@ def test_extend_locution_updates_derived_durations():
     # reflètent la longueur finale.
     transcript = make_transcript()
     locution = transcript.add_locution("charlie", "Ok.")
-    duration_before = transcript.event_tick_count(locution)
+    duration_before = locution.duration_ticks
     transcript.extend_locution(" super")
-    assert transcript.event_tick_count(locution) > duration_before
+    assert locution.duration_ticks > duration_before
     transcript.add_silence(5)
     assert transcript.absolute_tick(1) == len(locution.ticks)
     assert transcript.absolute_tick(1) > duration_before
@@ -648,6 +661,33 @@ def test_extend_locution_canonical_restores_a_tail_as_is():
     event = transcript.event(0)
     assert (event.text, event.cuts) == (text, cuts)
     assert list(event.annotations) == [2]
+
+
+def test_event_prefix_is_a_copy_even_when_nothing_is_cut():
+    transcript = make_transcript()
+    event = transcript.add_silence(3)
+    transcript.add_annotation(
+        AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
+    )
+    whole = event_prefix(event, 3)
+    assert whole == event
+    assert whole is not event
+    assert whole.annotations is not event.annotations
+    shorter = event_prefix(event, 2)
+    assert (shorter.duration_ticks, shorter.annotations) == (2, {})
+    assert (event.duration_ticks, list(event.annotations)) == (3, [2])
+
+
+def test_event_prefix_rejects_an_empty_prefix():
+    # une durée est strictement positive (conception 2.1) ; un événement
+    # d'aparté, instantané, n'a pas de préfixe plus court que lui.
+    transcript = make_transcript()
+    silence = transcript.add_silence(3)
+    aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    for event in (silence, aside):
+        with pytest.raises(ValueError):
+            event_prefix(event, 0)
+    assert event_prefix(aside, 1) == aside
 
 
 def test_remove_annotation_pops_it_from_the_last_frontier():
