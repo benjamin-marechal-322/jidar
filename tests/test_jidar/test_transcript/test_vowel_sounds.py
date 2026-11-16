@@ -31,8 +31,17 @@ CORPUS = [
     ("que", ["que"]),
     ("petite", ["p", "et", "ite"]),
     # u sonore / u silencieux
-    ("muet", ["m", "uet"]),
-    ("suer", ["s", "uer"]),
+    # une semi-voyelle et la voyelle qui la suit : deux sons, comme le
+    # « i|er » de créancier
+    ("muet", ["m", "u", "et"]),
+    ("suer", ["s", "u", "er"]),
+    ("tuer", ["t", "u", "er"]),
+    ("cruel", ["cr", "u", "el"]),
+    ("lueur", ["l", "u", "eur"]),
+    ("rue", ["r", "ue"]),
+    # « ue » ne note un seul son que dans « cueil »
+    ("cueillir", ["c", "ue", "ill", "ir"]),
+    ("accueil", ["acc", "ue", "il"]),
     ("sureau", ["s", "ur", "eau"]),
     ("aube", ["aube"]),
     ("aiguille", ["aigu", "ille"]),
@@ -70,6 +79,41 @@ CORPUS = [
     ("paille", ["p", "aille"]),
     ("oxygène", ["ox", "yg", "ène"]),
     ("cœur", ["c", "œur"]),
+    # une voyelle accentuée est toujours un son à part entière (spec I.4) :
+    # elle ne se fond pas dans un digramme, une nasale ou « eau »
+    ("réunion", ["r", "é", "un", "ion"]),
+    ("réussir", ["r", "é", "uss", "ir"]),
+    ("protéine", ["pr", "ot", "é", "ine"]),
+    ("séisme", ["s", "é", "isme"]),
+    ("préau", ["pr", "é", "au"]),
+    ("poésie", ["p", "o", "és", "ie"]),
+    ("poète", ["p", "o", "ète"]),
+    ("maïs", ["m", "a", "ïs"]),
+    ("naïf", ["n", "a", "ïf"]),
+    ("héroïne", ["h", "ér", "o", "ïne"]),
+    ("Noël", ["N", "o", "ël"]),
+    ("Caïn", ["C", "a", "ïn"]),
+    ("païen", ["p", "a", "ïen"]),
+    # ... sauf le circonflexe, et le « ù » de « où », qui ne séparent pas
+    ("où", ["où"]),
+    ("goût", ["g", "oût"]),
+    ("maître", ["m", "aître"]),
+    ("boîte", ["b", "oîte"]),
+    ("poêle", ["p", "oêle"]),
+    # le e final de « -gue » est muet, comme celui de « -que » ou de « table »
+    ("langue", ["l", "angue"]),
+    ("langues", ["l", "angues"]),
+    ("vague", ["v", "ague"]),
+    ("intrigue", ["intr", "igue"]),
+    ("banque", ["b", "anque"]),
+    ("guerre", ["gu", "erre"]),
+    ("gueule", ["gu", "eule"]),
+    # un digramme suivi d'une nasale : un seul son
+    ("pingouin", ["p", "ing", "ouin"]),
+    # un mot qui commence par son e final
+    ("es", ["es"]),
+    ("parlez", ["p", "arl", "ez"]),
+    ("nez", ["n", "ez"]),
 ]
 
 

@@ -104,12 +104,22 @@ construit le contenu canonique (2.3). `ticks(text, family)` découpe un
 texte selon une famille.
 
 `vowel_sounds.py` repère le début des sons voyelles d'un mot
-(`word_vowel_sound_onsets`) par des règles en Python pur : unités
-reconnues au plus long (`eau`, `gue`/`gui`, nasales, digrammes à un seul
-son dont `oe`), u et e silencieux selon le contexte, voyelles accentuées
-toujours sonores, e final prononcé des mots courts (`le`, `les`, …) et de
-certaines terminaisons (`-er`, `-ez`, …). La ligature œ est une voyelle à
-elle seule, et le u qui la suit dans « œu » est silencieux. Le **corpus de mots de test**
+(`word_vowel_sound_onsets`) par des règles en Python pur :
+
+- unités reconnues au plus long : `eau`, `gue`/`gui`, nasales, digrammes à
+  un seul son dont `oe` ; la ligature œ est une voyelle à elle seule ;
+- une voyelle accentuée est toujours un son à part entière : elle ne
+  commence pas d'unité et ne se fond pas dans celle qui la précède
+  (`r|é|un|ion`, `m|a|ïs`, `p|o|ète`) — sauf le circonflexe et le ù de
+  « où », qui ne séparent pas (`g|oût`, `m|aître`) ;
+- une semi-voyelle et la voyelle qui la suit sont deux sons (`cr|é|anc|i|er`,
+  `m|u|et`) : « ue » n'est un digramme que dans « cueil » (`c|ue|ill|ir`) ;
+- u silencieux devant une consonne, après œ ou après un e déjà pris dans
+  une unité (`c|œur`, `gu|eule`) ;
+- e muet devant une voyelle et en fin de mot (`t|able`, `l|angue`), sauf
+  dans les mots courts (`le`, `les`, …) et devant un z final (`parl|ez`).
+
+Le **corpus de mots de test**
 (`test_vowel_sounds.py`) est le contrat d'extensibilité : chaque mot qui
 coince en jeu y est ajouté avec son découpage attendu.
 
