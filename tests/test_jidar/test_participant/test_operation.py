@@ -106,6 +106,47 @@ def test_an_operation_is_the_same_as_the_direct_call(kind):
     )
 
 
+def test_replicas_do_not_share_the_data_of_an_operation():
+    # conception 2.7 : une copie est autonome, elle ne change que par les
+    # opérations qu'elle reçoit — elle garde donc ses propres données, pas
+    # celles de l'opération, que les autres copies ont reçue aussi.
+    members = ["alice", "benjamin"]
+    recipients = ["charlie"]
+    letter = Document(id="lettre", content="Cher ami...")
+    operations = [
+        ReplicaOperation(Kind.ADD_DOCUMENT, (letter,)),
+        ReplicaOperation(Kind.ADD_SILENCE, (2, EVERYONE)),
+        ReplicaOperation(
+            Kind.ADD_ANNOTATION,
+            (
+                AnnotationType.DOCUMENT_GRANT,
+                "alice",
+                EVERYONE,
+                None,
+                {"document_id": "lettre", "participants": recipients},
+            ),
+        ),
+        ReplicaOperation(
+            Kind.ADD_EVENT, (EventType.ASIDE_START, EVERYONE, {"participants": members})
+        ),
+    ]
+    first, second = make_replica(), make_replica()
+    for operation in operations:
+        apply_to_core(first, operation)
+        apply_to_core(second, operation)
+    # l'émetteur, puis la première copie, modifient ce qu'ils tiennent
+    members.append("charlie")
+    recipients.append("denis")
+    letter.content = "Version du moteur"
+    first.event(1).payload["participants"].append("denis")
+    first.event(0).annotations[1][0].payload["participants"].clear()
+    first.document("lettre").content = "Version de la première copie"
+    # la seconde n'a rien vu
+    assert second.event(1).payload["participants"] == ["alice", "benjamin"]
+    assert second.event(0).annotations[1][0].payload["participants"] == ["charlie"]
+    assert second.document("lettre").content == "Cher ami..."
+
+
 def test_removing_an_annotation_the_replica_does_not_carry_changes_nothing():
     # le moteur ne transmet un retrait qu'aux copies qui voient l'annotation ;
     # une copie qui ne la porte pas reste telle quelle, sans erreur.

@@ -2,6 +2,7 @@
 les opérations de données sur du contenu canonique (`TranscriptCore`,
 conception 2.4) et le préfixe d'un événement (`event_prefix`)."""
 
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
@@ -158,6 +159,10 @@ class TranscriptCore:
     en contenu canonique (conception 2.3) : le cœur ne normalise ni ne
     découpe.
 
+    Il garde ses propres données : les payloads et les documents qu'il
+    reçoit sont copiés, si bien que deux cœurs ne partagent rien, même
+    quand ils ont reçu la même opération (conception 2.7).
+
     Il porte l'état de ses événements (`state`, conception 2.6) : l'état du
     monde pour le transcript du moteur, l'état perçu pour une copie. Il ne
     porte ni présent, ni validation, ni logique de visibilité : c'est la
@@ -275,7 +280,7 @@ class TranscriptCore:
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
             duration_ticks=1,
-            payload=dict(payload or {}),
+            payload=deepcopy(payload) if payload else {},
             state=self._state,
         )
         self._events.append(event)
@@ -424,7 +429,7 @@ class TranscriptCore:
             author=author,
             visibility=visibility,
             content=content,
-            payload=dict(payload or {}),
+            payload=deepcopy(payload) if payload else {},
         )
         event.annotations.setdefault(position, []).append(annotation)
         self._state = _apply_annotation_state(self._state, annotation)
@@ -490,10 +495,11 @@ class TranscriptCore:
             setattr(event, name, value)
 
     def add_document(self, document: Document) -> None:
-        """Enregistre un document ; son identifiant doit être libre."""
+        """Enregistre une copie du document ; son identifiant doit être
+        libre."""
         if document.id in self._documents:
             raise ValueError(f"document déjà enregistré : {document.id}")
-        self._documents[document.id] = document
+        self._documents[document.id] = deepcopy(document)
 
     @property
     def documents(self) -> dict[str, Document]:

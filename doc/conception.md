@@ -321,7 +321,8 @@ tenue par le participant :
   copie (un marqueur au-delà de sa fin la laisse inchangée) ;
 - **autonome** : ses événements sont des objets à elle, mis à jour par les
   opérations que le moteur lui transmet (3.2), jamais par référence au
-  transcript du moteur ;
+  transcript du moteur — le cœur copie les payloads et les documents
+  qu'il reçoit, deux copies ne partagent donc rien ;
 - **sans présent** : c'est le moteur qui décide quoi lui transmettre ;
 - **état perçu** : son cœur calcule l'état de ce qu'elle porte — sur la
   voie réactive l'état au présent, sur la voie spéculative l'état
