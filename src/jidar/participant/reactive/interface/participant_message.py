@@ -20,7 +20,7 @@ class ParticipantMessageType(Enum):
     ACTION = "action"
 
 
-@dataclass
+@dataclass(frozen=True)
 class ParticipantMessage:
     """Message d'un participant réactif vers le moteur. La construction refuse
     une `LOCUTION` dont le texte n'est pas une chaîne (la chaîne vide est
@@ -28,13 +28,13 @@ class ParticipantMessage:
     """
 
     type: ParticipantMessageType
-    data: str | ParticipantAction | None
+    data: str | ParticipantAction
 
     def __post_init__(self) -> None:
         if self.type is ParticipantMessageType.LOCUTION:
             if not isinstance(self.data, str):
                 raise ValueError(
-                    "un message LOCUTION porte le texte du chunk"
+                    "un message LOCUTION porte un morceau de texte"
                 )
             return
         if not isinstance(self.data, ParticipantAction):

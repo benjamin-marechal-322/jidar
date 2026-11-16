@@ -5,20 +5,19 @@ from .participant_message import ParticipantMessage
 
 
 class ReactiveParticipantRelay:
+    """Le relais d'un participant réactif (conception 3.4) : son seul canal
+    avec le moteur, deux files, une par sens. Le moteur y dépose ses
+    messages (`put_engine_message`) et y lit ceux du participant
+    (`get_participant_messages`) ; le participant, réel ou scripté, fait
+    l'inverse.
 
-    # Cette classe implémente deux queues, l'une pour que le moteur envoie des messages au
-    # participant, l'autre pour que le participant envoie des messages au moteur.
-    # On pourrait scinder ça en plusieurs canaux et interfaces, mais on va au plus rapide à
-    # implémenter, le danger de mal utiliser la classe est faible.
+    Le moteur n'attend jamais le participant : le délai entre le geste d'un
+    humain et sa réception par le moteur est au détriment de l'humain.
+    """
 
-    # Le participant humain voit le flux de la conversation.
-    # Excepté si un aparté est en cours, il peut à tout moment interrompre la conversation.
-    # Le moteur n'attend pas l'IHM, les délais entre les entrées de l'humain et la réception par
-    # le moteur sont au détriment de l'humain.
-
-    def __init__(self):
-        self._engine_message_queue = BatchQueue()
-        self._participant_message_queue = BatchQueue()
+    def __init__(self) -> None:
+        self._engine_message_queue: BatchQueue[EngineMessage] = BatchQueue()
+        self._participant_message_queue: BatchQueue[ParticipantMessage] = BatchQueue()
 
     def put_engine_message(self, engine_message: EngineMessage) -> None:
         self._engine_message_queue.put(engine_message)

@@ -1,3 +1,6 @@
+"""Le relais d'un participant réactif et les messages qu'il porte
+(conception 3.4)."""
+
 import pytest
 
 from jidar.participant import ParticipantAction, ParticipantActionKind
@@ -107,37 +110,37 @@ def test_cancel_aside_request_message_round_trip():
 
 def test_operation_message_carries_the_replica_operation():
     """Le message OPERATION porte la `ReplicaOperation` du cœur elle-même
-    (conception 3, 2.7) — chaque opération du cœur hormis la troncature est
-    constructible, et l'opération est transportée telle quelle (le même
-    objet que la voie LLM)."""
+    (conception 3.2, 3.4) — toute opération qui ajoute, donc ni la
+    troncature ni le retrait d'une annotation —, transportée telle quelle
+    (le même objet que sur la voie spéculative)."""
     for kind in ReplicaOperationKind:
-        if kind is ReplicaOperationKind.TRUNCATE:
+        if kind in (ReplicaOperationKind.TRUNCATE, ReplicaOperationKind.REMOVE_ANNOTATION):
             continue
         operation = ReplicaOperation(kind)
         message = EngineMessage(type=EngineMessageType.OPERATION, data=operation)
         assert message.data is operation
 
 
-def test_truncate_is_rejected_on_the_reactive_lane():
-    """Contrat append-only (conception 3) : la voie réactive ne reçoit jamais de
-    troncature — le constructeur rejette fail-fast une
-    `ReplicaOperation` de kind `TRUNCATE`."""
+@pytest.mark.parametrize(
+    "kind", [ReplicaOperationKind.TRUNCATE, ReplicaOperationKind.REMOVE_ANNOTATION]
+)
+def test_nothing_is_undone_on_the_reactive_lane(kind):
+    """La voie réactive ne reçoit que du contenu entendu, qui ne se défait
+    pas (conception 3.1, 3.2) : ni troncature, ni retrait d'une annotation —
+    le constructeur les refuse."""
     with pytest.raises(ValueError, match="append-only"):
-        EngineMessage(
-            type=EngineMessageType.OPERATION,
-            data=ReplicaOperation(ReplicaOperationKind.TRUNCATE),
-        )
+        EngineMessage(type=EngineMessageType.OPERATION, data=ReplicaOperation(kind))
 
 
 def test_operation_message_requires_an_operation():
-    # Un OPERATION sans opération est rejeté fail-fast (conception 2.7).
+    # Un OPERATION sans opération est refusé à la construction (conception 3.4).
     with pytest.raises(ValueError):
         EngineMessage(type=EngineMessageType.OPERATION, data=None)
 
 
 def test_has_floor_message_is_bare():
     """`HAS_FLOOR` ne porte pas de donnée (conception 3) : `data` est `None`, et
-    un `HAS_FLOOR` portant une donnée est rejeté fail-fast."""
+    un `HAS_FLOOR` portant une donnée est refusé à la construction."""
     assert EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None).data is None
     with pytest.raises(ValueError):
         EngineMessage(

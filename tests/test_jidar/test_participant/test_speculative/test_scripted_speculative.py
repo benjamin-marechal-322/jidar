@@ -1,3 +1,8 @@
+"""`ScriptedSpeculativeParticipant` : la copie mise à jour par les opérations
+du moteur, les segments et les actions scriptés (conception 3.5, 3.6)."""
+
+import pytest
+
 from jidar.participant.operation import ReplicaOperation, ReplicaOperationKind
 from jidar.participant.speculative import (
     Interruption,
@@ -5,19 +10,28 @@ from jidar.participant.speculative import (
     LlmSegment,
     ScriptedSpeculativeParticipant,
 )
-from jidar.transcript import AnnotationType, EventType, Marker
-from test_jidar.test_transcript.helpers import (
-    extension_content,
-    locution_content,
-    make_participants,
-    make_transcript,
+from jidar.transcript import (
+    AnnotationType,
+    EventType,
+    Marker,
+    Participant,
+    ParticipantRole,
+    Transcript,
 )
+from test_jidar.test_transcript.helpers import extension_content, locution_content
+
+PARTICIPANTS = [
+    Participant(id="alice", name="Alice", role=ParticipantRole.GAME_MASTER),
+    Participant(id="benjamin", name="Benjamin", role=ParticipantRole.PLAYER),
+    Participant(id="zorro", name="Zorro", role=ParticipantRole.PLAYER),
+    Participant(id="yoko", name="Yoko", role=ParticipantRole.PLAYER),
+]
 
 
-def make_llm(participant_id="charlie", segments=(), actions=()):
+def make_llm(participant_id="zorro", segments=(), actions=()):
     return ScriptedSpeculativeParticipant(
         participant_id,
-        make_participants(),
+        PARTICIPANTS,
         segments=list(segments),
         actions=[list(a) for a in actions],
     )
@@ -25,17 +39,15 @@ def make_llm(participant_id="charlie", segments=(), actions=()):
 
 def test_apply_locution_reproduces_engine_ticks():
     llm = make_llm()
-    reference = make_transcript()
-    reference_event = reference.add_locution(
-        "charlie", "Je m'appelle Charlie, je suis un LLM et"
-    )
+    reference = Transcript(PARTICIPANTS)
+    reference_event = reference.add_locution("zorro", "Je m'appelle Zorro, je suis un LLM et")
     reference.extend_locution(" un personnage de jeu de rôle.")
 
-    base_text, base_cuts = locution_content("Je m'appelle Charlie, je suis un LLM et")
+    base_text, base_cuts = locution_content("Je m'appelle Zorro, je suis un LLM et")
     llm.apply(
         ReplicaOperation(
             kind=ReplicaOperationKind.ADD_LOCUTION,
-            data=("charlie", base_text, base_cuts, frozenset()),
+            data=("zorro", base_text, base_cuts, frozenset()),
         )
     )
     llm.apply(
@@ -121,11 +133,8 @@ def test_generate_returns_segments_in_order_and_fails_when_exhausted():
     assert second == LlmSegment(text=" je suis un LLM et ", final=True)
     assert llm.generates == 2
 
-    try:
+    with pytest.raises(ValueError, match="épuisé"):
         llm.generate()
-        raise AssertionError("le script épuisé doit échouer")
-    except ValueError as error:
-        assert "épuisé" in str(error)
 
 
 def test_ask_returns_scripted_actions_of_the_event_in_the_batch():

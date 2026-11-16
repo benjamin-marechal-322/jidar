@@ -7,7 +7,7 @@ du script est due quand la réplique couvre son marqueur (la réplique est
 dense, un slot SKIP porte une durée de 0 : un marqueur `t > 0` sur un
 SKIP n'est jamais due). Les tests sont unitaires : le relais est alimenté
 à la main, le moteur n'est pas impliqué (la voie complète est couverte
-par `test_engine_core`).
+par les tests du moteur, `test_engine/`).
 """
 
 import pytest
@@ -143,19 +143,22 @@ def test_skip_slot_is_dense_and_zero_duration():
 # --------------------------------------------------------------------- #
 
 
-def test_start_marker_is_due_only_on_an_empty_replica():
+def test_start_marker_is_always_due():
+    # Le départ précède tout : son étape part au premier pas, que la copie
+    # ait déjà reçu du contenu ou non — sinon elle bloquerait tout le
+    # script derrière elle dès que le moteur a pris un tick d'avance.
     part = participant(
         [
             locution_step(Marker(event_index=-1, boundary=0), "Bonjour !"),
         ]
     )
     relay = part.relay
-    # La réplique n'est pas encore vide du point de vue du script : une
-    # locution déjà perçue couvre un marqueur postérieur.
     push_locution(relay)
     part.step()
-    assert relay.get_participant_messages() == []
-    assert not part.script_exhausted
+    assert relay.get_participant_messages() == [
+        message(ParticipantMessageType.LOCUTION, "Bonjour !")
+    ]
+    assert part.script_exhausted
 
     fresh = participant([locution_step(Marker(event_index=-1, boundary=0), "Bonjour !")])
     fresh.step()
@@ -249,7 +252,7 @@ def test_a_marker_ahead_of_the_replica_is_never_due():
 
 
 # --------------------------------------------------------------------- #
-# Fail-fast du construit                                                 #
+# Refus à la construction                                                #
 # --------------------------------------------------------------------- #
 
 

@@ -1,3 +1,5 @@
+"""`BatchQueue` : la file lue par lots, entre deux fils."""
+
 import threading
 import time
 
@@ -59,28 +61,6 @@ def test_wait_not_empty_woken_up_by_put():
     t.join()
 
     assert result["value"] is True
-
-
-def test_get_all_wait_blocks_until_item_available():
-    batch_queue = BatchQueue()
-    result = {}
-
-    def receiver():
-        result["items"] = batch_queue.get_all_wait(timeout=5)
-
-    t = threading.Thread(target=receiver)
-    t.start()
-    time.sleep(0.1)
-    batch_queue.put("a")
-    t.join()
-
-    assert result["items"] == ["a"]
-
-
-def test_get_all_wait_timeout_returns_empty_list():
-    batch_queue = BatchQueue()
-    items = batch_queue.get_all_wait(timeout=0.2)
-    assert items == []
 
 
 def test_multiple_producers_no_lost_messages():

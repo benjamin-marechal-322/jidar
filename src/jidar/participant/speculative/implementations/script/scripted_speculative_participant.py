@@ -8,6 +8,7 @@ ses actions sont scriptés.
 """
 
 from collections import deque
+from collections.abc import Sequence
 
 from jidar.participant.operation import ReplicaOperation, apply_to_core
 from jidar.transcript import Participant, TranscriptCore
@@ -26,8 +27,8 @@ class ScriptedSpeculativeParticipant:
         self,
         participant_id: str,
         participants: list[Participant],
-        segments: list[tuple[str, bool]] = (),
-        actions: list[tuple[int, int, InterruptionKind, dict]] = (),
+        segments: Sequence[tuple[str, bool]] = (),
+        actions: Sequence[tuple[int, int, InterruptionKind, dict]] = (),
     ):
         """`segments` : la locution du participant, segment par segment
         `(texte, final)` — chaque `generate()` consomme le suivant.

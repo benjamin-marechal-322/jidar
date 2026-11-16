@@ -27,7 +27,7 @@ class HumanScriptStep:
     """Étape du script : le message à émettre dès que la copie du participant
     couvre le marqueur `at` — le participant réagit à ce qu'il a perçu.
 
-    Le marqueur `(-1, 0)` est couvert tant que la copie est vide ; `(i, b)`
+    Le marqueur `(-1, 0)`, le départ, est toujours couvert ; `(i, b)`
     l'est quand l'événement i existe dans la copie avec au moins b ticks. Un
     slot `SKIP` dure 0 tick : une étape calée sur `(i, b > 0)` d'un slot
     `SKIP` n'est jamais émise. Domaine vérifié à la construction : `(-1, 0)`
@@ -139,7 +139,7 @@ class ScriptedReactiveParticipant:
     def _covers(self, marker: Marker) -> bool:
         """La copie couvre-t-elle le marqueur (voir `HumanScriptStep`) ?"""
         if marker.event_index == -1:
-            return len(self._replica) == 0
+            return True
         if marker.event_index >= len(self._replica):
             return False
         return self._replica.event(marker.event_index).duration_ticks >= marker.boundary

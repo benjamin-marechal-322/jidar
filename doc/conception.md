@@ -480,8 +480,9 @@ par lui.
 
 **Moteur → participant** (`EngineMessage`) :
 
-- `OPERATION` — `data` porte la `ReplicaOperation` ; une `TRUNCATE` est
-  refusée à la construction (append-only) ;
+- `OPERATION` — `data` porte la `ReplicaOperation` ; une `TRUNCATE` ou une
+  `REMOVE_ANNOTATION` est refusée à la construction (append-only : ce qui
+  est entendu ne se défait pas) ;
 - `HAS_FLOOR` — « tu as la parole », sans donnée : le moteur accorde la
   parole demandée par `take_floor`.
 
@@ -505,7 +506,9 @@ geste (main, demande d'aparté), contre l'état déclaré (4.2).
 ## 3.5 Voie spéculative
 
 `SpeculativeParticipant` (`speculative/interface/protocol.py`) — trois
-méthodes **synchrones** ; l'asynchronisme est une couche du moteur (4.6) :
+méthodes **synchrones**, `apply`, `ask` et `generate`, et `cancel` pour
+annuler une demande depuis un autre fil ; l'asynchronisme est une couche
+du moteur (4.6) :
 
 - `apply(operation)` — applique une opération à la copie ;
 - `ask(event_index, start, end) -> list[Interruption]` — « veux-tu agir sur

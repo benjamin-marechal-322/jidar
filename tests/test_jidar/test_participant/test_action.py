@@ -74,10 +74,10 @@ def test_stop_speaking_is_an_action_of_the_shared_catalog():
     assert InterruptionKind.STOP_SPEAKING is ParticipantActionKind.STOP_SPEAKING
 
 
-def test_locution_message_carries_the_chunk_text():
-    """`LOCUTION` porte le texte du chunk (conception 3, I.4) : le `str` vide est
-    permis (la locution vide est un fail-soft moteur, I.4), toute autre
-    donnée est rejetée fail-fast."""
+def test_locution_message_carries_a_piece_of_text():
+    """`LOCUTION` porte un morceau de texte (conception 3.4, spec I.4) : la
+    chaîne vide est permise (le moteur l'ignore), toute autre donnée est
+    refusée à la construction."""
     message = ParticipantMessage(type=ParticipantMessageType.LOCUTION, data="Bonjour !")
     assert message.data == "Bonjour !"
     assert (
@@ -95,7 +95,7 @@ def test_locution_message_carries_the_chunk_text():
 def test_action_message_carries_a_catalog_action():
     """`ACTION` porte une `ParticipantAction` du catalogue (I.7, I.8) —
     le payload d'aparté voyage avec l'espèce (I.8) ; un `ACTION` sans
-    action est rejeté fail-fast."""
+    action est refusé à la construction."""
     for member in ParticipantActionKind:
         message = ParticipantMessage(
             type=ParticipantMessageType.ACTION,
