@@ -6,6 +6,15 @@ le contrat comportemental du paquet `jidar.engine`. Il s'appuie sur
 (`doc/conception.md`, section 4) ; chaque cas est un test
 (`tests/test_jidar/test_engine/test_cases.py`).
 
+**Deux modèles.** Les cas 1 à 7 décrivent le code actuel : pas de tick
+d'ouverture, `HAS_FLOOR`, fin diffusée avec le dernier tick. Les cas 8 et
+suivants décrivent le modèle de la spécification depuis le commit
+`1b9e5a3` — tick d'ouverture de tout événement, fin diffusée dans le même
+mouvement que l'ouverture du suivant, requêtes humaines numérotées et
+traitées une à une, avec réponse — ; ils deviendront des tests avec le
+chantier qui aligne le code, et les cas 1 à 7 seront alors réécrits
+(conception, section 6).
+
 Règle de description : on se place **uniquement du point de vue du moteur**
 et de ses interfaces avec les participants — ce que le moteur reçoit, ce
 qu'il fait au transcript, ce qu'il envoie. On ne décrit pas ce que font les
@@ -436,3 +445,184 @@ Lignes A : l'ouverture et la locution d'Alice (A1–A3 identiques au cas 6)
   indice, le nouvel événement prend l'indice suivant — ici : silence
   d'ouverture (0), locution tronquée d'Alice (1), locution de Zorro (2),
   silence (3).
+
+## Cas 8 — Ouverture d'une locution ; fin et ouverture dans le même mouvement
+
+*Modèle à venir (voir l'en-tête).* Dans les cas 8 et suivants, tout
+événement commence par un tick d'ouverture, sans durée : une locution de
+n ticks de texte compte n + 1 ticks, et la frontière b du texte est la
+frontière b + 1 de la locution ; un silence de X ticks de silence en
+compte X + 1. Les requêtes humaines reçoivent une réponse (`REPLY`) :
+recevable ou irrecevable aussitôt, puis achevée (spec II.5).
+
+**Dispositif**
+
+- Deux participants : Alice (MJ) et Benjamin, réactifs.
+- Transcript : vide. Marqueur présent à (-1, 0).
+
+**Comportement du moteur**
+
+L'initialisation crée le silence d'ouverture (événement 0 : ouverture et
+X ticks de silence) et place les marqueurs présent et d'anticipation à
+(0, 0).
+
+| Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
+|---|---|---|
+| 1 | Diffuse le tick d'ouverture du silence (`ADD_SILENCE(0)`, visibility=tous) → (0, 1), sans attente de rythme ; puis les ticks de silence (`EXTEND_SILENCE(1)`), attente de rythme entre chaque tick | Anticipe : `extend_silence` (X) tant que la policy le demande |
+| 2 | Reçoit la requête `TAKE_FLOOR` d'Alice au présent (0, k) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (`END_EVENT` : take_floor, alice) et le tick d'ouverture de la locution 1 (`ADD_LOCUTION` : speaker=alice) → (1, 1) ; `REPLY` achevée | Coupe au présent : le silence est tronqué à (0, k), reçoit sa fin ; la locution 1 d'Alice est ouverte, sans texte ; le marqueur d'anticipation passe à (1, 1) ; l'anticipation s'arrête là : elle attend le texte |
+| 3 | Reçoit la requête `LOCUTION` « Bonjour. » d'Alice : `REPLY` recevable ; diffuse les ticks de texte (`EXTEND_LOCUTION` : `B`, `onj`, `our.`) → (1, 4) ; `REPLY` achevée quand le présent dépasse le dernier tick : 3 ticks diffusés, 0 jeté, 3 au total | Prolonge la locution 1 (ticks 1 à 3) ; le marqueur d'anticipation passe à (1, 4) |
+| 4 | Reçoit `STOP_SPEAKING` d'Alice : `REPLY` recevable ; le dernier tick étant diffusé, diffuse dans le même mouvement la fin de la locution (`END_EVENT` : stop_speaking, alice) et l'ouverture du silence 2 (`ADD_SILENCE(0)`) → (2, 1) ; `REPLY` achevée | Fixe la fin de la locution 1 ; crée le silence 2 (ouverture et X ticks de silence) |
+| 5 | Reçoit `TAKE_FLOOR` de Benjamin avant le premier tick de silence, au présent (2, 1) : `REPLY` recevable ; diffuse la fin du silence 2 (take_floor, benjamin) et l'ouverture de la locution 3 (speaker=benjamin) → (3, 1) ; `REPLY` achevée | Tronque le silence 2 à (2, 1) : un silence de 0 s, réduit à son ouverture ; ouvre la locution 3 de Benjamin |
+
+**Points confirmés**
+
+- Pas de `HAS_FLOOR` : un humain voit qu'il a la parole à l'ouverture de
+  sa locution dans sa copie, et n'envoie son texte qu'ensuite ; il la perd
+  quand sa copie reçoit la fin de sa locution.
+- La fin d'un événement n'est jamais diffusée seule : elle part avec le
+  tick d'ouverture du suivant, une fois réglée la frontière qui les
+  sépare, et aucune requête n'est traitée entre les deux. Le présent passe
+  de (i, durée) à (i + 1, 1) ; il n'est jamais nommé (i + 1, 0).
+- Une locution terminée par son locuteur est toujours suivie d'un
+  silence, éventuellement de 0 s (ligne 5) ; le rendu ne l'affiche pas :
+  `[MJ Alice parle] Bonjour.` puis `[Benjamin parle] …`.
+- Si `TAKE_FLOOR` de Benjamin arrive avant que la fin d'Alice soit
+  diffusée — pendant l'attente de rythme de son dernier tick —, le
+  présent est à (1, 4) : Benjamin coupe la locution à sa fin, qui devient
+  « take_floor, benjamin » (spec I.2), et le silence 2 anticipé est jeté.
+- Deux `TAKE_FLOOR` d'un même relevé sont traités dans l'ordre : le
+  premier ouvre sa locution, le second la coupe à sa frontière 1 —
+  `[MJ Alice parle] [Benjamin coupe la parole]` (spec II.5).
+- Un `STOP_SPEAKING` sans texte termine une locution sans texte, suivie
+  d'un silence : la vue montre `[MJ Alice parle]`.
+
+## Cas 9 — Un geste humain jette une coupure LLM anticipée
+
+*Modèle à venir.* Le défaut E3a-1 de la review, corrigé par le modèle.
+
+**Dispositif**
+
+- Alice (MJ) et Benjamin, réactifs ; Zorro, spéculatif.
+- Alice a la parole et transmet d'un coup « Bonjour, comment allez-vous
+  aujourd'hui mes amis ? » : 17 ticks de texte, locution de 18 ticks ;
+  frontières entre mots de la locution : 1, 4, 7, 10, 14, 16, 18.
+- Zorro prend la parole à la frontière 7 (après « comment »).
+
+**Comportement du moteur**
+
+| Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
+|---|---|---|
+| 1 | Diffuse la locution 1, tick par tick, jusqu'à (1, 3) | Pose le lot ]0, 5] à Zorro (rien), puis ]5, 10] : Zorro prend la parole à 7. Le moteur **garde** le texte d'Alice au-delà de 7 ; tronque la locution à 7 (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 2 de Zorro et demande `generate()` ; le marqueur d'anticipation passe à (1, 7) |
+| 2 | Reçoit `RAISE_HAND` de Benjamin au présent (1, 3), au milieu de « Bonjour, » : `REPLY` recevable ; la première frontière entre mots est 4 | Agit à (1, 4) : troncature (`TRUNCATE((1, 4))` à Zorro) — la coupure de Zorro est jetée avec sa locution, la génération annulée ; la locution d'Alice, raccourcie, n'a plus de fin : **Alice a de nouveau la parole** ; annotation `hand_raise` de Benjamin à 4 ; puis remise de la fin du texte d'Alice, de 4 à 7, et du texte gardé au-delà de 7 ; nouveau lot ]4, 9] |
+| 3 | Diffuse l'annotation juste après le tick 3, puis la suite du texte d'Alice ; `REPLY` achevée du geste quand le présent atteint l'annotation | La locution d'Alice se poursuit comme si Zorro n'avait jamais agi |
+
+**Points confirmés**
+
+- Le texte d'un humain n'est jamais perdu à cause d'une action anticipée
+  qui n'a pas eu lieu : tant que le présent n'a pas atteint la coupure de
+  Zorro, le moteur garde ce qu'Alice a transmis au-delà — y compris les
+  morceaux et la fin de parole qui arrivent ensuite (requêtes recevables,
+  pas encore achevées).
+- La parole se lit sur le transcript : jeter la coupure de Zorro suffit à
+  la rendre à Alice. Même chose si c'est un LLM que Zorro coupait : sa
+  locution, raccourcie, perd sa fin, et la suite est générée.
+- Si le présent atteint (1, 7) avant tout geste, la coupure de Zorro est
+  diffusée (`END_EVENT` : take_floor, zorro, puis l'ouverture de sa
+  locution) et le texte gardé est jeté : les requêtes `LOCUTION` d'Alice
+  sont achevées avec leurs ticks jetés ; ses requêtes suivantes sont
+  irrecevables (`not_speaking`).
+- Si le geste tombe à la frontière même de la coupure (7), la coupure
+  tient (actions d'une même frontière, spec I.3) : la locution de Zorro
+  est rouverte vide et régénérée, l'annotation dans son contexte.
+
+## Cas 10 — Une coupure humaine à une frontière en attente
+
+*Modèle à venir.*
+
+**Dispositif**
+
+- Alice (MJ) et Benjamin, réactifs ; Zorro, spéculatif et lent (0,5 s par
+  réponse).
+- Alice parle ; le présent a rattrapé l'anticipation : il est à (1, k),
+  une frontière entre mots dont la réponse de Zorro est attendue.
+
+**Comportement du moteur**
+
+| Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
+|---|---|---|
+| 1 | Reçoit `TAKE_FLOOR` de Benjamin au présent (1, k) : `REPLY` recevable ; la frontière n'est pas réglée : rien n'est diffusé | Tronque la locution d'Alice à (1, k), lui donne sa fin (take_floor, benjamin), ouvre la locution de Benjamin ; le lot en cours, raccourci à k, attend sa réponse |
+| 2a | Diffuse, dans le même mouvement, la fin de la locution d'Alice et l'ouverture de celle de Benjamin ; `REPLY` achevée | Zorro répond « rien » : la frontière est réglée |
+| 2b | Idem | Zorro répond « prendre la parole à k » : sa coupure cède à celle de Benjamin (spec I.6), ignorée |
+| 2c | Diffuse l'annotation de Zorro, puis la fin et l'ouverture | Zorro répond « lever la main à k » : troncature à (1, k) — la locution de Benjamin, pas encore diffusée, et la fin d'Alice sont retirées ; annotation `hand_raise` de Zorro à k ; la décision de cette frontière est rétablie : fin (take_floor, benjamin), locution de Benjamin rouverte |
+
+**Points confirmés**
+
+- Le présent ne franchit jamais une frontière dont les réponses LLM sont
+  attendues, coupure humaine ou non ; l'humain attend le LLM pour voir sa
+  locution s'ouvrir. Son interface peut le laisser taper, et envoie le
+  texte à l'ouverture.
+- Une réponse LLM à la frontière d'une coupure humaine est une action de
+  cette frontière : coupure, elle cède ; insertion, elle se range avant la
+  fin. (L'option où la coupure humaine abandonne ces réponses est notée
+  dans la spec III.2, non retenue.)
+
+## Cas 11 — Un aparté : la fin, l'événement et le silence dans le même mouvement
+
+*Modèle à venir.*
+
+**Dispositif**
+
+- Alice (MJ), Benjamin et Charlie, réactifs.
+- Silence d'ouverture en cours ; Alice déclenche un aparté avec Benjamin
+  au présent (0, k).
+
+**Comportement du moteur**
+
+| Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
+|---|---|---|
+| 1 | Reçoit `ASIDE_START` (participants : alice, benjamin) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (aside_start, alice), l'événement d'aparté (`ADD_EVENT`, à tous) et l'ouverture du silence 2 (`ADD_SILENCE(0)` à Alice et Benjamin, `SKIP_EVENT` à Charlie) → (2, 1) ; `REPLY` achevée | Tronque le silence 0 à (0, k), lui donne sa fin ; ajoute l'événement d'aparté 1 et le silence 2 (ouverture et X ticks, visible des membres), créés ensemble |
+| 2 | Reçoit `RAISE_HAND` de Charlie, envoyé avant qu'il connaisse l'aparté : `REPLY` irrecevable (`frozen`) | — |
+| 3 | Reçoit `TAKE_FLOOR` de Benjamin au présent (2, 1) : `REPLY` recevable ; diffuse aux membres la fin du silence 2 et l'ouverture de la locution 3 ; `SKIP_EVENT` à Charlie | Tronque le silence 2 à (2, 1) : 0 s ; ouvre la locution 3 de Benjamin, visible des membres |
+
+**Points confirmés**
+
+- Aucune requête n'est traitée entre la fin de l'événement coupé,
+  l'événement d'aparté et l'ouverture du silence : il n'y a pas d'instant
+  où le présent serait au début de l'événement d'aparté.
+- Un absent ne peut rien faire, gestes compris : son geste est refusé,
+  pas différé (spec II.1).
+- Un aparté commence et finit par un silence, éventuellement de 0 s :
+  la vue de Benjamin montre `[Aparté : MJ Alice, Benjamin]` puis
+  `[Benjamin parle] …`. De même, un `ASIDE_START` juste après un
+  `ASIDE_END` laisse entre eux un silence de 0 s, dont le tick
+  d'ouverture est le tick de flux principal de la spec I.8.
+
+## Cas 12 — Un LLM coupé avant son premier mot
+
+*Modèle à venir.*
+
+**Dispositif**
+
+- Alice (MJ) et Benjamin, réactifs ; Zorro, spéculatif.
+- Alice transmet « Bonjour. » (locution 1 : ouverture et 3 ticks de
+  texte) ; Zorro prend la parole à la frontière 4, la fin du texte ; sa
+  génération est lente.
+
+**Comportement du moteur**
+
+| Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
+|---|---|---|
+| 1 | Diffuse la locution d'Alice jusqu'à (1, 4) ; la frontière 4 est réglée : diffuse dans le même mouvement la fin (take_floor, zorro) et l'ouverture de la locution 2 de Zorro → (2, 1) | Tronque à (1, 4) — rien à jeter —, fixe la fin, ouvre la locution 2 de Zorro, pose le lot ]0, 1] sur son ouverture et demande `generate()` |
+| 2 | Le présent attend à (2, 1) : la frontière est réglée quand les LLM ont répondu sur l'ouverture, mais le tick suivant n'existe pas encore (génération en cours) | Attend le segment de Zorro |
+| 3 | Reçoit `TAKE_FLOOR` de Benjamin au présent (2, 1) : `REPLY` recevable ; diffuse la fin de la locution de Zorro (take_floor, benjamin) et l'ouverture de celle de Benjamin | Tronque à (2, 1) : la locution de Zorro reste réduite à son ouverture et reçoit sa fin ; la génération est annulée (`Cancel`) ; ouvre la locution 3 de Benjamin |
+
+**Points confirmés**
+
+- La vue montre `[MJ Alice parle] Bonjour. [Zorro coupe la parole]`, puis
+  `[Zorro parle] [Benjamin coupe la parole]`, puis la locution de
+  Benjamin : chacun voit que Zorro avait pris la parole, sans événement
+  de durée nulle et sans que Benjamin attende la première syllabe de
+  Zorro.
+- Si les réponses des LLM sur l'ouverture de la locution de Zorro sont
+  encore attendues à la ligne 3, la diffusion attend ces réponses (cas
+  10).
