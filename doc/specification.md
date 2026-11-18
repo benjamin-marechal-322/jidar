@@ -131,7 +131,9 @@ principal qui la contient qui la range à la frontière où elle a lieu
 (I.3), à l'issue d'un tick.
 
 Une annotation ne se rattache qu'à une locution ou à un silence — les
-événements d'aparté, instantanés, n'ont pas de frontière intérieure. Une
+événements d'aparté, réduits à leur tick d'ouverture (I.3), n'en portent
+pas. Elle peut se rattacher dès le tick d'ouverture : à la frontière 1,
+avant le premier mot d'une locution ou le premier tick d'un silence. Une
 annotation ne porte jamais elle-même d'autres annotations. Plusieurs
 annotations peuvent avoir lieu à la même frontière (deux mains levées au
 même instant) ; elles s'affichent alors par ordre d'auteur.
@@ -171,6 +173,14 @@ devient celle de la coupure. La fin est perçue avec l'événement ; elle
 permet au rendu de distinguer une locution achevée d'une locution
 interrompue (par exemple `[Benjamin coupe la parole]`).
 
+**La fin dit ce qui suit.** Une locution terminée par son locuteur
+(`stop_speaking`, `start_silence`) est suivie d'un silence ; une locution
+ou un silence terminé par la prise de parole d'un participant est suivi
+de la locution de celui-ci ; terminé par le pilotage d'un aparté, de
+l'événement d'aparté correspondant. Un événement d'aparté est toujours
+suivi d'un silence. Ce silence peut durer 0 s, si quelqu'un prend la
+parole dès son ouverture (I.5).
+
 La pensée d'un participant LLM n'est ni un événement ni une annotation :
 elle n'existe pas dans le transcript (III.4).
 
@@ -181,12 +191,19 @@ Le partage de la conversation aux participants s'appelle la **diffusion**.
 Le **tick** est l'unité de diffusion : une portion atomique d'un
 événement. La décomposition en ticks dépend du type d'événement :
 
-- une locution est découpée par les mots, les syllabes et la ponctuation
-  (I.4) — par exemple « J'aime les chatons » se divise en 7 ticks
-  `J|'aime| l|es| ch|at|ons` ;
-- un silence se divise en ticks de durée égale, paramètre du système
-  (0,1 s par défaut) — un silence de 0,5 s compte 5 ticks ;
-- un événement instantané (événement d'aparté) dure exactement un tick.
+- tout événement commence par un **tick d'ouverture**, sans contenu et
+  sans durée : il marque le début de l'événement — une prise de parole, le
+  début d'un silence, le déclenchement, la modification ou la fin d'un
+  aparté ;
+- une locution compte ensuite les ticks de son texte, découpé par les
+  mots, les syllabes et la ponctuation (I.4) — par exemple « J'aime les
+  chatons » donne les 7 ticks `J|'aime| l|es| ch|at|ons`, et la locution
+  compte 8 ticks avec son tick d'ouverture ;
+- un silence compte ensuite des ticks de durée égale, paramètre du
+  système (0,1 s par défaut) — un silence de 0,5 s compte 5 ticks de
+  silence, 6 avec son tick d'ouverture ; il peut n'en compter aucun : il
+  dure alors 0 s ;
+- un événement d'aparté n'a que son tick d'ouverture.
 
 **Numérotation.** Les ticks d'un événement sont numérotés **à partir de
 0** : un événement de n ticks a les ticks 0 à n − 1. Une **frontière** est
@@ -197,7 +214,14 @@ fin). Une position dans le transcript est un couple (événement,
 frontière), appelé **marqueur**. Les actions des participants ont lieu aux
 frontières.
 
-**Durée des ticks.** Un tick de silence dure le paramètre du système. La
+Le tick 0 est le tick d'ouverture ; la frontière 1, qui le suit, est le
+début du contenu — avant le premier mot d'une locution, avant le premier
+tick d'un silence. On peut y agir comme à toute frontière : lever la main
+quand quelqu'un commence à parler, prendre la parole dès qu'un silence
+commence.
+
+**Durée des ticks.** Un tick d'ouverture ne dure rien. Un tick de silence
+dure le paramètre du système. La
 durée d'un tick de locution est donnée par une **politique de rythme**
 interchangeable, qui peut se fonder sur le contenu du tick et sur sa
 locution (longueur de la syllabe, ponctuation, fin de phrase) — jamais sur
@@ -212,6 +236,21 @@ produit mais pas encore entendu — le texte d'un humain déjà saisi mais pas
 encore diffusé, le texte généré par un LLM, le prolongement d'un silence.
 Le futur anticipé peut être remis en cause par une action (I.4) ; le passé
 jamais.
+
+**La fin d'un événement et l'ouverture du suivant.** La fin d'un événement
+(I.2) est diffusée dans le même mouvement que le tick d'ouverture de
+l'événement suivant, une fois réglée la frontière qui les sépare (II.1,
+III.2) ; plus généralement, des ticks sans durée qui se suivent sont
+diffusés dans le même mouvement. Rien ne se place entre les deux : une
+action qui arrive ensuite a lieu après le tick d'ouverture. Par exemple,
+Zorro coupe Alice à la fin de sa phrase ; Benjamin prend la parole avant
+que Zorro ait dit un mot :
+
+```
+[MJ Alice parle] Bonjour, comment allez-vous ? [Zorro coupe la parole]
+[Zorro parle] [Benjamin coupe la parole]
+[Benjamin parle] Pardon, une question.
+```
 
 **Diffusion réelle et diffusion anticipée.** En théorie, la diffusion
 révèle la conversation un tick après l'autre, en laissant à chaque
@@ -248,9 +287,12 @@ d'une prise de parole, depuis le moment où il commence à parler jusqu'au
 moment où il s'arrête (de lui-même, ou parce qu'on lui coupe la parole). Un
 seul participant — le **locuteur** — a la parole à un instant donné.
 
-Une locution est produite progressivement : son texte arrive par morceaux,
-toujours coupés entre deux mots (un morceau ne finit jamais sur un mot
-incomplet), et chaque morceau prolonge la locution. Le découpage en ticks
+Une locution commence à la prise de parole, par son tick d'ouverture
+(I.3), avant tout texte. Elle est produite progressivement : son texte
+arrive par morceaux, toujours coupés entre deux mots (un morceau ne finit
+jamais sur un mot incomplet), et chaque morceau prolonge la locution. Une
+locution peut s'achever sans texte : son locuteur rend la parole sans
+avoir rien dit, ou on la lui prend avant son premier mot. Le découpage en ticks
 d'un mot terminé ne change jamais quand la locution se prolonge.
 
 Avant toute diffusion, le texte d'une locution subit deux traitements :
@@ -322,7 +364,8 @@ par une espace sécable.
 
 Exemples :
 
-- « J'aime les chatons » → `J|'aime| l|es| ch|at|ons` (7 ticks) ;
+- « J'aime les chatons » → `J|'aime| l|es| ch|at|ons` (7 ticks de texte,
+  après le tick d'ouverture de la locution) ;
 - « aime oeil » → `aime| oe|il` (le premier son du groupe « oeil » n'est
   précédé d'aucune lettre : pas de coupure avant lui) ;
 - « Il dit (bonjour). » → `Il| d|it| (b|onj|our).`
@@ -337,7 +380,9 @@ ponctuation — avant une ponctuation fermante (`Bonjour⍽!` →
 **Familles.** L'ensemble des points de coupure, qui correspond par
 définition aux ticks de la locution, est appelé **famille complète**. La
 **famille restreinte** ne contient que les points du critère 1 : ce sont
-les frontières entre groupes, c'est-à-dire entre mots.
+les frontières entre groupes, c'est-à-dire entre mots. Le début du texte
+(frontière 1, après le tick d'ouverture) et la fin du texte connu en font
+partie.
 
 Une action d'un participant peut avoir lieu pendant une locution : soit
 elle la coupe — elle y met fin —, soit elle s'y insère sans y mettre fin
@@ -369,9 +414,15 @@ documents (I.9).
 ### I.5 Silence
 
 La durée d'un silence n'est jamais décidée à l'avance. Un silence commence
-dès qu'une locution s'arrête sans qu'un autre participant ne prenne la
-parole, et la partie elle-même commence par un silence : personne n'a la
-parole, le MJ la prend comme tout autre participant.
+quand une locution s'achève de la main de son locuteur (`stop_speaking`,
+`start_silence`) et après chaque événement d'aparté (I.8) ; la partie
+elle-même commence par un silence. Pendant un silence, personne n'a la
+parole ; le MJ la prend comme tout autre participant.
+
+Un silence dure tant que personne ne prend la parole ni ne pilote un
+aparté. Il peut durer 0 s : si quelqu'un agit ainsi dès son ouverture, il
+n'a que son tick d'ouverture. Le rendu peut ne pas afficher un silence de
+0 s ; les annotations qu'il porte, elles, restent affichées.
 
 Tant que le silence dure, la vue de chaque participant affiche la durée
 écoulée, sous la forme `[Silence X.X s]`, avec une valeur croissante. Le
@@ -534,8 +585,9 @@ locution ; elles ne s'appliquent pas pendant un silence. Un humain agit au
 présent (II.1) : ses actions de coupure prennent effet au présent, même au
 milieu d'un mot — sauf commencer un silence, qui, comme terminer sa
 locution, prend effet à la fin du texte qu'il a transmis ; ses actions
-d'insertion attendent la frontière entre mots suivante (³). Un participant absent d'un aparté en cours n'a
-aucune action possible : il n'est pas interrogé.
+d'insertion attendent la frontière entre mots suivante (³). Un participant absent d'un aparté en cours n'a aucune
+action possible : il n'est pas interrogé, et l'action d'un humain gelé
+est refusée (II.1).
 
 ### I.8 Apartés
 
@@ -577,12 +629,14 @@ locution en cours se termine à la frontière du déclenchement, et ce qui
 n'avait pas été entendu est jeté, comme pour toute coupure. Un aparté
 commence sans locuteur, et à sa fin, personne n'a la parole : un silence
 commence, pendant lequel chacun — y compris celui qui parlait avant
-l'aparté — peut prendre la parole.
+l'aparté — peut prendre la parole, dès son ouverture s'il le veut : le
+silence dure alors 0 s (I.5).
 
 **Contraintes de composition.** Les apartés ne s'imbriquent pas : le MJ ne
 peut pas déclencher un aparté dans un aparté en cours. Il doit d'abord
 terminer l'aparté courant, ce qui rouvre nécessairement au moins un tick
-de flux principal, pendant lequel n'importe quel participant — y compris
+de flux principal — le tick d'ouverture du silence qui suit la fin de
+l'aparté —, à la frontière duquel n'importe quel participant — y compris
 le MJ, à égalité pour l'arbitrage (I.6) — peut agir. S'il veut faire
 évoluer la composition d'un échange en cours sans repasser par le flux
 principal, le MJ modifie la composition de l'aparté existant : il s'agit
@@ -657,7 +711,10 @@ interface (IHM).
 ### II.1 Saisie et diffusion réelle
 
 Un participant humain demande la parole (`take_floor`) ; dès qu'elle lui
-est accordée, le texte qu'il saisit forme sa locution. L'interface ne
+est accordée, sa locution s'ouvre — il le voit à son tick d'ouverture
+(ci-dessous) —, et le texte qu'il saisit la prolonge. L'interface peut le
+laisser commencer à taper avant, et n'envoie son texte qu'une fois sa
+locution ouverte. L'interface ne
 transmet jamais un mot incomplet : le texte est transmis par mots
 complets, avec un léger différé qui permet à l'humain de corriger le mot
 en cours et l'avant-dernier avant qu'ils ne deviennent visibles des
@@ -665,7 +722,7 @@ autres ; un mot transmis ne peut plus être corrigé. Le différé est
 volontairement léger, pour qu'une coupure par un autre participant ne soit
 pas frustrante ; son réglage est un détail de l'interface. La fin de la locution est un geste
 explicite (`stop_speaking`) : la locution se termine à la fin du texte
-transmis. Quand l'humain ne tape plus depuis un certain temps, l'interface
+transmis — sans texte s'il n'a rien transmis. Quand l'humain ne tape plus depuis un certain temps, l'interface
 commence un silence (`start_silence`) : la locution se termine de même, à
 la fin du texte transmis, mais inachevée ; quand il se remet à taper,
 l'interface redemande la parole (`take_floor`) et attend de l'avoir pour
@@ -674,16 +731,26 @@ transmettre la suite. Le délai d'inactivité est un réglage de l'interface.
 Le texte transmis est révélé progressivement aux autres humains, tick par
 tick (à la granularité de la famille complète, I.4), à un rythme temps
 réel qui reproduit le temps qu'il faudrait pour prononcer chaque syllabe.
-Cette diffusion ne commence, pour une portion de texte donnée, qu'une fois
-connues les éventuelles actions des participants LLM sur cette portion
-(III.2), et ne dépasse jamais une action déjà connue : un participant
-humain n'est jamais exposé à du texte qui serait de toute façon jeté.
+Un tick n'est diffusé qu'une fois connues les éventuelles actions des
+participants LLM à la frontière qui le précède (III.2) : la diffusion
+peut s'arrêter à une frontière en attendant leur réponse, mais ne la
+franchit pas, et ne dépasse jamais une action déjà connue — un
+participant humain n'est jamais exposé à du texte qui serait de toute
+façon jeté. Une action LLM à la frontière où la diffusion attend prend
+effet au présent. Le tick d'ouverture d'une locution est diffusé, avec la
+fin de l'événement que la prise de parole a coupé, dès que la frontière de
+la prise de parole est réglée (I.3) — sans attendre la réponse des LLM sur
+la frontière 1 : le plus souvent aussitôt.
 
 Les actions d'un humain prennent effet **au présent** (I.3) : il agit sur
 ce qu'il a entendu. Une action de coupure — prendre la parole, et pour le
 MJ piloter un aparté — coupe au présent, même au milieu d'un mot ; une
 action d'insertion est inscrite à la première frontière permise (état
 déclaré, ci-dessous).
+
+**Gelé.** Un humain absent d'un aparté en cours ne peut rien faire, gestes
+compris : une action qui prendrait effet alors qu'il est gelé est refusée,
+même si son interface l'a envoyée avant de connaître l'aparté (II.3).
 
 **État déclaré.** Lever ou baisser la main, demander ou annuler un aparté
 sont pour l'humain des gestes d'interface (un bouton, une touche) : chacun
@@ -711,9 +778,10 @@ frontière où l'action est permise ; un léger délai est sans importance :
 Un geste se valide contre l'état déclaré (I.7) : une main levée en attente
 d'inscription ne se lève pas une seconde fois.
 
-**Perte de la parole.** Un humain à qui l'on coupe la parole n'en reçoit
-pas d'autre signal que la locution qui suit. Il appartient à l'interface
-de rendre la perte de parole visible — y compris s'il continue de taper :
+**Perte de la parole.** Un humain voit qu'il a la parole à l'ouverture de
+sa locution, et qu'il la perd à la fin de celle-ci posée par un autre
+(I.2). Il appartient à l'interface de rendre la perte
+de parole visible — y compris s'il continue de taper :
 mettre en évidence que le texte saisi ne sera pas diffusé, ou lui
 permettre de reprendre la parole.
 
@@ -735,7 +803,8 @@ contrainte n'est imposée côté interface.
 Un participant humain absent d'un aparté en cours le sait par sa vue, qui
 montre le début de l'aparté et ses participants (I.8). L'interface met en
 évidence l'attente (par exemple un indicateur visuel) jusqu'à la fin de
-l'aparté, et n'autorise aucune action pendant ce temps.
+l'aparté, et n'autorise aucune action pendant ce temps ; le système
+refuse de toute façon l'action d'un absent (II.1).
 
 ### II.4 Point ouvert — accès aux documents
 
@@ -743,6 +812,69 @@ La manière dont un participant humain consulte l'ensemble des documents
 qui lui sont actuellement accessibles (I.9) n'est pas spécifiée à ce
 stade. À trancher : interface dédiée, notification à l'octroi,
 consultation à la demande, etc.
+
+### II.5 Retour à l'interface
+
+Une interface humaine sait toujours ce que le système a fait de ce
+qu'elle lui a envoyé : c'est ce qui permet de montrer à l'humain ce qui
+s'est passé, et de voir les erreurs de l'interface elle-même.
+
+**Numérotation.** Les messages sont numérotés dans les deux sens, pour
+chaque participant. Chaque côté les traite dans l'ordre de leurs numéros,
+quel que soit leur ordre d'arrivée ; un message reçu deux fois n'a d'effet
+qu'une fois.
+
+**Une requête à la fois.** Le système traite les requêtes d'un participant
+— texte, actions — une par une, dans l'ordre, chacune complètement, avec
+ses conséquences immédiates, avant la suivante.
+
+**Recevable ou irrecevable.** Chaque requête est d'abord contrôlée contre
+l'état du jeu au présent, ou à la frontière où elle prend effet (I.7,
+II.1), et contre l'état déclaré pour un geste. Le système répond aussitôt
+qu'elle est **recevable**, ou **irrecevable** avec la raison : pas la
+parole, main déjà levée, gelé par un aparté, réservé au MJ, caractère
+interdit dans un texte, etc. Rien n'est corrigé en silence : une requête
+mal formée est irrecevable.
+
+**Achevée.** Une requête recevable reçoit ensuite exactement un message
+d'**achèvement**, quand le présent atteint son effet, ou quand il ne
+l'atteindra plus. Il dit ce qu'elle est devenue :
+
+| Requête | Achevée quand | Ce qu'elle est devenue |
+| --- | --- | --- |
+| Prendre la parole, piloter un aparté | le présent atteint la coupure | effectuée |
+| Texte | le présent dépasse son dernier tick, ou une coupure jette ceux qu'il n'a pas encore dépassés | diffusé en entier, en partie ou pas du tout : ticks diffusés, ticks jetés, total |
+| Terminer sa locution, commencer un silence | le présent atteint la fin de la locution, ou une coupure la devance | effectuée, ou sans effet |
+| Geste (main, demande d'aparté) | le présent atteint son annotation, ou un geste contraire la retire avant (II.1) | inscrit, ou annulé |
+| Geste contraire d'un geste que le présent n'a pas encore atteint | aussitôt | sans effet : il annule le premier |
+
+Une requête achevée n'a donc pas forcément abouti : un texte coupé à
+moitié est achevé, avec la part diffusée et la part jetée.
+
+**La parole** n'a pas de message à part : elle se lit dans la vue. Un
+humain a la parole dès l'ouverture de sa locution, et jusqu'à sa fin,
+quelle qu'en soit la cause (II.1).
+
+**Exemple.** Alice et Benjamin demandent la parole au même instant ; la
+requête d'Alice arrive la première.
+
+```
+Alice    → système : n° 4, prendre la parole
+système  → Alice   : n° 4 recevable ; fin du silence (prise de parole
+                     d'Alice) ; ouverture de la locution d'Alice ; n° 4 achevée
+Benjamin → système : n° 7, prendre la parole
+système  → Benjamin: n° 7 recevable ; fin de la locution d'Alice (prise de
+                     parole de Benjamin) ; ouverture de la locution de
+                     Benjamin ; n° 7 achevée
+```
+
+Alice reçoit les mêmes opérations que Benjamin : elle voit sa locution
+s'ouvrir, puis se terminer.
+
+Benjamin a coupé Alice juste après l'ouverture de sa locution : les vues
+montrent `[MJ Alice parle] [Benjamin coupe la parole]`, puis la locution
+de Benjamin. (Des règles pour protéger la parole des humains dans ce cas
+pourront s'ajouter plus tard.)
 
 ---
 
@@ -765,7 +897,9 @@ Si le locuteur est un participant LLM, sa locution n'est pas générée en
 une seule fois mais par segments successifs de taille N tokens (N est un
 paramètre, III.9) :
 
-- un premier segment est généré quand le participant prend la parole ;
+- sa locution s'ouvre quand il prend la parole (tick d'ouverture, I.3),
+  et un premier segment est généré ; un premier segment vide et final
+  rend la parole sans rien dire : la locution s'achève sans texte ;
 - chaque segment se termine entre deux mots, et indique s'il est le
   dernier de la locution (`final` — signifié par le token de fin de tour
   du modèle) ;
@@ -800,7 +934,11 @@ jamais deux événements, et il est plus court que M ticks quand le contenu
 connu s'arrête avant (la fin de ce qu'un humain a transmis, par exemple).
 Tout participant LLM non gelé est interrogé sur chaque lot qui lui est
 visible — y compris le locuteur sur sa propre locution : il pourrait lever
-la main ou commencer un silence.
+la main ou commencer un silence. Le tick d'ouverture d'une locution ou
+d'un silence fait partie du premier lot : un participant LLM peut agir à
+la frontière 1 — lever la main quand quelqu'un commence à parler, ou
+prendre la parole dès qu'un silence commence, c'est-à-dire répondre dès
+qu'un locuteur a fini, sans le couper.
 
 **Score d'intention.** À chaque frontière d'un lot, le participant LLM
 détermine son intention, sous l'hypothèse qu'aucune action n'a eu lieu
@@ -853,11 +991,22 @@ lot », soit une frontière d'action connue à l'avance :
 - une action contraire à l'état du participant ou au type de frontière
   (I.7) est ignorée : c'est un défaut du participant, pas une action.
 
-La diffusion réelle (II.1) du lot peut alors commencer : elle se poursuit
-jusqu'au premier des trois événements suivants — une action humaine, la
-frontière d'action LLM ainsi déterminée, ou la fin du lot. À la frontière
-exacte de l'action LLM, une action de coupure humaine l'emporte sur une
-action de coupure LLM ; une action d'insertion humaine s'y ajoute (I.6).
+La diffusion réelle (II.1) n'attend pas que le lot soit réglé : un tick
+est diffusé dès que les actions à la frontière qui le précède sont
+connues. Elle s'arrête au premier des trois événements suivants — une
+action humaine, la frontière d'action LLM ainsi déterminée, ou une
+frontière dont les réponses sont encore attendues. À la frontière exacte
+de l'action LLM, une action de coupure humaine l'emporte sur une action
+de coupure LLM ; une action d'insertion humaine s'y ajoute (I.6). Il en
+va de même pour une coupure humaine à une frontière dont les réponses sont
+encore attendues : la diffusion attend ces réponses ; une coupure LLM
+qu'elles portent cède à la coupure humaine, une insertion s'y ajoute.
+
+**Option — une coupure humaine règle sa frontière.** Pour réduire la
+latence, une coupure humaine pourrait régler sa frontière : les réponses
+LLM encore attendues à cette frontière seraient abandonnées, insertions
+comprises (un LLM ne fait pas l'expérience d'une action ignorée, I.6). Non
+retenue à ce stade : à reconsidérer si la latence se fait sentir.
 
 **Option — lot raccourci.** Quand une action remet en cause le contenu à
 partir d'une frontière f située à l'intérieur d'un lot dont les réponses
@@ -1539,8 +1688,7 @@ empiriquement.
 - **Lien** — référence non typée d'un nœud vers un autre, au sein d'un même
   graphe, portée par une mention inline dans le texte du nœud (III.5).
 - **Locuteur** — participant ayant la parole à un moment donné. Il y en a
-  au plus un : personne n'a la parole pendant un silence qui ne suit pas
-  une locution (ouverture de la partie).
+  au plus un : personne n'a la parole pendant un silence.
 - **Locution** — parole d'un locuteur, de la prise de parole à l'arrêt
   (I.4).
 - **Lot** — portion d'un événement (au plus M ticks) sur laquelle un
@@ -1593,10 +1741,17 @@ empiriquement.
 - **Sélection initiale** — ensemble figé de nœuds déterminé au dernier
   rebuild, formant la deuxième partie du contexte d'un participant LLM
   (III.6).
+- **Requête recevable, irrecevable, achevée** — ce que le système répond
+  à ce qu'une interface humaine lui envoie : contrôle immédiat, puis fin
+  du traitement (II.5).
 - **Silence** — événement principal de durée non décidée à l'avance, qui
-  suit une locution ou ouvre la partie (I.5).
+  suit une locution achevée par son locuteur ou un événement d'aparté, ou
+  ouvre la partie ; il peut durer 0 s (I.5).
 - **Tick** — portion atomique d'un événement, unité de diffusion ; les
-  ticks d'un événement sont numérotés à partir de 0 (I.3).
+  ticks d'un événement sont numérotés à partir de 0, le tick 0 étant le
+  tick d'ouverture (I.3).
+- **Tick d'ouverture** — premier tick de tout événement, sans contenu et
+  sans durée : il marque le début de l'événement (I.3).
 - **Transcript** — liste ordonnée d'événements, source de vérité de tout
   ce qui s'est passé dans la partie (I.1).
 - **Vue** — rendu, pour un participant, de sa copie du transcript (I.1).
