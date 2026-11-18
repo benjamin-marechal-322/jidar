@@ -402,8 +402,10 @@ Format texte par défaut (`TextFormat`) :
 Un silence de 0 s ne rend rien, mais ses annotations visibles sont
 rendues (`[Aparté : MJ Alice, Benjamin] [Benjamin lève la main]`) ; la
 durée d'un silence compte ses seuls ticks de silence. Une locution sans
-texte rend son en-tête, suivi de la balise de son interruption s'il y a
-lieu (`[Zorro parle] [Benjamin coupe la parole]`).
+texte rend son en-tête, suivi d'une balise de fin même quand son
+locuteur l'a terminée : `[MJ Alice parle] [MJ Alice s'interrompt]`, comme
+pour `start_silence` ; `[Zorro parle] [Benjamin coupe la parole]` quand on
+la lui a coupée.
 
 Conventions : `{name}` est le nom d'affichage, préfixé `MJ ` pour le MJ, y
 compris dans les listes ; `{names}` est une liste séparée par `, `, toujours
@@ -752,13 +754,17 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   conformité avec l'état déclaré, fin de l'événement coupé, puis la
   locution du preneur, ouverte et vide, ou l'événement d'aparté et le
   silence qui le suit. Si la frontière du présent attend encore les
-  réponses LLM, la diffusion attend avec elle ; à leur arrivée, une
-  coupure LLM à cette frontière cède à la coupure humaine, une insertion
-  s'y range (4.4). Deux humains qui prennent la parole au même instant :
-  si la frontière est réglée, le premier traité ouvre sa locution, que le
-  second coupe à sa frontière 1 (spec II.5) ; si elle attend encore les
-  LLM, les deux coupures sont à la même frontière, et l'`ArbitrationPolicy`
-  les départage (4.4).
+  réponses LLM, la coupure attend avec elle, sans rien changer au
+  transcript : le présent est alors forcément à la première frontière du
+  lot en attente (4.1), et la coupure rejoint ce lot comme une action de
+  cette frontière. Au règlement du lot, elle l'emporte sur une coupure LLM
+  à la même frontière, les insertions LLM de cette frontière s'appliquent
+  avec elle, et les réponses au-delà sont jetées (4.4). Deux humains qui
+  prennent la parole au même instant : si la frontière est réglée, le
+  premier traité ouvre sa locution, que le second coupe à sa frontière 1
+  (spec II.5) ; si elle attend encore les LLM, les deux coupures
+  attendent à la même frontière, et l'`ArbitrationPolicy` les départage au
+  règlement.
 - **Texte humain** (`LOCUTION`). Recevable du locuteur : il prolonge sa
   locution. D'un humain privé de la parole par une coupure anticipée que
   le présent n'a pas atteinte : recevable, le texte est gardé (4.1, 4.4).

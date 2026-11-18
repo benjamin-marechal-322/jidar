@@ -494,7 +494,7 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
   premier ouvre sa locution, le second la coupe à sa frontière 1 —
   `[MJ Alice parle] [Benjamin coupe la parole]` (spec II.5).
 - Un `STOP_SPEAKING` sans texte termine une locution sans texte, suivie
-  d'un silence : la vue montre `[MJ Alice parle]`.
+  d'un silence : la vue montre `[MJ Alice parle] [MJ Alice s'interrompt]`.
 
 ## Cas 9 — Un geste humain jette une coupure LLM anticipée
 
@@ -512,7 +512,7 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
-| 1 | Diffuse la locution 1, tick par tick, jusqu'à (1, 3) | Pose le lot ]0, 5] à Zorro (rien), puis ]5, 10] : Zorro prend la parole à 7. Le moteur **garde** le texte d'Alice au-delà de 7 ; tronque la locution à 7 (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 2 de Zorro et demande `generate()` ; le marqueur d'anticipation passe à (1, 7) |
+| 1 | Diffuse la locution 1, tick par tick, jusqu'à (1, 3) | Pose le lot ]0, 5] à Zorro (rien), puis ]5, 10] : Zorro prend la parole à 7. Le moteur **garde** le texte d'Alice au-delà de 7 ; tronque la locution à 7 (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 2 de Zorro et demande `generate()` ; le marqueur d'anticipation passe à (1, 7) — le lot est réglé jusqu'à l'action —, puis à (2, 1) quand Zorro a répondu sur le lot ]0, 1], le tick d'ouverture de sa propre locution |
 | 2 | Reçoit `RAISE_HAND` de Benjamin au présent (1, 3), au milieu de « Bonjour, » : `REPLY` recevable ; la première frontière entre mots est 4 | Agit à (1, 4) : troncature (`TRUNCATE((1, 4))` à Zorro) — la coupure de Zorro est jetée avec sa locution, la génération annulée ; la locution d'Alice, raccourcie, n'a plus de fin : **Alice a de nouveau la parole** ; annotation `hand_raise` de Benjamin à 4 ; puis remise de la fin du texte d'Alice, de 4 à 7, et du texte gardé au-delà de 7 ; nouveau lot ]4, 9] |
 | 3 | Diffuse l'annotation juste après le tick 3, puis la suite du texte d'Alice ; `REPLY` achevée du geste quand le présent atteint l'annotation | La locution d'Alice se poursuit comme si Zorro n'avait jamais agi |
 
@@ -550,10 +550,10 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
-| 1 | Reçoit `TAKE_FLOOR` de Benjamin au présent (1, k) : `REPLY` recevable ; la frontière n'est pas réglée : rien n'est diffusé | Tronque la locution d'Alice à (1, k), lui donne sa fin (take_floor, benjamin), ouvre la locution de Benjamin ; le lot en cours, raccourci à k, attend sa réponse |
-| 2a | Diffuse, dans le même mouvement, la fin de la locution d'Alice et l'ouverture de celle de Benjamin ; `REPLY` achevée | Zorro répond « rien » : la frontière est réglée |
-| 2b | Idem | Zorro répond « prendre la parole à k » : sa coupure cède à celle de Benjamin (spec I.6), ignorée |
-| 2c | Diffuse l'annotation de Zorro, puis la fin et l'ouverture | Zorro répond « lever la main à k » : troncature à (1, k) — la locution de Benjamin, pas encore diffusée, et la fin d'Alice sont retirées ; annotation `hand_raise` de Zorro à k ; la décision de cette frontière est rétablie : fin (take_floor, benjamin), locution de Benjamin rouverte |
+| 1 | Reçoit `TAKE_FLOOR` de Benjamin au présent (1, k) : `REPLY` recevable ; la frontière n'est pas réglée : rien n'est diffusé | Le transcript ne change pas : la coupure de Benjamin attend le règlement du lot en cours, dont k est la première frontière, comme une action de cette frontière |
+| 2a | Diffuse, dans le même mouvement, la fin de la locution d'Alice et l'ouverture de celle de Benjamin ; `REPLY` achevée | Zorro répond « rien » : la coupure de Benjamin est appliquée — troncature à (1, k), fin (take_floor, benjamin), locution de Benjamin ouverte |
+| 2b | Idem | Zorro répond « prendre la parole à k » : sa coupure cède à celle de Benjamin (spec I.6) ; la coupure de Benjamin est appliquée comme en 2a |
+| 2c | Diffuse l'annotation de Zorro, puis la fin et l'ouverture | Zorro répond « lever la main à k » : l'annotation `hand_raise` de Zorro est inscrite à k, puis la coupure de Benjamin est appliquée comme en 2a |
 
 **Points confirmés**
 
@@ -561,9 +561,11 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
   attendues, coupure humaine ou non ; l'humain attend le LLM pour voir sa
   locution s'ouvrir. Son interface peut le laisser taper, et envoie le
   texte à l'ouverture.
-- Une réponse LLM à la frontière d'une coupure humaine est une action de
-  cette frontière : coupure, elle cède ; insertion, elle se range avant la
-  fin. (L'option où la coupure humaine abandonne ces réponses est notée
+- La coupure humaine est réglée avec les réponses LLM de sa frontière,
+  comme une action de plus du lot : une coupure LLM lui cède, une
+  insertion LLM s'applique avec elle, les réponses au-delà de k sont
+  jetées. Une seconde coupure humaine au même instant attend aussi, et
+  l'`ArbitrationPolicy` les départage au règlement. (L'option où la coupure humaine abandonne ces réponses est notée
   dans la spec III.2, non retenue.)
 
 ## Cas 11 — Un aparté : la fin, l'événement et le silence dans le même mouvement
