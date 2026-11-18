@@ -78,18 +78,6 @@ class EngineConfig:
 
 
 @dataclass
-class _Floor:
-    """La parole (conception 4.1) : à qui, depuis quelle frontière, et l'index
-    de sa locution une fois commencée. Elle est tenue hors du transcript :
-    une coupure qui dépile la locution ne la fait pas oublier. Elle s'achève
-    avec la fin de sa locution (spec I.2)."""
-
-    participant_id: str
-    since: Marker
-    locution: int | None = None
-
-
-@dataclass
 class _Lot:
     """Un lot posé aux participants spéculatifs et pas encore réglé. `end`
     est sa fin, raccourcie par une coupure à l'intérieur du lot (spec III.2,
@@ -124,6 +112,39 @@ class _Cut:
     payload: dict = field(default_factory=dict)
 
 
+@dataclass
+class _Held:
+    """Ce qu'un humain a transmis au-delà d'une coupure anticipée qui lui
+    retire la parole (spec I.3) : la fin de son texte, les morceaux reçus
+    depuis, et la fin de parole qu'il a signalée. Gardé tant que la coupure
+    n'est pas entendue, remis si elle est jetée."""
+
+    rest: _HumanRest | None
+    end: EndCause | None
+    chunks: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Floor:
+    """Un état de la parole (conception 4.1), posé par une coupure : à qui —
+    à personne après une action d'aparté ou une parole rendue —, depuis
+    quelle frontière, et l'index de sa locution une fois commencée. Les
+    paroles sont tenues hors du transcript, en pile : une troncature qui
+    jette une coupure anticipée rend la parole à celui qui l'avait. Une
+    parole s'achève avec la fin de sa locution (spec I.2).
+
+    `aside` : la coupure d'aparté qui a posé cet état, pour remettre son
+    événement s'il est dépilé par une action à la même frontière. `held` :
+    ce que l'humain a transmis au-delà de la coupure anticipée qui lui a
+    retiré la parole."""
+
+    participant_id: str | None
+    since: Marker
+    locution: int | None = None
+    aside: _Cut | None = None
+    held: _Held | None = None
+
+
 @dataclass(frozen=True)
 class _Candidate:
     """Une action valide d'un participant spéculatif dans un lot."""
@@ -150,8 +171,10 @@ class Engine:
 
     Le présent ne dépasse jamais le marqueur d'anticipation.
 
-    La parole est tenue hors du transcript (`_floor`) : à qui, depuis quelle
-    frontière, et sa locution ; elle s'achève avec la fin de sa locution.
+    La parole est tenue hors du transcript, en pile (`_floors`) : à qui,
+    depuis quelle frontière, et sa locution ; elle s'achève avec la fin de
+    sa locution. Une coupure empile ; une troncature dépile les paroles
+    prises après elle.
 
     Le moteur tient aussi l'état déclaré de chaque humain (`_declared`,
     spec II.1) : les axes — main, demande d'aparté — qu'il a posés par ses
@@ -186,7 +209,7 @@ class Engine:
         self._outbox: list[Command] = []
         self._writer = TranscriptWriter(self._transcript, self._speculative, self._outbox.append)
         self._anticipation = Marker(-1, 0)
-        self._floor: _Floor | None = None
+        self._floors: list[_Floor] = []
         self._declared: dict[str, frozenset[AnnotationType]] = {
             participant_id: frozenset() for participant_id in self._reactive
         }
@@ -315,7 +338,7 @@ class Engine:
         une parole qu'on a déjà."""
         present = self._transcript.present
         if cut.action is Action.TAKE_FLOOR:
-            if self._speaker() == cut.author:
+            if self._speaker() == cut.author or self._held_of(cut.author) is not None:
                 return ""
             if is_frozen(self._transcript, cut.author, present):
                 return "participant gelé par un aparté"
@@ -334,21 +357,29 @@ class Engine:
         la parole, ou prolonge la sienne."""
         if not text.strip():
             return
-        if self._speaker() != participant_id:
-            # normal : un humain qui a perdu la parole peut encore taper (spec II.1)
-            logger.info("texte hors tour ignoré : %s", participant_id)
+        if self._speaker() == participant_id:
+            self._speak(text)
             return
-        self._speak(text)
+        held = self._held_of(participant_id)
+        if held is not None and held.end is None:
+            held.chunks.append(text)
+            return
+        # normal : un humain qui a perdu la parole peut encore taper (spec II.1)
+        logger.info("texte hors tour ignoré : %s", participant_id)
 
     def _on_stop(self, participant_id: str, cause: EndCause) -> None:
         """La fin de parole humaine (spec II.1) : la locution se termine à la
         fin du texte transmis, achevée (`stop_speaking`) ou non
         (`start_silence`, sur inactivité) ; sans texte, la parole est
         rendue."""
-        if self._speaker() != participant_id:
-            logger.info("fin de parole hors tour ignorée : %s", participant_id)
+        if self._speaker() == participant_id:
+            self._end_floor(cause)
             return
-        self._end_floor(cause)
+        held = self._held_of(participant_id)
+        if held is not None and held.end is None:
+            held.end = cause
+            return
+        logger.info("fin de parole hors tour ignorée : %s", participant_id)
 
     def _on_gesture(self, participant_id: str, action: Action) -> None:
         """Un geste humain (spec II.1) : il modifie l'état déclaré, que le
@@ -485,7 +516,7 @@ class Engine:
         speaker = self._speaker()
         # un LLM a la parole, et rien n'est en cours de génération
         generation_due = speaker in self._speculative and self._generation is None
-        if self._floor is not None and self._floor.locution is None:
+        if speaker is not None and self._floor.locution is None:
             # parole accordée, pas encore prise
             if generation_due:
                 self._request_generation(speaker)
@@ -550,7 +581,7 @@ class Engine:
         rendue."""
         floor = self._floor
         if floor.locution is None:
-            self._floor = None
+            self._floors[-1] = _Floor(None, floor.since)
         else:
             self._end_last_event(cause, floor.participant_id)
 
@@ -574,18 +605,19 @@ class Engine:
         """Matérialise des actions à une frontière (conception 4.4) : coupure
         à la frontière, mise en conformité avec l'état déclaré des humains,
         annotations des insertions LLM, puis l'effet de l'action de coupure
-        éventuelle. Sans action de coupure, la fin d'un texte humain au-delà
-        de la frontière est remise après les annotations (spec I.3)."""
-        rest = None if cut else self._human_rest(frontier)
+        éventuelle. Sans action de coupure, ce que la troncature a jeté sans
+        le remettre en cause est remis après les annotations (`_restore`) ;
+        avec une action de coupure anticipée, le texte humain qu'elle jette
+        est gardé (`_hold`)."""
+        rest = self._human_rest(frontier)
+        if cut is not None:
+            self._hold(frontier, rest)
         self._cut(frontier)
         self._conform()
         for author, action in insertions:
             self._annotate(author, INSERTIONS[action])
-        if rest is not None:
-            self._writer.extend_locution_canonical(rest.text, rest.cuts)
-            if rest.end is not None:  # le locuteur avait déjà signalé sa fin
-                self._end_last_event(rest.end.cause, rest.end.author)
         if cut is None:
+            self._restore(frontier, rest)
             return
         last = self._transcript.event(len(self._transcript) - 1)
         if last.type in (EventType.LOCUTION, EventType.SILENCE) and last.end is None:
@@ -593,14 +625,77 @@ class Engine:
             # entière garde sa fin naturelle (cas 4 de moteur-cas)
             self._end_last_event(EndCause(cut.action.value), cut.author)
         if cut.action is Action.TAKE_FLOOR:
-            self._floor = _Floor(cut.author, frontier)
+            self._push_floor(_Floor(cut.author, frontier))
             if cut.author in self._reactive:
                 self._send(cut.author, EngineMessage(EngineMessageType.HAS_FLOOR, None))
         elif cut.action in ASIDE_EVENTS:
             # un aparté commence sans locuteur, et à sa fin personne n'a la
             # parole (spec I.8) ; la production ouvre le silence qui suit
             self._writer.add_aside_event(ASIDE_EVENTS[cut.action], cut.payload)
-            self._floor = None
+            self._push_floor(_Floor(None, frontier, aside=cut))
+
+    def _hold(self, frontier: Marker, rest: _HumanRest | None) -> None:
+        """Une coupure anticipée retire la parole à un humain : garde ce qu'il
+        a transmis au-delà de la frontière, et ce qu'il transmettra tant que
+        la coupure n'est pas entendue (spec I.3). Rien à garder pour une
+        coupure au présent, ni pour une locution achevée et gardée
+        entière."""
+        floor = self._floor
+        if (
+            floor is None
+            or floor.participant_id not in self._reactive
+            or floor.locution != frontier.event_index
+            or frontier <= self._transcript.present
+        ):
+            return
+        end = _natural_end(self._transcript.event(floor.locution).end)
+        if rest is not None or end is None:
+            floor.held = _Held(rest, end)
+
+    def _restore(self, frontier: Marker, rest: _HumanRest | None) -> None:
+        """Après une troncature sans action de coupure, remet ce qu'elle a
+        jeté sans le remettre en cause (spec I.3) : la fin du texte humain
+        au-delà de la frontière, avec ce qui en était gardé depuis une
+        coupure anticipée que la troncature a jetée, et sa fin naturelle ;
+        l'événement d'un aparté déclenché à la frontière même."""
+        floor = self._floor
+        held = floor.held if floor is not None else None
+        end = _natural_end(rest.end) if rest is not None else None
+        if rest is not None:
+            self._writer.extend_locution_canonical(rest.text, rest.cuts)
+        if held is not None:
+            floor.held = None
+            if held.rest is not None:
+                self._writer.extend_locution_canonical(held.rest.text, held.rest.cuts)
+            for chunk in held.chunks:
+                self._speak(chunk)
+            end = held.end
+        if end is not None:  # le locuteur avait déjà signalé sa fin
+            self._end_last_event(end, self._transcript.event(len(self._transcript) - 1).speaker)
+        if floor is not None and floor.aside is not None and floor.since == frontier:
+            # les actions d'une même frontière sont indépendantes (spec I.3)
+            self._writer.add_aside_event(ASIDE_EVENTS[floor.aside.action], floor.aside.payload)
+
+    def _push_floor(self, floor: _Floor) -> None:
+        """Empile une parole ; oublie celles qu'aucune troncature ne rendra
+        plus — celles que suit une parole prise au présent ou avant."""
+        present = self._transcript.present
+        while len(self._floors) >= 2 and self._floors[1].since <= present:
+            del self._floors[0]
+        self._floors.append(floor)
+
+    def _held_of(self, participant_id: str) -> _Held | None:
+        """Ce qui est gardé pour un humain à qui une coupure anticipée, pas
+        encore entendue, a retiré la parole."""
+        present = self._transcript.present
+        for floor, following in zip(self._floors, self._floors[1:]):
+            if (
+                floor.participant_id == participant_id
+                and floor.held is not None
+                and following.since > present
+            ):
+                return floor.held
+        return None
 
     def _conform(self) -> None:
         """Met la fin du transcript en conformité avec l'état déclaré des
@@ -683,19 +778,22 @@ class Engine:
         self._anticipation = min(self._anticipation, kept)
 
     def _cut_floor(self, marker: Marker) -> None:
-        """La parole après une coupure au marqueur. Une parole prise par un LLM
-        après le marqueur, décidée par anticipation, est jetée ; à la
-        frontière même, elle est gardée (spec I.3 : les actions d'une même
-        frontière sont indépendantes), et sa locution, dépilée, sera
-        régénérée (spec III.1). Une locution LLM tronquée perd sa fin (2.4) :
-        sa suite sera générée. Une parole humaine commence au présent : la
-        coupure ne tombe jamais avant elle."""
+        """La parole après une coupure au marqueur. Les paroles prises après
+        le marqueur, décidées par anticipation, sont jetées : la parole
+        revient à celui qui l'avait. À la frontière même, une parole est
+        gardée (spec I.3 : les actions d'une même frontière sont
+        indépendantes), et sa locution, dépilée, sera régénérée (spec
+        III.1). Une locution LLM tronquée perd sa fin (2.4) : sa suite sera
+        générée. Une parole humaine commence au présent : la coupure ne
+        tombe jamais avant elle."""
+        while self._floors and self._floors[-1].since > marker:
+            self._floors.pop()
         floor = self._floor
-        if floor is None or floor.participant_id not in self._speculative:
-            return
-        if floor.since > marker:
-            self._floor = None
-        elif floor.locution is not None and floor.locution >= len(self._transcript):
+        if (
+            floor is not None
+            and floor.locution is not None
+            and floor.locution >= len(self._transcript)
+        ):
             floor.locution = None
 
     def _cancel_requests(self, marker: Marker) -> None:
@@ -730,6 +828,11 @@ class Engine:
             return None
         return floor.participant_id
 
+    @property
+    def _floor(self) -> _Floor | None:
+        """L'état courant de la parole : le sommet de la pile."""
+        return self._floors[-1] if self._floors else None
+
     def _content_visibility(self) -> frozenset[str] | None:
         """La visibilité d'un nouveau contenu : les membres de l'aparté en
         cours, sinon tous (`None`)."""
@@ -753,6 +856,14 @@ class Engine:
 #: Les coupures qu'un humain envoie au moteur, au présent (conception 4.2) ;
 #: ses fins de parole n'en sont pas : elles ne coupent rien.
 _HUMAN_CUTS = frozenset({Action.TAKE_FLOOR, *ASIDE_EVENTS})
+
+
+def _natural_end(end: EventEnd | None) -> EndCause | None:
+    """La cause d'une fin signalée par le locuteur lui-même (spec I.2, II.1) ;
+    rien pour une fin posée par une coupure."""
+    if end is not None and end.cause in (EndCause.STOP_SPEAKING, EndCause.START_SILENCE):
+        return end.cause
+    return None
 
 
 def _action_of(message: ParticipantMessage) -> Action | None:
