@@ -747,10 +747,11 @@ MJ piloter un aparté — coupe au présent, même au milieu d'un mot ; une
 action d'insertion est inscrite à la première frontière permise (état
 déclaré, ci-dessous).
 
-**Gelé.** Un humain absent d'un aparté en cours n'agit pas : son interface
-n'autorise aucune action (II.3). Une action envoyée avant que son
-interface connaisse l'aparté, et qui prendrait effet alors qu'il est gelé,
-est traitée selon sa nature : une prise de parole est refusée ; un geste
+**Gelé.** Un humain absent d'un aparté en cours est gelé (I.7) : son
+interface n'autorise aucune action (II.3). Une action qui arrive pourtant
+pendant qu'il est gelé — partie juste avant que son interface connaisse
+l'aparté, par exemple — est traitée selon sa nature, à tout moment de
+l'aparté : une prise de parole est refusée ; un geste
 modifie son état déclaré, comme tout geste, et le transcript s'y conforme
 à la première frontière où il n'est plus gelé — à la fin de l'aparté, ou
 à son ajout dans l'aparté. Un geste humain n'est jamais perdu.

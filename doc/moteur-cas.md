@@ -595,8 +595,8 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 - Aucune requête n'est traitée entre la fin de l'événement coupé,
   l'événement d'aparté et l'ouverture du silence : il n'y a pas d'instant
   où le présent serait au début de l'événement d'aparté.
-- Le geste d'un absent, parti avant que son interface connaisse
-  l'aparté, n'est pas perdu : il est inscrit à la fin de l'aparté, à la
+- Le geste d'un absent, à tout moment de l'aparté — parti avant que son
+  interface connaisse l'aparté, par exemple —, n'est pas perdu : il est inscrit à la fin de l'aparté, à la
   frontière 1 du silence qui suit — `[Fin d'aparté] [Charlie lève la
   main]` — et achevé quand le présent l'atteint (spec II.1). Une prise de
   parole d'un absent est refusée (`frozen`).
