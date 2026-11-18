@@ -687,16 +687,22 @@ compose de deux parties qui travaillent de concert :
   `PacingPolicy`, reçoit leurs messages et gère les prises de parole et
   les gestes humains ;
 - la **partie spéculative** tient le **marqueur d'anticipation**
-  (`Engine.anticipation`) : tout ce qui le précède est entièrement
-  anticipé — généré et réglé auprès des participants LLM (lots, actions).
+  (`Engine.anticipation`) : la dernière frontière **réglée** — les
+  actions des participants LLM y sont connues, comme à toutes celles qui
+  la précèdent (lots, actions) ; tout ce qui la précède est entièrement
+  anticipé.
   Elle prolonge le silence, demande les segments, pose les lots,
   matérialise les actions LLM.
 
 **Règle :** un tick n'est diffusé qu'une fois réglée la frontière qui le
-précède (spec II.1) : le présent peut s'arrêter sur une frontière dont les
-réponses LLM sont attendues — au plus une frontière au-delà du marqueur
-d'anticipation —, jamais la franchir. Une action LLM à cette frontière
-prend effet au présent.
+précède (spec II.1). Le présent peut donc avoir un tick d'avance sur le
+marqueur d'anticipation : s'arrêter sur la frontière qui le suit, la
+première dont les réponses LLM sont attendues, jamais la franchir. Une
+action LLM à cette frontière prend effet au présent. (Placer le marqueur
+sur la première frontière non réglée rendrait la règle « le présent ne
+dépasse jamais le marqueur » de nouveau exacte, mais cette frontière
+n'existe souvent pas encore : fin du texte connu, événement suivant pas
+encore créé.)
 
 Principe : le moteur utilise **dès que possible** l'information dont il
 dispose, pour anticiper ou pour annuler une anticipation.
@@ -775,12 +781,14 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   rien transmis —, et le silence suivant est créé aussitôt, en avant du
   présent si la diffusion n'est pas terminée. Gardée comme le texte
   derrière une coupure anticipée ; irrecevable de qui n'a pas la parole.
-- **Gestes humains** (main, demande d'aparté, spec II.1). Irrecevable d'un
-  humain gelé ; sinon un geste se valide contre l'état déclaré
-  (`gesture_invalid_reason`) et le modifie ; puis le moteur agit, sans
-  action de coupure (4.4), à la première frontière permise à partir du
-  présent : au présent, ou à la frontière entre mots suivante si le
-  présent est au milieu d'un mot. Cette frontière se lit sur le transcript
+- **Gestes humains** (main, demande d'aparté, spec II.1). Un geste se
+  valide contre l'état déclaré (`gesture_invalid_reason`) et le modifie ;
+  puis le moteur agit, sans action de coupure (4.4), à la première
+  frontière permise à partir du présent : au présent, ou à la frontière
+  entre mots suivante si le présent est au milieu d'un mot. Pour un humain
+  gelé, l'inscription attend la première frontière où il ne l'est plus —
+  la mise en conformité saute les absents (4.4) : le geste est recevable,
+  et achevé quand le présent atteint son annotation, après l'aparté. Cette frontière se lit sur le transcript
   tel qu'il est : la fin d'une locution déjà coupée par anticipation en
   est une. L'inscription elle-même est la mise en conformité (4.4).
 - **Attente indéfinie.** Si le présent atteint la fin du transcript sans
@@ -1053,7 +1061,7 @@ aligné.
   l'événement suivant ; les coupures humaines d'un relevé jugées ensemble,
   départagées par l'`ArbitrationPolicy` ; messages non numérotés, sans
   réponse (les refus sont seulement journalisés) ; la fin ne contrôle pas
-  ce qui suit ; un geste d'un absent est différé, non refusé. Défauts
+  ce qui suit. Défauts
   connus de cet état, relevés en review (étape 3a) : un geste humain qui
   jette une coupure LLM anticipée ne rend pas la parole (moteur bloqué,
   texte humain perdu) ; un geste juste avant un événement d'aparté lève

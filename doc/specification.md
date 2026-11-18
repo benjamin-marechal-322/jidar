@@ -586,8 +586,7 @@ présent (II.1) : ses actions de coupure prennent effet au présent, même au
 milieu d'un mot — sauf commencer un silence, qui, comme terminer sa
 locution, prend effet à la fin du texte qu'il a transmis ; ses actions
 d'insertion attendent la frontière entre mots suivante (³). Un participant absent d'un aparté en cours n'a aucune
-action possible : il n'est pas interrogé, et l'action d'un humain gelé
-est refusée (II.1).
+action possible : il n'est pas interrogé ; pour un humain, voir II.1.
 
 ### I.8 Apartés
 
@@ -748,9 +747,13 @@ MJ piloter un aparté — coupe au présent, même au milieu d'un mot ; une
 action d'insertion est inscrite à la première frontière permise (état
 déclaré, ci-dessous).
 
-**Gelé.** Un humain absent d'un aparté en cours ne peut rien faire, gestes
-compris : une action qui prendrait effet alors qu'il est gelé est refusée,
-même si son interface l'a envoyée avant de connaître l'aparté (II.3).
+**Gelé.** Un humain absent d'un aparté en cours n'agit pas : son interface
+n'autorise aucune action (II.3). Une action envoyée avant que son
+interface connaisse l'aparté, et qui prendrait effet alors qu'il est gelé,
+est traitée selon sa nature : une prise de parole est refusée ; un geste
+modifie son état déclaré, comme tout geste, et le transcript s'y conforme
+à la première frontière où il n'est plus gelé — à la fin de l'aparté, ou
+à son ajout dans l'aparté. Un geste humain n'est jamais perdu.
 
 **État déclaré.** Lever ou baisser la main, demander ou annuler un aparté
 sont pour l'humain des gestes d'interface (un bouton, une touche) : chacun
@@ -803,8 +806,8 @@ contrainte n'est imposée côté interface.
 Un participant humain absent d'un aparté en cours le sait par sa vue, qui
 montre le début de l'aparté et ses participants (I.8). L'interface met en
 évidence l'attente (par exemple un indicateur visuel) jusqu'à la fin de
-l'aparté, et n'autorise aucune action pendant ce temps ; le système
-refuse de toute façon l'action d'un absent (II.1).
+l'aparté, et n'autorise aucune action pendant ce temps (pour une action
+partie juste avant, voir II.1).
 
 ### II.4 Point ouvert — accès aux documents
 

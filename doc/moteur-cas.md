@@ -55,9 +55,13 @@ référence :
   les lots de M ticks aux participants spéculatifs, un lot après l'autre,
   et matérialise leurs actions.
 
-**Règle** : le présent n'est jamais en avance sur le marqueur
-d'anticipation. L'initialisation crée le silence d'ouverture (X ticks) et
-place les deux marqueurs à (0, 0).
+**Règle** : le marqueur d'anticipation est la dernière frontière réglée
+— les actions des LLM y sont connues. Dans les cas 1 à 7 (code actuel),
+le présent n'est jamais en avance sur lui. Dans les cas 8 et suivants, un
+tick est diffusé dès que la frontière qui le précède est réglée : le
+présent peut avoir un tick d'avance, et s'arrêter sur la première
+frontière non réglée, jamais la franchir. L'initialisation crée le
+silence d'ouverture (X ticks) et place les deux marqueurs à (0, 0).
 
 ## Cas 1 — Aucun participant
 
@@ -583,7 +587,7 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
 | 1 | Reçoit `ASIDE_START` (participants : alice, benjamin) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (aside_start, alice), l'événement d'aparté (`ADD_EVENT`, à tous) et l'ouverture du silence 2 (`ADD_SILENCE(0)` à Alice et Benjamin, `SKIP_EVENT` à Charlie) → (2, 1) ; `REPLY` achevée | Tronque le silence 0 à (0, k), lui donne sa fin ; ajoute l'événement d'aparté 1 et le silence 2 (ouverture et X ticks, visible des membres), créés ensemble |
-| 2 | Reçoit `RAISE_HAND` de Charlie, envoyé avant qu'il connaisse l'aparté : `REPLY` irrecevable (`frozen`) | — |
+| 2 | Reçoit `RAISE_HAND` de Charlie, envoyé avant qu'il connaisse l'aparté : `REPLY` recevable ; l'état déclaré de Charlie a la main levée | Rien à inscrire : Charlie est gelé ; le transcript s'y conformera à la première frontière où il ne l'est plus |
 | 3 | Reçoit `TAKE_FLOOR` de Benjamin au présent (2, 1) : `REPLY` recevable ; diffuse aux membres la fin du silence 2 et l'ouverture de la locution 3 ; `SKIP_EVENT` à Charlie | Tronque le silence 2 à (2, 1) : 0 s ; ouvre la locution 3 de Benjamin, visible des membres |
 
 **Points confirmés**
@@ -591,8 +595,11 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 - Aucune requête n'est traitée entre la fin de l'événement coupé,
   l'événement d'aparté et l'ouverture du silence : il n'y a pas d'instant
   où le présent serait au début de l'événement d'aparté.
-- Un absent ne peut rien faire, gestes compris : son geste est refusé,
-  pas différé (spec II.1).
+- Le geste d'un absent, parti avant que son interface connaisse
+  l'aparté, n'est pas perdu : il est inscrit à la fin de l'aparté, à la
+  frontière 1 du silence qui suit — `[Fin d'aparté] [Charlie lève la
+  main]` — et achevé quand le présent l'atteint (spec II.1). Une prise de
+  parole d'un absent est refusée (`frozen`).
 - Un aparté commence et finit par un silence, éventuellement de 0 s :
   la vue de Benjamin montre `[Aparté : MJ Alice, Benjamin]` puis
   `[Benjamin parle] …`. De même, un `ASIDE_START` juste après un
