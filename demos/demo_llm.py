@@ -168,9 +168,9 @@ def main() -> None:
         "alice",
         PEOPLE,
         [
-            HumanScriptStep(Marker(0, 3), act(Action.TAKE_FLOOR)),
-            HumanScriptStep(Marker(0, 3), say(OPENING)),
-            HumanScriptStep(Marker(1, 1), act(Action.STOP_SPEAKING)),
+            HumanScriptStep(Marker(0, 4), act(Action.TAKE_FLOOR)),
+            HumanScriptStep(Marker(0, 4), say(OPENING)),
+            HumanScriptStep(Marker(1, 2), act(Action.STOP_SPEAKING)),
         ],
     )
     engine = Engine(

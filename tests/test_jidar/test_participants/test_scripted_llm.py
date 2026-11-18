@@ -32,6 +32,12 @@ def make_llm(participant_id="zorro", segments=(), actions=()):
     )
 
 
+def open_and_say(llm, speaker, text, cuts):
+    """La locution d'un participant, ouverte puis prolongée de son texte."""
+    llm.apply(ReplicaOperation(ReplicaOperationKind.ADD_LOCUTION, (speaker, frozenset())))
+    llm.apply(ReplicaOperation(ReplicaOperationKind.EXTEND_LOCUTION, (text, cuts)))
+
+
 def test_apply_locution_reproduces_engine_ticks():
     llm = make_llm()
     reference = Transcript(PARTICIPANTS)
@@ -39,12 +45,7 @@ def test_apply_locution_reproduces_engine_ticks():
     reference.extend_locution(" un personnage de jeu de rôle.")
 
     base_text, base_cuts = locution_content("Je m'appelle Zorro, je suis un LLM et")
-    llm.apply(
-        ReplicaOperation(
-            kind=ReplicaOperationKind.ADD_LOCUTION,
-            data=("zorro", base_text, base_cuts, frozenset()),
-        )
-    )
+    open_and_say(llm, "zorro", base_text, base_cuts)
     llm.apply(
         ReplicaOperation(
             kind=ReplicaOperationKind.EXTEND_LOCUTION,
@@ -62,12 +63,7 @@ def test_apply_locution_reproduces_engine_ticks():
 
 def test_apply_truncate_rolls_back_the_speculative_state():
     llm = make_llm()
-    llm.apply(
-        ReplicaOperation(
-            kind=ReplicaOperationKind.ADD_LOCUTION,
-            data=("zorro", *locution_content("Bonjour ! Comment allez-vous ?"), frozenset()),
-        )
-    )
+    open_and_say(llm, "zorro", *locution_content("Bonjour ! Comment allez-vous ?"))
     llm.apply(
         ReplicaOperation(
             kind=ReplicaOperationKind.ADD_ANNOTATION,
@@ -89,7 +85,7 @@ def test_apply_truncate_rolls_back_the_speculative_state():
     llm.apply(
         ReplicaOperation(
             kind=ReplicaOperationKind.TRUNCATE,
-            data=(Marker(event_index=0, boundary=4),),
+            data=(Marker(event_index=0, boundary=5),),
         )
     )
 
@@ -97,19 +93,14 @@ def test_apply_truncate_rolls_back_the_speculative_state():
     assert len(replica) == 1
     # l'annotation du tick coupé est jetée et son effet d'état est replié
     # (conception 2.6) : la main redevient levable.
-    assert replica.event(0).duration_ticks == 4
+    assert replica.event(0).duration_ticks == 5
     assert replica.event(0).annotations == {}
     assert replica.state.hands_raised == frozenset()
 
 
 def test_skip_event_reserves_a_dense_slot():
     llm = make_llm()
-    llm.apply(
-        ReplicaOperation(
-            kind=ReplicaOperationKind.ADD_LOCUTION,
-            data=("yoko", *locution_content("Bonjour !"), frozenset()),
-        )
-    )
+    open_and_say(llm, "yoko", *locution_content("Bonjour !"))
     llm.apply(ReplicaOperation(kind=ReplicaOperationKind.SKIP_EVENT))
     llm.apply(
         ReplicaOperation(kind=ReplicaOperationKind.ADD_SILENCE, data=(10, frozenset()))

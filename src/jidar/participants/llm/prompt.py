@@ -25,6 +25,7 @@ from jidar.transcript import (
     event_prefix,
     render_annotation,
     render_event,
+    render_silence,
 )
 
 #: Un mot avec les espaces et retours à la ligne qui le précèdent, ou ceux de
@@ -202,28 +203,24 @@ class PromptBuilder:
         pieces: list[Piece] = []
         position = 0
         for thought in sorted(thoughts, key=lambda t: t.start):
-            if thought.start > position:
+            silence = self._silence(replica, shown, position, thought.start)
+            if thought.start > position and silence:
                 space = " " if position else ""
-                pieces.append(space + self._silence(replica, shown, position, thought.start))
-            pieces.append(self._fmt.event_separator)
+                pieces.append(space + silence)
+            if pieces:  # une pensée commence une ligne (rien avant : déjà le cas)
+                pieces.append(self._fmt.event_separator)
             upto = min(thought.stop, boundary)
             pieces += self._thought_pieces(replica, shown, thought, upto)
             position = upto if thought.closed else boundary
-        if position < boundary:
-            pieces.append(" " + self._silence(replica, shown, position, boundary))
+        silence = self._silence(replica, shown, position, boundary) if position < boundary else ""
+        if silence:
+            pieces.append(" " + silence)
         return pieces
 
     def _silence(self, replica: TranscriptCore, event: Event, start: int, stop: int) -> str:
-        """Le rendu du silence entre deux frontières, avec ses annotations."""
-        part = replace(
-            event,
-            duration_ticks=stop - start,
-            annotations={
-                p - start: a for p, a in event.annotations.items() if start <= p < stop
-            },
-            end=None,
-        )
-        return render_event(replica, part, self._me, self._fmt)
+        """Le rendu du silence entre deux frontières, avec ses annotations
+        (vide pour une portion de 0 s)."""
+        return render_silence(replica, event, self._me, self._fmt, start, stop)
 
     def _thought_pieces(
         self, replica: TranscriptCore, event: Event, thought: Thought, upto: int

@@ -5,7 +5,7 @@ validation des actions et le calcul du contenu canonique.
 from typing import Any
 
 from ..cut_points import cut_points
-from ..normalization import NumberConverter, normalize, normalize_chunk
+from ..normalization import NumberConverter, normalize_chunk
 from .core import TranscriptCore
 from .entities import (
     Annotation,
@@ -255,30 +255,32 @@ class Transcript:
     def add_locution(
         self,
         speaker: str,
-        raw_text: str,
+        raw_text: str | None = None,
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute une locution à partir du texte brut : normalisation et bornes des
-        ticks (conception 2.3), puis ajout du contenu canonique au cœur. Le texte
-        peut être partiel : la locution se prolonge par `extend_locution`.
+        """Ouvre une locution — son tick d'ouverture, sans texte (spec I.3) —
+        et, si `raw_text` est donné, y ajoute ce premier texte
+        (`extend_locution`). La locution se prolonge par `extend_locution`.
         """
         if speaker not in self.participants:
             raise ValueError(f"participant inconnu : {speaker}")
-        text = normalize(raw_text, number_converter=self._number_converter)
-        cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
-        event = self._core.add_locution(speaker, text, cuts, visibility=visibility)
+        part = None if raw_text is None else self._canonical_part(raw_text, "")
+        event = self._core.add_locution(speaker, visibility=visibility)
         self._rename_present()
+        if part is not None:
+            self._core.extend_locution(*part)
         return event
 
     def extend_locution(self, raw_text: str) -> tuple[str, tuple[int, ...]]:
         """Prolonge la dernière locution par un morceau de texte brut (conception
         2.3).
 
-        Contrat de frontière de mot : le morceau commence par une espace — une
-        locution est produite par morceaux coupés entre deux mots, si bien que
-        les ticks existants ne changent jamais. Le morceau est normalisé avec le
-        texte qui précède comme contexte, puis découpé seul.
+        Contrat de frontière de mot : un morceau qui suit du texte commence par
+        une espace — une locution est produite par morceaux coupés entre deux
+        mots, si bien que les ticks existants ne changent jamais ; le premier
+        morceau, non. Le morceau est normalisé avec le texte qui précède comme
+        contexte, puis découpé seul.
 
         Renvoie la partie canonique ajoutée `(texte, bornes)`, exactement ce que
         le moteur transmet aux copies ; les bornes sont exprimées dans l'espace
@@ -286,20 +288,24 @@ class Transcript:
         """
         if len(self._core) == 0:
             raise ValueError("le transcript est vide")
-        if not raw_text.startswith(" "):
-            raise ValueError("le texte d'extension doit commencer par un espace")
         event = self._core.event(len(self._core) - 1)
         if event.type is not EventType.LOCUTION:
             raise ValueError("l'événement n'est pas une locution")
-        chunk = normalize_chunk(
-            raw_text, number_converter=self._number_converter, context=event.text
-        )
-        if not chunk:
-            raise ValueError("le texte doit être non vide")
-        part = " " + chunk
-        cuts = tuple(c.position for c in cut_points(part)) + (len(part),)
+        if event.text and not raw_text.startswith(" "):
+            raise ValueError("le texte d'extension doit commencer par un espace")
+        part, cuts = self._canonical_part(raw_text, event.text)
         self._core.extend_locution(part, cuts)
         return part, cuts
+
+    def _canonical_part(self, raw_text: str, context: str) -> tuple[str, tuple[int, ...]]:
+        """Le contenu canonique d'un morceau de locution (conception 2.3) : le
+        texte normalisé — précédé d'une espace s'il suit du texte — et les
+        bornes de ses ticks."""
+        chunk = normalize_chunk(raw_text, number_converter=self._number_converter, context=context)
+        if not chunk:
+            raise ValueError("le texte doit être non vide")
+        part = " " + chunk if context else chunk
+        return part, tuple(c.position for c in cut_points(part)) + (len(part),)
 
     def extend_locution_canonical(self, text: str, cuts: tuple[int, ...]) -> None:
         """Prolonge la dernière locution par une partie déjà canonique — la fin
@@ -309,8 +315,9 @@ class Transcript:
         self._core.extend_locution(text, cuts)
 
     def add_silence(self, ticks: int, visibility: frozenset[str] | None = None) -> Event:
-        """Ajoute un silence d'une durée initiale strictement positive ; il se
-        prolonge par `extend_silence` tant qu'il est le dernier événement.
+        """Ajoute un silence : son tick d'ouverture et `ticks ≥ 0` ticks de
+        silence ; il se prolonge par `extend_silence` tant qu'il est le dernier
+        événement.
         """
         event = self._core.add_silence(ticks, visibility=visibility)
         self._rename_present()

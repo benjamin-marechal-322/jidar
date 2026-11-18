@@ -143,21 +143,21 @@ def line(signal) -> str | None:
 def main() -> None:
     alice = human(
         "alice",
-        (0, 3, act(Action.TAKE_FLOOR)),
-        (0, 3, say("Bonjour !")),
-        (1, 1, say(" Comment allez-vous ?")),
-        (1, 2, act(Action.STOP_SPEAKING)),
+        (0, 4, act(Action.TAKE_FLOOR)),
+        (0, 4, say("Bonjour !")),
+        (1, 2, say(" Comment allez-vous ?")),
+        (1, 3, act(Action.STOP_SPEAKING)),
     )
     benjamin = human(
         "benjamin",
-        (3, 2, act(Action.TAKE_FLOOR)),
-        (3, 2, say("Enchanté.")),
+        (3, 3, act(Action.TAKE_FLOOR)),
+        (3, 3, say("Enchanté.")),
     )
     zorro = ScriptedSpeculativeParticipant(
         "zorro",
         PEOPLE,
         segments=[("Je m'appelle Zorro.", True)],
-        actions=[(1, 6, Action.RAISE_HAND, {}), (2, 4, Action.TAKE_FLOOR, {})],
+        actions=[(1, 7, Action.RAISE_HAND, {}), (2, 5, Action.TAKE_FLOOR, {})],
     )
     engine = Engine(
         PEOPLE,

@@ -16,6 +16,8 @@ from jidar.transcript import (
     ParticipantRole,
     TranscriptCore,
     display_name,
+    is_word_boundary,
+    silence_ticks,
 )
 
 
@@ -56,14 +58,6 @@ _LABELS = {
     LlmAction.REQUEST_ASIDE: "Demander un aparté au MJ",
     LlmAction.CANCEL_ASIDE_REQUEST: "Annuler ta demande d'aparté",
 }
-
-
-def is_word_boundary(event: Event, boundary: int) -> bool:
-    """La frontière d'une locution est-elle entre deux mots (spec I.4) : suivie
-    d'une espace, ou à la fin du texte connu ?"""
-    if boundary == event.duration_ticks:
-        return True
-    return event.text[event.cuts[boundary - 1]] == " "
 
 
 def possible_actions(
@@ -158,7 +152,7 @@ def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) 
     d'un mot ; ou depuis combien de temps dure le silence."""
     event = replica.event(marker.event_index)
     if event.type is EventType.SILENCE:
-        seconds = f"{marker.boundary * SILENCE_TICK_DURATION:.1f}".replace(".", ",")
+        seconds = f"{silence_ticks(marker.boundary) * SILENCE_TICK_DURATION:.1f}".replace(".", ",")
         text = f"silence depuis {seconds} s"
         return text + ", tu réfléchis" if thinking else text
     if event.type is not EventType.LOCUTION:

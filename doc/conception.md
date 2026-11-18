@@ -1051,10 +1051,12 @@ aligné.
 
 - **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
   dédié). Ce document décrit le modèle cible ; le code, ses tests, les cas
-  1 à 7 de `moteur-cas.md` et l'exemple 3.7 suivent encore l'ancien :
-  pas de tick d'ouverture (une locution commence à son premier texte, un
-  silence a au moins un tick, pas de silence de 0 s, une prise de parole
-  juste après une fin naturelle ne crée pas de silence) ; `HAS_FLOOR` ;
+  1 à 7 de `moteur-cas.md` (dont les frontières sont celles d'avant le
+  tick d'ouverture) et l'exemple 3.7 suivent encore l'ancien. Le tick
+  d'ouverture est fait dans le transcript, les copies, la présentation et
+  le participant LLM ; restent : une locution ouverte seulement avec son
+  premier texte, une prise de parole juste après une fin naturelle qui ne
+  crée pas de silence ; `HAS_FLOOR` ;
   la parole tenue hors du transcript (`_floor`) ; la fin d'un événement
   diffusée avec son dernier tick ; un tick diffusé seulement une fois
   réglée la frontière qui le suit ; le présent nommé au début de

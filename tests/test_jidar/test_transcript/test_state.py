@@ -571,7 +571,7 @@ def test_state_at_inside_an_event_counts_the_annotations_up_to_the_boundary():
     # cette frontière est validée.
     transcript = make_transcript()
     everyone = transcript.all_participant_ids
-    transcript.add_silence(2)
+    transcript.add_silence(1)
     transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)  # frontière 2
     transcript.extend_silence(3)
     transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", everyone)  # frontière 5

@@ -12,6 +12,7 @@ from jidar.transcript import (
     Marker,
     ParticipantRole,
     Transcript,
+    is_word_boundary,
 )
 
 #: Les axes de l'état déclaré d'un humain (spec II.1), chacun désigné par
@@ -51,15 +52,6 @@ ASIDE_EVENTS: dict[Action, EventType] = {
     Action.ASIDE_REMOVE: EventType.ASIDE_REMOVE_PARTICIPANT,
     Action.ASIDE_END: EventType.ASIDE_END,
 }
-
-
-def is_word_boundary(event: Event, boundary: int) -> bool:
-    """La frontière `boundary` d'une locution est-elle entre deux mots
-    (famille restreinte, spec I.4) : suivie d'une espace sécable, ou à la fin
-    du texte ?"""
-    if boundary == event.duration_ticks:
-        return True
-    return event.text[event.cuts[boundary - 1]] == " "
 
 
 def next_word_boundary(event: Event, boundary: int) -> int:

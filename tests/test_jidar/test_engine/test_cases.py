@@ -29,18 +29,18 @@ def test_case_1_no_participant_the_silence_extends_forever():
     transcript = engine.transcript
     assert [event.type for event in transcript.events] == [EventType.SILENCE]
     # un tick de silence diffusé par période de 0,1 s
-    assert transcript.present == Marker(0, 30)
+    assert transcript.present == Marker(0, 31)
     # l'anticipation garde quelques blocs d'avance, sans rien envoyer
     assert engine.anticipation >= transcript.present
     assert transcript.event(0).duration_ticks >= 30
     assert {type(command) for _, command in pilot.commands} == {Wait}
 
 
-def alice_says_hello(stop_at: Marker = Marker(1, 3)):
+def alice_says_hello(stop_at: Marker = Marker(1, 4)):
     return human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Bonjour.")),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
         at(stop_at.event_index, stop_at.boundary, act(Action.STOP_SPEAKING)),
     )
 
@@ -50,36 +50,39 @@ def test_case_2_a_single_reactive_participant():
     engine, pilot = table([alice])
     pilot.run(until=1.0)
     transcript = engine.transcript
-    assert shape(transcript)[:2] == [("silence", 3), ("locution", "alice", "Bonjour.")]
+    assert shape(transcript)[:2] == [("silence", 4), ("locution", "alice", "Bonjour.")]
     assert transcript.event(2).type is EventType.SILENCE
     assert alice.floors == 1
     # diffusion tick par tick, le présent avançant avant chaque envoi ; la
     # fin de chaque événement suit son dernier tick (spec I.2)
-    received = [(op.kind, op.data) for op in alice.received[:8]]
+    received = [(op.kind, op.data) for op in alice.received[:10]]
     assert received == [
-        (Op.ADD_SILENCE, (1, EVERYONE)),
+        (Op.ADD_SILENCE, (0, EVERYONE)),
+        (Op.EXTEND_SILENCE, (1,)),
         (Op.EXTEND_SILENCE, (1,)),
         (Op.EXTEND_SILENCE, (1,)),
         (Op.END_EVENT, (EndCause.TAKE_FLOOR, "alice")),
-        (Op.ADD_LOCUTION, ("alice", "B", (1,), EVERYONE)),
+        (Op.ADD_LOCUTION, ("alice", EVERYONE)),
+        (Op.EXTEND_LOCUTION, ("B", (1,))),
         (Op.EXTEND_LOCUTION, ("onj", (3,))),
         (Op.EXTEND_LOCUTION, ("our.", (4,))),
         (Op.END_EVENT, (EndCause.STOP_SPEAKING, "alice")),
     ]
-    assert alice.received[8].kind is Op.ADD_SILENCE
+    assert alice.received[10].kind is Op.ADD_SILENCE
 
 
 def test_case_2_the_engine_waits_for_the_text_without_diffusing():
     # la parole est accordée, mais le texte n'arrive jamais : le présent reste
     # gelé et rien n'est diffusé
-    alice = human("alice", at(0, 3, act(Action.TAKE_FLOOR)))
+    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)))
     engine, pilot = table([alice])
     pilot.run(until=2.0)
-    assert engine.transcript.present == Marker(0, 3)
-    assert shape(engine.transcript) == [("silence", 3)]
-    # trois ticks de silence, et sa fin : Alice a pris la parole
+    assert engine.transcript.present == Marker(0, 4)
+    assert shape(engine.transcript) == [("silence", 4)]
+    # l'ouverture et trois ticks de silence, et sa fin : Alice a pris la parole
     assert [op.kind for op in alice.received] == [
         Op.ADD_SILENCE,
+        Op.EXTEND_SILENCE,
         Op.EXTEND_SILENCE,
         Op.EXTEND_SILENCE,
         Op.END_EVENT,
@@ -87,11 +90,11 @@ def test_case_2_the_engine_waits_for_the_text_without_diffusing():
 
 
 def test_case_2_no_silence_before_stop_speaking():
-    alice = human("alice", at(0, 3, act(Action.TAKE_FLOOR)), at(0, 3, say("Bonjour.")))
+    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)), at(0, 4, say("Bonjour.")))
     engine, pilot = table([alice])
     pilot.run(until=2.0)
-    assert shape(engine.transcript) == [("silence", 3), ("locution", "alice", "Bonjour.")]
-    assert engine.transcript.present == Marker(1, 3)
+    assert shape(engine.transcript) == [("silence", 4), ("locution", "alice", "Bonjour.")]
+    assert engine.transcript.present == Marker(1, 4)
 
 
 def sends(pilot, participant_id):
@@ -106,10 +109,10 @@ def sends(pilot, participant_id):
 
 
 def test_case_3_stop_speaking_before_the_end_of_the_diffusion():
-    alice = alice_says_hello(stop_at=Marker(1, 1))
+    alice = alice_says_hello(stop_at=Marker(1, 2))
     engine, pilot = table([alice])
     pilot.run(until=1.0)
-    assert shape(engine.transcript)[:2] == [("silence", 3), ("locution", "alice", "Bonjour.")]
+    assert shape(engine.transcript)[:2] == [("silence", 4), ("locution", "alice", "Bonjour.")]
     # la diffusion de la locution n'est pas interrompue, et le silence suit
     # sans attente indéfinie : un tick plus tard
     timeline = sends(pilot, "alice")
@@ -124,16 +127,16 @@ def test_case_4_relay_between_two_reactive_participants():
     alice = alice_says_hello()
     benjamin = human(
         "benjamin",
-        at(2, 2, act(Action.TAKE_FLOOR)),
-        at(2, 2, say("Bonjour !")),
-        at(3, 4, act(Action.STOP_SPEAKING)),
+        at(2, 3, act(Action.TAKE_FLOOR)),
+        at(2, 3, say("Bonjour !")),
+        at(3, 5, act(Action.STOP_SPEAKING)),
     )
     engine, pilot = table([alice, benjamin])
     pilot.run(until=2.0)
     assert shape(engine.transcript)[:4] == [
-        ("silence", 3),
+        ("silence", 4),
         ("locution", "alice", "Bonjour."),
-        ("silence", 2),
+        ("silence", 3),
         ("locution", "benjamin", "Bonjour !"),
     ]
     assert engine.transcript.event(4).type is EventType.SILENCE
@@ -146,11 +149,11 @@ def test_case_4_take_floor_before_the_first_tick_of_the_silence(stop_first):
     # reçue avant, ou après la décision de lui donner la parole : aucun
     # silence entre les deux locutions, la fin de parole est sans effet
     alice = alice_says_hello()
-    benjamin = human("benjamin", at(1, 3, act(Action.TAKE_FLOOR)), at(1, 3, say("Bonjour !")))
+    benjamin = human("benjamin", at(1, 4, act(Action.TAKE_FLOOR)), at(1, 4, say("Bonjour !")))
     engine, pilot = table([alice, benjamin] if stop_first else [benjamin, alice])
     pilot.run(until=2.0)
     assert shape(engine.transcript) == [
-        ("silence", 3),
+        ("silence", 4),
         ("locution", "alice", "Bonjour."),
         ("locution", "benjamin", "Bonjour !"),
     ]
@@ -161,15 +164,15 @@ def test_case_5_a_passive_speculative_participant():
     zorro = llm("zorro")
     engine, pilot = table([alice], [zorro], latencies={"zorro": 0.05})
     pilot.run(until=1.5)
-    assert shape(engine.transcript)[:2] == [("silence", 3), ("locution", "alice", "Bonjour.")]
+    assert shape(engine.transcript)[:2] == [("silence", 4), ("locution", "alice", "Bonjour.")]
     # Zorro reçoit le silence d'ouverture entier, puis il est interrogé lot
     # par lot ; la coupure d'Alice lui est transmise
     first = zorro.received[0]
-    assert (first.kind, first.data) == (Op.ADD_SILENCE, (10, EVERYONE))
+    assert (first.kind, first.data) == (Op.ADD_SILENCE, (9, EVERYONE))
     assert zorro.asks[:2] == [(0, 0, 5), (0, 5, 10)]
-    assert (1, 0, 3) in zorro.asks
+    assert (1, 0, 4) in zorro.asks
     truncate = next(op for op in zorro.received if op.kind is Op.TRUNCATE)
-    assert truncate.data == (Marker(0, 3),)
+    assert truncate.data == (Marker(0, 4),)
     # la demande en cours à la prise de parole est annulée
     assert any(isinstance(command, Cancel) for _, command in pilot.commands)
     # le présent ne précède jamais l'anticipation, et le LLM ne reçoit ni
@@ -180,17 +183,17 @@ def test_case_5_a_passive_speculative_participant():
 
 def test_case_6_an_llm_takes_the_floor_during_a_silence():
     alice = alice_says_hello()
-    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 7, Action.TAKE_FLOOR, {})])
     engine, pilot = table([alice], [zorro], latencies={"zorro": 0.25})
     pilot.run(until=4.0)
     transcript = engine.transcript
     assert shape(transcript)[:4] == [
-        ("silence", 3),
+        ("silence", 4),
         ("locution", "alice", "Bonjour."),
-        ("silence", 6),
+        ("silence", 7),
         ("locution", "zorro", ZORRO_TEXT),
     ]
-    assert transcript.event(3).duration_ticks == 14
+    assert transcript.event(3).duration_ticks == 15
     assert transcript.event(4).type is EventType.SILENCE
     # l'auteur est interrogé sur sa propre locution
     assert (3, 0, 5) in zorro.asks
@@ -206,7 +209,7 @@ def test_case_6_the_present_waits_for_the_generation():
     # générée et son premier lot réglé : plus d'une période de rythme passe
     # entre le dernier tick du silence et le premier tick de Zorro
     alice = alice_says_hello()
-    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 7, Action.TAKE_FLOOR, {})])
     engine, pilot = table([alice], [zorro], latencies={"zorro": 0.5})
     pilot.run(until=5.0)
     timeline = sends(pilot, "alice")
@@ -220,13 +223,13 @@ def test_case_6_the_present_waits_for_the_generation():
 
 
 def test_case_7_an_llm_takes_the_floor_in_the_middle_of_a_locution():
-    alice = alice_says_hello(stop_at=Marker(1, 2))
-    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(1, 2, Action.TAKE_FLOOR, {})])
+    alice = alice_says_hello(stop_at=Marker(1, 3))
+    zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(1, 3, Action.TAKE_FLOOR, {})])
     engine, pilot = table([alice], [zorro], latencies={"zorro": 0.25})
     pilot.run(until=3.0)
     transcript = engine.transcript
     assert shape(transcript)[:3] == [
-        ("silence", 3),
+        ("silence", 4),
         ("locution", "alice", "Bonj"),
         ("locution", "zorro", ZORRO_TEXT),
     ]
@@ -238,9 +241,12 @@ def test_case_7_an_llm_takes_the_floor_in_the_middle_of_a_locution():
     assert Op.TRUNCATE not in kinds(alice)
     # Zorro reçoit la troncature de la locution d'Alice
     truncates = [op.data for op in zorro.received if op.kind is Op.TRUNCATE]
-    assert (Marker(1, 2),) in truncates
+    assert (Marker(1, 3),) in truncates
     # la locution tronquée est diffusée jusqu'au point d'action, puis celle de
     # Zorro
-    assert [op.data[1] for op in alice.received if op.kind is Op.ADD_LOCUTION] == ["B", "J"]
+    assert [op.data[0] for op in alice.received if op.kind is Op.ADD_LOCUTION] == [
+        "alice",
+        "zorro",
+    ]
     asks = [(c.event_index, c.start) for _, c in pilot.commands if isinstance(c, Ask)]
     assert (1, 2) not in asks

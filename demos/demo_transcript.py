@@ -43,6 +43,13 @@ def expect_rejection(label: str, action: Callable[[], None]) -> None:
     raise AssertionError(f"invariant non respecté : {label}")
 
 
+def open_locution(replica: TranscriptCore, speaker: str, text: str, cuts) -> None:
+    """Ce que le moteur transmet à une réplique pour une locution : son
+    ouverture, puis son texte en contenu canonique (conception 3.2)."""
+    replica.add_locution(speaker)
+    replica.extend_locution(text, cuts)
+
+
 def silence_ticks(duration_s: float) -> int:
     """Nombre de ticks pour une durée de silence (ex. 0,5 s -> 5 ticks)."""
     return round(duration_s / SILENCE_TICK_DURATION)
@@ -50,8 +57,8 @@ def silence_ticks(duration_s: float) -> int:
 
 def elapsed_seconds(ticks: Sequence[str], policy: PacingPolicy) -> float:
     """Durée totale des ticks d'une locution selon la politique : le temps est
-    dérivé des ticks, sans horloge."""
-    return round(sum(policy.tick_duration(i, ticks) for i in range(len(ticks))), 9)
+    dérivé des ticks, sans horloge ; le tick d'ouverture ne dure rien."""
+    return round(sum(policy.tick_duration(i, ticks) for i in range(1, len(ticks))), 9)
 
 
 def main() -> None:
@@ -137,13 +144,13 @@ def main() -> None:
     show(transcript, "après production incrémentale")
 
     section(4, "Silences : durée initiale et accumulée, invariants (conception 2.4, 2.1)")
-    # conception 2.1 : la durée d'un silence est strictement positive dès la
-    # création.
-    silence = transcript.add_silence(21)
-    print(f"durée initiale : {silence.duration_ticks} ticks (strictement positive, conception 2.1)")
+    # conception 2.1 : un silence commence par son tick d'ouverture, sans
+    # durée, suivi de ses ticks de silence — il peut n'en avoir aucun (0 s).
+    silence = transcript.add_silence(20)
+    print(f"durée initiale : {silence.duration_ticks} ticks, ouverture comprise (conception 2.1)")
     expect_rejection(
-        "durée initiale nulle",
-        lambda: transcript.add_silence(0),
+        "nombre de ticks négatif",
+        lambda: transcript.add_silence(-1),
     )
     # L'annotation se place structurellement sur le dernier tick de
     # l'événement (position dérivée, conception 2.4) : le moteur a d'abord supprimé le
@@ -153,9 +160,9 @@ def main() -> None:
         "denis",
         frozenset({"denis", "alice"}),
     )
-    print("Denis lève la main au tick 20 du silence (visible de Denis et du MJ)")
-    transcript.extend_silence(20)  # 41 ticks = 4,1 s
-    print(f"durée accumulée : {transcript.event(4).duration_ticks} ticks (4,1 s)")
+    print("Denis lève la main après 2,0 s de silence (visible de Denis et du MJ)")
+    transcript.extend_silence(20)  # 41 ticks, ouverture comprise = 4,0 s
+    print(f"durée accumulée : {transcript.event(4).duration_ticks} ticks (4,0 s)")
     show(transcript, "après le silence")
 
     section(5, "Le présent partagé et le commit (spec I.3, conception 2.7)")
@@ -165,11 +172,11 @@ def main() -> None:
     present = transcript.present
     print(
         f"présent : ({present.event_index}, {present.boundary}) — passé commité :",
-        "événement 0 entier + événement 1 jusqu'au tick 1",
+        "événement 0 entier + le tick d'ouverture de l'événement 1",
     )
     expect_rejection(
         "faire reculer le présent",
-        lambda: transcript.commit_to(Marker(event_index=0, boundary=3)),
+        lambda: transcript.commit_to(Marker(event_index=0, boundary=4)),
     )
     # Discipline de pile (conception 2.4) : l'API ne porte que sur le dernier
     # événement — pour intervenir sur une locution dépassée, le moteur
@@ -196,12 +203,12 @@ def main() -> None:
     present = transcript.present
     print(
         f"présent dans le silence : ({present.event_index}, {present.boundary})",
-        "— 20 ticks écoulés sur 41",
+        "— 1,9 s écoulées sur 4,0 s",
     )
     show(transcript, "présent à l'intérieur du silence")
 
     section(6, "Les répliques : copies locales denses, filtrage moteur (conception 2.7, 3.2)")
-    # Le présent a commité les événements 0 à 3 et 20 ticks du silence
+    # Le présent a commité les événements 0 à 3 et le début du silence
     # (présent (4, 20), §5) : le moteur diffuse ce préfixe commité aux
     # répliques humaines — append-only, jamais de troncature (conception 3). La
     # diffusion tick par tick est un effet interne du transcript (conception 3) :
@@ -211,22 +218,23 @@ def main() -> None:
     # l'annotation du silence (main de Denis, §4) n'a pas d'effet sur les
     # snapshots des événements.
     for replica in replicas.values():
-        replica.add_locution("charlie", *canonical_content("  J'aime les chatons  ", converter))
-        replica.add_locution("denis", *canonical_content("Le code est 1234", converter))
-        replica.add_locution("charlie", *canonical_content("Il va", converter))
+        open_locution(replica, "charlie", *canonical_content("  J'aime les chatons  ", converter))
+        open_locution(replica, "denis", *canonical_content("Le code est 1234", converter))
+        open_locution(replica, "charlie", *canonical_content("Il va", converter))
         replica.extend_locution(*extension_content(" partir", "Il va", converter))
-        replica.add_locution("benjamin", *canonical_content("J'ai", converter))
+        open_locution(replica, "benjamin", *canonical_content("J'ai", converter))
         replica.extend_locution(*extension_content(" 1234", "J'ai", converter))
-        replica.add_silence(20)  # la part commitée du silence
+        replica.add_silence(19)  # la part commitée : ouverture et 19 ticks
     for participant_id in ("alice", "benjamin", "charlie", "denis"):
         replica = replicas[participant_id]
         print(
             f"  {participant_id} : {len(replica)} événements portés — "
             f"slots : {[e.type is not EventType.SKIP for e in replica.events]}"
         )
-    # L'annotation du silence (main de Denis, posée au tick 20, §4) n'est
-    # pas encore commitée : le présent est au tick 20, le tick 20 n'est pas
-    # diffusé — les répliques ne la reçoivent pas encore (conception 3).
+    # L'annotation du silence (main de Denis, qui ferme le tick 20, §4)
+    # n'est pas encore commitée : le présent est à la frontière 20, le tick
+    # 20 n'est pas diffusé — les répliques ne la reçoivent pas encore
+    # (conception 3).
     print("  rendu de la réplique de Denis :")
     print(textwrap.indent(render_view(replicas["denis"], "denis"), "    "))
 
@@ -263,8 +271,8 @@ def main() -> None:
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
     transcript.commit_to(Marker(event_index=5, boundary=len(transcript.event(5).ticks)))
     for replica in replicas.values():
-        replica.add_locution(
-            "charlie", *canonical_content("J'accepte qu'on me bande les yeux", converter)
+        open_locution(
+            replica, "charlie", *canonical_content("J'accepte qu'on me bande les yeux", converter)
         )
     for replica in (replicas["benjamin"], replicas["alice"]):
         replica.add_annotation(
@@ -303,8 +311,8 @@ def main() -> None:
     )
     transcript.add_locution("benjamin", "Bonne idée.")  # spéculation (III.3)
     show(transcript, "spéculation en file")
-    # Le présent avance dans la locution de Charlie (2 ticks : « Et s »)...
-    transcript.commit_to(Marker(event_index=6, boundary=2))
+    # Le présent avance dans la locution de Charlie (l'ouverture et 2 ticks)...
+    transcript.commit_to(Marker(event_index=6, boundary=3))
     # ...et Denis coupe la parole : delete_after tronque la locution au
     # présent et jette la spéculation — l'opération unique qui unifie I.4
     # (interruption) et III.3 (jet du travail anticipé).
@@ -312,14 +320,14 @@ def main() -> None:
         "supprimer du contenu commité",
         lambda: transcript.delete_after(Marker(event_index=3, boundary=1)),
     )
-    transcript.delete_after(Marker(event_index=6, boundary=2))
+    transcript.delete_after(Marker(event_index=6, boundary=3))
     # Les répliques humaines n'ont jamais reçu la spéculation (contenu
     # commité seulement) : le marqueur du moteur est au-delà de leur queue —
     # la troncature est un no-op (conception 2.7), jamais une troncature subie
     # (conception 3 : append-only). Les répliques LLM, elles, reçoivent
     # `truncate(marqueur)` (conception 3, demo_speculation).
     for replica in replicas.values():
-        replica.delete_after(Marker(event_index=6, boundary=2))  # no-op
+        replica.delete_after(Marker(event_index=6, boundary=3))  # no-op
     show(transcript, "après l'interruption")
     # La coupure a jeté la spéculation : la part commitée de la locution
     # tronquée est diffusée aux répliques qui ne la portaient pas — append
@@ -332,14 +340,14 @@ def main() -> None:
         f"(annotations : {truncated.annotations} — celle du dernier tick est jetée)",
     )
     for replica in replicas.values():
-        replica.add_locution("charlie", truncated.text, truncated.cuts)
+        open_locution(replica, "charlie", truncated.text, truncated.cuts[1:])
     # Denis prend la parole : le moteur commit la locution et la diffuse aux
     # répliques (append-only), qui portent alors la même séquence dense que
     # le transcript moteur — la position est l'index du transcript (conception 2.7).
     transcript.add_locution("denis", "Attendez, j'ai une idée.")
     transcript.commit_to(Marker(event_index=7, boundary=len(transcript.event(7).ticks)))
     for replica in replicas.values():
-        replica.add_locution("denis", *canonical_content("Attendez, j'ai une idée.", converter))
+        open_locution(replica, "denis", *canonical_content("Attendez, j'ai une idée.", converter))
     for participant_id in ("alice", "benjamin", "charlie", "denis"):
         replica = replicas[participant_id]
         print(

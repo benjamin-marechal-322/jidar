@@ -33,6 +33,15 @@ def locution_content(raw_text):
     return text, tuple(c.position for c in cut_points(text)) + (len(text),)
 
 
+def add_spoken(core, speaker, raw_text, visibility=None):
+    """Ouvre une locution dans un cœur et y ajoute son premier texte, en
+    contenu canonique : ce que le moteur transmet à une copie (conception
+    3.2)."""
+    event = core.add_locution(speaker, visibility=visibility)
+    core.extend_locution(*locution_content(raw_text))
+    return event
+
+
 def extension_content(raw_text, context):
     """La partie canonique d'une extension (conception 2.4, 2.7) : la partie
     normalisée (espace de tête) et ses bornes de coupures — le chunk est

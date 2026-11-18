@@ -78,11 +78,11 @@ def main() -> None:
     # événements : 0 silence, 1 Alice, 2 silence, 3 Yoko, 4 silence
     alice = human(
         "alice",
-        (0, 3, act(Action.TAKE_FLOOR)),
-        (0, 3, say("Allons au marché.")),
-        (1, 1, act(Action.STOP_SPEAKING)),
+        (0, 4, act(Action.TAKE_FLOOR)),
+        (0, 4, say("Allons au marché.")),
+        (1, 2, act(Action.STOP_SPEAKING)),
     )
-    benjamin = human("benjamin", (3, 3, act(Action.RAISE_HAND)))  # pendant « idée »
+    benjamin = human("benjamin", (3, 4, act(Action.RAISE_HAND)))  # pendant « idée »
     yoko = ScriptedSpeculativeParticipant(
         "yoko",
         PEOPLE,
@@ -90,10 +90,10 @@ def main() -> None:
             ("Bonne idée, allons-y tous ensemble.", True),
             (" Benjamin, tu voulais dire quelque chose ?", True),  # la suite régénérée
         ],
-        actions=[(2, 3, Action.TAKE_FLOOR, {})],
+        actions=[(2, 4, Action.TAKE_FLOOR, {})],
     )
     zorro = ScriptedSpeculativeParticipant(
-        "zorro", PEOPLE, actions=[(4, 5, Action.RAISE_HAND, {})]
+        "zorro", PEOPLE, actions=[(4, 6, Action.RAISE_HAND, {})]
     )
     engine = Engine(
         PEOPLE,

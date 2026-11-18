@@ -64,14 +64,14 @@ def play_in_real_time(humans, llms, duration):
 def greeting_table():
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Bonjour.")),
-        at(1, 3, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
+        at(1, 4, act(Action.STOP_SPEAKING)),
     )
     zorro = llm(
         "zorro",
         segments=[("Je m'appelle Zorro.", True)],
-        actions=[(2, 6, Action.TAKE_FLOOR, {})],
+        actions=[(2, 7, Action.TAKE_FLOOR, {})],
     )
     return alice, zorro
 
@@ -83,15 +83,16 @@ def test_real_time_plays_like_virtual_time():
     virtual, pilot = table([alice_v], [zorro_v])
     pilot.run(until=2.5)
     assert shape(engine.transcript)[:4] == shape(virtual.transcript)[:4] == [
-        ("silence", 3),
+        ("silence", 4),
         ("locution", "alice", "Bonjour."),
-        ("silence", 6),
+        ("silence", 7),
         ("locution", "zorro", "Je m'appelle Zorro."),
     ]
     # tout ce qu'Alice a reçu est ce que le présent a dépassé
     received = [op.kind for op in alice.received]
-    assert received[:5] == [
+    assert received[:6] == [
         Op.ADD_SILENCE,
+        Op.EXTEND_SILENCE,
         Op.EXTEND_SILENCE,
         Op.EXTEND_SILENCE,
         Op.END_EVENT,
@@ -105,8 +106,9 @@ def test_ticks_follow_the_real_clock():
     engine = play_in_real_time([alice], [], duration=1.0)
     elapsed = time.monotonic() - start
     assert 1.0 <= elapsed < 1.5
-    # un tick de silence toutes les 0,1 s, sans dérive : une dizaine
-    assert 8 <= len(alice.received) <= 11
+    # l'ouverture du silence, sans durée, puis un tick de silence toutes les
+    # 0,1 s, sans dérive : une dizaine
+    assert 9 <= len(alice.received) <= 12
     assert engine.transcript.present.event_index == 0
 
 
@@ -122,7 +124,7 @@ def test_stop_ends_the_run_from_another_thread():
 def test_a_failing_participant_stops_the_pilot():
     # Zorro prend la parole sans rien à dire : son script de segments est vide
     alice, _ = greeting_table()
-    zorro = llm("zorro", actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    zorro = llm("zorro", actions=[(2, 7, Action.TAKE_FLOOR, {})])
     with pytest.raises(ValueError, match="épuisé"):
         play_in_real_time([alice], [zorro], duration=5.0)
 
@@ -241,7 +243,9 @@ def test_catching_up_is_bounded_to_one_tick():
     relay = _TimedRelay()
     engine = _StallingEngine(PEOPLE, reactive_ids=["alice"])
     RealTimePilot(engine, relays={"alice": relay}).run(1.0)
-    gaps = [b - a for a, b in zip(relay.times, relay.times[1:])]
+    # le tick d'ouverture, sans durée, part avec le premier tick de silence
+    ticks = relay.times[1:]
+    gaps = [b - a for a, b in zip(ticks, ticks[1:])]
     # le retard n'est pas rattrapé par une rafale de ticks
     assert max(gaps) >= 0.3
     assert min(gaps) >= 0.05

@@ -11,14 +11,14 @@ from test_jidar.test_engine.helpers import PEOPLE, Action, act, at, human, llm, 
 def scene(parallel):
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Bonjour !")),
-        at(1, 1, say(" Comment allez-vous ?")),
-        at(1, 2, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour !")),
+        at(1, 2, say(" Comment allez-vous ?")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
     )
     zorro = llm("zorro", segments=[("Je m'appelle Zorro.", True)],
-                actions=[(1, 6, Action.RAISE_HAND, {}), (2, 4, Action.TAKE_FLOOR, {})])
-    yoko = llm("yoko", actions=[(4, 3, Action.TAKE_FLOOR, {})],
+                actions=[(1, 7, Action.RAISE_HAND, {}), (2, 5, Action.TAKE_FLOOR, {})])
+    yoko = llm("yoko", actions=[(4, 4, Action.TAKE_FLOOR, {})],
                segments=[("Enchantée, moi c'est Yoko.", True)])
     engine, pilot = table([alice], [zorro, yoko], latencies={"zorro": 0.3}, parallel=parallel)
     pilot.run(until=6.0)

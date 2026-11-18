@@ -13,11 +13,11 @@ def end_of(engine, index):
 def test_a_human_cut_ends_the_locution_and_shows_in_the_views():
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say(GREETING)),
-        at(1, 9, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say(GREETING)),
+        at(1, 10, act(Action.STOP_SPEAKING)),
     )
-    benjamin = human("benjamin", at(1, 4, act(Action.TAKE_FLOOR)), at(1, 4, say("Pardon.")))
+    benjamin = human("benjamin", at(1, 5, act(Action.TAKE_FLOOR)), at(1, 5, say("Pardon.")))
     zorro = llm("zorro")
     engine, pilot = table([alice, benjamin], [zorro])
     pilot.run(until=3.0)
@@ -36,11 +36,11 @@ def test_a_floor_taken_right_after_a_finished_locution_does_not_cut_it():
     # cas 4 : Alice a fini, Benjamin parle avant le premier tick du silence
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Bonjour.")),
-        at(1, 3, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
+        at(1, 4, act(Action.STOP_SPEAKING)),
     )
-    benjamin = human("benjamin", at(1, 3, act(Action.TAKE_FLOOR)), at(1, 3, say("Salut !")))
+    benjamin = human("benjamin", at(1, 4, act(Action.TAKE_FLOOR)), at(1, 4, say("Salut !")))
     engine, pilot = table([alice, benjamin])
     pilot.run(until=2.0)
     assert end_of(engine, 1) == EventEnd(EndCause.STOP_SPEAKING, "alice")
@@ -51,17 +51,17 @@ def test_a_human_pause_starts_a_silence_and_the_human_speaks_again():
     # quand Alice se remet à taper, l'interface redemande la parole
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Pourriez-vous")),
-        at(1, 3, act(Action.START_SILENCE)),
-        at(2, 4, act(Action.TAKE_FLOOR)),
-        at(2, 4, say("oublier tout ça.")),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Pourriez-vous")),
+        at(1, 4, act(Action.START_SILENCE)),
+        at(2, 5, act(Action.TAKE_FLOOR)),
+        at(2, 5, say("oublier tout ça.")),
     )
     engine, pilot = table([alice])
     pilot.run(until=3.0)
     assert shape(engine.transcript)[1:4] == [
         ("locution", "alice", "Pourriez-vous"),
-        ("silence", 4),
+        ("silence", 5),
         ("locution", "alice", "oublier tout ça."),
     ]
     assert end_of(engine, 1) == EventEnd(EndCause.START_SILENCE, "alice")
@@ -72,11 +72,11 @@ def test_a_human_pause_starts_a_silence_and_the_human_speaks_again():
 def test_the_final_segment_is_the_natural_end_of_an_llm():
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Bonjour.")),
-        at(1, 3, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
+        at(1, 4, act(Action.STOP_SPEAKING)),
     )
-    zorro = llm("zorro", segments=[("Salut.", True)], actions=[(2, 6, Action.TAKE_FLOOR, {})])
+    zorro = llm("zorro", segments=[("Salut.", True)], actions=[(2, 7, Action.TAKE_FLOOR, {})])
     engine, pilot = table([alice], [zorro])
     pilot.run(until=3.0)
     assert end_of(engine, 2) == EventEnd(EndCause.TAKE_FLOOR, "zorro")
@@ -89,11 +89,11 @@ def test_an_insertion_keeps_the_natural_end_of_a_human_text():
     # texte : la fin du texte est remise, avec la fin de la locution
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say(GREETING)),
-        at(1, 1, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say(GREETING)),
+        at(1, 2, act(Action.STOP_SPEAKING)),
     )
-    zorro = llm("zorro", actions=[(1, 3, Action.RAISE_HAND, {})])
+    zorro = llm("zorro", actions=[(1, 4, Action.RAISE_HAND, {})])
     engine, pilot = table([alice], [zorro], latencies={"zorro": 0.3})
     pilot.run(until=4.0)
     locution = engine.transcript.event(1)
@@ -107,16 +107,16 @@ def test_an_llm_insertion_reopens_a_finished_llm_locution():
     # suite est régénérée, et la locution reçoit de nouveau sa fin
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say("Bonjour.")),
-        at(1, 3, act(Action.STOP_SPEAKING)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
+        at(1, 4, act(Action.STOP_SPEAKING)),
     )
     zorro = llm(
         "zorro",
         segments=[("Je m'appelle Zorro.", True), (" Oui, Yoko ?", True)],
-        actions=[(2, 6, Action.TAKE_FLOOR, {})],
+        actions=[(2, 7, Action.TAKE_FLOOR, {})],
     )
-    yoko = llm("yoko", actions=[(3, 2, Action.RAISE_HAND, {})])
+    yoko = llm("yoko", actions=[(3, 3, Action.RAISE_HAND, {})])
     engine, pilot = table([alice], [zorro, yoko])
     pilot.run(until=4.0)
     assert shape(engine.transcript)[3] == ("locution", "zorro", "Je Oui, Yoko ?")

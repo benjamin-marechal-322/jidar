@@ -11,6 +11,13 @@ SILENCE_TICK_DURATION = 0.1
 DEFAULT_LOCUTION_TICK_DURATION = 0.1
 
 
+def silence_ticks(boundary: int) -> int:
+    """Le nombre de ticks de silence avant la frontière `boundary` d'un
+    silence : son tick d'ouverture, sans durée, n'en est pas un (spec I.3,
+    conception 2.1)."""
+    return max(boundary - 1, 0)
+
+
 class PacingPolicy(Protocol):
     """Politique de rythme : la durée d'un tick de locution (spec I.3).
 

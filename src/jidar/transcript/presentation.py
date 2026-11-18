@@ -12,7 +12,7 @@ from .model import (
     Transcript,
     TranscriptCore,
 )
-from .pacing import SILENCE_TICK_DURATION
+from .pacing import SILENCE_TICK_DURATION, silence_ticks
 
 
 @dataclass(frozen=True)
@@ -114,33 +114,43 @@ def _splice(
     return " ".join(p for p in pieces if p)
 
 
-def _render_silence(
+def render_silence(
     source: Transcript | TranscriptCore,
     event: Event,
     participant_id: str,
-    fmt: TextFormat,
+    fmt: TextFormat = TextFormat(),
+    start: int = 0,
+    stop: int | None = None,
 ) -> str:
-    """Rendu d'un silence (spec I.5) : une annotation visible coupe le
-    silence à sa frontière — le silence écoulé, la balise, puis le silence
-    qui reprend (`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`).
-    Une annotation invisible du participant ne coupe rien ; une annotation
-    à la fin du silence n'est suivie d'aucun silence."""
+    """Rendu d'un silence entre deux de ses frontières, `start` et `stop`
+    (tout le silence par défaut ; spec I.5) : une annotation visible coupe
+    le silence à sa frontière — le silence écoulé, la balise, puis le
+    silence qui reprend (`[Silence 2.3 s] [Benjamin lève la main]
+    [Silence 1.0 s]`). Seuls les ticks de silence comptent, pas le tick
+    d'ouverture : une portion de 0 s ne rend rien, un silence de 0 s sans
+    annotation visible non plus. Une annotation invisible du participant ne
+    coupe rien."""
+    stop = event.duration_ticks if stop is None else stop
     pieces: list[str] = []
-    start = 0
+    elapsed = silence_ticks(start)
     for position, annotations in event.annotations.items():
+        boundary = position + 1
+        if not start < boundary <= stop:
+            continue
         visible = sorted(
             (a for a in annotations if participant_id in a.visibility),
             key=lambda a: a.author,
         )
         if not visible:
             continue
-        boundary = position + 1
-        pieces.append(fmt.silence.format(seconds=(boundary - start) * SILENCE_TICK_DURATION))
+        if silence_ticks(boundary) > elapsed:
+            seconds = (silence_ticks(boundary) - elapsed) * SILENCE_TICK_DURATION
+            pieces.append(fmt.silence.format(seconds=seconds))
         pieces.extend(_annotation_text(annotation, source, fmt) for annotation in visible)
-        start = boundary
-    if start < event.duration_ticks or not pieces:
-        remaining = event.duration_ticks - start
-        pieces.append(fmt.silence.format(seconds=remaining * SILENCE_TICK_DURATION))
+        elapsed = silence_ticks(boundary)
+    if silence_ticks(stop) > elapsed:
+        seconds = (silence_ticks(stop) - elapsed) * SILENCE_TICK_DURATION
+        pieces.append(fmt.silence.format(seconds=seconds))
     return " ".join(pieces)
 
 
@@ -170,9 +180,15 @@ def _missed_hands(
 
 def _interruption(source: Transcript | TranscriptCore, event: Event, fmt: TextFormat) -> str:
     """La balise qui clôt une locution interrompue — sa fin n'est pas une fin
-    naturelle (spec I.2) ; rien pour une locution achevée ou en cours."""
-    if event.end is None or event.end.cause is EndCause.STOP_SPEAKING:
+    naturelle (spec I.2) ; rien pour une locution achevée ou en cours. Une
+    locution sans texte que son locuteur a terminée se clôt comme s'il
+    s'était interrompu (conception 2.9)."""
+    if event.end is None:
         return ""
+    if event.end.cause is EndCause.STOP_SPEAKING:
+        if event.text:
+            return ""
+        return fmt.cut_by_start_silence.format(name=display_name(source, event.end.author))
     template = {
         EndCause.TAKE_FLOOR: fmt.cut_by_take_floor,
         EndCause.START_SILENCE: fmt.cut_by_start_silence,
@@ -199,7 +215,7 @@ def _render_event(
             body = _splice(source, event, event.text, participant_id, fmt)
             return " ".join(p for p in (head, body, _interruption(source, event, fmt)) if p)
         case EventType.SILENCE:
-            return _render_silence(source, event, participant_id, fmt)
+            return render_silence(source, event, participant_id, fmt)
         case EventType.ASIDE_START:
             names = _names(source, event.payload.get("participants", []))
             return fmt.aside_start.format(names=names)
@@ -243,8 +259,9 @@ def render_view(
     participant ; la présentation n'affiche en plus que les annotations
     visibles de lui.
     """
-    return fmt.event_separator.join(
+    rendered = (
         _render_event(replica, event, participant_id, fmt)
         for event in replica.events
         if event.type is not EventType.SKIP
     )
+    return fmt.event_separator.join(text for text in rendered if text)

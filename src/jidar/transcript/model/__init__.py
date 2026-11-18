@@ -3,7 +3,7 @@ opérations (`core`) et transcript du moteur (`transcript`) ; re-exporte
 l'API publique.
 """
 
-from .core import TranscriptCore, event_prefix
+from .core import TranscriptCore, event_prefix, is_word_boundary
 from .entities import (
     INITIAL_STATE,
     Annotation,
@@ -36,4 +36,5 @@ __all__ = [
     "Transcript",
     "TranscriptCore",
     "event_prefix",
+    "is_word_boundary",
 ]

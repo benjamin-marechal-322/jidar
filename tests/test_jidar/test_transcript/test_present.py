@@ -60,11 +60,11 @@ def test_delete_after_truncates_containing_event_and_drops_tail():
     transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_locution("denis", "J'aime les chiens")
     transcript.add_locution("alice", "J'aime les chats")
-    transcript.delete_after(Marker(event_index=1, boundary=2))
+    transcript.delete_after(Marker(event_index=1, boundary=3))
     assert len(transcript) == 2
     assert transcript.event(0).text == "J'aime les chatons"
     assert transcript.event(1).text == "J'aime"
-    assert transcript.event(1).ticks == ["J", "'aime"]
+    assert transcript.event(1).ticks == ["", "J", "'aime"]
 
 
 def test_delete_after_marker_at_event_start_drops_the_event():
@@ -81,32 +81,32 @@ def test_delete_after_marker_at_event_start_drops_the_event():
 
 def test_delete_after_keeps_annotations_before_cut():
     # l'annotation du dernier tick de l'événement tronqué est conservée :
-    # son tick k (1) est strictement inférieur au nombre de ticks gardés (2).
+    # son tick k (2) est strictement inférieur au nombre de ticks gardés (3).
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime")
     annotation = transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "denis",
         frozenset({"denis", "alice"}),
-    )  # dernier tick dérivé de « J'aime » : 1
+    )  # dernier tick dérivé de « J'aime » : 2 (après le tick d'ouverture)
     transcript.extend_locution(" les chatons")
-    assert transcript.event(0).annotations == {1: [annotation]}
-    transcript.delete_after(Marker(event_index=0, boundary=2))
+    assert transcript.event(0).annotations == {2: [annotation]}
+    transcript.delete_after(Marker(event_index=0, boundary=3))
     assert transcript.event(0).text == "J'aime"
-    assert transcript.event(0).annotations == {1: [annotation]}
+    assert transcript.event(0).annotations == {2: [annotation]}
 
 
 def test_delete_after_drops_annotations_beyond_cut():
-    # l'annotation du tick coupé est jetée : k (6) n'est pas strictement
-    # inférieur au nombre de ticks gardés (1).
+    # l'annotation du tick coupé est jetée : k (7) n'est pas strictement
+    # inférieur au nombre de ticks gardés (2).
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
     transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "denis",
         frozenset({"denis", "alice"}),
-    )  # dernier tick dérivé : 6
-    transcript.delete_after(Marker(event_index=0, boundary=1))
+    )  # dernier tick dérivé : 7
+    transcript.delete_after(Marker(event_index=0, boundary=2))
     assert transcript.event(0).text == "J"
     assert transcript.event(0).annotations == {}
 
@@ -148,10 +148,10 @@ def test_delete_after_at_the_end_of_an_aside_event_keeps_it():
 def test_delete_after_rejects_committed_content():
     transcript = make_transcript()
     transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.commit_to(Marker(event_index=0, boundary=3))
+    transcript.commit_to(Marker(event_index=0, boundary=4))
     with pytest.raises(ValueError):
-        transcript.delete_after(Marker(event_index=0, boundary=1))  # avant le présent
-    transcript.delete_after(Marker(event_index=0, boundary=3))  # au présent : autorisé
+        transcript.delete_after(Marker(event_index=0, boundary=2))  # avant le présent
+    transcript.delete_after(Marker(event_index=0, boundary=4))  # au présent : autorisé
     assert transcript.event(0).text == "J'aime l"
 
 
@@ -178,20 +178,20 @@ def test_delete_after_drops_entire_speculation():
 
 
 def test_present_at_a_junction_is_named_at_the_start_of_the_next_event():
-    # conception 2.7 : (0, 3) et (1, 0) sont le même instant ; le présent
+    # conception 2.7 : (0, 4) et (1, 0) sont le même instant ; le présent
     # prend le second nom dès que l'événement suivant existe
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonjour.")  # 3 ticks
+    transcript.add_locution("charlie", "Bonjour.")  # 4 ticks
     assert transcript.present == Marker(event_index=0, boundary=0)
-    transcript.commit_to(Marker(event_index=0, boundary=3))
-    assert transcript.present == Marker(event_index=0, boundary=3)
+    transcript.commit_to(Marker(event_index=0, boundary=4))
+    assert transcript.present == Marker(event_index=0, boundary=4)
     transcript.add_silence(5)
     assert transcript.present == Marker(event_index=1, boundary=0)
     # l'autre nom de l'instant reste utilisable : rien n'est commité après
-    transcript.commit_to(Marker(event_index=0, boundary=3))
-    transcript.delete_after(Marker(event_index=0, boundary=3))
-    assert transcript.present == Marker(event_index=0, boundary=3)
+    transcript.commit_to(Marker(event_index=0, boundary=4))
+    transcript.delete_after(Marker(event_index=0, boundary=4))
+    assert transcript.present == Marker(event_index=0, boundary=4)
     transcript.add_silence(5)
     transcript.commit_to(Marker(event_index=1, boundary=2))
     with pytest.raises(ValueError):
-        transcript.delete_after(Marker(event_index=0, boundary=3))
+        transcript.delete_after(Marker(event_index=0, boundary=4))

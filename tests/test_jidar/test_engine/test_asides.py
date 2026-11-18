@@ -15,8 +15,8 @@ MEMBERS = frozenset({"alice", "zorro"})
 def benjamin_speaks(*steps):
     return human(
         "benjamin",
-        at(0, 3, act(Action.TAKE_FLOOR)),
-        at(0, 3, say(LONG_WORD)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say(LONG_WORD)),
         *steps,
     )
 
@@ -31,11 +31,11 @@ def test_a_human_game_master_starts_an_aside_at_the_present_and_ends_it():
     benjamin = benjamin_speaks()
     alice = human(
         "alice",
-        at(1, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])),
-        at(3, 3, act(Action.TAKE_FLOOR)),
-        at(3, 3, say("Zorro, couvre-toi.")),
-        at(4, 2, act(Action.STOP_SPEAKING)),
-        at(5, 3, act(Action.ASIDE_END)),
+        at(1, 5, act(Action.ASIDE_START, participants=["alice", "zorro"])),
+        at(3, 4, act(Action.TAKE_FLOOR)),
+        at(3, 4, say("Zorro, couvre-toi.")),
+        at(4, 3, act(Action.STOP_SPEAKING)),
+        at(5, 4, act(Action.ASIDE_END)),
     )
     charlie = human("charlie")
     zorro, yoko = llm("zorro"), llm("yoko")
@@ -73,7 +73,7 @@ def test_a_human_game_master_starts_an_aside_at_the_present_and_ends_it():
 
 def test_an_llm_game_master_starts_an_aside_in_the_middle_of_a_word():
     benjamin = benjamin_speaks()
-    alice = llm("alice", actions=[(1, 2, Action.ASIDE_START, {"participants": ["alice"]})])
+    alice = llm("alice", actions=[(1, 3, Action.ASIDE_START, {"participants": ["alice"]})])
     engine, pilot = table([benjamin], [alice])
     pilot.run(until=3.0)
     assert shape(engine.transcript)[1] == ("locution", "benjamin", "Antic")
@@ -85,7 +85,7 @@ def test_an_llm_game_master_starts_an_aside_in_the_middle_of_a_word():
 def test_absents_are_frozen(caplog):
     alice = human(
         "alice",
-        at(0, 3, act(Action.ASIDE_START, participants=["alice", "zorro"])),
+        at(0, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])),
     )
     # Benjamin, absent, agit juste après le début de l'aparté
     benjamin = human(
@@ -105,11 +105,11 @@ def test_absents_discover_hand_changes_at_the_end_of_the_aside():
     # avant la fin de l'aparté
     alice = human(
         "alice",
-        at(0, 3, act(Action.ASIDE_START, participants=["alice", "zorro"])),
-        at(2, 8, act(Action.ASIDE_END)),
+        at(0, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])),
+        at(2, 9, act(Action.ASIDE_END)),
     )
     charlie = human("charlie")
-    zorro = llm("zorro", actions=[(2, 5, Action.RAISE_HAND, {})])
+    zorro = llm("zorro", actions=[(2, 6, Action.RAISE_HAND, {})])
     engine, pilot = table([alice, charlie], [zorro])
     pilot.run(until=3.0)
     view = render_view(charlie.replica, "charlie").split("\n")
@@ -119,11 +119,11 @@ def test_absents_discover_hand_changes_at_the_end_of_the_aside():
 def test_a_joiner_alone_receives_the_hands_carried_by_its_arrival():
     alice = human(
         "alice",
-        at(0, 3, act(Action.ASIDE_START, participants=["alice", "zorro"])),
-        at(2, 6, act(Action.ASIDE_ADD, participant="benjamin")),
+        at(0, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])),
+        at(2, 7, act(Action.ASIDE_ADD, participant="benjamin")),
     )
     benjamin, charlie = human("benjamin"), human("charlie")
-    zorro = llm("zorro", actions=[(2, 5, Action.RAISE_HAND, {})])
+    zorro = llm("zorro", actions=[(2, 6, Action.RAISE_HAND, {})])
     engine, pilot = table([alice, benjamin, charlie], [zorro])
     pilot.run(until=2.0)
     assert engine.transcript.event(3).type is EventType.ASIDE_ADD_PARTICIPANT
@@ -143,13 +143,13 @@ def test_changing_the_composition_cuts_the_locution_in_progress():
     # Zorro parle dans l'aparté quand Alice y ajoute Benjamin
     alice = human(
         "alice",
-        at(0, 3, act(Action.ASIDE_START, participants=["alice", "zorro"])),
-        at(3, 3, act(Action.ASIDE_ADD, participant="benjamin")),
+        at(0, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])),
+        at(3, 4, act(Action.ASIDE_ADD, participant="benjamin")),
     )
     zorro = llm(
         "zorro",
         segments=[("Je garde un secret.", True)],
-        actions=[(2, 2, Action.TAKE_FLOOR, {})],
+        actions=[(2, 3, Action.TAKE_FLOOR, {})],
     )
     engine, pilot = table([alice, human("benjamin")], [zorro])
     pilot.run(until=3.0)
@@ -161,8 +161,8 @@ def test_changing_the_composition_cuts_the_locution_in_progress():
 
 def test_simultaneous_human_cuts_are_arbitrated():
     def play(seed):
-        alice = human("alice", at(0, 3, act(Action.ASIDE_START, participants=["alice"])))
-        benjamin = human("benjamin", at(0, 3, act(Action.TAKE_FLOOR)))
+        alice = human("alice", at(0, 4, act(Action.ASIDE_START, participants=["alice"])))
+        benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
         engine, _ = table([alice, benjamin], seed=seed)
         _.run(until=1.0)
         return engine.transcript.event(1).type if len(engine.transcript) > 1 else benjamin.floors
@@ -181,7 +181,7 @@ def test_an_aside_event_is_followed_by_a_silence_whatever_the_policy():
     # l'aparté, pas de l'anticipation ; un geste peut s'y inscrire
     alice = human(
         "alice",
-        at(0, 3, act(Action.ASIDE_START, participants=["alice"])),
+        at(0, 4, act(Action.ASIDE_START, participants=["alice"])),
         at(1, 1, act(Action.RAISE_HAND)),
     )
     engine, pilot = table([alice], anticipation=_NeverAnticipate())

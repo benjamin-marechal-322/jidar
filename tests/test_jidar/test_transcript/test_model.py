@@ -53,9 +53,10 @@ def test_locution_is_normalized_and_cut():
     assert event.type is EventType.LOCUTION
     assert event.text == "J'aime les chatons"
     assert event.speaker == "charlie"
-    assert event.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
-    assert event.cuts == (1, 6, 8, 10, 13, 15, 18)  # bornes des ticks fermés (conception 2.1)
-    assert event.duration_ticks == 7  # durée unifiée : nombre de ticks (conception 2.1)
+    # le tick d'ouverture, vide, puis les ticks du texte (spec I.3)
+    assert event.ticks == ["", "J", "'aime", " l", "es", " ch", "at", "ons"]
+    assert event.cuts == (0, 1, 6, 8, 10, 13, 15, 18)  # bornes des ticks (conception 2.1)
+    assert event.duration_ticks == 8  # ouverture comprise (conception 2.1)
     assert event.start_tick == 0
 
 
@@ -103,15 +104,15 @@ def test_aside_events_are_visible_to_all():
 
 def test_silence_duration_accumulates_by_extension():
     transcript = make_transcript()
-    silence = transcript.add_silence(41)
-    assert silence.duration_ticks == 41  # durée initiale strictement positive (conception 2.1)
+    silence = transcript.add_silence(40)
+    assert silence.duration_ticks == 41  # le tick d'ouverture et 40 ticks (conception 2.1)
     transcript.extend_silence(9)
     assert silence.duration_ticks == 50
 
 
 def test_extend_silence_validation():
     transcript = make_transcript()
-    transcript.add_silence(5)
+    transcript.add_silence(4)
     with pytest.raises(ValueError):
         transcript.extend_silence(0)  # incrément nul
     with pytest.raises(ValueError):
@@ -129,13 +130,13 @@ def test_extend_silence_rejects_non_silence():
         transcript.extend_silence(5)
 
 
-def test_add_silence_requires_positive_duration():
-    # conception 2.1 : la durée initiale d'un silence est strictement positive.
+def test_a_silence_may_last_zero_seconds():
+    # spec I.5 : un silence réduit à son tick d'ouverture dure 0 s ; un
+    # nombre de ticks négatif est refusé.
     transcript = make_transcript()
     with pytest.raises(ValueError):
-        transcript.add_silence(0)
-    with pytest.raises(ValueError):
         transcript.add_silence(-5)
+    assert transcript.add_silence(0).duration_ticks == 1
 
 
 def test_add_event_rejects_silence():
@@ -154,11 +155,14 @@ def test_add_locution_rejects_unknown_speaker():
 
 
 def test_add_locution_rejects_empty_text():
-    # une locution a toujours une durée (points de coupure de son texte) :
-    # une locution vide serait une « locution sans durée » (conception 2.4).
+    # une locution s'ouvre sans texte (spec I.4) ; un texte donné doit être
+    # non vide, et n'ouvre rien s'il est refusé.
     transcript = make_transcript()
     with pytest.raises(ValueError):
         transcript.add_locution("charlie", "")
+    assert len(transcript) == 0
+    event = transcript.add_locution("charlie")
+    assert (event.text, event.cuts, event.duration_ticks) == ("", (0,), 1)
 
 
 def test_annotation_on_locution():
@@ -176,7 +180,7 @@ def test_annotation_on_locution():
 
 def test_annotation_on_silence_with_tick_offset():
     transcript = make_transcript()
-    transcript.add_silence(10)
+    transcript.add_silence(9)
     annotation = transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "denis",
@@ -191,7 +195,7 @@ def test_annotation_on_silence_stays_at_insertion_tick():
     # (conception 2.5) ; un silence a une durée strictement positive dès sa
     # création (conception 2.1), il porte donc toujours un dernier tick.
     transcript = make_transcript()
-    transcript.add_silence(1)
+    transcript.add_silence(0)
     annotation = transcript.add_annotation(
         AnnotationType.HAND_RAISE,
         "denis",
@@ -339,14 +343,14 @@ def test_absolute_tick_is_stored_prefix_sum():
     # conception 2.1 : start_tick est stocké à l'insertion en O(1), et reste égal à la
     # somme préfixe des durées des événements précédents.
     transcript = make_transcript()
-    first = transcript.add_locution("charlie", "J'aime les chatons")  # 7 ticks
-    transcript.add_silence(10)
-    transcript.add_locution("denis", "Ok.")  # 1 tick
+    first = transcript.add_locution("charlie", "J'aime les chatons")  # 8 ticks
+    transcript.add_silence(9)  # 10 ticks
+    transcript.add_locution("denis", "Ok.")  # 2 ticks
     transcript.add_silence(4)
     assert transcript.absolute_tick(0) == 0
     assert transcript.absolute_tick(1) == len(first.ticks)
     assert transcript.absolute_tick(2) == len(first.ticks) + 10
-    assert transcript.absolute_tick(3) == len(first.ticks) + 10 + 1
+    assert transcript.absolute_tick(3) == len(first.ticks) + 10 + 2
 
 
 def test_marker_lexicographic_order():
@@ -372,7 +376,7 @@ def test_duration_ticks_invariant_positive():
     assert locution.duration_ticks == len(locution.ticks)
     transcript.extend_locution(" super")
     assert locution.duration_ticks == len(locution.ticks)
-    silence = transcript.add_silence(10)
+    silence = transcript.add_silence(9)
     aside = transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
     assert silence.duration_ticks == 10
     assert aside.duration_ticks == 1
@@ -430,7 +434,7 @@ def test_extend_locution_recomputes_text_and_cuts():
     locution = transcript.add_locution("charlie", "J'aime")
     transcript.extend_locution(" les chatons")
     assert locution.text == "J'aime les chatons"
-    assert locution.ticks == ["J", "'aime", " l", "es", " ch", "at", "ons"]
+    assert locution.ticks == ["", "J", "'aime", " l", "es", " ch", "at", "ons"]
 
 
 def test_extend_locution_keeps_stable_cuts_of_finished_words():
@@ -536,13 +540,14 @@ def test_extend_locution_after_truncation_at_word_boundary():
     # frontière de mot : « aime oeil » tronqué au tick 1 repart sur « aime ».
     transcript = make_transcript()
     transcript.add_locution("charlie", "aime oeil")
-    transcript.delete_after(Marker(event_index=0, boundary=1))
+    transcript.delete_after(Marker(event_index=0, boundary=2))
     assert transcript.event(0).text == "aime"
-    assert transcript.event(0).cuts == (4,)  # la coupure finale ferme « aime » (conception 2.1)
+    assert transcript.event(0).cuts == (0, 4)  # la coupure finale ferme « aime » (conception 2.1)
     transcript.extend_locution(" fin")
     assert transcript.event(0).text == "aime fin"
-    assert transcript.event(0).cuts == (4, 6, 8)
+    assert transcript.event(0).cuts == (0, 4, 6, 8)
     assert transcript.event(0).cuts == (
+        0,
         *(c.position for c in cut_points(transcript.event(0).text)),
         len(transcript.event(0).text),
     )
@@ -579,7 +584,7 @@ def test_extend_locution_seam_at_punctuation_uses_trailing_cut():
     assert seam == len(locution.text)
     transcript.extend_locution(" !")
     assert transcript.event(0).text == "Bonjour. !"
-    assert transcript.event(0).cuts == (1, 4, 8, 10)
+    assert transcript.event(0).cuts == (0, 1, 4, 8, 10)
     assert seam in transcript.event(0).cuts
     assert "".join(transcript.event(0).ticks) == "Bonjour. !"
     assert transcript.event(0).cuts[-1] == len(transcript.event(0).text)
@@ -596,8 +601,8 @@ def test_extend_locution_converges_with_single_shot():
     part, part_cuts = transcript.extend_locution(" !")
     assert part == " !"
     assert part_cuts == (2,)  # strictement positives : pas de coupure de tête
-    assert transcript.event(0).cuts == (1, 4, 7, 9)
-    assert transcript.event(0).ticks == ["B", "onj", "our", " !"]
+    assert transcript.event(0).cuts == (0, 1, 4, 7, 9)
+    assert transcript.event(0).ticks == ["", "B", "onj", "our", " !"]
     single = make_transcript().add_locution("charlie", "Bonjour !")
     assert single.cuts == transcript.event(0).cuts
     assert single.ticks == transcript.event(0).ticks
@@ -607,8 +612,8 @@ def test_non_breaking_space_glues_in_locution():
     # conception 2.3 : le participant qui veut souder écrit l'insécable — « Bonjour ! »
     # d'un seul tenant, aucun tick isolé.
     event = make_transcript().add_locution("charlie", "Bonjour\u00a0!")
-    assert event.cuts == (1, 4, 9)
-    assert event.ticks == ["B", "onj", "our\u00a0!"]
+    assert event.cuts == (0, 1, 4, 9)
+    assert event.ticks == ["", "B", "onj", "our\u00a0!"]
 
 
 def test_annotation_position_closes_tick_at_its_boundary():
@@ -665,7 +670,7 @@ def test_extend_locution_canonical_restores_a_tail_as_is():
 
 def test_event_prefix_is_a_copy_even_when_nothing_is_cut():
     transcript = make_transcript()
-    event = transcript.add_silence(3)
+    event = transcript.add_silence(2)
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
     )
@@ -694,7 +699,7 @@ def test_remove_annotation_pops_it_from_the_last_frontier():
     # spec II.1 : un geste annulé avant d'être entendu ne laisse pas de trace
     transcript = make_transcript()
     everyone = transcript.all_participant_ids
-    transcript.add_silence(3)
+    transcript.add_silence(2)
     transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)
     transcript.add_annotation(AnnotationType.HAND_RAISE, "denis", everyone)
     removed = transcript.remove_annotation(AnnotationType.HAND_RAISE, "charlie")
@@ -710,7 +715,7 @@ def test_remove_annotation_pops_it_from_the_last_frontier():
 
 def test_remove_annotation_never_touches_what_has_been_heard():
     transcript = make_transcript()
-    transcript.add_silence(3)
+    transcript.add_silence(2)
     transcript.add_annotation(
         AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
     )

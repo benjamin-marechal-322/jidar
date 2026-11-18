@@ -37,9 +37,10 @@ class ReplicaOperation:
     `data` porte les arguments exacts de l'opération du cœur :
 
     - ADD_EVENT : `(type, visibility, payload)` — événement d'aparté ;
-    - ADD_LOCUTION : `(speaker, text, cuts, visibility)` — contenu
-      canonique ;
-    - ADD_SILENCE : `(ticks, visibility)` ;
+    - ADD_LOCUTION : `(speaker, visibility)` — la locution, réduite à son
+      tick d'ouverture ; son texte vient par EXTEND_LOCUTION ;
+    - ADD_SILENCE : `(ticks, visibility)` — le silence, son tick
+      d'ouverture et `ticks ≥ 0` ticks de silence ;
     - EXTEND_LOCUTION : `(text, cuts)` — partie canonique : un morceau entier
       (voie spéculative) ou un seul tick, même au milieu d'un mot (voie
       réactive) ;
@@ -70,8 +71,8 @@ def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
             core.delete_after(marker)
         case Kind.ADD_EVENT, (event_type, visibility, payload):
             core.add_event(event_type, visibility=visibility, payload=payload)
-        case Kind.ADD_LOCUTION, (speaker, text, cuts, visibility):
-            core.add_locution(speaker, text, cuts, visibility=visibility)
+        case Kind.ADD_LOCUTION, (speaker, visibility):
+            core.add_locution(speaker, visibility=visibility)
         case Kind.ADD_SILENCE, (ticks, visibility):
             core.add_silence(ticks, visibility=visibility)
         case Kind.EXTEND_LOCUTION, (text, cuts):

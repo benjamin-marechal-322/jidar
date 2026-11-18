@@ -39,7 +39,7 @@ def received(commands, participant_id):
 def test_a_new_event_is_a_skip_for_copies_that_do_not_carry_it():
     _, writer, commands = writer_table()
     writer.add_silence(3, visibility=None)
-    writer.add_locution("alice", "Psst.", visibility=SECRET)
+    writer.add_locution("alice", visibility=SECRET)
     assert received(commands, "zorro") == [Op.ADD_SILENCE, Op.ADD_LOCUTION]
     assert received(commands, "yoko") == [Op.ADD_SILENCE, Op.SKIP_EVENT]
     assert all(isinstance(c, ApplyToSpeculative) for c in commands)
@@ -47,12 +47,14 @@ def test_a_new_event_is_a_skip_for_copies_that_do_not_carry_it():
 
 def test_extensions_go_to_carriers_only():
     _, writer, commands = writer_table()
-    writer.add_locution("alice", "Psst,", visibility=SECRET)
+    writer.add_locution("alice", visibility=SECRET)
+    writer.extend_locution("Psst,")
     writer.extend_locution(" viens.")
     writer.add_silence(2, visibility=SECRET)
     writer.extend_silence(1)
     assert received(commands, "zorro") == [
         Op.ADD_LOCUTION,
+        Op.EXTEND_LOCUTION,
         Op.EXTEND_LOCUTION,
         Op.ADD_SILENCE,
         Op.EXTEND_SILENCE,
@@ -84,8 +86,9 @@ def test_a_removal_goes_to_those_who_saw_the_annotation():
 
 def test_a_canonical_tail_is_sent_as_is():
     transcript, writer, commands = writer_table()
-    writer.add_locution("alice", "Bonjour, comment", visibility=None)
-    writer.truncate(Marker(0, 3))
+    writer.add_locution("alice", visibility=None)
+    writer.extend_locution("Bonjour, comment")
+    writer.truncate(Marker(0, 4))
     writer.extend_locution_canonical(" comment", (2, 5, 8))
     assert transcript.event(0).text == "Bonjour, comment"
     assert commands[-1].operation.data == (" comment", (2, 5, 8))
@@ -99,11 +102,14 @@ def test_a_locution_is_sent_tick_by_tick_with_its_annotations():
     transcript.add_locution("alice", GREETING)
     transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", EVERYONE)
     last = transcript.event(0).duration_ticks - 1
-    first = tick_operations(transcript, 0, 0, "zorro")
-    assert [(op.kind, op.data[:3]) for op in first] == [
-        (Op.ADD_LOCUTION, ("alice", "B", (1,)))
+    # le tick d'ouverture ouvre la locution, chaque tick de texte la prolonge
+    assert [(op.kind, op.data) for op in tick_operations(transcript, 0, 0, "zorro")] == [
+        (Op.ADD_LOCUTION, ("alice", EVERYONE))
     ]
     assert [(op.kind, op.data) for op in tick_operations(transcript, 0, 1, "zorro")] == [
+        (Op.EXTEND_LOCUTION, ("B", (1,)))
+    ]
+    assert [(op.kind, op.data) for op in tick_operations(transcript, 0, 2, "zorro")] == [
         (Op.EXTEND_LOCUTION, ("onj", (3,)))
     ]
     ending = tick_operations(transcript, 0, last, "zorro")
@@ -114,7 +120,7 @@ def test_a_locution_is_sent_tick_by_tick_with_its_annotations():
 def test_a_silence_is_sent_one_tick_at_a_time():
     transcript = Transcript(PEOPLE)
     transcript.add_silence(3)
-    assert [op.data for op in tick_operations(transcript, 0, 0, "zorro")] == [(1, EVERYONE)]
+    assert [op.data for op in tick_operations(transcript, 0, 0, "zorro")] == [(0, EVERYONE)]
     assert [(op.kind, op.data) for op in tick_operations(transcript, 0, 2, "zorro")] == [
         (Op.EXTEND_SILENCE, (1,))
     ]
@@ -131,11 +137,11 @@ def test_invisible_annotations_are_not_sent():
     transcript = Transcript(PEOPLE)
     transcript.add_silence(2)
     transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "zorro", SECRET)
-    assert [op.kind for op in tick_operations(transcript, 0, 1, "zorro")] == [
+    assert [op.kind for op in tick_operations(transcript, 0, 2, "zorro")] == [
         Op.EXTEND_SILENCE,
         Op.ADD_ANNOTATION,
     ]
-    assert [op.kind for op in tick_operations(transcript, 0, 1, "yoko")] == [Op.EXTEND_SILENCE]
+    assert [op.kind for op in tick_operations(transcript, 0, 2, "yoko")] == [Op.EXTEND_SILENCE]
 
 
 # --- les règles des actions
@@ -149,15 +155,16 @@ def greeting_table():
 
 def test_word_boundaries():
     _, locution = greeting_table()
-    assert [b for b in range(1, 11) if is_word_boundary(locution, b)] == [3, 6, 9, 10]
-    assert next_word_boundary(locution, 1) == 3
-    assert next_word_boundary(locution, 3) == 3
-    assert next_word_boundary(locution, 7) == 9
+    # le début du texte, après le tick d'ouverture, en est une
+    assert [b for b in range(1, 12) if is_word_boundary(locution, b)] == [1, 4, 7, 10, 11]
+    assert next_word_boundary(locution, 2) == 4
+    assert next_word_boundary(locution, 4) == 4
+    assert next_word_boundary(locution, 8) == 10
 
 
 def test_floor_actions_depend_on_who_speaks():
     transcript, _ = greeting_table()
-    marker = Marker(0, 3)
+    marker = Marker(0, 4)
     assert invalid_reason(transcript, "alice", Action.TAKE_FLOOR, marker) is not None
     assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, marker) is None
     assert invalid_reason(transcript, "alice", Action.START_SILENCE, marker) is None
@@ -165,28 +172,28 @@ def test_floor_actions_depend_on_who_speaks():
     # la fin naturelle d'une locution LLM est son dernier segment, pas une action
     assert invalid_reason(transcript, "alice", Action.STOP_SPEAKING, marker) is not None
     # une coupure peut tomber au milieu d'un mot, pas une insertion
-    assert invalid_reason(transcript, "alice", Action.START_SILENCE, Marker(0, 2)) is None
-    assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, Marker(0, 2)) is None
-    assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 2)) is not None
+    assert invalid_reason(transcript, "alice", Action.START_SILENCE, Marker(0, 3)) is None
+    assert invalid_reason(transcript, "zorro", Action.TAKE_FLOOR, Marker(0, 3)) is None
+    assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 3)) is not None
 
 
 def test_hand_actions_follow_the_hand_state():
     transcript = Transcript(PEOPLE)
     transcript.add_silence(4)
-    assert invalid_reason(transcript, "zorro", Action.LOWER_HAND, Marker(0, 2)) is not None
-    transcript.delete_after(Marker(0, 2))
+    assert invalid_reason(transcript, "zorro", Action.LOWER_HAND, Marker(0, 3)) is not None
+    transcript.delete_after(Marker(0, 3))
     transcript.add_annotation(AnnotationType.HAND_RAISE, "zorro", EVERYONE)
     transcript.extend_silence(2)
-    assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 4)) is not None
-    assert invalid_reason(transcript, "zorro", Action.LOWER_HAND, Marker(0, 4)) is None
+    assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 5)) is not None
+    assert invalid_reason(transcript, "zorro", Action.LOWER_HAND, Marker(0, 5)) is None
     # l'état considéré est celui du marqueur : avant la main levée
-    assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 1)) is None
+    assert invalid_reason(transcript, "zorro", Action.RAISE_HAND, Marker(0, 2)) is None
 
 
 def test_aside_requests_are_for_players_one_at_a_time():
     transcript = Transcript(PEOPLE)
     transcript.add_silence(2)
-    marker = Marker(0, 2)
+    marker = Marker(0, 3)
     assert invalid_reason(transcript, "alice", Action.REQUEST_ASIDE, marker) is not None
     assert invalid_reason(transcript, "zorro", Action.CANCEL_ASIDE_REQUEST, marker) is not None
     transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "zorro", SECRET)
@@ -204,7 +211,7 @@ def test_actions_need_a_locution_or_a_silence():
 def test_aside_actions_are_for_the_game_master_and_follow_the_aside_state():
     transcript, _ = greeting_table()
     start = {"participants": ["alice", "zorro"]}
-    mid_word = Marker(0, 2)
+    mid_word = Marker(0, 3)
     # une coupure : permise au milieu d'un mot, au MJ seulement
     assert invalid_reason(transcript, "alice", Action.ASIDE_START, mid_word, start) is None
     assert invalid_reason(transcript, "zorro", Action.ASIDE_START, mid_word, start)
@@ -214,7 +221,7 @@ def test_aside_actions_are_for_the_game_master_and_follow_the_aside_state():
     # dans un aparté en cours
     transcript.add_event(EventType.ASIDE_START, payload=start)
     transcript.add_silence(2, visibility=SECRET)
-    inside = Marker(2, 1)
+    inside = Marker(2, 2)
 
     def reason(action, payload=None):
         return invalid_reason(transcript, "alice", action, inside, payload)
@@ -244,7 +251,7 @@ def test_absents_of_an_aside_are_frozen():
     transcript = Transcript(PEOPLE)
     transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice", "zorro"]})
     transcript.add_silence(2, visibility=SECRET)
-    marker = Marker(1, 1)
+    marker = Marker(1, 2)
     assert is_frozen(transcript, "yoko", marker)
     assert not is_frozen(transcript, "zorro", marker)
     assert invalid_reason(transcript, "yoko", Action.RAISE_HAND, marker) is not None
@@ -265,10 +272,10 @@ def test_lead_anticipation():
         LeadAnticipation(0)
     transcript = Transcript(PEOPLE)
     transcript.add_silence(10)
-    transcript.commit_to(Marker(0, 2))
+    transcript.commit_to(Marker(0, 3))
     policy = LeadAnticipation(5)
-    assert policy.should_produce(transcript, Marker(0, 6))
-    assert not policy.should_produce(transcript, Marker(0, 7))
+    assert policy.should_produce(transcript, Marker(0, 7))
+    assert not policy.should_produce(transcript, Marker(0, 8))
 
 
 def test_uniform_arbitration_is_reproducible_and_order_free():

@@ -63,9 +63,14 @@ def push_locution(relay: ReactiveParticipantRelay) -> None:
     relay.put_engine_message(
         EngineMessage(
             type=EngineMessageType.OPERATION,
+            data=ReplicaOperation(ReplicaOperationKind.ADD_LOCUTION, ("alice", None)),
+        )
+    )
+    relay.put_engine_message(
+        EngineMessage(
+            type=EngineMessageType.OPERATION,
             data=ReplicaOperation(
-                ReplicaOperationKind.ADD_LOCUTION,
-                ("alice", LOCUTION_TEXT, LOCUTION_CUTS, None),
+                ReplicaOperationKind.EXTEND_LOCUTION, (LOCUTION_TEXT, LOCUTION_CUTS)
             ),
         )
     )
@@ -105,7 +110,7 @@ def test_engine_operations_are_applied_and_traced():
     relay.put_engine_message(
         EngineMessage(
             type=EngineMessageType.OPERATION,
-            data=ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (10, None)),
+            data=ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (9, None)),
         )
     )
     part.step()
@@ -113,12 +118,13 @@ def test_engine_operations_are_applied_and_traced():
     assert [op.kind for op in part.received] == [
         ReplicaOperationKind.ADD_LOCUTION,
         ReplicaOperationKind.EXTEND_LOCUTION,
+        ReplicaOperationKind.EXTEND_LOCUTION,
         ReplicaOperationKind.ADD_SILENCE,
     ]
     replica = part.replica
     assert replica.event(0).text == LOCUTION_TEXT + EXTENSION_PART
     assert replica.event(0).speaker == "alice"
-    assert replica.event(0).duration_ticks == len(LOCUTION_CUTS) + len(EXTENSION_CUTS)
+    assert replica.event(0).duration_ticks == 1 + len(LOCUTION_CUTS) + len(EXTENSION_CUTS)
     assert replica.event(1).type is EventType.SILENCE
     assert replica.event(1).duration_ticks == 10
 

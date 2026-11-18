@@ -87,11 +87,12 @@ def _event_tail_state(event: Event) -> GameState:
     return state
 
 
-def _check_locution_cuts(cuts: tuple[int, ...], text: str) -> None:
-    """Invariants des bornes de ticks (conception 2.1) : non vides,
-    strictement croissantes, la première dans le texte, la dernière à la fin
-    du texte. Leur contenu (les points de coupure du texte) est la
-    responsabilité du transcript du moteur : le cœur ne recalcule rien."""
+def _check_part_cuts(cuts: tuple[int, ...], text: str) -> None:
+    """Invariants des bornes des ticks d'une partie de texte ajoutée à une
+    locution (conception 2.1, 2.3) : non vides, strictement croissantes, la
+    première dans le texte, la dernière à la fin du texte. Leur contenu (les
+    points de coupure du texte) est la responsabilité du transcript du
+    moteur : le cœur ne recalcule rien."""
     if not cuts:
         raise ValueError("les coupures d'une locution doivent être non vides")
     if not all(a < b for a, b in zip(cuts, cuts[1:])):
@@ -141,6 +142,14 @@ def event_prefix(event: Event, boundary: int) -> Event:
     if boundary < 1 or event.type not in (EventType.LOCUTION, EventType.SILENCE):
         raise ValueError(f"frontière {boundary} invalide pour un préfixe de {event.type}")
     return replace(event, **_prefix_fields(event, boundary))
+
+
+def is_word_boundary(event: Event, boundary: int) -> bool:
+    """La frontière `boundary` d'une locution est-elle entre deux mots
+    (famille restreinte, spec I.4) : au début du texte (après le tick
+    d'ouverture), suivie d'une espace sécable, ou à la fin du texte ?"""
+    position = event.cuts[boundary - 1] if boundary else 0
+    return position in (0, len(event.text)) or event.text[position] == " "
 
 
 class TranscriptCore:
@@ -290,26 +299,20 @@ class TranscriptCore:
     def add_locution(
         self,
         speaker: str,
-        text: str,
-        cuts: tuple[int, ...],
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute une locution en contenu canonique : le texte normalisé, non
-        vide, et les bornes de ses ticks (conception 2.3). Le texte peut être
-        partiel : la locution se prolonge par `extend_locution` tant qu'elle
+        """Ouvre une locution : son tick d'ouverture, sans texte (spec I.3,
+        conception 2.1). Son texte vient par `extend_locution`, tant qu'elle
         est le dernier événement."""
-        if not text:
-            raise ValueError("le texte doit être non vide")
-        _check_locution_cuts(cuts, text)
         event = Event(
             type=EventType.LOCUTION,
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
-            duration_ticks=len(cuts),
+            duration_ticks=1,
             speaker=speaker,
-            text=text,
-            cuts=cuts,
+            text="",
+            cuts=(0,),
             state=self._state,
         )
         self._events.append(event)
@@ -334,7 +337,7 @@ class TranscriptCore:
             raise ValueError("l'événement n'est pas une locution")
         if event.end is not None:
             raise ValueError("la locution est terminée")
-        _check_locution_cuts(cuts, text)
+        _check_part_cuts(cuts, text)
         end = len(event.text)
         event.cuts = event.cuts + tuple(end + p for p in cuts)
         event.text = event.text + text
@@ -346,16 +349,16 @@ class TranscriptCore:
         *,
         visibility: frozenset[str] | None = None,
     ) -> Event:
-        """Ajoute un silence d'une durée initiale strictement positive ; il
-        se prolonge par `extend_silence` tant qu'il est le dernier
-        événement."""
-        if ticks <= 0:
-            raise ValueError("la durée initiale d'un silence doit être strictement positive")
+        """Ajoute un silence : son tick d'ouverture, suivi de `ticks ≥ 0`
+        ticks de silence (spec I.3) ; il se prolonge par `extend_silence`
+        tant qu'il est le dernier événement."""
+        if ticks < 0:
+            raise ValueError("un silence ne compte pas de ticks négatifs")
         event = Event(
             type=EventType.SILENCE,
             visibility=self._resolve_visibility(visibility),
             start_tick=self._next_start_tick(),
-            duration_ticks=ticks,
+            duration_ticks=1 + ticks,
             state=self._state,
         )
         self._events.append(event)

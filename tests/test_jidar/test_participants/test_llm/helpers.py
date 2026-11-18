@@ -1,7 +1,7 @@
 from jidar.inference import FAKE_SKELETON, FakeInferenceService
 from jidar.participants.llm.prompt import PromptBuilder
 from jidar.transcript import Participant, ParticipantRole, TranscriptCore
-from test_jidar.test_transcript.helpers import extension_content, locution_content
+from test_jidar.test_transcript.helpers import add_spoken, extension_content
 
 SYSTEM = "Consignes."
 PROFILE = "Profil de Zorro."
@@ -35,7 +35,7 @@ def head():
 
 
 def say(replica, speaker, text):
-    replica.add_locution(speaker, *locution_content(text))
+    add_spoken(replica, speaker, text)
 
 
 def say_more(replica, text, context):

@@ -18,8 +18,13 @@ def nothing(core):
     pass
 
 
+def opened(core):
+    core.add_locution("charlie", visibility=EVERYONE)
+
+
 def locution(core):
-    core.add_locution("charlie", TEXT, CUTS, visibility=EVERYONE)
+    opened(core)
+    core.extend_locution(TEXT, CUTS)
 
 
 def silence(core):
@@ -48,7 +53,7 @@ CASES = {
             payload={"participants": ["alice", "benjamin"]},
         ),
     ),
-    Kind.ADD_LOCUTION: (nothing, ("charlie", TEXT, CUTS, EVERYONE), locution),
+    Kind.ADD_LOCUTION: (nothing, ("charlie", EVERYONE), opened),
     Kind.ADD_SILENCE: (nothing, (3, EVERYONE), silence),
     Kind.EXTEND_LOCUTION: (
         locution,
@@ -115,7 +120,7 @@ def test_replicas_do_not_share_the_data_of_an_operation():
     letter = Document(id="lettre", content="Cher ami...")
     operations = [
         ReplicaOperation(Kind.ADD_DOCUMENT, (letter,)),
-        ReplicaOperation(Kind.ADD_SILENCE, (2, EVERYONE)),
+        ReplicaOperation(Kind.ADD_SILENCE, (1, EVERYONE)),
         ReplicaOperation(
             Kind.ADD_ANNOTATION,
             (

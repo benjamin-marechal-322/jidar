@@ -65,7 +65,9 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class EngineConfig:
     """Paramètres du moteur (conception 4.5) : la durée d'un bloc de silence
-    (X) et la taille d'un lot (M), en ticks ; X est un multiple de M."""
+    (X) et la taille d'un lot (M), en ticks ; X est un multiple de M. Un
+    silence est créé avec X ticks, son tick d'ouverture compris, puis
+    prolongé par blocs de X : ses lots restent complets."""
 
     silence_block: int = 10
     lot_size: int = 5
@@ -232,7 +234,7 @@ class Engine:
         et le marqueur d'anticipation à (0, 0)."""
         if len(self._transcript):
             raise RuntimeError("la partie est déjà ouverte")
-        self._writer.add_silence(self._config.silence_block, visibility=None)
+        self._open_silence(visibility=None)
         self._transcript.commit_to(Marker(0, 0))
         self._anticipation = Marker(0, 0)
         return self._flush()
@@ -287,7 +289,11 @@ class Engine:
         return None
 
     def _tick_duration(self, event_index: int, index: int) -> float:
+        """La durée d'un tick : rien pour un tick d'ouverture (spec I.3),
+        la politique de rythme pour un tick de texte, le pas du silence."""
         event = self._transcript.event(event_index)
+        if index == 0:
+            return 0.0
         if event.type is EventType.LOCUTION:
             return self._pacing.tick_duration(index, event.ticks)
         return SILENCE_TICK_DURATION
@@ -527,13 +533,13 @@ class Engine:
         if last.type not in (EventType.LOCUTION, EventType.SILENCE):
             # un aparté commence et finit par un silence (spec I.8) : c'est la
             # structure, pas de l'anticipation
-            self._writer.add_silence(self._config.silence_block, self._content_visibility())
+            self._open_silence(self._content_visibility())
             return True
         if not self._anticipation_policy.should_produce(self._transcript, self._anticipation):
             return False
         if last.end is not None:
             # terminé, et personne n'a la parole : un silence commence
-            self._writer.add_silence(self._config.silence_block, self._content_visibility())
+            self._open_silence(self._content_visibility())
             return True
         if last.type is EventType.SILENCE:
             self._writer.extend_silence(self._config.silence_block)
@@ -570,10 +576,16 @@ class Engine:
         prolonge."""
         floor = self._floor
         if floor.locution is None:
-            self._writer.add_locution(floor.participant_id, text, self._content_visibility())
+            self._writer.add_locution(floor.participant_id, self._content_visibility())
             floor.locution = len(self._transcript) - 1
+            self._writer.extend_locution(text.lstrip())
         else:
             self._writer.extend_locution(text if text.startswith(" ") else " " + text)
+
+    def _open_silence(self, visibility: frozenset[str] | None) -> None:
+        """Ouvre un silence d'un bloc : X ticks, son tick d'ouverture compris
+        (conception 4.3)."""
+        self._writer.add_silence(self._config.silence_block - 1, visibility)
 
     def _end_floor(self, cause: EndCause) -> None:
         """La fin de parole signalée par le locuteur : sa locution, la

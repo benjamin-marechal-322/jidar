@@ -41,15 +41,11 @@ class TranscriptWriter:
         self._speculative_ids = tuple(speculative_ids)
         self._emit = emit
 
-    def add_locution(
-        self, speaker: str, raw_text: str, visibility: frozenset[str] | None
-    ) -> Event:
-        event = self._transcript.add_locution(speaker, raw_text, visibility=visibility)
+    def add_locution(self, speaker: str, visibility: frozenset[str] | None) -> Event:
+        """Ouvre une locution : son tick d'ouverture, sans texte."""
+        event = self._transcript.add_locution(speaker, visibility=visibility)
         self._send_new_event(
-            event,
-            ReplicaOperation(
-                Kind.ADD_LOCUTION, (speaker, event.text, event.cuts, event.visibility)
-            ),
+            event, ReplicaOperation(Kind.ADD_LOCUTION, (speaker, event.visibility))
         )
         return event
 
@@ -184,19 +180,16 @@ def tick_operations(
 
 
 def _tick_content(event: Event, tick: int, participant_id: str) -> ReplicaOperation:
-    """L'opération qui porte le contenu d'un tick : l'ajout de l'événement
-    avec son premier tick, l'extension d'un tick ensuite."""
+    """L'opération qui porte un tick : l'ajout de l'événement avec son tick
+    d'ouverture, l'extension d'un tick de contenu ensuite."""
     match event.type, tick:
         case EventType.LOCUTION, 0:
-            piece = event.text[: event.cuts[0]]
-            return ReplicaOperation(
-                Kind.ADD_LOCUTION, (event.speaker, piece, (len(piece),), event.visibility)
-            )
+            return ReplicaOperation(Kind.ADD_LOCUTION, (event.speaker, event.visibility))
         case EventType.LOCUTION, _:
             piece = event.text[event.cuts[tick - 1] : event.cuts[tick]]
             return ReplicaOperation(Kind.EXTEND_LOCUTION, (piece, (len(piece),)))
         case EventType.SILENCE, 0:
-            return ReplicaOperation(Kind.ADD_SILENCE, (1, event.visibility))
+            return ReplicaOperation(Kind.ADD_SILENCE, (0, event.visibility))
         case EventType.SILENCE, _:
             return ReplicaOperation(Kind.EXTEND_SILENCE, (1,))
         case _:  # un événement d'aparté : un seul tick

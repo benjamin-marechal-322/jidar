@@ -48,6 +48,12 @@ def feed(participant, kind, *data):
     participant.apply(ReplicaOperation(kind, data))
 
 
+def open_with(participant, speaker, text, cuts):
+    """La locution d'un participant, ouverte puis prolongée de son texte."""
+    feed(participant, Kind.ADD_LOCUTION, speaker, frozenset({"alice", "benjamin", "zorro"}))
+    feed(participant, Kind.EXTEND_LOCUTION, text, cuts)
+
+
 def silence(participant, ticks):
     feed(participant, Kind.ADD_SILENCE, ticks, frozenset({"alice", "benjamin", "zorro"}))
 
@@ -87,7 +93,7 @@ def test_possible_actions_follow_the_moment(sheet):
     replica = participant.replica
     say(replica, "alice", "Bonjour à tous")
     event = replica.event(0)
-    mid_word = next(b for b in range(1, event.duration_ticks)
+    mid_word = next(b for b in range(2, event.duration_ticks)
                     if event.text[event.cuts[b - 1]] != " ")
     assert possible_actions(replica, "zorro", Marker(0, mid_word), False) == [
         LlmAction.NOTHING, LlmAction.TAKE_FLOOR,
@@ -97,7 +103,7 @@ def test_possible_actions_follow_the_moment(sheet):
     ]
     replica.end_event(EndCause.STOP_SPEAKING, "alice")
     replica.add_silence(5)
-    assert possible_actions(replica, "zorro", Marker(1, 3), True) == [
+    assert possible_actions(replica, "zorro", Marker(1, 4), True) == [
         LlmAction.NOTHING, LlmAction.TAKE_FLOOR, LlmAction.RAISE_HAND,
         LlmAction.STOP_THINKING, LlmAction.REQUEST_ASIDE,
     ]
@@ -109,10 +115,10 @@ def test_possible_actions_follow_the_moment(sheet):
 def test_a_lot_without_action_is_one_grouped_request(sheet):
     service, participant = make(sheet)
     silence(participant, 10)
-    assert participant.ask(0, 2, 6) == []
+    assert participant.ask(0, 3, 7) == []
     (call,) = service.calls
     assert call.kind == "score"
-    assert call.deadline == (0, 2)
+    assert call.deadline == (0, 3)
     assert [before_question(t) for t in call.texts] == [
         "[Silence 0.3 s]", "[Silence 0.4 s]", "[Silence 0.5 s]", "[Silence 0.6 s]",
     ]
@@ -124,13 +130,13 @@ def test_a_lot_without_action_is_one_grouped_request(sheet):
 def test_the_first_action_drawn_ends_the_lot(sheet):
     service, participant = make(sheet, scorer=choose([("[Silence 0.4 s]", "2")]))
     silence(participant, 10)
-    assert participant.ask(0, 0, 8) == [Interruption(4, Action.TAKE_FLOOR)]
+    assert participant.ask(0, 1, 9) == [Interruption(5, Action.TAKE_FLOOR)]
 
 
 def test_numbers_outside_the_list_are_ignored(sheet):
     service, participant = make(sheet, scorer=lambda text, c: {"9": 0.9, "1": 0.1})
     silence(participant, 10)
-    assert participant.ask(0, 0, 5) == []
+    assert participant.ask(0, 1, 6) == []
 
 
 # --- pensée -------------------------------------------------------------------
@@ -146,12 +152,12 @@ def test_thinking_starts_inside_the_lot_and_is_never_sent(sheet):
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
-    assert participant.ask(0, 0, 5) == []
+    assert participant.ask(0, 1, 6) == []
     (thought,) = participant.thoughts
-    assert (thought.start, len(thought.tokens), thought.closed) == (2, 3, False)
+    assert (thought.start, len(thought.tokens), thought.closed) == (3, 3, False)
     kinds = [c.kind for c in service.calls]
     assert kinds == ["score", "generate", "score"]
-    assert all(c.deadline == (0, 0) for c in service.calls)
+    assert all(c.deadline == (0, 1) for c in service.calls)
     regenerated = service.calls[2].texts
     assert [before_question(t) for t in regenerated] == [
         "[Zorro - pensée] m0", "[Zorro - pensée] m0 m1", "[Zorro - pensée] m0 m1 m2",
@@ -166,8 +172,8 @@ def test_a_thought_goes_on_one_token_per_tick_in_the_next_lots(sheet):
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
-    participant.ask(0, 0, 5)
-    participant.ask(0, 5, 9)
+    participant.ask(0, 1, 6)
+    participant.ask(0, 6, 10)
     (thought,) = participant.thoughts
     assert len(thought.tokens) == 7
     assert service.calls[-2].kind == "generate"
@@ -180,7 +186,7 @@ def test_stopping_a_thought_drops_its_later_tokens(sheet):
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
-    assert participant.ask(0, 0, 8) == []
+    assert participant.ask(0, 1, 9) == []
     (thought,) = participant.thoughts
     assert (len(thought.tokens), thought.closed) == (2, True)
     last = service.calls[-1].texts
@@ -193,7 +199,7 @@ def test_a_thought_ends_with_the_end_of_turn(sheet):
         generator=lambda text: (" court", True),
     )
     silence(participant, 20)
-    assert participant.ask(0, 0, 6) == []
+    assert participant.ask(0, 1, 7) == []
     (thought,) = participant.thoughts
     assert (len(thought.tokens), thought.closed) == (1, True)
     assert before_question(service.calls[-1].texts[-1]) == (
@@ -207,16 +213,16 @@ def test_truncation_folds_the_thoughts(sheet):
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
-    participant.ask(0, 0, 8)
-    feed(participant, Kind.TRUNCATE, Marker(0, 5))
+    participant.ask(0, 1, 9)
+    feed(participant, Kind.TRUNCATE, Marker(0, 6))
     (thought,) = participant.thoughts
     assert (len(thought.tokens), thought.closed) == (3, False)
     # une action d'un autre à la frontière où la pensée commence : elle reste,
     # vide et en cours
-    feed(participant, Kind.TRUNCATE, Marker(0, 2))
+    feed(participant, Kind.TRUNCATE, Marker(0, 3))
     (thought,) = participant.thoughts
     assert (thought.tokens, thought.closed) == ([], False)
-    feed(participant, Kind.TRUNCATE, Marker(0, 1))
+    feed(participant, Kind.TRUNCATE, Marker(0, 2))
     assert participant.thoughts == []
 
 
@@ -229,7 +235,7 @@ def test_a_final_segment_opens_the_locution(sheet):
     segment = participant.generate()
     assert (segment.text, segment.final) == ("Bonjour à tous.", True)
     (call,) = service.calls
-    assert call.deadline == (0, 10)
+    assert call.deadline == (0, 11)
     assert call.texts[0].endswith("[Silence 1.0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
                                   "\n</utilisateur><reponse>\n[Silence 1.0 s]\n[Zorro parle]")
 
@@ -243,8 +249,7 @@ def test_a_segment_is_cut_at_the_last_word_end(sheet):
 
 def test_a_continuation_starts_with_a_space(sheet):
     service, participant = make(sheet, generator=lambda text: (" et voilà.", True))
-    feed(participant, Kind.ADD_LOCUTION, "zorro", "Bonjour", (3, 7),
-         frozenset({"alice", "benjamin", "zorro"}))
+    open_with(participant, "zorro", "Bonjour", (3, 7))
     segment = participant.generate()
     assert (segment.text, segment.final) == (" et voilà.", True)
     assert service.calls[0].texts[0].endswith("<reponse>\n[Zorro parle] Bonjour")
@@ -268,7 +273,7 @@ def test_cancel_interrupts_the_call_in_progress(sheet):
 
     def call():
         try:
-            outcome.append(participant.ask(0, 0, 5, request_id=7))
+            outcome.append(participant.ask(0, 1, 6, request_id=7))
         except RequestCancelled:
             outcome.append("annulé")
 
@@ -281,7 +286,7 @@ def test_cancel_interrupts_the_call_in_progress(sheet):
     thread.join(2)
     assert outcome == ["annulé"]
     service.gate.set()
-    assert participant.ask(0, 0, 5, request_id=8) == []
+    assert participant.ask(0, 1, 6, request_id=8) == []
 
 
 def test_a_request_cancelled_before_its_call_fails_at_once(sheet):
@@ -291,7 +296,7 @@ def test_a_request_cancelled_before_its_call_fails_at_once(sheet):
     silence(participant, 10)
     participant.cancel(4)
     with pytest.raises(RequestCancelled):
-        participant.ask(0, 0, 3, request_id=4)
+        participant.ask(0, 1, 4, request_id=4)
     assert service.calls == []
 
 
@@ -299,10 +304,10 @@ def test_a_stale_cancellation_is_forgotten(sheet):
     """L'annulation d'une demande déjà finie n'atteint pas les suivantes."""
     service, participant = make(sheet)
     silence(participant, 10)
-    assert participant.ask(0, 0, 3, request_id=4) == []
+    assert participant.ask(0, 1, 4, request_id=4) == []
     participant.cancel(4)
-    assert participant.ask(0, 3, 6, request_id=5) == []
-    assert participant.ask(0, 6, 9) == []
+    assert participant.ask(0, 4, 7, request_id=5) == []
+    assert participant.ask(0, 7, 10) == []
 
 
 def test_a_non_breaking_space_does_not_end_a_word(sheet):
@@ -324,13 +329,12 @@ def test_a_replaced_event_is_rendered_anew(sheet):
     """Un événement remplacé par un autre de même forme (même durée, même fin)
     n'est pas confondu avec lui."""
     service, participant = make(sheet, generator=lambda text: ("", True))
-    everyone = frozenset({"alice", "benjamin", "zorro"})
-    feed(participant, Kind.ADD_LOCUTION, "alice", "Oui.", (4,), everyone)
+    open_with(participant, "alice", "Oui.", (4,))
     feed(participant, Kind.END_EVENT, EndCause.STOP_SPEAKING, "alice")
     first = service.detokenize(participant.speech_prompt())
     assert "[MJ Alice parle] Oui." in first
     feed(participant, Kind.TRUNCATE, Marker(0, 0))
-    feed(participant, Kind.ADD_LOCUTION, "alice", "Non.", (4,), everyone)
+    open_with(participant, "alice", "Non.", (4,))
     feed(participant, Kind.END_EVENT, EndCause.STOP_SPEAKING, "alice")
     second = service.detokenize(participant.speech_prompt())
     assert "[MJ Alice parle] Non." in second and "Oui." not in second
@@ -340,8 +344,7 @@ def test_speech_cannot_glue_onto_the_last_word(sheet):
     """« J'aime le chat » ne peut pas devenir « J'aime le chaton » : la parole
     générée commence par une espace (la contrainte du double la vérifie)."""
     service, participant = make(sheet, generator=lambda text: ("on du voisin.", True))
-    feed(participant, Kind.ADD_LOCUTION, "zorro", "J'aime le chat", (1, 6, 9, 14),
-         frozenset({"alice", "benjamin", "zorro"}))
+    open_with(participant, "zorro", "J'aime le chat", (1, 6, 9, 14))
     with pytest.raises(ValueError, match="hors contrainte"):
         participant.generate()
     service.generator = lambda text: (" du voisin.", True)
@@ -354,15 +357,14 @@ def test_a_thought_may_resume_inside_a_word(sheet):
         generator=lambda text: ("ton m1 m2 m3 m4 m5", False),
     )
     silence(participant, 20)
-    assert participant.ask(0, 0, 5) == []
+    assert participant.ask(0, 1, 6) == []
     (thought,) = participant.thoughts
     assert len(thought.tokens) == 3
 
 
 def test_a_continuation_has_a_single_leading_space(sheet):
     service, participant = make(sheet, generator=lambda text: ("   et voilà.", True))
-    feed(participant, Kind.ADD_LOCUTION, "zorro", "Bonjour", (3, 7),
-         frozenset({"alice", "benjamin", "zorro"}))
+    open_with(participant, "zorro", "Bonjour", (3, 7))
     assert participant.generate().text == " et voilà."
 
 
@@ -391,8 +393,8 @@ def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
     records = []
     participant.decision_journal = records.append
     silence(participant, 3)
-    participant.ask(0, 0, 3)
-    assert [(r["boundary"], r["action"]) for r in records] == [(1, "rien"), (2, "parole")]
+    participant.ask(0, 1, 4)
+    assert [(r["boundary"], r["action"]) for r in records] == [(2, "rien"), (3, "parole")]
     assert records[1]["raw"]["parole"] == 1.0
     text = service.detokenize(records[1]["prompt"])
     assert "[Silence 0.2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text
@@ -404,8 +406,8 @@ def test_the_own_hand_can_be_said_in_the_present_state(sheet):
     feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "zorro",
          frozenset({"alice", "benjamin", "zorro"}), None, {})
     feed(participant, Kind.EXTEND_SILENCE, 3)
-    tokens, _ = participant._question(0, 5)
+    tokens, _ = participant._question(0, 6)
     assert "ta main est levée" not in service.detokenize(tokens)
     participant.own_hand_in_situation = True
-    tokens, _ = participant._question(0, 5)
+    tokens, _ = participant._question(0, 6)
     assert "(silence depuis 0,5 s, ta main est levée)" in service.detokenize(tokens)

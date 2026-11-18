@@ -79,7 +79,7 @@ def test_speech_prompt_prefills_the_last_units_of_the_open_locution():
 def test_transcript_until_a_marker_cuts_the_event():
     service, builder = make_builder()
     replica = alice_then_silence()
-    tokens = builder.transcript(replica, Marker(1, 12))
+    tokens = builder.transcript(replica, Marker(1, 13))
     assert service.detokenize(tokens) == (
         "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 1.2 s]"
     )
@@ -94,8 +94,8 @@ def test_transcript_mid_word_is_tokenized_with_the_partial_word():
     say(replica, "alice", "Bonjour")
     event = replica.event(0)
     assert event.duration_ticks >= 2
-    text = service.detokenize(builder.transcript(replica, Marker(0, 1)))
-    assert text == "[MJ Alice parle] " + event.text[: event.cuts[0]]
+    text = service.detokenize(builder.transcript(replica, Marker(0, 2)))
+    assert text == "[MJ Alice parle] " + event.text[: event.cuts[1]]
 
 
 def test_transcript_tokens_are_stable_as_an_event_grows():
@@ -126,7 +126,7 @@ def test_unchanged_events_are_not_tokenized_again():
 def test_agir_prompt_lists_the_numbered_actions():
     service, builder = make_builder()
     replica = alice_then_silence()
-    transcript = builder.transcript(replica, Marker(1, 23))
+    transcript = builder.transcript(replica, Marker(1, 24))
     labels = ["Ne rien faire", "Prendre la parole"]
     tokens = builder.agir(transcript, "silence depuis 2,3 s", labels)
     assert service.detokenize(tokens) == (
@@ -150,9 +150,9 @@ def test_the_raised_hands_are_recalled_before_the_task():
     text = service.detokenize(builder.speech(replica))
     assert "[Zorro parle] <ta parole>\nMains levées : Benjamin et toi.\n<parler> Zorro" in text
     labels = ["Ne rien faire"]
-    one = builder.raised_hands(replica, Marker(1, 32))
+    one = builder.raised_hands(replica, Marker(1, 33))
     assert one == "Main levée : Benjamin."
-    tokens = builder.agir(builder.transcript(replica, Marker(1, 32)), "silence", labels, one)
+    tokens = builder.agir(builder.transcript(replica, Marker(1, 33)), "silence", labels, one)
     assert "\nMain levée : Benjamin.\n<agir> Zorro, à cet instant (silence)" in (
         service.detokenize(tokens)
     )
@@ -163,9 +163,9 @@ def test_a_causal_question_does_not_see_the_hands_raised_at_its_frontier():
     replica = alice_then_silence()
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(3)
-    assert builder.raised_hands(replica, Marker(1, 30), causal=True) == ""
-    assert builder.raised_hands(replica, Marker(1, 30)) == "Main levée : Benjamin."
-    assert builder.raised_hands(replica, Marker(1, 31), causal=True) == "Main levée : Benjamin."
+    assert builder.raised_hands(replica, Marker(1, 31), causal=True) == ""
+    assert builder.raised_hands(replica, Marker(1, 31)) == "Main levée : Benjamin."
+    assert builder.raised_hands(replica, Marker(1, 32), causal=True) == "Main levée : Benjamin."
 
 
 def test_nobody_with_a_raised_hand_adds_no_line():
@@ -174,7 +174,7 @@ def test_nobody_with_a_raised_hand_adds_no_line():
     assert "<ta parole>\n<parler> Zorro" in text
 
 
-def thought(service, text, start=23, closed=False):
+def thought(service, text, start=24, closed=False):
     tokens = service.tokenize(text)
     return Thought(event_index=1, start=start, tokens=tokens, closed=closed)
 
@@ -197,7 +197,7 @@ def test_an_open_thought_shows_its_tokens_up_to_the_marker():
     service, builder = make_builder()
     replica = alice_then_silence()
     going = thought(service, " Suis-je sûr qu'il est vide ?")
-    text = service.detokenize(builder.transcript(replica, Marker(1, 25), [going]))
+    text = service.detokenize(builder.transcript(replica, Marker(1, 26), [going]))
     assert text.endswith("[Silence 2.3 s]\n[Zorro - pensée] Suis-je sûr")
 
 
@@ -207,7 +207,7 @@ def test_an_annotation_during_a_thought_is_inserted_in_it():
     replica.add_silence(25)
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
-    going = Thought(0, 23, service.tokenize(" un deux trois quatre"), closed=True)
+    going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
     text = service.detokenize(builder.transcript(replica, None, [going]))
     assert text == (
         "[Silence 2.3 s]\n[Zorro - pensée] un deux [Benjamin lève la main] trois quatre"
@@ -232,7 +232,7 @@ def test_a_long_thought_is_quoted_after_its_header_and_an_ellipsis():
     service, builder = make_builder()
     replica = alice_then_silence()
     words = " un deux trois quatre cinq six sept huit neuf dix onze douze treize"
-    going = thought(service, words, start=10)
+    going = thought(service, words, start=11)
     text = service.detokenize(builder.thinking(replica, going, [going]))
     assert text.endswith(
         FAKE_SKELETON.user_to_assistant
@@ -243,7 +243,7 @@ def test_a_long_thought_is_quoted_after_its_header_and_an_ellipsis():
 def test_thinking_prompt_for_a_new_thought_opens_its_line():
     service, builder = make_builder()
     replica = alice_then_silence()
-    new = Thought(event_index=1, start=23)
+    new = Thought(event_index=1, start=24)
     text = service.detokenize(builder.thinking(replica, new, [new]))
     assert text.endswith(
         "[Silence 2.3 s]\n[Zorro - pensée] <ta pensée>\n<penser> Zorro"
@@ -261,11 +261,11 @@ def test_a_causal_transcript_leaves_out_the_annotations_of_its_frontier():
     replica.add_silence(25)
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
-    seen = service.detokenize(builder.transcript(replica, Marker(0, 25)))
+    seen = service.detokenize(builder.transcript(replica, Marker(0, 26)))
     assert seen == "[Silence 2.5 s] [Benjamin lève la main]"
-    causal = service.detokenize(builder.transcript(replica, Marker(0, 25), causal=True))
+    causal = service.detokenize(builder.transcript(replica, Marker(0, 26), causal=True))
     assert causal == "[Silence 2.5 s]"
-    after = service.detokenize(builder.transcript(replica, Marker(0, 26), causal=True))
+    after = service.detokenize(builder.transcript(replica, Marker(0, 27), causal=True))
     assert after == "[Silence 2.5 s] [Benjamin lève la main] [Silence 0.1 s]"
 
 
@@ -273,8 +273,8 @@ def test_two_thoughts_in_one_silence():
     service, builder = make_builder()
     replica = make_replica()
     replica.add_silence(15)
-    first = Thought(0, 5, service.tokenize(" un deux"), closed=True)
-    second = Thought(0, 10, service.tokenize(" trois quatre"), closed=True)
+    first = Thought(0, 6, service.tokenize(" un deux"), closed=True)
+    second = Thought(0, 11, service.tokenize(" trois quatre"), closed=True)
     text = service.detokenize(builder.transcript(replica, None, [first, second]))
     assert text == (
         "[Silence 0.5 s]\n[Zorro - pensée] un deux [Silence 0.3 s]"
@@ -317,7 +317,7 @@ def test_question_form_closes_the_transcript_and_asks_what_happens_now():
     replica = alice_then_silence()
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(3)
-    marker = Marker(1, 32)
+    marker = Marker(1, 33)
     labels = question_labels(replica, marker)
     hands = builder.raised_hands(replica, marker, causal=True)
     tokens = builder.agir(builder.transcript(replica, marker, causal=True),
@@ -339,7 +339,7 @@ def test_question_form_closes_the_transcript_and_asks_what_happens_now():
 def test_question_form_labels_while_someone_speaks():
     replica = make_replica()
     say(replica, "alice", "Vous arrivez devant la porte.")
-    assert question_labels(replica, Marker(0, 2)) == [
+    assert question_labels(replica, Marker(0, 3)) == [
         "Ne rien faire (écouter MJ Alice, au moins une syllabe de plus)",
         "Prendre la parole immédiatement (tu coupes MJ Alice)",
         "Lever la main immédiatement",

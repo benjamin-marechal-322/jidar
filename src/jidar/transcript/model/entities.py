@@ -155,12 +155,15 @@ class Event:
 
     - `start_tick` : tick absolu de son début, posé à l'insertion ; le tick
       absolu du marqueur `(i, b)` est `start_tick + b`.
-    - `duration_ticks` : durée en ticks — locution : nombre de ticks
-      (`len(cuts)`), silence : durée accumulée, événement d'aparté : 1,
-      slot `SKIP` : 0 ; strictement positive pour tout autre événement.
-    - `cuts` (locution) : les bornes des ticks — la fin de chaque tick, la
-      dernière étant la fin du texte (`cuts[-1] == len(text)`) ; le tick k
-      s'étend de `cuts[k-1]` (du début du texte pour k = 0) à `cuts[k]`.
+    - `duration_ticks` : durée en ticks, tick d'ouverture compris (spec
+      I.3) — locution : 1 + ses ticks de texte (`len(cuts)`), silence :
+      1 + ses ticks de silence, événement d'aparté : 1, slot `SKIP` : 0 ;
+      au moins 1 pour tout autre événement.
+    - `cuts` (locution) : les bornes des ticks — la fin de chaque tick ; la
+      première, 0, est celle du tick d'ouverture, vide, la dernière la fin
+      du texte (`cuts[-1] == len(text)`) ; le tick k ≥ 1 s'étend de
+      `cuts[k-1]` à `cuts[k]`. Une locution sans texte : `text == ""`,
+      `cuts == (0,)`.
     - `payload` : données propres au type (participants d'un aparté, …).
     - `annotations` : map ordonnée index du tick fermé -> annotations
       (conception 2.5) ; les clés sont croissantes par construction.
@@ -187,7 +190,8 @@ class Event:
 
     @property
     def ticks(self) -> list[str]:
-        """Le texte de chaque tick d'une locution (liste vide sinon)."""
+        """Le texte de chaque tick d'une locution, le tick d'ouverture (vide)
+        compris (liste vide pour un autre événement)."""
         if self.text is None:
             return []
         boundaries = [0, *self.cuts]

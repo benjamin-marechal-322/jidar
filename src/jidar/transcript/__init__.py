@@ -18,6 +18,7 @@ from .model import (
     Transcript,
     TranscriptCore,
     event_prefix,
+    is_word_boundary,
 )
 from .normalization import (
     DEFAULT_SYMBOL_MAP,
@@ -31,12 +32,14 @@ from .pacing import (
     SILENCE_TICK_DURATION,
     PacingPolicy,
     UniformPacing,
+    silence_ticks,
 )
 from .presentation import (
     TextFormat,
     display_name,
     render_annotation,
     render_event,
+    render_silence,
     render_view,
 )
 from .vowel_sounds import word_vowel_sound_onsets
@@ -62,6 +65,7 @@ __all__ = [
     "Participant",
     "ParticipantRole",
     "SILENCE_TICK_DURATION",
+    "silence_ticks",
     "TextFormat",
     "Transcript",
     "TranscriptCore",
@@ -69,9 +73,11 @@ __all__ = [
     "cut_points",
     "display_name",
     "event_prefix",
+    "is_word_boundary",
     "normalize",
     "normalize_chunk",
     "render_annotation",
+    "render_silence",
     "render_event",
     "render_view",
     "ticks",

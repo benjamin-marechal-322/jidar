@@ -152,25 +152,25 @@ def main() -> None:
     # 11 fin d'aparté
     alice = human(
         "alice",
-        (0, 4, act(Action.TAKE_FLOOR)),
-        (0, 4, say(WELCOME)),
-        (1, 1, act(Action.STOP_SPEAKING)),  # la locution finit à la fin du texte transmis
-        (6, 4, act(Action.ASIDE_START, {"participants": ["alice", "zorro"]})),
-        (8, 3, act(Action.TAKE_FLOOR)),
-        (8, 3, say(ALICE_WHISPERS)),
-        (9, 1, act(Action.STOP_SPEAKING)),
-        (10, 4, act(Action.ASIDE_END)),
+        (0, 5, act(Action.TAKE_FLOOR)),
+        (0, 5, say(WELCOME)),
+        (1, 2, act(Action.STOP_SPEAKING)),  # la locution finit à la fin du texte transmis
+        (6, 5, act(Action.ASIDE_START, {"participants": ["alice", "zorro"]})),
+        (8, 4, act(Action.TAKE_FLOOR)),
+        (8, 4, say(ALICE_WHISPERS)),
+        (9, 2, act(Action.STOP_SPEAKING)),
+        (10, 5, act(Action.ASIDE_END)),
     )
     benjamin = human(
         "benjamin",
-        (1, 9, act(Action.RAISE_HAND)),  # au milieu de « taverne »
-        (4, 6, act(Action.TAKE_FLOOR)),
-        (4, 6, say(BENJAMIN_SAYS)),
-        (5, 3, act(Action.LOWER_HAND)),
-        (5, 4, act(Action.STOP_SPEAKING)),
+        (1, 10, act(Action.RAISE_HAND)),  # au milieu de « taverne »
+        (4, 7, act(Action.TAKE_FLOOR)),
+        (4, 7, say(BENJAMIN_SAYS)),
+        (5, 4, act(Action.LOWER_HAND)),
+        (5, 5, act(Action.STOP_SPEAKING)),
     )
     zorro = ScriptedSpeculativeParticipant(
-        "zorro", PEOPLE, segments=[(ZORRO_SAYS, True)], actions=[(2, 5, Action.TAKE_FLOOR, {})]
+        "zorro", PEOPLE, segments=[(ZORRO_SAYS, True)], actions=[(2, 6, Action.TAKE_FLOOR, {})]
     )
     charlie = Spectator()
     humans = {"alice": alice, "benjamin": benjamin, "charlie": charlie}

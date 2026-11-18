@@ -12,22 +12,22 @@ ZORRO_SAYS = "Je m'appelle Zorro."
 def play():
     alice = human(
         "alice",
-        at(0, 3, act(Action.TAKE_FLOOR)),  # 2. Alice demande la parole
-        at(0, 3, say("Bonjour !")),  # 3.
-        at(1, 1, say(" Comment allez-vous ?")),  # 4. pendant la diffusion
-        at(1, 2, act(Action.STOP_SPEAKING)),  # 6.
+        at(0, 4, act(Action.TAKE_FLOOR)),  # 2. Alice demande la parole
+        at(0, 4, say("Bonjour !")),  # 3.
+        at(1, 2, say(" Comment allez-vous ?")),  # 4. pendant la diffusion
+        at(1, 3, act(Action.STOP_SPEAKING)),  # 6.
     )
     benjamin = human(
         "benjamin",
-        at(3, 2, act(Action.TAKE_FLOOR)),  # 8. pendant la locution de Zorro
-        at(3, 2, say("Enchanté.")),
+        at(3, 3, act(Action.TAKE_FLOOR)),  # 8. pendant la locution de Zorro
+        at(3, 3, say("Enchanté.")),
     )
     zorro = llm(
         "zorro",
         segments=[(ZORRO_SAYS, True)],
         actions=[
-            (1, 6, Action.RAISE_HAND, {}),  # 5. après « Comment »
-            (2, 4, Action.TAKE_FLOOR, {}),  # 7. dans le silence
+            (1, 7, Action.RAISE_HAND, {}),  # 5. après « Comment »
+            (2, 5, Action.TAKE_FLOOR, {}),  # 7. dans le silence
         ],
     )
     engine, pilot = table([alice, benjamin], [zorro], latencies={"zorro": 0.3})
@@ -45,9 +45,9 @@ def test_the_exchange_unfolds_as_described():
     assert zorro.asks[:7] == [
         (0, 0, 5),  # 1. ouverture
         (0, 5, 10),
-        (1, 0, 3),  # 3. « Bonjour ! »
-        (1, 3, 8),  # 4. la suite, reçue pendant la diffusion
-        (1, 6, 9),  # 5. la fin, remise après la main levée
+        (1, 0, 4),  # 3. « Bonjour ! », après le tick d'ouverture
+        (1, 4, 9),  # 4. la suite, reçue pendant la diffusion
+        (1, 7, 10),  # 5. la fin, remise après la main levée
         (2, 0, 5),  # 6. le silence
         (3, 0, 5),  # 7. Zorro est interrogé sur sa propre locution
     ]
@@ -55,10 +55,10 @@ def test_the_exchange_unfolds_as_described():
     # en cours ; 5. la main levée tronque à (1, 6) ; 7. la prise de parole
     # de Zorro tronque le silence ; 8. Benjamin tronque la locution de Zorro
     assert zorro_operations(zorro, Op.TRUNCATE) == [
-        (Marker(0, 3),),
-        (Marker(1, 6),),
-        (Marker(2, 4),),
-        (Marker(3, 2),),
+        (Marker(0, 4),),
+        (Marker(1, 7),),
+        (Marker(2, 5),),
+        (Marker(3, 3),),
     ]
     cancelled = {c.request_id for _, c in pilot.commands if isinstance(c, Cancel)}
     second_ask = next(c for _, c in pilot.commands if isinstance(c, Ask) and c.start == 5)
@@ -67,13 +67,13 @@ def test_the_exchange_unfolds_as_described():
     assert [c for _, c in pilot.commands if isinstance(c, Generate)] != []
     # le transcript final
     assert shape(engine.transcript)[:5] == [
-        ("silence", 3),
-        ("locution", "alice", "Bonjour ! Comment allez-vous ?"),
         ("silence", 4),
+        ("locution", "alice", "Bonjour ! Comment allez-vous ?"),
+        ("silence", 5),
         ("locution", "zorro", "Je"),
         ("locution", "benjamin", "Enchanté."),
     ]
-    assert len(engine.transcript.event(1).ticks) == 9
+    assert len(engine.transcript.event(1).ticks) == 10  # ouverture comprise
 
 
 def test_the_raised_hand_reaches_humans_after_the_tick_it_closes():
@@ -93,14 +93,21 @@ def test_the_raised_hand_reaches_humans_after_the_tick_it_closes():
 
 def test_zorro_speaks_once_his_segment_is_generated():
     _, pilot, alice, _, zorro = play()
-    assert zorro_operations(zorro, Op.ADD_LOCUTION)[1][:2] == ("zorro", ZORRO_SAYS)
-    assert len(zorro_operations(zorro, Op.ADD_LOCUTION)[1][2]) == 8  # 8 ticks
+    # Zorro reçoit l'ouverture de sa locution, puis son segment entier
+    assert zorro_operations(zorro, Op.ADD_LOCUTION)[1][0] == "zorro"
+    text, cuts = zorro_operations(zorro, Op.EXTEND_LOCUTION)[3]
+    assert (text, len(cuts)) == (ZORRO_SAYS, 8)  # 8 ticks de texte
     # les humains n'entendent que le début de la locution de Zorro
     heard = [
-        op.data[1]
+        (op.kind, op.data[0])
         for _, c in pilot.commands
         if isinstance(c, SendToReactive) and c.participant_id == "alice"
         for op in [c.message.data]
-        if op is not None and op.kind is Op.ADD_LOCUTION and op.data[0] == "zorro"
+        if op is not None and op.kind in (Op.ADD_LOCUTION, Op.EXTEND_LOCUTION)
     ]
-    assert heard == ["J"]
+    start = heard.index((Op.ADD_LOCUTION, "zorro"))
+    assert heard[start + 1 : start + 4] == [
+        (Op.EXTEND_LOCUTION, "J"),
+        (Op.EXTEND_LOCUTION, "e"),
+        (Op.ADD_LOCUTION, "benjamin"),
+    ]

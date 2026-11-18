@@ -5,7 +5,11 @@ import pytest
 
 from jidar.transcript.model import EndCause, EventEnd, EventType, Marker
 from jidar.transcript.presentation import render_view
-from test_jidar.test_transcript.helpers import locution_content, make_replica, make_transcript
+from test_jidar.test_transcript.helpers import (
+    add_spoken,
+    make_replica,
+    make_transcript,
+)
 
 TAKE_FLOOR = EndCause.TAKE_FLOOR
 
@@ -77,14 +81,14 @@ def test_a_truncated_event_loses_its_end_a_whole_one_keeps_it():
 def test_an_interrupted_locution_ends_with_a_tag(cause, tag):
     # l'auteur n'importe pas au rendu : seule la cause choisit la balise
     replica = make_replica()
-    replica.add_locution("charlie", *locution_content("Anticonstitu"))
+    add_spoken(replica, "charlie", "Anticonstitu")
     replica.end_event(cause, "denis")
     assert render_view(replica, "alice") == f"[Charlie parle] Anticonstitu {tag}"
 
 
 def test_a_natural_end_and_the_end_of_a_silence_render_nothing():
     replica = make_replica()
-    replica.add_locution("charlie", *locution_content("Merci."))
+    add_spoken(replica, "charlie", "Merci.")
     replica.end_event(EndCause.STOP_SPEAKING, "charlie")
     replica.add_silence(4)
     replica.end_event(TAKE_FLOOR, "denis")
