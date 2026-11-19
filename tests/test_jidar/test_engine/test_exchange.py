@@ -42,14 +42,16 @@ def zorro_operations(zorro, kind):
 def test_the_exchange_unfolds_as_described():
     engine, pilot, alice, benjamin, zorro = play()
     # les demandes posées à Zorro, lot après lot
-    assert zorro.asks[:7] == [
+    assert zorro.asks[:9] == [
         (0, 0, 5),  # 1. ouverture
         (0, 5, 10),
-        (1, 0, 4),  # 3. « Bonjour ! », après le tick d'ouverture
+        (1, 0, 1),  # 2. la locution d'Alice, dès son ouverture
+        (1, 1, 4),  # 3. « Bonjour ! »
         (1, 4, 9),  # 4. la suite, reçue pendant la diffusion
         (1, 7, 10),  # 5. la fin, remise après la main levée
         (2, 0, 5),  # 6. le silence
-        (3, 0, 5),  # 7. Zorro est interrogé sur sa propre locution
+        (3, 0, 1),  # 7. Zorro est interrogé sur sa propre locution, dès son ouverture
+        (3, 1, 6),
     ]
     # 2. la prise de parole d'Alice tronque au présent et annule la demande
     # en cours ; 5. la main levée tronque à (1, 6) ; 7. la prise de parole

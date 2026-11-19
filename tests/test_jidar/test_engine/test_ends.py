@@ -32,8 +32,10 @@ def test_a_human_cut_ends_the_locution_and_shows_in_the_views():
         assert cut in render_view(participant.replica, participant.participant_id)
 
 
-def test_a_floor_taken_right_after_a_finished_locution_does_not_cut_it():
-    # cas 4 : Alice a fini, Benjamin parle avant le premier tick du silence
+def test_a_floor_taken_before_the_end_is_diffused_cuts_the_finished_locution():
+    # cas 4 : Alice a fini, Benjamin prend la parole à la même frontière, avant
+    # que la fin d'Alice soit diffusée : sa coupure l'emporte sur la fin
+    # naturelle (spec I.2, conception 4.4)
     alice = human(
         "alice",
         at(0, 4, act(Action.TAKE_FLOOR)),
@@ -43,7 +45,8 @@ def test_a_floor_taken_right_after_a_finished_locution_does_not_cut_it():
     benjamin = human("benjamin", at(1, 4, act(Action.TAKE_FLOOR)), at(1, 4, say("Salut !")))
     engine, pilot = table([alice, benjamin])
     pilot.run(until=2.0)
-    assert end_of(engine, 1) == EventEnd(EndCause.STOP_SPEAKING, "alice")
+    assert end_of(engine, 1) == EventEnd(EndCause.TAKE_FLOOR, "benjamin")
+    assert shape(engine.transcript)[2] == ("locution", "benjamin", "Salut !")
 
 
 def test_a_human_pause_starts_a_silence_and_the_human_speaks_again():

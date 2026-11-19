@@ -113,19 +113,24 @@ def test_cancel_aside_request_message_round_trip():
 def test_operation_message_carries_the_replica_operation():
     """Le message OPERATION porte la `ReplicaOperation` du cœur elle-même
     (conception 3.2, 3.4) — toute opération qui ajoute, donc ni la
-    troncature ni le retrait d'une annotation —, transportée telle quelle
-    (le même objet que sur la voie spéculative)."""
+    troncature ni le retrait d'une annotation ou d'une fin —, transportée
+    telle quelle (le même objet que sur la voie spéculative)."""
     for kind in ReplicaOperationKind:
-        if kind in (ReplicaOperationKind.TRUNCATE, ReplicaOperationKind.REMOVE_ANNOTATION):
+        if kind in UNDOING:
             continue
         operation = ReplicaOperation(kind)
         message = EngineMessage(type=EngineMessageType.OPERATION, data=operation)
         assert message.data is operation
 
 
-@pytest.mark.parametrize(
-    "kind", [ReplicaOperationKind.TRUNCATE, ReplicaOperationKind.REMOVE_ANNOTATION]
+UNDOING = (
+    ReplicaOperationKind.TRUNCATE,
+    ReplicaOperationKind.REMOVE_ANNOTATION,
+    ReplicaOperationKind.REMOVE_END,
 )
+
+
+@pytest.mark.parametrize("kind", UNDOING)
 def test_nothing_is_undone_on_the_reactive_lane(kind):
     """La voie réactive ne reçoit que du contenu entendu, qui ne se défait
     pas (conception 3.1, 3.2) : ni troncature, ni retrait d'une annotation —

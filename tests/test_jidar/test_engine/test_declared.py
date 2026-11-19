@@ -71,7 +71,7 @@ def test_a_gesture_joins_an_anticipated_llm_floor_at_the_same_frontier():
 
 def test_a_gesture_is_reinscribed_at_an_earlier_llm_cut():
     # second cas : Benjamin lève la main au tick 4, inscrite à 9, pendant
-    # que Zorro répond sur le lot ]5, 10] ; Zorro prend la parole à 7. La
+    # que Zorro répond sur le lot ]6, 11] ; Zorro prend la parole à 7. La
     # coupure jette l'inscription, qui est refaite à 7.
     alice = alice_says_the_long_word()
     benjamin = human("benjamin", at(1, 5, act(Action.RAISE_HAND)))
@@ -85,7 +85,7 @@ def test_a_gesture_is_reinscribed_at_an_earlier_llm_cut():
     assert annotations(engine.transcript.event(1)) == [(8, RAISE, "benjamin")]
     assert received_annotations(benjamin) == [RAISE]
     # le lot n'est pas reposé : raccourci à 9, sa réponse restait valable
-    assert zorro.asks.count((1, 5, 10)) == 1
+    assert zorro.asks.count((1, 6, 11)) == 1
     assert zorro.generates == 1
 
 
@@ -165,12 +165,12 @@ def test_an_aside_request_follows_the_same_rule():
     assert engine.transcript.event(1).annotations[12][0].visibility == {"alice", "benjamin"}
 
 
-def test_a_gesture_after_a_human_floor_falls_inside_the_new_locution():
-    # Charlie prend la parole au présent (1, 7) et son texte arrive : sa
-    # locution commence au présent, qui est nommé à son début (2, 0).
-    # Benjamin lève la main au même instant : la première frontière permise
-    # est le début du texte de Charlie, après son tick d'ouverture ; sa
-    # locution n'est pas dépilée.
+def test_a_gesture_with_a_human_floor_falls_at_the_frontier_of_the_floor():
+    # Charlie prend la parole au présent (1, 7) ; Benjamin lève la main au
+    # même instant, avant que la fin de la locution d'Alice soit diffusée :
+    # la première frontière permise est celle de la prise de parole, une
+    # insertion qui laisse la décision en place (conception 4.4) ; la
+    # locution de Charlie est rouverte, et son texte arrive.
     alice = alice_says_the_long_word()
     charlie = human("charlie", at(1, 7, act(Action.TAKE_FLOOR)), at(1, 7, say("Attendez.")))
     benjamin = human("benjamin", at(1, 7, act(Action.RAISE_HAND)))
@@ -180,7 +180,7 @@ def test_a_gesture_after_a_human_floor_falls_inside_the_new_locution():
         ("locution", "alice", "Anticonstitutionn"),
         ("locution", "charlie", "Attendez."),
     ]
-    assert engine.transcript.event(1).annotations == {}
-    assert annotations(engine.transcript.event(2)) == [(1, RAISE, "benjamin")]
+    assert annotations(engine.transcript.event(1)) == [(7, RAISE, "benjamin")]
+    assert engine.transcript.event(2).annotations == {}
     speakers = [op.data[0] for op in alice.received if op.kind is Op.ADD_LOCUTION]
     assert speakers == ["alice", "charlie"]

@@ -27,14 +27,18 @@ class EngineMessageType(Enum):
 
 #: Les opérations qui défont du contenu : la voie réactive, qui ne reçoit que
 #: du contenu entendu, n'en reçoit jamais (conception 3.1, 3.2).
-_UNDOING = (ReplicaOperationKind.TRUNCATE, ReplicaOperationKind.REMOVE_ANNOTATION)
+_UNDOING = (
+    ReplicaOperationKind.TRUNCATE,
+    ReplicaOperationKind.REMOVE_ANNOTATION,
+    ReplicaOperationKind.REMOVE_END,
+)
 
 
 @dataclass(frozen=True)
 class EngineMessage:
     """Message du moteur vers un participant réactif. La voie est append-only :
     la construction refuse un `OPERATION` sans opération ou portant une
-    troncature ou le retrait d'une annotation, et un `HAS_FLOOR` portant
+    troncature, le retrait d'une annotation ou d'une fin, et un `HAS_FLOOR` portant
     une donnée.
     """
 
@@ -55,7 +59,7 @@ class EngineMessage:
         if self.data.kind in _UNDOING:
             raise ValueError(
                 "la voie réactive est append-only : ni troncature, "
-                "ni retrait d'une annotation"
+                "ni retrait d'une annotation ou d'une fin"
             )
 
 

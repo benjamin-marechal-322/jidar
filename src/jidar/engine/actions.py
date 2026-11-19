@@ -123,9 +123,9 @@ def gesture_invalid_reason(
 ) -> str | None:
     """Pourquoi le geste d'un humain est-il invalide (spec II.1, I.7) ? `None`
     s'il est valide. Il se valide contre son état déclaré — les axes qu'il a
-    posés —, au présent."""
-    if is_frozen(transcript, author, transcript.present):
-        return "participant gelé par un aparté"
+    posés —, au présent. Un humain gelé par un aparté peut faire un geste :
+    son état déclaré change, et le transcript s'y conforme à la fin de
+    l'aparté (spec II.1)."""
     return _toggle_reason(transcript, author, action, TOGGLES[action][0] in declared)
 
 

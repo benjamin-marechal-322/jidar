@@ -36,6 +36,11 @@ def raised_hand(core):
     core.add_annotation(AnnotationType.HAND_RAISE, "charlie", EVERYONE)
 
 
+def ended(core):
+    locution(core)
+    core.end_event(EndCause.STOP_SPEAKING, "charlie")
+
+
 def locution_then_silence(core):
     locution(core)
     silence(core)
@@ -83,6 +88,7 @@ CASES = {
         (Marker(0, 2),),
         lambda core: core.delete_after(Marker(0, 2)),
     ),
+    Kind.REMOVE_END: (ended, (), lambda core: core.remove_end()),
 }
 
 

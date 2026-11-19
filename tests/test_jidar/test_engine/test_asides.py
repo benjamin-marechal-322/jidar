@@ -163,12 +163,12 @@ def test_simultaneous_human_cuts_are_arbitrated():
     def play(seed):
         alice = human("alice", at(0, 4, act(Action.ASIDE_START, participants=["alice"])))
         benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
-        engine, _ = table([alice, benjamin], seed=seed)
-        _.run(until=1.0)
-        return engine.transcript.event(1).type if len(engine.transcript) > 1 else benjamin.floors
+        engine, pilot = table([alice, benjamin], seed=seed)
+        pilot.run(until=1.0)
+        return engine.transcript.event(1).type
 
     outcomes = {play(seed) for seed in range(8)}
-    assert outcomes == {EventType.ASIDE_START, 1}
+    assert outcomes == {EventType.ASIDE_START, EventType.LOCUTION}
 
 
 class _NeverAnticipate:

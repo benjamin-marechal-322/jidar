@@ -98,6 +98,13 @@ class TranscriptWriter:
         self._send_to_carriers(end_operation(end))
         return end
 
+    def remove_end(self) -> None:
+        """Retire la fin du dernier événement (conception 4.4) ; la voie
+        réactive ne l'a jamais reçue (elle part avec l'ouverture du
+        suivant)."""
+        self._transcript.remove_end()
+        self._send_to_carriers(ReplicaOperation(Kind.REMOVE_END))
+
     def remove_annotation(self, type: AnnotationType, author: str) -> None:
         removed = self._transcript.remove_annotation(type, author)
         operation = ReplicaOperation(Kind.REMOVE_ANNOTATION, (type, author))
@@ -162,20 +169,24 @@ def tick_operations(
     transcript: Transcript, event_index: int, tick: int, participant_id: str
 ) -> list[ReplicaOperation]:
     """Les opérations qui diffusent le tick `tick` de l'événement à la copie
-    d'un participant réactif (conception 3.4) : l'ajout de l'événement avec
-    son premier tick, ou l'extension d'un tick ; puis les annotations
-    visibles qui ferment ce tick ; puis, avec son dernier tick, la fin de
-    l'événement si elle est connue (conception 3.2). Un événement invisible
-    du participant devient un slot `SKIP`, envoyé avec son premier tick."""
+    d'un participant réactif (conception 3.4) : avec le tick d'ouverture,
+    la fin de l'événement précédent s'il le porte (elle part avec
+    l'ouverture du suivant, spec I.3), puis l'ajout de l'événement ; avec
+    un tick de contenu, son extension ; puis les annotations visibles qui
+    ferment ce tick. Un événement invisible du participant devient un slot
+    `SKIP`, envoyé avec son tick d'ouverture."""
+    operations = []
+    if tick == 0 and event_index > 0:
+        previous = transcript.event(event_index - 1)
+        if previous.end is not None and transcript.projects_to(previous, participant_id):
+            operations.append(end_operation(previous.end))
     event = transcript.event(event_index)
     if not transcript.projects_to(event, participant_id):
-        return [ReplicaOperation(Kind.SKIP_EVENT)] if tick == 0 else []
-    operations = [_tick_content(event, tick, participant_id)]
+        return [*operations, ReplicaOperation(Kind.SKIP_EVENT)] if tick == 0 else []
+    operations.append(_tick_content(event, tick, participant_id))
     for annotation in event.annotations.get(tick, []):
         if participant_id in annotation.visibility:
             operations.append(annotation_operation(annotation))
-    if tick == event.duration_ticks - 1 and event.end is not None:
-        operations.append(end_operation(event.end))
     return operations
 
 

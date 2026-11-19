@@ -89,17 +89,17 @@ def test_a_human_keeps_the_floor_and_the_text():
 
 
 def test_what_a_human_sends_after_an_anticipated_cut_is_kept():
-    # après la coupure anticipée de Zorro, Alice transmet encore un morceau,
-    # puis sa fin de parole : gardés tant que la coupure n'est pas entendue,
-    # remis quand elle est jetée
+    # après la coupure anticipée de Zorro (réglée dès le tick 1), Alice
+    # transmet encore un morceau, puis sa fin de parole : gardés tant que le
+    # présent n'a pas atteint la coupure, remis quand elle est jetée
     alice = human(
         "alice",
         at(0, 4, act(Action.TAKE_FLOOR)),
         at(0, 4, say("Bonjour, comment allez-vous")),
-        at(1, 2, say("aujourd'hui mes amis ?")),
-        at(1, 2, act(Action.STOP_SPEAKING)),
+        at(1, 3, say("aujourd'hui mes amis ?")),
+        at(1, 3, act(Action.STOP_SPEAKING)),
     )
-    benjamin = human("benjamin", at(1, 3, act(Action.RAISE_HAND)))
+    benjamin = human("benjamin", at(1, 4, act(Action.RAISE_HAND)))
     zorro = llm("zorro", segments=[("Pardon.", True)], actions=[(1, 7, Action.TAKE_FLOOR, {})])
     engine, pilot = table([alice, benjamin], [zorro])
     pilot.run(until=4.0)

@@ -393,6 +393,17 @@ class TranscriptCore:
         event.end = EventEnd(cause, author)
         return event.end
 
+    def remove_end(self) -> EventEnd | None:
+        """Retire la fin du dernier événement, et la renvoie (conception
+        2.4) : une coupure à sa frontière de fin la remplace. Rien si la
+        copie ne la porte pas (son dernier slot est un `SKIP`, ou
+        l'événement n'a pas de fin)."""
+        if not self._events:
+            return None
+        event = self._events[-1]
+        end, event.end = event.end, None
+        return end
+
     def skip_event(self) -> None:
         """Ajoute le slot d'un événement que la copie ne porte pas
         (conception 2.7) : un événement `SKIP` de durée 0, sans données, qui

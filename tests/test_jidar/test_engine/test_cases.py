@@ -72,20 +72,22 @@ def test_case_2_a_single_reactive_participant():
 
 
 def test_case_2_the_engine_waits_for_the_text_without_diffusing():
-    # la parole est accordée, mais le texte n'arrive jamais : le présent reste
-    # gelé et rien n'est diffusé
+    # la parole est accordée, mais le texte n'arrive jamais : la locution
+    # d'Alice est ouverte, et le présent reste gelé juste après son ouverture
     alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)))
     engine, pilot = table([alice])
     pilot.run(until=2.0)
-    assert engine.transcript.present == Marker(0, 4)
-    assert shape(engine.transcript) == [("silence", 4)]
-    # l'ouverture et trois ticks de silence, et sa fin : Alice a pris la parole
+    assert engine.transcript.present == Marker(1, 1)
+    assert shape(engine.transcript) == [("silence", 4), ("locution", "alice", "")]
+    # l'ouverture et trois ticks de silence, puis sa fin avec l'ouverture de
+    # la locution d'Alice (spec I.3)
     assert [op.kind for op in alice.received] == [
         Op.ADD_SILENCE,
         Op.EXTEND_SILENCE,
         Op.EXTEND_SILENCE,
         Op.EXTEND_SILENCE,
         Op.END_EVENT,
+        Op.ADD_LOCUTION,
     ]
 
 
@@ -170,7 +172,9 @@ def test_case_5_a_passive_speculative_participant():
     first = zorro.received[0]
     assert (first.kind, first.data) == (Op.ADD_SILENCE, (9, EVERYONE))
     assert zorro.asks[:2] == [(0, 0, 5), (0, 5, 10)]
-    assert (1, 0, 4) in zorro.asks
+    # interrogé dès l'ouverture de la locution d'Alice, puis sur son texte
+    assert (1, 0, 1) in zorro.asks
+    assert (1, 1, 4) in zorro.asks
     truncate = next(op for op in zorro.received if op.kind is Op.TRUNCATE)
     assert truncate.data == (Marker(0, 4),)
     # la demande en cours à la prise de parole est annulée
@@ -195,8 +199,9 @@ def test_case_6_an_llm_takes_the_floor_during_a_silence():
     ]
     assert transcript.event(3).duration_ticks == 15
     assert transcript.event(4).type is EventType.SILENCE
-    # l'auteur est interrogé sur sa propre locution
-    assert (3, 0, 5) in zorro.asks
+    # l'auteur est interrogé sur sa propre locution, dès son ouverture
+    assert (3, 0, 1) in zorro.asks
+    assert (3, 1, 6) in zorro.asks
     assert zorro.generates == 1
     # le silence tronqué est la seule coupure du silence 2 : le lot réglé
     # n'est pas redemandé
@@ -205,9 +210,9 @@ def test_case_6_an_llm_takes_the_floor_during_a_silence():
 
 
 def test_case_6_the_present_waits_for_the_generation():
-    # au point d'action, le présent attend que la locution de Zorro soit
-    # générée et son premier lot réglé : plus d'une période de rythme passe
-    # entre le dernier tick du silence et le premier tick de Zorro
+    # l'ouverture de la locution de Zorro est diffusée aussitôt ; son premier
+    # tick de texte attend qu'elle soit générée et la frontière 1 réglée :
+    # plus d'une période de rythme passe entre les deux
     alice = alice_says_hello()
     zorro = llm("zorro", segments=[(ZORRO_TEXT, True)], actions=[(2, 7, Action.TAKE_FLOOR, {})])
     engine, pilot = table([alice], [zorro], latencies={"zorro": 0.5})
@@ -218,8 +223,9 @@ def test_case_6_the_present_waits_for_the_generation():
         for i, (_, op) in enumerate(timeline)
         if op.kind is Op.ADD_LOCUTION and op.data[0] == "zorro"
     )
-    last_silence_tick, first_zorro_tick = timeline[zorro_start - 1][0], timeline[zorro_start][0]
-    assert first_zorro_tick - last_silence_tick > 0.5
+    opening, first_text_tick = timeline[zorro_start][0], timeline[zorro_start + 1][0]
+    assert timeline[zorro_start + 1][1].kind is Op.EXTEND_LOCUTION
+    assert first_text_tick - opening > 0.5
 
 
 def test_case_7_an_llm_takes_the_floor_in_the_middle_of_a_locution():

@@ -1,10 +1,11 @@
 """Le présent et la troncature (spec I.3, conception 2.4, 2.7) : commit,
-suppression du futur anticipé, nom canonique du présent."""
+suppression du futur anticipé, retrait d'une fin."""
 
 import pytest
 
 from jidar.transcript.model import (
     AnnotationType,
+    EndCause,
     EventType,
     Marker,
 )
@@ -75,8 +76,8 @@ def test_delete_after_marker_at_event_start_drops_the_event():
     transcript.delete_after(Marker(event_index=1, boundary=0))
     assert len(transcript) == 1
     assert transcript.event(0).text == "Bonjour."
-    # le départ, nommé au début du premier événement (conception 2.7)
-    assert transcript.present == Marker(event_index=0, boundary=0)
+    # rien n'a été commité : le présent est toujours avant le premier événement
+    assert transcript.present == Marker(event_index=-1, boundary=0)
 
 
 def test_delete_after_keeps_annotations_before_cut():
@@ -177,21 +178,32 @@ def test_delete_after_drops_entire_speculation():
     assert transcript.present == Marker(event_index=-1, boundary=0)
 
 
-def test_present_at_a_junction_is_named_at_the_start_of_the_next_event():
-    # conception 2.7 : (0, 4) et (1, 0) sont le même instant ; le présent
-    # prend le second nom dès que l'événement suivant existe
+def test_present_at_the_end_of_an_event_keeps_its_name():
+    # conception 2.7 : à la fin d'un événement, le présent garde son nom quand
+    # l'événement suivant arrive ; il n'avance que par `commit_to`
     transcript = make_transcript()
     transcript.add_locution("charlie", "Bonjour.")  # 4 ticks
-    assert transcript.present == Marker(event_index=0, boundary=0)
+    assert transcript.present == Marker(event_index=-1, boundary=0)
     transcript.commit_to(Marker(event_index=0, boundary=4))
     assert transcript.present == Marker(event_index=0, boundary=4)
     transcript.add_silence(5)
-    assert transcript.present == Marker(event_index=1, boundary=0)
-    # l'autre nom de l'instant reste utilisable : rien n'est commité après
-    transcript.commit_to(Marker(event_index=0, boundary=4))
+    assert transcript.present == Marker(event_index=0, boundary=4)
     transcript.delete_after(Marker(event_index=0, boundary=4))
     assert transcript.present == Marker(event_index=0, boundary=4)
     transcript.add_silence(5)
     transcript.commit_to(Marker(event_index=1, boundary=2))
     with pytest.raises(ValueError):
         transcript.delete_after(Marker(event_index=0, boundary=4))
+
+
+def test_remove_end_of_the_last_event():
+    # conception 4.4 : une coupure remplace une fin pas encore diffusée — celle
+    # du dernier événement, qui part avec l'ouverture du suivant (spec I.3)
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")  # 4 ticks
+    with pytest.raises(ValueError):
+        transcript.remove_end()  # pas de fin
+    end = transcript.end_event(EndCause.STOP_SPEAKING, "charlie")
+    transcript.commit_to(Marker(event_index=0, boundary=4))
+    assert transcript.remove_end() == end
+    assert transcript.event(0).end is None

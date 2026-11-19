@@ -327,8 +327,8 @@ cœur, plus
   4.2). Au présent `(i, durée)`, la fin de i n'est donc pas encore
   diffusée : une coupure à cette frontière la remplace encore (4.4) ;
 - `delete_after` refuse un marqueur antérieur au présent : on ne supprime
-  jamais du contenu commité ; `remove_end` refuse une fin que le présent a
-  dépassée ; `remove_annotation` refuse une annotation que le présent a
+  jamais du contenu commité ; `remove_end` ne porte que sur le dernier
+  événement, dont la fin n'est jamais diffusée ; `remove_annotation` refuse une annotation que le présent a
   atteinte (frontière au présent ou avant) ;
 - la validation (2.5, 2.6) ;
 - `projects_to(event, participant)` : la copie de ce participant
@@ -475,6 +475,7 @@ l'applique, à l'identique sur les deux voies.
 | `ADD_ANNOTATION` | `(type, author, visibility, content, payload)` |
 | `REMOVE_ANNOTATION` | `(type, author)` — voie spéculative uniquement |
 | `END_EVENT` | `(cause, author)` — la fin du dernier événement ; sur la voie réactive, dans le même mouvement que le tick d'ouverture de l'événement suivant, juste avant son ajout (spec I.3) |
+| `REMOVE_END` | `()` — retire la fin du dernier événement, qu'une coupure remplace (4.4) — voie spéculative uniquement |
 | `ADD_DOCUMENT` | `(document,)` |
 | `SKIP_EVENT` | `()` — slot d'un événement non porté |
 | `TRUNCATE` | `(marker,)` — voie spéculative uniquement |
@@ -538,8 +539,8 @@ déjà traité (le moteur renvoie alors sa réponse telle quelle).
 
 **Moteur → participant** (`EngineMessage`) :
 
-- `OPERATION` — `data` porte la `ReplicaOperation` ; une `TRUNCATE` ou une
-  `REMOVE_ANNOTATION` est refusée à la construction (append-only : ce que
+- `OPERATION` — `data` porte la `ReplicaOperation` ; une `TRUNCATE`, une
+  `REMOVE_ANNOTATION` ou un `REMOVE_END` est refusé à la construction (append-only : ce que
   le présent a dépassé ne se défait pas) ;
 - `REPLY` — la réponse à une requête, `(request, outcome, reason)` :
   `ACCEPTED` ou `REJECTED` aussitôt (recevable, irrecevable avec sa
@@ -767,10 +768,13 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   à la même frontière, les insertions LLM de cette frontière s'appliquent
   avec elle, et les réponses au-delà sont jetées (4.4). Deux humains qui
   prennent la parole au même instant : si la frontière est réglée, le
-  premier traité ouvre sa locution, que le second coupe à sa frontière 1
-  (spec II.5) ; si elle attend encore les LLM, les deux coupures
-  attendent à la même frontière, et l'`ArbitrationPolicy` les départage au
-  règlement.
+  premier traité ouvre sa locution ; si l'ouverture en est déjà diffusée,
+  le second la coupe à sa frontière 1 (spec II.5) ; sinon — l'attente de
+  rythme du tick précédent est en cours — sa coupure tombe à la frontière
+  où la décision du premier est inscrite, et l'`ArbitrationPolicy` les
+  départage (4.4). Si la frontière attend encore les LLM, les deux
+  coupures attendent à la même frontière, et l'`ArbitrationPolicy` les
+  départage au règlement.
 - **Texte humain** (`LOCUTION`). Recevable du locuteur : il prolonge sa
   locution. D'un humain privé de la parole par une coupure anticipée que
   le présent n'a pas atteinte : recevable, le texte est gardé (4.1, 4.4).
@@ -1050,24 +1054,14 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
 aligné.
 
 - **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
-  dédié). Ce document décrit le modèle cible ; le code, ses tests, les cas
-  1 à 7 de `moteur-cas.md` (dont les frontières sont celles d'avant le
-  tick d'ouverture) et l'exemple 3.7 suivent encore l'ancien. Le tick
-  d'ouverture est fait dans le transcript, les copies, la présentation et
-  le participant LLM ; restent : une locution ouverte seulement avec son
-  premier texte, une prise de parole juste après une fin naturelle qui ne
-  crée pas de silence ; `HAS_FLOOR` ;
-  la parole tenue hors du transcript (`_floor`) ; la fin d'un événement
-  diffusée avec son dernier tick ; un tick diffusé seulement une fois
-  réglée la frontière qui le suit ; le présent nommé au début de
-  l'événement suivant ; les coupures humaines d'un relevé jugées ensemble,
-  départagées par l'`ArbitrationPolicy` ; messages non numérotés, sans
-  réponse (les refus sont seulement journalisés) ; la fin ne contrôle pas
-  ce qui suit. Défauts
-  connus de cet état, relevés en review (étape 3a) : un geste humain qui
-  jette une coupure LLM anticipée ne rend pas la parole (moteur bloqué,
-  texte humain perdu) ; un geste juste avant un événement d'aparté lève
-  une exception ; une prise de parole à cet instant efface l'aparté.
+  dédié). Le transcript, les copies, la présentation, le participant LLM et
+  le moteur suivent le modèle décrit ici. Restent : `HAS_FLOOR`, toujours
+  envoyé au preneur humain (l'interface scriptée lit déjà la parole sur sa
+  copie) ; messages non numérotés, sans réponse (les refus sont seulement
+  journalisés) ; la fin ne contrôle pas ce qui suit (le moteur, lui, la
+  respecte) ; les cas 1 à 7 de `moteur-cas.md` (dont les frontières sont
+  celles d'avant le tick d'ouverture) et l'exemple 3.7 décrivent encore
+  l'ancien modèle.
 
 - **Participant LLM (section 7).** Codé, avec deux manques : le MJ LLM n'a
   pas encore de section de consignes (la fiche ne lui donne que le tronc

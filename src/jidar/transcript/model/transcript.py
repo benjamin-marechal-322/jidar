@@ -56,26 +56,12 @@ class Transcript:
         """Le présent (spec I.3) : la frontière jusqu'où la conversation a été
         diffusée aux humains. Initialement `Marker(-1, 0)`.
 
-        À la jonction de deux événements, le présent est toujours nommé au
-        début du suivant, `(k + 1, 0)`, dès que celui-ci existe (conception
-        2.7) : la première frontière à partir du présent n'est ainsi jamais
-        la fin d'un événement déjà suivi.
+        Le présent n'est jamais nommé au début d'un événement (conception
+        2.7) : à la fin de l'événement k, il vaut `(k, durée)` tant que
+        l'ouverture du suivant n'est pas diffusée, puis passe à `(k + 1, 1)`
+        au moins — la fin de k part avec cette ouverture (spec I.3).
         """
         return self._present
-
-    def _canonical(self, marker: Marker) -> Marker:
-        """Le nom canonique d'un instant : à la jonction de deux événements, le
-        début du suivant."""
-        index = marker.event_index
-        at_end = index < 0 or marker.boundary == self._core.event(index).duration_ticks
-        if at_end and index + 1 < len(self._core):
-            return Marker(index + 1, 0)
-        return marker
-
-    def _rename_present(self) -> None:
-        """Renomme le présent après l'ajout d'un événement : s'il était à la
-        fin du précédent, il passe au début du nouveau."""
-        self._present = self._canonical(self._present)
 
     @property
     def state(self) -> GameState:
@@ -249,7 +235,6 @@ class Transcript:
         if type in (EventType.ASIDE_ADD_PARTICIPANT, EventType.ASIDE_END):
             payload["hands_raised"] = sorted(self.state.hands_raised)
         event = self._core.add_event(type, visibility=visibility, payload=payload)
-        self._rename_present()
         return event
 
     def add_locution(
@@ -267,7 +252,6 @@ class Transcript:
             raise ValueError(f"participant inconnu : {speaker}")
         part = None if raw_text is None else self._canonical_part(raw_text, "")
         event = self._core.add_locution(speaker, visibility=visibility)
-        self._rename_present()
         if part is not None:
             self._core.extend_locution(*part)
         return event
@@ -320,7 +304,6 @@ class Transcript:
         événement.
         """
         event = self._core.add_silence(ticks, visibility=visibility)
-        self._rename_present()
         return event
 
     def extend_silence(self, ticks: int) -> None:
@@ -339,14 +322,22 @@ class Transcript:
             raise ValueError("l'auteur d'une fin doit percevoir l'événement")
         return self._core.end_event(cause, author)
 
+    def remove_end(self) -> EventEnd:
+        """Retire la fin du dernier événement (conception 2.4) : une coupure à
+        sa frontière de fin la remplace (conception 4.4). La fin du dernier
+        événement n'est jamais diffusée : elle part avec l'ouverture du
+        suivant (spec I.3)."""
+        end = self._core.remove_end()
+        if end is None:
+            raise ValueError("le dernier événement n'a pas de fin")
+        return end
+
     def commit_to(self, marker: Marker) -> None:
         """Avance le présent au marqueur (spec I.3) : ce qui précède devient le
         passé. Le présent ne recule jamais (ordre des marqueurs, conception 1) ;
-        le marqueur doit désigner une frontière existante. Le présent prend le
-        nom canonique de l'instant.
+        le marqueur doit désigner une frontière existante.
         """
         self._core.validate_marker(marker)
-        marker = self._canonical(marker)
         if marker < self._present:
             raise ValueError("le présent ne recule pas")
         self._present = marker
@@ -359,7 +350,7 @@ class Transcript:
         précédent, le même instant.
         """
         self._core.validate_marker(marker)
-        if self._canonical(marker) < self._present:
+        if marker < self._present:
             raise ValueError("on ne supprime pas du contenu commité")
         self._core.delete_after(marker)
         # Le présent, s'il pointait sur un événement supprimé, est réexprimé

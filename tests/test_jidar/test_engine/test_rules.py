@@ -80,7 +80,8 @@ def test_an_llm_insertion_keeps_the_human_text():
     assert locution.text == GREETING
     assert annotations(locution) == [(4, AnnotationType.HAND_RAISE, "zorro")]
     # le lot réglé jusqu'à la frontière n'est pas redemandé ; la fin l'est
-    assert [ask for ask in zorro.asks if ask[0] == 1] == [(1, 0, 5), (1, 4, 9), (1, 9, 11)]
+    asks = [ask for ask in zorro.asks if ask[0] == 1]
+    assert asks == [(1, 0, 1), (1, 1, 6), (1, 4, 9), (1, 9, 11)]
 
 
 def test_an_insertion_on_an_llm_locution_regenerates_the_rest():
@@ -205,11 +206,19 @@ def test_a_human_insertion_discards_the_anticipated_llm_floor():
 
 
 def test_simultaneous_human_floor_requests_are_arbitrated():
-    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)))
-    benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
-    engine, pilot = table([alice, benjamin])
-    pilot.run(until=1.0)
-    assert alice.floors + benjamin.floors == 1
+    # Alice prend la parole la première, à la fin du silence ; Benjamin la
+    # prend à la même frontière avant que la fin du silence soit diffusée :
+    # deux coupures humaines, que l'`ArbitrationPolicy` départage
+    # (conception 4.4)
+    def play(seed):
+        alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)))
+        benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
+        engine, pilot = table([alice, benjamin], seed=seed)
+        pilot.run(until=1.0)
+        assert len(engine.transcript) == 2
+        return engine.transcript.event(1).speaker
+
+    assert {play(seed) for seed in range(8)} == {"alice", "benjamin"}
 
 
 def test_out_of_turn_messages_are_ignored(caplog):

@@ -494,9 +494,12 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
   diffusée — pendant l'attente de rythme de son dernier tick —, le
   présent est à (1, 4) : Benjamin coupe la locution à sa fin, qui devient
   « take_floor, benjamin » (spec I.2), et le silence 2 anticipé est jeté.
-- Deux `TAKE_FLOOR` d'un même relevé sont traités dans l'ordre : le
-  premier ouvre sa locution, le second la coupe à sa frontière 1 —
-  `[MJ Alice parle] [Benjamin coupe la parole]` (spec II.5).
+- Deux `TAKE_FLOOR` sont traités dans l'ordre : le premier ouvre sa
+  locution ; si son ouverture est déjà diffusée, le second la coupe à sa
+  frontière 1 — `[MJ Alice parle] [Benjamin coupe la parole]` (spec
+  II.5) ; si elle attend encore la fin de l'attente de rythme du dernier
+  tick du silence, les deux coupures tombent à la même frontière, et
+  l'`ArbitrationPolicy` les départage (conception 4.4).
 - Un `STOP_SPEAKING` sans texte termine une locution sans texte, suivie
   d'un silence : la vue montre `[MJ Alice parle] [MJ Alice s'interrompt]`.
 

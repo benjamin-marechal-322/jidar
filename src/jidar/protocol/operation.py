@@ -25,6 +25,7 @@ class ReplicaOperationKind(Enum):
     ADD_ANNOTATION = "add_annotation"
     REMOVE_ANNOTATION = "remove_annotation"
     END_EVENT = "end_event"
+    REMOVE_END = "remove_end"
     ADD_DOCUMENT = "add_document"
     SKIP_EVENT = "skip_event"
     TRUNCATE = "truncate"
@@ -51,6 +52,9 @@ class ReplicaOperation:
       entendu, spec II.1) ;
     - END_EVENT : `(cause, author)` — la fin du dernier événement (spec
       I.2) ;
+    - REMOVE_END : `()` — retrait de la fin du dernier événement, qu'une
+      coupure à sa frontière de fin remplace (conception 4.4) ; voie
+      spéculative seulement ;
     - ADD_DOCUMENT : `(document,)` ;
     - SKIP_EVENT : `()` — slot d'un événement non porté ;
     - TRUNCATE : `(marker,)` — le marqueur du transcript, appliqué tel quel.
@@ -87,6 +91,8 @@ def apply_to_core(core: TranscriptCore, operation: ReplicaOperation) -> None:
             core.remove_annotation(annotation_type, author)
         case Kind.END_EVENT, (cause, author):
             core.end_event(cause, author)
+        case Kind.REMOVE_END, ():
+            core.remove_end()
         case Kind.ADD_DOCUMENT, (document,):
             core.add_document(document)
         case Kind.SKIP_EVENT, ():

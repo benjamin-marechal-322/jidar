@@ -3,7 +3,9 @@
 Il tient la place d'un humain derrière son relais, le seul canal avec le
 moteur : il applique à sa copie du transcript les opérations reçues
 (contenu commité, append-only), compte les `HAS_FLOOR`, et émet les
-messages de son script quand sa copie atteint leur marqueur. La phase 3
+messages de son script quand sa copie atteint leur marqueur. Comme
+l'interface, il attend, après une prise de parole, que sa locution
+apparaisse dans sa copie pour envoyer son texte (spec II.1). La phase 3
 branchera l'IHM réelle sur le même relais.
 """
 
@@ -12,13 +14,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from jidar.protocol import (
+    Action,
     EngineMessageType,
     ParticipantMessage,
+    ParticipantMessageType,
     ReactiveParticipantRelay,
     ReplicaOperation,
     apply_to_core,
 )
-from jidar.transcript import Marker, Participant, TranscriptCore
+from jidar.transcript import EventType, Marker, Participant, TranscriptCore
 
 
 @dataclass(frozen=True)
@@ -52,7 +56,9 @@ class ScriptedReactiveParticipant:
     sans jamais de troncature. Ses messages sont scriptés sur des marqueurs
     du transcript : une étape est émise quand la copie couvre son marqueur,
     une seule fois, dans l'ordre du script (script non décroissant, vérifié à
-    la construction).
+    la construction). Après un `TAKE_FLOOR`, un texte attend — et les étapes
+    qui le suivent avec lui — que la copie montre la locution du
+    participant ouverte.
     """
 
     def __init__(
@@ -78,6 +84,7 @@ class ScriptedReactiveParticipant:
         self._script = script
         self._received: list[ReplicaOperation] = []
         self._floors = 0
+        self._awaiting_floor = False
 
     @property
     def relay(self) -> ReactiveParticipantRelay:
@@ -114,7 +121,8 @@ class ScriptedReactiveParticipant:
         1) consomme les messages du moteur — compte les `HAS_FLOOR`, applique
            chaque opération à la copie (`apply_to_core`) et la trace ;
         2) émet les étapes du script dont le marqueur est couvert par la copie,
-           une seule fois chacune, dans l'ordre.
+           une seule fois chacune, dans l'ordre — un texte attendant, après
+           une prise de parole, que la locution du participant soit ouverte.
         """
         for message in self._relay.get_engine_messages():
             if message.type is EngineMessageType.HAS_FLOOR:
@@ -123,8 +131,16 @@ class ScriptedReactiveParticipant:
                 operation = message.data
                 apply_to_core(self._replica, operation)
                 self._received.append(operation)
+        if self._has_floor():
+            self._awaiting_floor = False
         while self._script and self._covers(self._script[0].at):
+            message = self._script[0].message
+            if message.type is ParticipantMessageType.LOCUTION and self._awaiting_floor:
+                break
             self._relay.put_participant_message(self._script.pop(0).message)
+            if message.type is ParticipantMessageType.ACTION:
+                if message.data.kind is Action.TAKE_FLOOR and not self._has_floor():
+                    self._awaiting_floor = True
 
     def run(self, stop: threading.Event, poll: float = 0.05) -> None:
         """Pompe le relais au fil des messages du moteur, jusqu'à ce que `stop`
@@ -134,6 +150,18 @@ class ScriptedReactiveParticipant:
         while not stop.is_set():
             if self._relay.wait_engine_message(poll):
                 self.step()
+
+    def _has_floor(self) -> bool:
+        """La copie montre-t-elle la parole au participant : sa locution, la
+        dernière, sans fin (conception 4.1) ?"""
+        if not len(self._replica):
+            return False
+        last = self._replica.event(len(self._replica) - 1)
+        return (
+            last.type is EventType.LOCUTION
+            and last.speaker == self._participant_id
+            and last.end is None
+        )
 
     def _covers(self, marker: Marker) -> bool:
         """La copie couvre-t-elle le marqueur (voir `HumanScriptStep`) ?"""
