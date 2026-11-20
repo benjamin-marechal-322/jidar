@@ -437,8 +437,9 @@ class Engine:
         """Examine la coupure humaine n° `seq` au présent (conception 4.2) :
         irrecevable ; une prise de parole qui annule la fin de parole de son
         auteur, recevable et achevée aussitôt ; reportée sans réponse
-        derrière une coupure LLM plus prioritaire — un absent que l'aparté
-        ajoute y a lieu (spec I.6) ; ou recevable, à appliquer."""
+        derrière une coupure LLM plus prioritaire (spec I.6) ; ou recevable,
+        à appliquer. Un absent est refusé d'emblée, même si une action
+        d'aparté à cette frontière l'ajoute ou y met fin (spec II.1)."""
         present = self._transcript.present
         refusal = None
         if cut.action is Action.TAKE_FLOOR:
@@ -448,17 +449,16 @@ class Engine:
                 self._book.accept(cut.author, seq)
                 self._book.complete(cut.author, seq, Completion(CompletionResult.DONE))
                 return _Verdict.DONE
+            elif is_frozen(self._transcript, cut.author, present):
+                refusal = Refusal(RejectReason.FROZEN, "participant gelé par un aparté")
         else:
             refusal = invalid_reason(self._transcript, cut.author, cut.action, present, cut.payload)
-        if refusal is None:
-            inscribed = self._inscribed_end(present)
-            if inscribed is not None and self._end_priority(inscribed.end) > _PRIORITY[cut.action]:
-                return _Verdict.DEFER
-            if is_frozen(self._transcript, cut.author, present):
-                refusal = Refusal(RejectReason.FROZEN, "participant gelé par un aparté")
         if refusal is not None:
             self._book.reject(cut.author, seq, refusal)
             return _Verdict.DONE
+        inscribed = self._inscribed_end(present)
+        if inscribed is not None and self._end_priority(inscribed.end) > _PRIORITY[cut.action]:
+            return _Verdict.DEFER
         self._book.accept(cut.author, seq)
         return _Verdict.APPLY
 

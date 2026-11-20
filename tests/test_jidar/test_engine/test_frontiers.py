@@ -4,6 +4,8 @@ une coupure humaine clôt sa frontière ; une action qui arrive à une
 frontière où une fin est déjà inscrite est arbitrée contre elle."""
 
 
+import pytest
+
 from jidar.engine import MessagesReceived
 from jidar.protocol import Completion, CompletionResult, RejectReason, TextTicks
 from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
@@ -100,17 +102,13 @@ def test_an_llm_aside_goes_first_and_the_human_cut_waits():
     assert speakers(engine) == ["benjamin"]
 
 
-def test_an_absent_added_by_the_aside_at_the_frontier_takes_the_floor_in_it():
-    # le MJ Alice (LLM, lent) mène un aparté avec Zorro et y ajoute Charlie à
-    # la frontière 6 du silence ; la prise de parole de Charlie, absent,
-    # attend cette frontière : reportée derrière l'aparté, elle a lieu à la
-    # frontière suivante, où Charlie en est membre (spec I.6)
+def absent_charlie_at_an_aside_frontier(action):
+    # le MJ Alice (LLM, lent) mène un aparté avec Zorro, et pilote `action` à
+    # la frontière 6 du silence ; Charlie, absent, prend la parole quand le
+    # présent attend cette frontière
     alice = llm(
         "alice",
-        actions=[
-            (0, 4, Action.ASIDE_START, {"participants": ["alice", "zorro"]}),
-            (2, 6, Action.ASIDE_ADD, {"participant": "charlie"}),
-        ],
+        actions=[(0, 4, Action.ASIDE_START, {"participants": ["alice", "zorro"]}), (2, 6, *action)],
     )
     charlie = human("charlie")
     engine, pilot = table([charlie], [alice, llm("zorro")], latencies={"alice": SLOW})
@@ -122,12 +120,20 @@ def test_an_absent_added_by_the_aside_at_the_frontier_takes_the_floor_in_it():
     charlie.relay.get_participant_messages()  # remise au moteur ci-dessous
     pilot._schedule(0.0, MessagesReceived((("charlie", request),)))
     pilot.run(until=instant + 3.0)
-    assert shape(engine.transcript)[3:6] == [
-        ("aside_add_participant", 1),
-        ("silence", 1),
-        ("locution", "charlie", ""),
-    ]
-    assert rejections(charlie) == []
+    return engine, charlie
+
+
+@pytest.mark.parametrize(
+    "action",
+    [(Action.ASIDE_ADD, {"participant": "charlie"}), (Action.ASIDE_END, {})],
+    ids=["ajout", "fin"],
+)
+def test_an_absent_is_refused_even_at_the_frontier_that_ends_his_absence(action):
+    # Charlie est encore gelé à la frontière où l'aparté l'ajoute, ou prend
+    # fin : sa prise de parole est refusée d'emblée (spec II.1)
+    engine, charlie = absent_charlie_at_an_aside_frontier(action)
+    assert rejections(charlie) == [RejectReason.FROZEN]
+    assert "charlie" not in speakers(engine)
 
 
 def test_the_text_waits_for_the_locution_to_open():
