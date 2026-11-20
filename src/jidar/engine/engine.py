@@ -116,9 +116,9 @@ class _HumanRest:
 
 
 @dataclass(frozen=True)
-class _Cut:
-    """Une action de coupure (spec I.6) : son auteur, son espèce, et sa
-    charge utile (la composition d'un aparté, …)."""
+class _Move:
+    """L'action d'un participant (spec I.6, I.7) : son auteur, son espèce, et
+    sa charge utile (la composition d'un aparté, …)."""
 
     author: str
     action: Action
@@ -127,12 +127,11 @@ class _Cut:
 
 @dataclass(frozen=True)
 class _Candidate:
-    """Une action valide d'un participant spéculatif dans un lot."""
+    """Une action valide d'un participant spéculatif dans un lot : sa
+    frontière et l'action elle-même."""
 
     boundary: int
-    participant_id: str
-    action: Action
-    payload: dict = field(default_factory=dict, compare=False)
+    action: _Move
 
 
 @dataclass
@@ -271,7 +270,10 @@ class Engine:
         return self._flush()
 
     def handle(self, signal: Input) -> list[Command]:
-        """Traite un événement et renvoie les ordres à exécuter."""
+        """Traite un événement et renvoie les ordres à exécuter. La partie doit
+        être ouverte (`start`)."""
+        if not len(self._transcript):
+            raise RuntimeError("la partie n'est pas ouverte : appeler start() d'abord")
         match signal:
             case MessagesReceived(messages):
                 self._on_messages(messages)
@@ -404,7 +406,7 @@ class Engine:
                 else:
                     gestures |= self._on_gesture(participant_id, seq, action)
                 continue
-            candidate = _Cut(participant_id, action, message.data.payload)
+            candidate = _Move(participant_id, action, message.data.payload)
             match self._examine(candidate, seq):
                 case _Verdict.DEFER:
                     # une coupure LLM plus prioritaire a lieu d'abord : la
@@ -424,7 +426,7 @@ class Engine:
             self._act(self._gesture_frontier(), ())
         return True
 
-    def _examine(self, cut: _Cut, seq: int) -> _Verdict:
+    def _examine(self, cut: _Move, seq: int) -> _Verdict:
         """Examine la coupure humaine n° `seq` au présent (conception 4.2) :
         irrecevable ; une prise de parole qui annule la fin de parole de son
         auteur, recevable et achevée aussitôt ; reportée sans réponse
@@ -631,7 +633,7 @@ class Engine:
         coupure."""
         self._lot = None
         candidates = [
-            _Candidate(action.boundary, participant_id, action.kind, action.payload)
+            _Candidate(action.boundary, _Move(participant_id, action.kind, action.payload))
             for participant_id, action in lot.answers
             # au-delà d'un raccourci, la réponse est caduque, pas invalide
             if not lot.end < action.boundary <= lot.asked_end
@@ -643,7 +645,9 @@ class Engine:
         boundary = min(candidate.boundary for candidate in candidates)
         chosen = [candidate for candidate in candidates if candidate.boundary == boundary]
         insertions = list(
-            dict.fromkeys((c.participant_id, c.action) for c in chosen if c.action in INSERTIONS)
+            dict.fromkeys(
+                (c.action.author, c.action.action) for c in chosen if c.action.action in INSERTIONS
+            )
         )
         frontier = Marker(lot.event_index, boundary)
         self._act(frontier, insertions, self._retained_cut(chosen))
@@ -651,18 +655,17 @@ class Engine:
         # avant elle
         self._anticipation = frontier
 
-    def _retained_cut(self, chosen: Sequence[_Candidate]) -> _Cut | None:
+    def _retained_cut(self, chosen: Sequence[_Candidate]) -> _Move | None:
         """La coupure retenue à une frontière (spec I.6) : la plus prioritaire
         — piloter un aparté, puis prendre la parole, puis commencer un
         silence ; à priorité égale, l'`ArbitrationPolicy` départage."""
-        cuts = [c for c in chosen if c.action not in INSERTIONS]
+        cuts = [c.action for c in chosen if c.action.action not in INSERTIONS]
         if not cuts:
             return None
-        top = max(_PRIORITY[c.action] for c in cuts)
-        best = [c for c in cuts if _PRIORITY[c.action] == top]
-        author = self._arbitrate(sorted({c.participant_id for c in best}))
-        cut = next(c for c in best if c.participant_id == author)
-        return _Cut(cut.participant_id, cut.action, cut.payload)
+        top = max(_PRIORITY[cut.action] for cut in cuts)
+        best = [cut for cut in cuts if _PRIORITY[cut.action] == top]
+        author = self._arbitrate(sorted({cut.author for cut in best}))
+        return next(cut for cut in best if cut.author == author)
 
     def _is_valid_in_lot(self, lot: _Lot, participant_id: str, action: Interruption) -> bool:
         if not lot.start < action.boundary <= lot.end:
@@ -757,7 +760,7 @@ class Engine:
         self,
         frontier: Marker,
         insertions: Sequence[tuple[str, Action]],
-        cut: _Cut | None = None,
+        cut: _Move | None = None,
     ) -> None:
         """Matérialise des actions à une frontière (conception 4.4) : la fin
         inscrite à cette frontière et ce qu'une insertion ne jette pas sont
@@ -792,7 +795,7 @@ class Engine:
             self._end_last_event(EndCause(cut.action.value), cut.author)
         self._open_after(cut)
 
-    def _open_after(self, cut: _Cut) -> None:
+    def _open_after(self, cut: _Move) -> None:
         """Ouvre ce qui suit une coupure (spec I.2) : la locution du preneur,
         vide — un LLM est aussitôt prié de la remplir —, l'événement d'aparté
         et son silence, ou le silence d'un LLM qui s'interrompt."""

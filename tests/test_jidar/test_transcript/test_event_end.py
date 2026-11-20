@@ -96,3 +96,65 @@ def test_a_natural_end_and_the_end_of_a_silence_render_nothing():
     replica.add_silence(4)
     replica.end_event(TAKE_FLOOR, "denis")
     assert render_view(replica, "alice") == "[Charlie parle] Merci.\n[Silence 0.4 s]"
+
+
+# --- la cause d'une fin (E1a-4)
+
+
+def test_only_the_speaker_ends_his_locution():
+    transcript = make_transcript()
+    transcript.add_locution("charlie", "Bonjour.")
+    for cause in (EndCause.STOP_SPEAKING, EndCause.START_SILENCE):
+        with pytest.raises(ValueError):
+            transcript.end_event(cause, "benjamin")
+    with pytest.raises(ValueError):
+        transcript.end_event(TAKE_FLOOR, "charlie")  # il ne se coupe pas la parole
+    with pytest.raises(ValueError):
+        transcript.end_event(EndCause.ASIDE_START, "benjamin")  # réservé au MJ
+    transcript.end_event(EndCause.START_SILENCE, "charlie")
+
+
+def test_a_silence_ends_by_a_floor_or_an_aside_only():
+    transcript = make_transcript()
+    transcript.add_silence(2)
+    for cause in (EndCause.STOP_SPEAKING, EndCause.START_SILENCE):
+        with pytest.raises(ValueError):
+            transcript.end_event(cause, "charlie")
+    transcript.end_event(EndCause.ASIDE_START, "alice")
+
+
+def test_an_end_needs_an_event():
+    with pytest.raises(ValueError):
+        make_transcript().end_event(TAKE_FLOOR, "charlie")
+
+
+# --- la fin dit ce qui suit (E1a-4)
+
+
+def test_nothing_follows_an_event_in_progress():
+    transcript = make_transcript()
+    transcript.add_silence(2)
+    with pytest.raises(ValueError, match="en cours"):
+        transcript.add_locution("charlie", "Bonjour.")
+
+
+def test_the_end_says_what_follows():
+    transcript = make_transcript()
+    transcript.add_silence(2)
+    transcript.end_event(TAKE_FLOOR, "charlie")
+    for wrong in (lambda: transcript.add_silence(1), lambda: transcript.add_locution("denis")):
+        with pytest.raises(ValueError, match="n'ouvre pas"):
+            wrong()
+    transcript.add_locution("charlie", "Bonjour.")
+    transcript.end_event(EndCause.STOP_SPEAKING, "charlie")
+    with pytest.raises(ValueError, match="n'ouvre pas"):
+        transcript.add_locution("charlie")
+    transcript.add_silence(1)
+    transcript.end_event(EndCause.ASIDE_START, "alice")
+    with pytest.raises(ValueError, match="n'ouvre pas"):
+        transcript.add_silence(1)
+    transcript.add_event(EventType.ASIDE_START, payload={"participants": ["alice"]})
+    # un événement d'aparté est suivi d'un silence
+    with pytest.raises(ValueError, match="silence"):
+        transcript.add_locution("alice")
+    transcript.add_silence(0)
