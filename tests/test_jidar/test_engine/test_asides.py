@@ -159,16 +159,25 @@ def test_changing_the_composition_cuts_the_locution_in_progress():
     assert engine.transcript.event(5).visibility == {"alice", "zorro", "benjamin"}
 
 
-def test_simultaneous_human_cuts_are_arbitrated():
-    def play(seed):
+def test_human_cuts_of_the_same_tick_are_taken_in_turn():
+    # pas d'arbitrage entre humains (spec I.6) : la première coupure clôt la
+    # frontière, la seconde est traitée à la suivante
+    def play(first_alice):
         alice = human("alice", at(0, 4, act(Action.ASIDE_START, participants=["alice"])))
         benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
-        engine, pilot = table([alice, benjamin], seed=seed)
+        engine, pilot = table([alice, benjamin] if first_alice else [benjamin, alice])
         pilot.run(until=1.0)
-        return engine.transcript.event(1).type
+        return engine
 
-    outcomes = {play(seed) for seed in range(8)}
-    assert outcomes == {EventType.ASIDE_START, EventType.LOCUTION}
+    # l'aparté d'abord : Benjamin, absent, ne peut plus prendre la parole
+    engine = play(first_alice=True)
+    assert types(engine)[1:3] == [EventType.ASIDE_START, EventType.SILENCE]
+    assert engine.transcript.event(2).end is None
+    # Benjamin d'abord : l'aparté coupe sa locution à sa frontière 1
+    engine = play(first_alice=False)
+    assert shape(engine.transcript)[1] == ("locution", "benjamin", "")
+    assert engine.transcript.event(1).end == EventEnd(EndCause.ASIDE_START, "alice")
+    assert engine.transcript.event(2).type is EventType.ASIDE_START
 
 
 class _NeverAnticipate:

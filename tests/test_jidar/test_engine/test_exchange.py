@@ -42,9 +42,10 @@ def zorro_operations(zorro, kind):
 def test_the_exchange_unfolds_as_described():
     engine, pilot, alice, benjamin, zorro = play()
     # les demandes posées à Zorro, lot après lot
-    assert zorro.asks[:9] == [
+    assert zorro.asks[:10] == [
         (0, 0, 5),  # 1. ouverture
         (0, 5, 10),
+        (0, 10, 15),  # la prise de parole d'Alice l'annule
         (1, 0, 1),  # 2. la locution d'Alice, dès son ouverture
         (1, 1, 4),  # 3. « Bonjour ! »
         (1, 4, 9),  # 4. la suite, reçue pendant la diffusion
@@ -63,8 +64,8 @@ def test_the_exchange_unfolds_as_described():
         (Marker(3, 3),),
     ]
     cancelled = {c.request_id for _, c in pilot.commands if isinstance(c, Cancel)}
-    second_ask = next(c for _, c in pilot.commands if isinstance(c, Ask) and c.start == 5)
-    assert second_ask.request_id in cancelled
+    third_ask = next(c for _, c in pilot.commands if isinstance(c, Ask) and c.start == 10)
+    assert third_ask.request_id in cancelled
     assert alice.floors == benjamin.floors == 1
     assert [c for _, c in pilot.commands if isinstance(c, Generate)] != []
     # le transcript final

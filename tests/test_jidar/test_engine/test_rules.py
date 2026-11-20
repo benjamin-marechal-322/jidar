@@ -4,7 +4,7 @@ entre humains et LLM, insertions, arbitrage, actions invalides
 
 import logging
 
-from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
+from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker, render_view
 from test_jidar.test_engine.helpers import (
     GREETING,
     Action,
@@ -205,20 +205,22 @@ def test_a_human_insertion_discards_the_anticipated_llm_floor():
     assert Op.TRUNCATE in kinds(zorro)
 
 
-def test_simultaneous_human_floor_requests_are_arbitrated():
-    # Alice prend la parole la première, à la fin du silence ; Benjamin la
-    # prend à la même frontière avant que la fin du silence soit diffusée :
-    # deux coupures humaines, que l'`ArbitrationPolicy` départage
-    # (conception 4.4)
-    def play(seed):
-        alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)))
-        benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
-        engine, pilot = table([alice, benjamin], seed=seed)
-        pilot.run(until=1.0)
-        assert len(engine.transcript) == 2
-        return engine.transcript.event(1).speaker
-
-    assert {play(seed) for seed in range(8)} == {"alice", "benjamin"}
+def test_floor_requests_of_the_same_tick_are_taken_in_turn():
+    # Alice et Benjamin prennent la parole pendant le même tick : la requête
+    # d'Alice, la première, clôt la frontière ; celle de Benjamin coupe la
+    # locution d'Alice à sa frontière 1 (spec II.5)
+    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)))
+    benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([alice, benjamin])
+    pilot.run(until=1.0)
+    assert shape(engine.transcript)[1:3] == [
+        ("locution", "alice", ""),
+        ("locution", "benjamin", ""),
+    ]
+    assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "benjamin")
+    assert render_view(alice.replica, "alice").split("\n")[1] == (
+        "[MJ Alice parle] [Benjamin coupe la parole]"
+    )
 
 
 def test_out_of_turn_messages_are_ignored(caplog):

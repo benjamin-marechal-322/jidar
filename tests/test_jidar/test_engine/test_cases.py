@@ -3,7 +3,7 @@ en temps virtuel avec des participants scriptés (X = 10, M = 5)."""
 
 import pytest
 
-from jidar.engine import Ask, Cancel, SendToReactive, Wait
+from jidar.engine import Ask, SendToReactive, Wait
 from jidar.protocol import EngineMessageType
 from jidar.transcript import EndCause, EventType, Marker
 from test_jidar.test_engine.helpers import (
@@ -147,9 +147,9 @@ def test_case_4_relay_between_two_reactive_participants():
 
 @pytest.mark.parametrize("stop_first", [True, False])
 def test_case_4_take_floor_before_the_first_tick_of_the_silence(stop_first):
-    # Benjamin prend la parole en même temps que la fin de parole d'Alice —
-    # reçue avant, ou après la décision de lui donner la parole : aucun
-    # silence entre les deux locutions, la fin de parole est sans effet
+    # Benjamin prend la parole pendant le même tick que la fin de parole
+    # d'Alice, traitée avant ou après : il coupe la locution d'Alice à sa fin,
+    # sans silence entre les deux locutions (spec I.6)
     alice = alice_says_hello()
     benjamin = human("benjamin", at(1, 4, act(Action.TAKE_FLOOR)), at(1, 4, say("Bonjour !")))
     engine, pilot = table([alice, benjamin] if stop_first else [benjamin, alice])
@@ -177,8 +177,6 @@ def test_case_5_a_passive_speculative_participant():
     assert (1, 1, 4) in zorro.asks
     truncate = next(op for op in zorro.received if op.kind is Op.TRUNCATE)
     assert truncate.data == (Marker(0, 4),)
-    # la demande en cours à la prise de parole est annulée
-    assert any(isinstance(command, Cancel) for _, command in pilot.commands)
     # le présent ne précède jamais l'anticipation, et le LLM ne reçoit ni
     # HAS_FLOOR ni marqueur de présent
     assert engine.anticipation >= engine.transcript.present

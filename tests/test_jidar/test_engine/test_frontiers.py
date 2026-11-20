@@ -1,6 +1,7 @@
-"""Une frontière à la fois (spec I.3, conception 4.2 et 4.4) : une coupure
-humaine attend le règlement de sa frontière ; une action qui arrive à une
-frontière déjà décidée est arbitrée contre la décision."""
+"""Les requêtes humaines à la frontière du présent (spec I.6, II.5,
+conception 4.2 et 4.4) : elles attendent que la frontière soit résolue ;
+une coupure humaine clôt sa frontière ; une action qui arrive à une
+frontière où une fin est déjà inscrite est arbitrée contre elle."""
 
 import logging
 
@@ -20,6 +21,7 @@ from test_jidar.test_engine.helpers import (
 )
 
 RAISE = AnnotationType.HAND_RAISE
+GREETING_AND_MORE = "Bonjour, comment allez-vous ? Bien ?"
 SLOW = 1.0  # Zorro met une seconde à répondre : la frontière 6 attend
 
 
@@ -27,12 +29,12 @@ def speakers(engine):
     return [e.speaker for e in engine.transcript.events if e.type is EventType.LOCUTION]
 
 
-# --- une coupure humaine au présent, avant le règlement de sa frontière
+# --- les requêtes attendent que la frontière du présent soit résolue
 
 
 def test_a_human_cut_waits_for_the_settlement_of_its_frontier():
     # le lot ]5, 10] est en cours quand le présent atteint (0, 6) : la prise de
-    # parole de Benjamin attend, sans rien changer au transcript
+    # parole de Benjamin reste en file, sans rien changer au transcript
     benjamin = human("benjamin", at(0, 6, act(Action.TAKE_FLOOR)))
     engine, pilot = table([benjamin], [llm("zorro")], latencies={"zorro": SLOW})
     pilot.run(until=1.9)
@@ -48,7 +50,7 @@ def test_a_human_cut_waits_for_the_settlement_of_its_frontier():
 def test_an_llm_cut_yields_to_a_waiting_human_cut_and_an_insertion_stays():
     # à la frontière 6, Zorro prend la parole et Yoko lève la main, pendant
     # que la prise de parole de Benjamin attend : la coupure humaine
-    # l'emporte, l'insertion est gardée
+    # l'emporte, de même priorité ; l'insertion est gardée
     benjamin = human("benjamin", at(0, 6, act(Action.TAKE_FLOOR)))
     zorro = llm("zorro", segments=[("Pardon.", True)], actions=[(0, 6, Action.TAKE_FLOOR, {})])
     yoko = llm("yoko", actions=[(0, 6, Action.RAISE_HAND, {})])
@@ -59,18 +61,41 @@ def test_an_llm_cut_yields_to_a_waiting_human_cut_and_an_insertion_stays():
     assert speakers(engine) == ["benjamin"]
 
 
-def test_waiting_human_cuts_at_the_same_frontier_are_arbitrated():
-    def play(seed):
-        benjamin = human("benjamin", at(0, 6, act(Action.TAKE_FLOOR)))
-        charlie = human("charlie", at(0, 6, act(Action.TAKE_FLOOR)))
-        engine, pilot = table(
-            [benjamin, charlie], [llm("zorro")], latencies={"zorro": SLOW}, seed=seed
-        )
-        pilot.run(until=3.0)
-        assert len(speakers(engine)) == 1
-        return speakers(engine)[0]
+def test_waiting_human_cuts_are_taken_in_turn():
+    # les deux prises de parole attendent la frontière 6 ; celle de Benjamin
+    # la clôt ; celle de Charlie attend la frontière 1 de la locution de
+    # Benjamin, et la coupe
+    benjamin = human("benjamin", at(0, 6, act(Action.TAKE_FLOOR)))
+    charlie = human("charlie", at(0, 6, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([benjamin, charlie], [llm("zorro")], latencies={"zorro": SLOW})
+    pilot.run(until=5.0)
+    assert speakers(engine) == ["benjamin", "charlie"]
+    assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "charlie")
 
-    assert {play(seed) for seed in range(8)} == {"benjamin", "charlie"}
+
+def test_an_llm_aside_goes_first_and_the_human_cut_waits():
+    # le MJ Alice (LLM) déclenche un aparté avec Benjamin à la frontière 6,
+    # où Benjamin prend la parole : l'aparté, plus prioritaire, a lieu ; la
+    # prise de parole de Benjamin est traitée ensuite, dans l'aparté
+    benjamin = human("benjamin", at(0, 6, act(Action.TAKE_FLOOR)))
+    charlie = human("charlie", at(0, 6, act(Action.TAKE_FLOOR)))
+    alice = llm(
+        "alice", actions=[(0, 6, Action.ASIDE_START, {"participants": ["alice", "benjamin"]})]
+    )
+    engine, pilot = table([benjamin, charlie], [alice], latencies={"alice": SLOW})
+    with_aside = 3.5
+    pilot.run(until=with_aside)
+    events = engine.transcript.events
+    assert [e.type for e in events][:4] == [
+        EventType.SILENCE,
+        EventType.ASIDE_START,
+        EventType.SILENCE,
+        EventType.LOCUTION,
+    ]
+    assert events[0].end == EventEnd(EndCause.ASIDE_START, "alice")
+    assert events[2].duration_ticks == 1  # Benjamin coupe le silence de l'aparté aussitôt
+    # Charlie, absent, ne prend pas la parole
+    assert speakers(engine) == ["benjamin"]
 
 
 def test_the_text_waits_for_the_locution_to_open():
@@ -96,11 +121,12 @@ def alice_says_bonjour(stop_at=(1, 2)):
 
 
 def test_a_gesture_at_a_natural_end_keeps_the_silence_that_follows():
-    # Alice a fini ; Benjamin lève la main au milieu de « Bonjour. » : la
-    # première frontière permise est la fin de la locution, déjà suivie de
-    # son silence. L'insertion laisse la décision en place
+    # Alice a fini, sa fin de parole envoyée avec son texte ; Benjamin lève
+    # la main au milieu de « Bonjour. » : la première frontière permise est
+    # la fin de la locution, déjà suivie de son silence. L'insertion laisse
+    # la fin inscrite en place, et le silence est rouvert
     benjamin = human("benjamin", at(1, 2, act(Action.RAISE_HAND)))
-    engine, pilot = table([alice_says_bonjour(), benjamin])
+    engine, pilot = table([alice_says_bonjour(stop_at=(1, 1)), benjamin])
     pilot.run(until=2.0)
     locution = engine.transcript.event(1)
     assert locution.end == EventEnd(EndCause.STOP_SPEAKING, "alice")
@@ -109,10 +135,12 @@ def test_a_gesture_at_a_natural_end_keeps_the_silence_that_follows():
 
 
 def test_an_llm_cut_prevails_over_a_natural_end_not_yet_diffused():
-    # Alice a fini ; Zorro prend la parole à la fin de sa locution : la fin
-    # d'Alice, pas encore diffusée, est retirée (spec I.2)
+    # Alice a fini, sa fin de parole envoyée avec son texte ; Zorro prend la
+    # parole à la fin de sa locution : la fin d'Alice, pas encore diffusée,
+    # est retirée (spec I.2)
     zorro = llm("zorro", segments=[("Bonsoir.", True)], actions=[(1, 4, Action.TAKE_FLOOR, {})])
-    engine, pilot = table([alice_says_bonjour()], [zorro], latencies={"zorro": 0.5})
+    alice = alice_says_bonjour(stop_at=(1, 1))
+    engine, pilot = table([alice], [zorro], latencies={"zorro": 0.5})
     pilot.run(until=3.0)
     assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "zorro")
     assert shape(engine.transcript)[2] == ("locution", "zorro", "Bonsoir.")
@@ -134,9 +162,9 @@ def test_a_human_cut_prevails_over_an_llm_cut_at_its_frontier():
     assert all(op.data[0] != "zorro" for op in benjamin.received if op.kind is Op.ADD_LOCUTION)
 
 
-def test_a_human_replaces_his_own_cut_at_the_same_frontier():
-    # Alice prend la parole, puis commence un aparté au même présent : la plus
-    # récente des deux coupures l'emporte
+def test_two_cuts_of_one_human_are_taken_in_turn():
+    # Alice prend la parole, puis commence un aparté pendant le même tick :
+    # l'aparté coupe sa locution à sa frontière 1
     alice = human(
         "alice",
         at(0, 4, act(Action.TAKE_FLOOR)),
@@ -144,15 +172,15 @@ def test_a_human_replaces_his_own_cut_at_the_same_frontier():
     )
     engine, pilot = table([alice])
     pilot.run(until=1.0)
-    assert engine.transcript.event(0).end == EventEnd(EndCause.ASIDE_START, "alice")
-    assert engine.transcript.event(1).type is EventType.ASIDE_START
-    assert speakers(engine) == []
+    assert shape(engine.transcript)[1] == ("locution", "alice", "")
+    assert engine.transcript.event(1).end == EventEnd(EndCause.ASIDE_START, "alice")
+    assert engine.transcript.event(2).type is EventType.ASIDE_START
 
 
-def test_starting_a_silence_never_prevails_over_a_decision():
+def test_starting_a_silence_prevails_over_a_natural_end():
     # Zorro termine sa locution (dernier segment), puis, sur le lot qui
-    # contient sa fin, commence un silence à la même frontière : la fin
-    # naturelle reste
+    # contient sa fin, commence un silence à la même frontière : une
+    # coupure l'emporte sur une fin naturelle (spec I.6)
     zorro = llm(
         "zorro",
         segments=[("Oui.", True)],
@@ -161,7 +189,7 @@ def test_starting_a_silence_never_prevails_over_a_decision():
     engine, pilot = table([human("benjamin")], [zorro])
     pilot.run(until=2.0)
     assert shape(engine.transcript)[1] == ("locution", "zorro", "Oui.")
-    assert engine.transcript.event(1).end == EventEnd(EndCause.STOP_SPEAKING, "zorro")
+    assert engine.transcript.event(1).end == EventEnd(EndCause.START_SILENCE, "zorro")
     assert engine.transcript.event(2).type is EventType.SILENCE
 
 
@@ -194,3 +222,79 @@ def test_an_absent_cannot_take_the_floor_but_his_gesture_waits(caplog):
     assert engine.transcript.event(2).annotations == {}
     assert annotations(engine.transcript.event(4)) == [(1, RAISE, "benjamin")]
     assert speakers(engine) == []
+
+
+# --- fins de locution et gestes à la frontière du présent
+
+
+def test_a_cut_against_a_finished_locution_whatever_the_order():
+    # pendant le dernier tick d'Alice arrivent sa fin de parole et la prise de
+    # parole de Benjamin, dans un ordre ou dans l'autre : Benjamin coupe la
+    # locution à sa fin (spec I.6 : une fin de locution ne clôt pas la
+    # frontière)
+    def play(alice_first):
+        alice = alice_says_bonjour(stop_at=(1, 4))
+        benjamin = human("benjamin", at(1, 4, act(Action.TAKE_FLOOR)))
+        engine, pilot = table([alice, benjamin] if alice_first else [benjamin, alice])
+        pilot.run(until=2.0)
+        return engine
+
+    for alice_first in (True, False):
+        engine = play(alice_first)
+        assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "benjamin")
+        assert speakers(engine) == ["alice", "benjamin"]
+
+
+def test_taking_the_floor_back_cancels_an_end_not_yet_diffused():
+    # Alice transmet tout, termine, puis reprend la parole avant que sa fin
+    # soit diffusée : sa locution continue, et la suite de son texte s'y
+    # ajoute (spec II.1)
+    alice = human(
+        "alice",
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour, comment allez-vous ?")),
+        at(1, 2, act(Action.STOP_SPEAKING)),
+        at(1, 3, act(Action.TAKE_FLOOR)),
+        at(1, 3, say("Bien ?")),
+        at(1, 14, act(Action.STOP_SPEAKING)),
+    )
+    engine, pilot = table([alice])
+    pilot.run(until=3.0)
+    assert shape(engine.transcript)[1] == ("locution", "alice", GREETING_AND_MORE)
+    assert engine.transcript.event(1).end == EventEnd(EndCause.STOP_SPEAKING, "alice")
+    assert speakers(engine) == ["alice"]
+
+
+def test_a_gesture_undone_in_the_same_tick_leaves_no_trace():
+    # Benjamin lève puis baisse la main pendant le même tick de silence :
+    # l'état déclaré n'a pas changé quand la frontière est traitée
+    benjamin = human(
+        "benjamin", at(0, 4, act(Action.RAISE_HAND)), at(0, 4, act(Action.LOWER_HAND))
+    )
+    engine, pilot = table([benjamin])
+    pilot.run(until=1.0)
+    assert engine.transcript.event(0).annotations == {}
+
+
+def test_taking_the_floor_back_cancels_an_end_kept_behind_an_anticipated_cut():
+    # Zorro coupe Alice à la fin de son texte, par anticipation : sa fin de
+    # parole est gardée derrière la coupure. Alice reprend la parole : la fin
+    # gardée est annulée, et ce qu'elle transmet est gardé. Benjamin lève la
+    # main avant la coupure, qui est jetée : Alice continue
+    alice = human(
+        "alice",
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour, comment allez-vous ?")),
+        at(1, 1, act(Action.STOP_SPEAKING)),
+        at(1, 5, act(Action.TAKE_FLOOR)),
+        at(1, 5, say("Bien ?")),
+        at(1, 14, act(Action.STOP_SPEAKING)),
+    )
+    benjamin = human("benjamin", at(1, 6, act(Action.RAISE_HAND)))
+    zorro = llm("zorro", segments=[("Pardon.", True)], actions=[(1, 11, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice, benjamin], [zorro])
+    pilot.run(until=5.0)
+    assert shape(engine.transcript)[1] == ("locution", "alice", GREETING_AND_MORE)
+    assert engine.transcript.event(1).end == EventEnd(EndCause.STOP_SPEAKING, "alice")
+    assert annotations(engine.transcript.event(1)) == [(7, RAISE, "benjamin")]
+    assert speakers(engine) == ["alice"]

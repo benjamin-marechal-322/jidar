@@ -1125,12 +1125,7 @@ aligné.
 
 - **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
   dédié). Le transcript, les copies, la présentation, le participant LLM et
-  le moteur suivent le modèle décrit ici, à ceci près que le moteur traite
-  encore chaque requête dès son arrivée, sans file ni frontière résolue
-  (4.2), et arbitre les coupures sans les priorités de la spec I.6
-  (prise de parole contre commencer un silence seulement, humain contre
-  LLM, puis l'`ArbitrationPolicy`, y compris entre humains). Restent
-  aussi : `HAS_FLOOR`, toujours
+  le moteur suivent le modèle décrit ici. Restent : `HAS_FLOOR`, toujours
   envoyé au preneur humain (l'interface scriptée lit déjà la parole sur sa
   copie) ; messages non numérotés, sans réponse (les refus sont seulement
   journalisés) ; la fin ne contrôle pas ce qui suit (le moteur, lui, la

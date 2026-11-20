@@ -4,8 +4,10 @@ la partie spéculative tient le marqueur d'anticipation et règle le futur
 anticipé avec les participants LLM."""
 
 import logging
+from collections import deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 
 from jidar.protocol import (
     Action,
@@ -153,13 +155,22 @@ class _Successor:
 
 
 @dataclass(frozen=True)
-class _Decision:
-    """La décision inscrite à une frontière qui est la fin d'un événement
-    terminé (conception 4.4) : sa fin, et l'événement qu'elle ouvre s'il
-    existe déjà."""
+class _InscribedEnd:
+    """La fin inscrite à une frontière (conception 4.4) : la fin d'un
+    événement déjà terminé, et l'événement qu'elle ouvre s'il existe
+    déjà."""
 
     end: EventEnd
     successor: _Successor | None
+
+
+class _Verdict(Enum):
+    """L'issue de l'examen d'une coupure humaine au présent (conception
+    4.2)."""
+
+    APPLY = "apply"  # elle prend effet et clôt la frontière
+    DEFER = "defer"  # une coupure LLM plus prioritaire passe d'abord
+    DONE = "done"  # refusée, ou sans objet : la requête suivante est traitée
 
 
 class Engine:
@@ -171,7 +182,8 @@ class Engine:
 
     - La **partie réactive** tient le présent : elle diffuse le transcript
       tick par tick aux participants réactifs, au rythme de la politique de
-      rythme, et traite leurs requêtes, une à une (conception 4.2).
+      rythme, et traite leurs requêtes à la frontière du présent, une à une
+      (conception 4.2).
     - La **partie spéculative** tient le marqueur d'anticipation, la
       dernière frontière réglée : elle pose les lots aux participants
       spéculatifs, matérialise leurs actions et produit la suite — silence,
@@ -184,8 +196,8 @@ class Engine:
     dernière locution, tant qu'elle n'a pas de fin (conception 4.1). Le
     moteur tient en plus l'état déclaré de chaque humain (`_declared`, spec
     II.1), le texte gardé d'un humain privé de la parole par une coupure
-    anticipée (`_held`), et les coupures humaines qui attendent le
-    règlement de leur frontière (`_pending`).
+    anticipée (`_held`), et la file des requêtes humaines, traitées à la
+    frontière du présent une fois celle-ci résolue (`_queue`).
     """
 
     def __init__(
@@ -219,7 +231,8 @@ class Engine:
             participant_id: frozenset() for participant_id in self._reactive
         }
         self._held: dict[str, _Held] = {}
-        self._pending: list[_Cut] = []
+        self._queue: deque[tuple[str, ParticipantMessage]] = deque()
+        self._closed: Marker | None = None  # frontière close par une coupure humaine
         self._lot: _Lot | None = None
         self._generation: tuple[int, str] | None = None  # (n° de demande, participant)
         self._wait: int | None = None
@@ -269,7 +282,7 @@ class Engine:
         """Fait avancer les deux parties tant qu'elles progressent : un seul
         mouvement, pendant lequel aucune requête n'est traitée (conception
         4.6)."""
-        while self._speculate() or self._apply_pending() or self._diffuse():
+        while self._speculate() or self._serve() or self._diffuse():
             pass
 
     # --- Partie réactive -----------------------------------------------------
@@ -318,75 +331,117 @@ class Engine:
         return SILENCE_TICK_DURATION
 
     def _on_messages(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
-        """Les requêtes reçues depuis le dernier relevé, une à une, chacune
-        traitée complètement — avec ce qu'elle déclenche — avant la suivante
-        (conception 4.2)."""
+        """Les requêtes reçues : mises en file, elles sont traitées à la
+        frontière du présent une fois celle-ci résolue (conception 4.2)."""
         for participant_id, message in messages:
             if participant_id not in self._reactive:
                 logger.warning("message d'un participant non réactif : %s", participant_id)
                 continue
-            self._on_message(participant_id, message)
-            self._advance()
+            self._queue.append((participant_id, message))
 
-    def _on_message(self, participant_id: str, message: ParticipantMessage) -> None:
-        if message.type is ParticipantMessageType.LOCUTION:
-            self._on_text(participant_id, message.data)
-            return
-        action = message.data.kind
-        if action in _HUMAN_CUTS:
-            self._on_human_cut(_Cut(participant_id, action, message.data.payload))
-        elif action in (Action.STOP_SPEAKING, Action.START_SILENCE):
-            self._on_stop(participant_id, EndCause(action.value))
-        else:
-            self._on_gesture(participant_id, action)
-
-    def _on_human_cut(self, cut: _Cut) -> None:
-        """Une coupure humaine (prise de parole, pilotage d'un aparté), au
-        présent (conception 4.2). Si la frontière du présent attend encore
-        les réponses LLM, elle attend avec elle, sans rien changer au
-        transcript."""
-        reason = self._human_cut_reason(cut)
-        if reason is not None:
-            if reason:
-                logger.warning("action de %s ignorée : %s", cut.author, reason)
-            return
+    def _resolved(self) -> bool:
+        """La frontière du présent est-elle résolue (conception 4.2) : aucune
+        attente de rythme en cours, et les actions LLM y sont connues ? Une
+        frontière close par une coupure ne reçoit plus de requête, ni la fin
+        d'un événement d'aparté : il est diffusé dans le même mouvement que
+        l'ouverture du silence qui le suit (spec I.8)."""
         present = self._transcript.present
-        if present > self._anticipation:
-            self._pending.append(cut)
-            return
-        self._act(present, (), cut)
-
-    def _human_cut_reason(self, cut: _Cut) -> str | None:
-        """Pourquoi une coupure humaine est-elle refusée au présent ? `None` si
-        elle est valide ; une chaîne vide si elle est sans objet — reprendre
-        une parole qu'on a déjà."""
-        present = self._transcript.present
-        if cut.action is Action.TAKE_FLOOR:
-            if (
-                self._speaker() == cut.author
-                or cut.author in self._held
-                or any(pending.author == cut.author for pending in self._pending)
-            ):
-                return ""
-            if is_frozen(self._transcript, cut.author, present):
-                return "participant gelé par un aparté"
-            return None
-        return invalid_reason(self._transcript, cut.author, cut.action, present, cut.payload)
-
-    def _apply_pending(self) -> bool:
-        """Applique les coupures humaines en attente, une fois leur frontière
-        — le présent — réglée : l'`ArbitrationPolicy` départage plusieurs
-        humains (conception 4.2)."""
-        if not self._pending or self._transcript.present > self._anticipation:
+        if self._wait is not None or present > self._anticipation or present == self._closed:
             return False
-        cuts, self._pending = self._pending, []
-        author = self._arbitrate(sorted({cut.author for cut in cuts}))
-        cut = next(cut for cut in cuts if cut.author == author)
-        reason = self._human_cut_reason(cut)
+        event = self._transcript.event(present.event_index)
+        return event.type in (EventType.LOCUTION, EventType.SILENCE)
+
+    def _serve(self) -> bool:
+        """Traite les requêtes en file à la frontière du présent, une à une
+        (spec II.5, conception 4.2) : texte, fin de parole et geste, puis la
+        suivante ; une coupure humaine clôt la frontière. Les gestes sont
+        inscrits ensemble, avant la coupure."""
+        if not self._queue or not self._resolved():
+            return False
+        present = self._transcript.present
+        gestures = False
+        cut = None
+        while self._queue and cut is None:
+            participant_id, message = self._queue[0]
+            if message.type is ParticipantMessageType.LOCUTION:
+                self._queue.popleft()
+                self._on_text(participant_id, message.data)
+                continue
+            action = message.data.kind
+            if action not in _HUMAN_CUTS:
+                self._queue.popleft()
+                if action in (Action.STOP_SPEAKING, Action.START_SILENCE):
+                    self._on_stop(participant_id, EndCause(action.value))
+                else:
+                    gestures |= self._on_gesture(participant_id, action)
+                continue
+            candidate = _Cut(participant_id, action, message.data.payload)
+            match self._examine(candidate):
+                case _Verdict.DEFER:
+                    # une coupure LLM plus prioritaire a lieu d'abord : la
+                    # coupure humaine reste en tête de file (spec I.6)
+                    self._closed = present
+                    break
+                case _Verdict.APPLY:
+                    self._queue.popleft()
+                    cut = candidate
+                case _Verdict.DONE:
+                    self._queue.popleft()
+        if cut is not None:
+            self._closed = present
+            self._act(present, (), cut)
+        elif gestures:
+            self._act(self._gesture_frontier(), ())
+        return True
+
+    def _examine(self, cut: _Cut) -> _Verdict:
+        """Examine une coupure humaine au présent (conception 4.2) : refusée,
+        sans objet, reportée derrière une coupure LLM plus prioritaire, ou à
+        appliquer."""
+        if cut.action is Action.TAKE_FLOOR:
+            if self._speaker() == cut.author:
+                logger.warning("action de %s ignorée : il a déjà la parole", cut.author)
+                return _Verdict.DONE
+            if self._cancel_end(cut.author):
+                return _Verdict.DONE
+            reason = (
+                "participant gelé par un aparté"
+                if is_frozen(self._transcript, cut.author, self._transcript.present)
+                else None
+            )
+        else:
+            reason = invalid_reason(
+                self._transcript, cut.author, cut.action, self._transcript.present, cut.payload
+            )
         if reason:
             logger.warning("action de %s ignorée : %s", cut.author, reason)
-        elif reason is None:
-            self._act(self._transcript.present, (), cut)
+            return _Verdict.DONE
+        inscribed = self._inscribed_end(self._transcript.present)
+        if inscribed is not None and self._end_priority(inscribed.end) > _PRIORITY[cut.action]:
+            return _Verdict.DEFER
+        return _Verdict.APPLY
+
+    def _cancel_end(self, author: str) -> bool:
+        """Une prise de parole d'un humain dont la fin de parole n'est pas
+        encore diffusée l'annule : sa locution continue (spec II.1). Elle
+        ne coupe rien. Renvoie vrai si une fin a été annulée."""
+        held = self._held.get(author)
+        if held is not None and held.end is not None:
+            held.end = None
+            return True
+        index = self._transcript.present.event_index
+        event = self._transcript.event(index)
+        if (
+            event.type is not EventType.LOCUTION
+            or event.speaker != author
+            or _natural_end(event.end) is None
+        ):
+            return False
+        # la fin n'est pas diffusée : le présent est dans la locution ; ce qui
+        # la suit — le silence qu'ouvrait la fin — est jeté
+        self._cut(Marker(index, event.duration_ticks))
+        self._writer.remove_end()
+        self._conform()
         return True
 
     def _arbitrate(self, candidates: Sequence[str]) -> str:
@@ -424,18 +479,19 @@ class Engine:
             return
         logger.info("fin de parole hors tour ignorée : %s", participant_id)
 
-    def _on_gesture(self, participant_id: str, action: Action) -> None:
+    def _on_gesture(self, participant_id: str, action: Action) -> bool:
         """Un geste humain (spec II.1) : il modifie l'état déclaré, que le
-        transcript inscrit à la première frontière permise — après l'aparté
-        pour un absent."""
+        transcript inscrit à la fin du traitement de la frontière, à la
+        première frontière permise — après l'aparté pour un absent. Renvoie
+        vrai si l'état déclaré a changé."""
         declared = self._declared[participant_id]
         reason = gesture_invalid_reason(self._transcript, participant_id, action, declared)
         if reason:
             logger.warning("action de %s ignorée : %s", participant_id, reason)
-            return
+            return False
         axis, sets = TOGGLES[action]
         self._declared[participant_id] = declared | {axis} if sets else declared - {axis}
-        self._act(self._gesture_frontier(), ())
+        return True
 
     def _gesture_frontier(self) -> Marker:
         """La première frontière permise à partir du présent : à la frontière
@@ -531,19 +587,16 @@ class Engine:
         self._anticipation = frontier
 
     def _retained_cut(self, chosen: Sequence[_Candidate]) -> _Cut | None:
-        """La coupure retenue à une frontière (spec I.6) : commencer un silence
-        cède à toute autre coupure ; entre les autres — prendre la parole,
-        piloter un aparté —, l'`ArbitrationPolicy` départage les
-        participants."""
+        """La coupure retenue à une frontière (spec I.6) : la plus prioritaire
+        — piloter un aparté, puis prendre la parole, puis commencer un
+        silence ; à priorité égale, l'`ArbitrationPolicy` départage."""
         cuts = [c for c in chosen if c.action not in INSERTIONS]
-        strong = [c for c in cuts if c.action is not Action.START_SILENCE]
-        if strong:
-            author = self._arbitrate(sorted({c.participant_id for c in strong}))
-            cut = next(c for c in strong if c.participant_id == author)
-        elif cuts:
-            cut = cuts[0]
-        else:
+        if not cuts:
             return None
+        top = max(_PRIORITY[c.action] for c in cuts)
+        best = [c for c in cuts if _PRIORITY[c.action] == top]
+        author = self._arbitrate(sorted({c.participant_id for c in best}))
+        cut = next(c for c in best if c.participant_id == author)
         return _Cut(cut.participant_id, cut.action, cut.payload)
 
     def _is_valid_in_lot(self, lot: _Lot, participant_id: str, action: Interruption) -> bool:
@@ -645,16 +698,15 @@ class Engine:
         insertions: Sequence[tuple[str, Action]],
         cut: _Cut | None = None,
     ) -> None:
-        """Matérialise des actions à une frontière (conception 4.4) : ce qui y
-        est déjà décidé et ce qu'une insertion ne jette pas sont notés ;
-        troncature ; mise en conformité avec l'état déclaré des humains ;
-        annotations des insertions LLM ; puis la coupure retenue — arbitrée
-        contre la décision déjà inscrite à cette frontière —, ou, sans
-        coupure, la restauration de ce qui a été jeté sans être remis en
-        cause."""
-        decision = self._decision(frontier)
+        """Matérialise des actions à une frontière (conception 4.4) : la fin
+        inscrite à cette frontière et ce qu'une insertion ne jette pas sont
+        notés ; troncature ; mise en conformité avec l'état déclaré des
+        humains ; annotations des insertions LLM ; puis la coupure — si elle
+        l'emporte sur la fin inscrite —, ou, sans coupure, la remise de ce
+        que la troncature a jeté à tort."""
+        inscribed = self._inscribed_end(frontier)
         rest = self._human_rest(frontier)
-        if cut is not None and decision is not None and not self._prevails(cut, decision):
+        if cut is not None and inscribed is not None and not self._prevails(cut, inscribed):
             cut = None
         if cut is not None:
             self._hold(frontier, rest)
@@ -663,8 +715,8 @@ class Engine:
         for author, action in insertions:
             self._annotate(author, INSERTIONS[action])
         if cut is None:
-            if decision is not None:
-                self._reopen(frontier, decision)
+            if inscribed is not None:
+                self._reopen(frontier, inscribed)
             else:
                 self._restore(frontier, rest)
             return
@@ -693,9 +745,9 @@ class Engine:
         else:
             self._open_silence(self._content_visibility())
 
-    def _decision(self, frontier: Marker) -> _Decision | None:
-        """La décision inscrite à la frontière, si c'est la fin d'un
-        événement terminé (conception 4.4)."""
+    def _inscribed_end(self, frontier: Marker) -> _InscribedEnd | None:
+        """La fin inscrite à la frontière, si elle termine un événement déjà
+        terminé (conception 4.4)."""
         index = frontier.event_index
         if index < 0:
             return None
@@ -705,7 +757,7 @@ class Engine:
         successor = None
         if index + 1 < len(self._transcript):
             successor = self._successor(self._transcript.event(index + 1))
-        return _Decision(event.end, successor)
+        return _InscribedEnd(event.end, successor)
 
     def _successor(self, event: Event) -> _Successor:
         match event.type:
@@ -720,30 +772,41 @@ class Engine:
                 payload = {k: v for k, v in event.payload.items() if k != "hands_raised"}
                 return _Successor(event.type, payload=payload)
 
-    def _prevails(self, cut: _Cut, decision: _Decision) -> bool:
-        """La coupure l'emporte-t-elle sur la décision inscrite à sa frontière
-        (spec I.6, conception 4.4) ? Commencer un silence cède toujours ; une
-        fin naturelle cède à toute autre coupure ; un humain l'emporte sur un
-        LLM ; l'`ArbitrationPolicy` départage deux coupures de même nature
-        — d'un même auteur, la plus récente l'emporte."""
-        old = decision.end
-        if cut.action is Action.START_SILENCE:
-            return False
-        if old.cause in (EndCause.STOP_SPEAKING, EndCause.START_SILENCE):
-            return True
+    def _prevails(self, cut: _Cut, inscribed: _InscribedEnd) -> bool:
+        """La coupure l'emporte-t-elle sur la fin inscrite à sa frontière
+        (spec I.6, conception 4.4) ? La plus prioritaire l'emporte — une fin
+        naturelle cède à toute coupure ; à priorité égale, un humain
+        l'emporte sur un LLM, et l'`ArbitrationPolicy` départage deux LLM.
+        Deux coupures humaines ne se rencontrent pas : chacune clôt sa
+        frontière (conception 4.2)."""
+        old = inscribed.end
+        new_priority, old_priority = _PRIORITY[cut.action], self._end_priority(old)
+        if new_priority != old_priority:
+            return new_priority > old_priority
         human, was_human = cut.author in self._reactive, old.author in self._reactive
-        if human != was_human:
+        if human or was_human:
             return human
         return self._arbitrate(sorted({cut.author, old.author})) == cut.author
 
-    def _reopen(self, frontier: Marker, decision: _Decision) -> None:
-        """Rétablit, après une troncature à sa frontière, l'événement
-        qu'ouvrait la décision : les actions d'une même frontière sont
+    def _end_priority(self, end: EventEnd) -> int:
+        """La priorité d'une fin inscrite (spec I.6) : celle de la coupure qui
+        l'a posée, ou la plus faible pour une fin naturelle — terminer sa
+        locution, ou commencer un silence pour un humain, à la fin de son
+        texte."""
+        if end.cause is EndCause.STOP_SPEAKING or (
+            end.cause is EndCause.START_SILENCE and end.author in self._reactive
+        ):
+            return _NATURAL_END
+        return _PRIORITY[Action(end.cause.value)]
+
+    def _reopen(self, frontier: Marker, inscribed: _InscribedEnd) -> None:
+        """Remet, après une troncature à sa frontière, l'événement qu'ouvrait
+        la fin inscrite : les actions d'une même frontière sont
         indépendantes (spec I.3). La locution d'un LLM est rouverte vide et
         régénérée, l'annotation désormais dans son contexte (spec III.1) ;
         celle d'un humain reprend son texte, et ce qui était gardé derrière
         une coupure anticipée que la troncature a jetée."""
-        successor = decision.successor
+        successor = inscribed.successor
         if successor is None:
             return
         match successor.type:
@@ -924,6 +987,11 @@ class Engine:
 #: Les coupures qu'un humain envoie au moteur, au présent (conception 4.2) ;
 #: ses fins de parole n'en sont pas : elles ne coupent rien.
 _HUMAN_CUTS = frozenset({Action.TAKE_FLOOR, *ASIDE_EVENTS})
+
+#: La priorité des coupures (spec I.6) : piloter un aparté, puis prendre la
+#: parole, puis commencer un silence ; une fin naturelle passe après toutes.
+_PRIORITY = {**dict.fromkeys(ASIDE_EVENTS, 3), Action.TAKE_FLOOR: 2, Action.START_SILENCE: 1}
+_NATURAL_END = 0
 
 
 def _natural_end(end: EventEnd | None) -> EndCause | None:

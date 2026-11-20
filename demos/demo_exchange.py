@@ -11,7 +11,7 @@ ticks de silence sont omis.
 
 Déroulé (conception 3.7) :
 1. ouverture : silence, demandes à Zorro lot par lot ;
-2. Alice prend la parole au présent (0, 3) : troncature, demande annulée ;
+2. Alice prend la parole au présent (0, 4) : troncature, demande annulée ;
 3. Alice dit « Bonjour ! » ;
 4. puis « Comment allez-vous ? », pendant la diffusion ;
 5. Zorro lève la main après « Comment » : troncature, annotation, fin du
@@ -172,7 +172,7 @@ def main() -> None:
         speculative={"zorro": zorro},
         latencies={"zorro": 0.3},
     )
-    pilot.run(until=3.0)
+    pilot.run(until=3.5)
 
     print("Chronologie (secondes virtuelles) :\n")
     for t, signal in pilot.log:
@@ -180,7 +180,7 @@ def main() -> None:
         if text:
             for part in text.split("\n"):
                 print(f"{t:5.1f}  {part}")
-    print("\nLa vue d'Alice à t = 3 s :\n")
+    print("\nLa vue d'Alice à t = 3,5 s :\n")
     print(render_view(alice.replica, "alice"))
 
 

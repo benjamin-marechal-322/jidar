@@ -165,12 +165,11 @@ def test_an_aside_request_follows_the_same_rule():
     assert engine.transcript.event(1).annotations[12][0].visibility == {"alice", "benjamin"}
 
 
-def test_a_gesture_with_a_human_floor_falls_at_the_frontier_of_the_floor():
-    # Charlie prend la parole au présent (1, 7) ; Benjamin lève la main au
-    # même instant, avant que la fin de la locution d'Alice soit diffusée :
-    # la première frontière permise est celle de la prise de parole, une
-    # insertion qui laisse la décision en place (conception 4.4) ; la
-    # locution de Charlie est rouverte, et son texte arrive.
+def test_a_gesture_after_a_human_floor_falls_inside_the_new_locution():
+    # Charlie prend la parole et Benjamin lève la main pendant le même tick :
+    # la prise de parole de Charlie, traitée la première, clôt la frontière
+    # (1, 7) ; le geste de Benjamin est traité à la suivante, la frontière 1
+    # de la locution de Charlie (spec II.5).
     alice = alice_says_the_long_word()
     charlie = human("charlie", at(1, 7, act(Action.TAKE_FLOOR)), at(1, 7, say("Attendez.")))
     benjamin = human("benjamin", at(1, 7, act(Action.RAISE_HAND)))
@@ -180,7 +179,7 @@ def test_a_gesture_with_a_human_floor_falls_at_the_frontier_of_the_floor():
         ("locution", "alice", "Anticonstitutionn"),
         ("locution", "charlie", "Attendez."),
     ]
-    assert annotations(engine.transcript.event(1)) == [(7, RAISE, "benjamin")]
-    assert engine.transcript.event(2).annotations == {}
+    assert engine.transcript.event(1).annotations == {}
+    assert annotations(engine.transcript.event(2)) == [(1, RAISE, "benjamin")]
     speakers = [op.data[0] for op in alice.received if op.kind is Op.ADD_LOCUTION]
     assert speakers == ["alice", "charlie"]
