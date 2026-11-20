@@ -818,7 +818,8 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
     humaine ne reçoit pas encore de réponse : elle reste en tête de file,
     et elle est contrôlée de nouveau à la frontière suivante — recevable
     si l'humain fait partie de l'aparté, irrecevable (`frozen`) s'il en
-    est absent. Dans les deux cas, le moteur avance — la fin et
+    est absent ; un absent que cet aparté ajoute n'est donc pas refusé
+    avant d'en être membre. Dans les deux cas, le moteur avance — la fin et
     l'ouverture qui suivent sont diffusées —, et le reste de la file
     attend la frontière suivante.
 

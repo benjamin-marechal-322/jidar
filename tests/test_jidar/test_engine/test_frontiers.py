@@ -100,6 +100,36 @@ def test_an_llm_aside_goes_first_and_the_human_cut_waits():
     assert speakers(engine) == ["benjamin"]
 
 
+def test_an_absent_added_by_the_aside_at_the_frontier_takes_the_floor_in_it():
+    # le MJ Alice (LLM, lent) mène un aparté avec Zorro et y ajoute Charlie à
+    # la frontière 6 du silence ; la prise de parole de Charlie, absent,
+    # attend cette frontière : reportée derrière l'aparté, elle a lieu à la
+    # frontière suivante, où Charlie en est membre (spec I.6)
+    alice = llm(
+        "alice",
+        actions=[
+            (0, 4, Action.ASIDE_START, {"participants": ["alice", "zorro"]}),
+            (2, 6, Action.ASIDE_ADD, {"participant": "charlie"}),
+        ],
+    )
+    charlie = human("charlie")
+    engine, pilot = table([charlie], [alice, llm("zorro")], latencies={"alice": SLOW})
+    instant = 0.0
+    while engine.transcript.present != Marker(2, 6):
+        instant += 0.05
+        pilot.run(until=instant)
+    request = charlie.send(act(Action.TAKE_FLOOR))
+    charlie.relay.get_participant_messages()  # remise au moteur ci-dessous
+    pilot._schedule(0.0, MessagesReceived((("charlie", request),)))
+    pilot.run(until=instant + 3.0)
+    assert shape(engine.transcript)[3:6] == [
+        ("aside_add_participant", 1),
+        ("silence", 1),
+        ("locution", "charlie", ""),
+    ]
+    assert rejections(charlie) == []
+
+
 def test_the_text_waits_for_the_locution_to_open():
     # le texte de Benjamin part quand sa locution apparaît dans sa copie
     benjamin = human("benjamin", at(0, 6, act(Action.TAKE_FLOOR)), at(0, 6, say("Bonjour.")))
