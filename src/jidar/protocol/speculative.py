@@ -6,7 +6,7 @@ proposées (`Interruption`)."""
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from .action import Action
+from .action import Action, payload_error
 from .operation import ReplicaOperation
 
 
@@ -18,11 +18,22 @@ class Interruption:
     joue — à l'issue du tick `boundary - 1` ; pour une demande sur le lot
     `[start, end[`, elle est dans `]start, end]`. Le moteur coupe au marqueur
     `(événement, boundary)`. `payload` : celui de l'action (conception 3.3).
+    La construction refuse une frontière avant le premier tick — une action
+    se joue à une frontière ≥ 1 — et une charge utile mal formée.
     """
 
     boundary: int
     kind: Action
     payload: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.boundary, int) or self.boundary < 1:
+            raise ValueError(f"une action se joue à une frontière ≥ 1 : {self.boundary!r}")
+        if not isinstance(self.kind, Action):
+            raise ValueError(f"action inconnue : {self.kind!r}")
+        error = payload_error(self.kind, self.payload)
+        if error:
+            raise ValueError(error)
 
 
 @dataclass(frozen=True)
@@ -30,12 +41,18 @@ class LlmSegment:
     """Segment de génération (spec III.1) : un texte brut coupé entre deux mots
     — un segment qui prolonge la locution commence par une espace — et s'il
     est le dernier de la locution (`final`). Un segment vide n'est permis que
-    s'il est final : il termine la locution sans rien ajouter ; le moteur
-    refuse un segment vide non final.
+    s'il est final : il termine la locution sans rien ajouter ; la
+    construction refuse un segment vide non final.
     """
 
     text: str
     final: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str):
+            raise ValueError(f"le texte d'un segment est une chaîne : {self.text!r}")
+        if not self.text.strip() and not self.final:
+            raise ValueError("un segment vide n'est permis que s'il est final")
 
 
 class RequestCancelled(Exception):

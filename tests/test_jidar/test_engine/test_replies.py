@@ -88,10 +88,10 @@ def test_engine_messages_are_numbered_without_gap():
 # --- recevable ou irrecevable
 
 
-def test_malformed_and_invalid_requests_are_rejected():
+def test_invalid_requests_are_rejected():
     benjamin = human(
         "benjamin",
-        at(0, 4, act(Action.RAISE_HAND, oops=True)),
+        at(0, 4, act(Action.RAISE_HAND)),
         at(0, 4, act(Action.TAKE_FLOOR)),
         at(0, 4, act(Action.TAKE_FLOOR)),
         at(0, 4, say("   ")),
@@ -101,7 +101,6 @@ def test_malformed_and_invalid_requests_are_rejected():
     pilot.run(until=2.0)
     refused = [(r.request, r.reason) for r in benjamin.replies if r.outcome is REJECTED]
     assert refused == [
-        (1, RejectReason.MALFORMED),
         (3, RejectReason.ALREADY_SPEAKING),
         (4, RejectReason.INVALID_TEXT),
         (5, RejectReason.GAME_MASTER_ONLY),

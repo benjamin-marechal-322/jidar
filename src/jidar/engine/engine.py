@@ -398,11 +398,6 @@ class Engine:
                 self._on_text(participant_id, seq, message.data)
                 continue
             action = message.data.kind
-            malformed = _malformed(action, message.data.payload)
-            if malformed:
-                self._queue.popleft()
-                self._book.reject(participant_id, seq, Refusal(RejectReason.MALFORMED, malformed))
-                continue
             if action not in _HUMAN_CUTS:
                 self._queue.popleft()
                 if action in (Action.STOP_SPEAKING, Action.START_SILENCE):
@@ -717,20 +712,16 @@ class Engine:
 
     def _on_segment(self, request_id: int, segment: LlmSegment) -> None:
         """Un segment généré : il prolonge la locution du LLM qui parle (spec
-        III.1) ; le dernier la termine — un premier segment vide et final la
-        termine sans texte."""
+        III.1) ; le dernier la termine — un segment vide, toujours final, la
+        termine sans rien ajouter. Toute coupure annule la génération en
+        cours : le segment d'une demande encore valable vient du locuteur."""
         if self._generation is None or self._generation[0] != request_id:
             return  # réponse à une demande annulée
         participant_id = self._generation[1]
         self._generation = None
-        if self._speaker() != participant_id:
-            return
-        text = segment.text
-        if not text.strip() and not segment.final:
-            logger.warning("segment vide non final de %s : fin de locution", participant_id)
-        if text.strip():
-            self._speak(text)
-        if segment.final or not text.strip():
+        if segment.text.strip():
+            self._speak(segment.text)
+        if segment.final:
             self._end_last_event(EndCause.STOP_SPEAKING, participant_id)
 
     def _speak(self, text: str) -> None:
@@ -1046,26 +1037,6 @@ _HUMAN_CUTS = frozenset({Action.TAKE_FLOOR, *ASIDE_EVENTS})
 
 def _invalid_text(error: ValueError) -> Refusal:
     return Refusal(RejectReason.INVALID_TEXT, str(error))
-
-
-def _malformed(action: Action, payload: dict) -> str:
-    """Ce qui ne va pas dans la charge utile d'une action humaine (conception
-    3.3) : les participants d'un aparté qui commence, une liste de noms ; le
-    participant ajouté ou retiré, un nom ; rien pour les autres actions.
-    Chaîne vide si elle est bien formée."""
-    match action:
-        case Action.ASIDE_START:
-            expected = {"participants"}
-            names = payload.get("participants")
-            ok = isinstance(names, list) and all(isinstance(n, str) for n in names)
-        case Action.ASIDE_ADD | Action.ASIDE_REMOVE:
-            expected = {"participant"}
-            ok = isinstance(payload.get("participant"), str)
-        case _:
-            expected, ok = set(), True
-    if set(payload) != expected or not ok:
-        return f"charge utile invalide pour {action.value} : {payload!r}"
-    return ""
 
 
 #: La priorité des coupures (spec I.6) : piloter un aparté, puis prendre la

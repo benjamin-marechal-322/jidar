@@ -10,6 +10,7 @@ import pytest
 from jidar.protocol import (
     Action,
     Interruption,
+    LlmSegment,
     ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
@@ -98,13 +99,18 @@ def test_action_message_carries_a_catalog_action():
     """`ACTION` porte une `ParticipantAction` du catalogue (I.7, I.8) —
     le payload d'aparté voyage avec l'espèce (I.8) ; un `ACTION` sans
     action est refusé à la construction."""
+    payloads = {
+        Action.ASIDE_START: {"participants": ["benjamin"]},
+        Action.ASIDE_ADD: {"participant": "benjamin"},
+        Action.ASIDE_REMOVE: {"participant": "benjamin"},
+    }
     for member in Action:
         message = ParticipantMessage(
             type=ParticipantMessageType.ACTION,
-            data=ParticipantAction(member),
+            data=ParticipantAction(member, payloads.get(member, {})),
         )
         assert message.data.kind is member
-        assert message.data.payload == {}
+        assert message.data.payload == payloads.get(member, {})
     payload = {"participants": ["benjamin"]}
     message = ParticipantMessage(
         type=ParticipantMessageType.ACTION,
@@ -118,3 +124,38 @@ def test_action_message_carries_a_catalog_action():
             type=ParticipantMessageType.ACTION,
             data={"participants": ["benjamin"]},
         )
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        (Action.ASIDE_START, {}),
+        (Action.ASIDE_START, {"participants": "benjamin"}),
+        (Action.ASIDE_START, {"participants": [["alice"]]}),
+        (Action.ASIDE_ADD, {"participants": ["benjamin"]}),
+        (Action.ASIDE_REMOVE, {"participant": 3}),
+        (Action.TAKE_FLOOR, {"x": 1}),
+        (Action.RAISE_HAND, None),
+    ],
+)
+def test_a_malformed_payload_is_refused(kind, payload):
+    """La charge utile se contrôle à la construction, selon l'espèce
+    (conception 3.3) : ni le moteur ni le transcript ne la reçoivent mal
+    formée."""
+    with pytest.raises(ValueError):
+        ParticipantAction(kind, payload)
+    with pytest.raises(ValueError):
+        Interruption(boundary=1, kind=kind, payload=payload)
+
+
+def test_an_interruption_is_at_a_frontier_after_the_opening():
+    Interruption(boundary=1, kind=Action.TAKE_FLOOR)
+    for boundary in (0, -3):
+        with pytest.raises(ValueError):
+            Interruption(boundary=boundary, kind=Action.TAKE_FLOOR)
+
+
+def test_an_empty_segment_is_final():
+    assert LlmSegment("", final=True).text == ""
+    with pytest.raises(ValueError):
+        LlmSegment("  ", final=False)

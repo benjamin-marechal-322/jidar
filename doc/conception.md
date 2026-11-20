@@ -504,9 +504,14 @@ si l'interface des humains (phase 3) demandait des actions propres à une
 voie, chacune définirait les siennes dans son module (`reactive.py`,
 `speculative.py`), `action.py` gardant la partie commune.
 
-Payloads : `ASIDE_START` — `participants` (liste, MJ compris) ;
-`ASIDE_ADD` / `ASIDE_REMOVE` — `participant` ; les autres actions n'en
-ont pas. Correspondance avec le transcript :
+Payloads : `ASIDE_START` — `participants` (liste de noms, MJ compris) ;
+`ASIDE_ADD` / `ASIDE_REMOVE` — `participant` (un nom) ; les autres actions
+n'en ont pas. `ParticipantAction` et `Interruption` refusent à la
+construction une charge utile mal formée (`payload_error`) — ce qui se
+contrôle sans contexte ; que les noms désignent des participants et que
+l'aparté soit possible est contrôlé contre l'état (4.4). L'`Interruption`
+refuse aussi une frontière avant le premier tick, et `LlmSegment` un
+segment vide non final. Correspondance avec le transcript :
 
 | Action | Effet dans le transcript |
 | --- | --- |
