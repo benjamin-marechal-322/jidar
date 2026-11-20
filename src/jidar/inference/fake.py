@@ -62,6 +62,9 @@ class FakeInferenceService:
     `gate` permet de bloquer les appels pour tester l'annulation : tant
     qu'elle est fermée, un appel attend, et revient en `Cancelled` si son
     jeton est annulé ; `waiting` signale qu'un appel attend.
+
+    Pas de cache de tokenisation, à dessein : `tokenized` trace chaque
+    appel, pour que les tests vérifient le cache du participant.
     """
 
     def __init__(
@@ -111,7 +114,7 @@ class FakeInferenceService:
     def release(self, context: Context) -> None:
         self.released.append(context)
 
-    def chat_skeleton(self, options: dict[str, Any]) -> ChatSkeleton:
+    def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
         return self.skeleton
 
     # --- opérations -----------------------------------------------------
@@ -122,10 +125,12 @@ class FakeInferenceService:
             return
         self.waiting.set()
         wake = threading.Event()
-        with token.watch(wake.set):
-            while not self.gate.is_set() and not wake.is_set():
-                wake.wait(0.005)
-        self.waiting.clear()
+        try:
+            with token.watch(wake.set):
+                while not self.gate.is_set() and not wake.is_set():
+                    wake.wait(0.005)
+        finally:
+            self.waiting.clear()
 
     def score(
         self,

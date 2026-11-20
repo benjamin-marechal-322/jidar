@@ -13,9 +13,15 @@ chaque requête ; le serveur retrouve le préfixe dans son cache.
 - la priorité traduit l'échéance (le serveur doit être lancé avec
   `--enable-priority-scheduling --disable-priority-preemption
   --schedule-low-priority-values-first`) ;
-- `/tokenize` pour les morceaux et pour découvrir le gabarit de chat.
+- `/tokenize` pour les morceaux et pour découvrir le gabarit de chat ;
+- la fin de tour : le token spécial du texte qui suit une réponse dans le
+  gabarit (ou celui que déclare la fiche), dont on vérifie qu'il termine une
+  génération contrainte — SGLang ne s'arrête que sur les tokens de fin du
+  modèle, et une contrainte interdit tout autre token spécial
+  (`exps/sglang_verifs/`).
 
-Bibliothèque standard seulement.
+Une réponse inattendue du serveur, ou un serveur injoignable, lève
+`SGLangError`. Bibliothèque standard seulement.
 """
 
 import http.client
@@ -42,14 +48,50 @@ from .service import (
     deadline_priority,
 )
 
-#: Délais entre deux envois d'une annulation, tant que l'appel n'est pas revenu.
+#: Délais entre deux renvois d'une annulation : la requête a pu arriver au
+#: serveur après le premier envoi, qu'il aurait alors ignoré.
 _ABORT_RETRIES = (0.05, 0.2, 1.0)
 
 _SENTINELS = ("§SYSTEME§", "§UTILISATEUR§", "§REPONSE§")
 
+#: La conversation et la contrainte de la vérification du token de fin de
+#: tour : une réponse complète, puis une contrainte qui admet la fin aussitôt.
+_CHECK_MESSAGES = [{"role": "system", "content": "Consignes."},
+                   {"role": "user", "content": "Bonjour."}]
+_CHECK_ANSWER = "Bonjour"
+_CHECK_CONSTRAINT = "[a-z]*"
+
+#: En deçà, une log-probabilité est celle d'un token interdit par la contrainte
+#: (SGLang rend alors le plus petit flottant, environ -3,4e38).
+_MASKED_LOGPROB = -1e30
+
 
 class SGLangError(RuntimeError):
-    """Une erreur rapportée par le serveur."""
+    """Une erreur du serveur : rapportée par lui, réponse inattendue, ou
+    serveur injoignable."""
+
+
+def _field(value: Any, key: str | int, what: str) -> Any:
+    """`value[key]`, ou `SGLangError` qui montre la réponse reçue."""
+    try:
+        return value[key]
+    except (KeyError, IndexError, TypeError):
+        raise SGLangError(f"réponse inattendue du serveur ({what}) : {value!r:.300}") from None
+
+
+def _meta(result: Any, what: str) -> dict:
+    """Le `meta_info` d'un résultat de `/generate`."""
+    meta = _field(result, "meta_info", what)
+    if not isinstance(meta, dict):
+        raise SGLangError(f"réponse inattendue du serveur ({what}) : {result!r:.300}")
+    return meta
+
+
+def _logprobs(meta: dict, what: str) -> dict[int, float | None]:
+    """Les log-probabilités des tokens demandés (`token_ids_logprob`) au
+    premier token produit."""
+    items = _field(_field(meta, "output_token_ids_logprobs", what), 0, what)
+    return {_field(item, 1, what): _field(item, 0, what) for item in items}
 
 
 class SGLangService:
@@ -58,14 +100,25 @@ class SGLangService:
     def __init__(
         self, url: str = "http://localhost:30000", timeout: float = 600, priority: bool = True
     ):
+        """`url` : `http://hôte[:port]`, sans chemin ; `ValueError` sinon."""
         parsed = urlparse(url)
-        self._host = parsed.hostname or "localhost"
+        if (
+            parsed.scheme != "http"
+            or not parsed.hostname
+            or parsed.path not in ("", "/")
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+            or parsed.username
+        ):
+            raise ValueError(f"URL du serveur : http://hôte[:port] attendu : {url!r}")
+        self._host = parsed.hostname
         self._port = parsed.port or 80
         self._timeout = timeout
         self._priority = priority
         self._tokens = TokenCache(self._tokenize_remote)
-        # tokens de fin de tour vus (fin `stop`) ou découverts (gabarit)
-        self._stop_ids: set[int] = set()
+        #: les tokens de fin de tour, découverts avec le gabarit (`chat_skeleton`)
+        self._end_ids: set[int] = set()
         self._ids = itertools.count()
         self._tag = f"jidar-{os.getpid()}-{int(time.time())}"
 
@@ -75,7 +128,7 @@ class SGLangService:
         return http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
 
     def request(self, method: str, path: str, body: dict | None = None) -> Any:
-        """Une requête au serveur ; la réponse JSON (ou texte)."""
+        """Une requête au serveur ; sa réponse JSON (`None` si vide)."""
         return self._exchange(self._connection(), method, path, body)
 
     def _exchange(
@@ -89,17 +142,24 @@ class SGLangService:
         try:
             data = None if body is None else json.dumps(body).encode()
             headers = {"Content-Type": "application/json"} if data else {}
-            conn.request(method, path, body=data, headers=headers)
-            if token is not None:
-                token.check()  # annulé avant que la connexion existe
-            response = conn.getresponse()
-            payload = response.read()
+            try:
+                conn.request(method, path, body=data, headers=headers)
+                if token is not None:
+                    token.check()  # annulé avant que la connexion existe
+                response = conn.getresponse()
+                payload = response.read()
+            except (OSError, http.client.HTTPException) as error:
+                raise SGLangError(
+                    f"{method} {path} : serveur injoignable ou réponse coupée : {error!r}"
+                ) from error
             if response.status >= 400:
                 raise SGLangError(f"{method} {path} : HTTP {response.status} : {payload[:300]!r}")
             try:
                 return json.loads(payload) if payload else None
             except json.JSONDecodeError:
-                return payload.decode(errors="replace")
+                raise SGLangError(
+                    f"{method} {path} : réponse qui n'est pas du JSON : {payload[:300]!r}"
+                ) from None
         finally:
             conn.close()
 
@@ -122,8 +182,8 @@ class SGLangService:
                 for rid in rids:
                     try:
                         self.request("POST", "/abort_request", {"rid": rid})
-                    except (OSError, http.client.HTTPException, SGLangError):
-                        pass
+                    except SGLangError:
+                        pass  # au mieux : l'appel, lui, est déjà revenu
 
         def on_cancel() -> None:
             sock = conn.sock
@@ -137,7 +197,7 @@ class SGLangService:
         with token.watch(on_cancel):
             try:
                 return self._exchange(conn, "POST", "/generate", body, token)
-            except (OSError, http.client.HTTPException, SGLangError):
+            except SGLangError:
                 if token.cancelled:
                     raise Cancelled() from None
                 raise
@@ -149,24 +209,32 @@ class SGLangService:
 
     def _tokenize_remote(self, text: str) -> list[int]:
         out = self.request("POST", "/tokenize", {"prompt": text, "add_special_tokens": False})
-        return list(out["tokens"])
+        return list(_field(out, "tokens", "/tokenize"))
 
     def tokenize(self, text: str) -> list[int]:
         return self._tokens(text)
 
     def detokenize(self, tokens: Sequence[int]) -> str:
-        out = self.request(
-            "POST", "/detokenize", {"tokens": list(tokens), "skip_special_tokens": False}
-        )
-        return out["text"] if isinstance(out, dict) else str(out)
+        return self._detokenize(tokens, skip_special=False)
+
+    def _detokenize(self, tokens: Sequence[int], skip_special: bool) -> str:
+        """Le texte de tokens ; sans les tokens spéciaux si `skip_special`."""
+        body = {"tokens": list(tokens), "skip_special_tokens": skip_special}
+        out = self.request("POST", "/detokenize", body)
+        return out if isinstance(out, str) else _field(out, "text", "/detokenize")
 
     def _render(self, messages: list[dict], options: dict[str, Any], **flags: Any) -> list[int]:
         body = {"messages": messages, "chat_template_kwargs": options, **flags}
-        return list(self.request("POST", "/tokenize", body)["tokens"])
+        return list(_field(self.request("POST", "/tokenize", body), "tokens", "/tokenize"))
 
-    def chat_skeleton(self, options: dict[str, Any]) -> ChatSkeleton:
+    def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
         """Découvre le gabarit de chat : rend une conversation factice dont les
-        messages sont des marqueurs, puis la découpe autour d'eux."""
+        messages sont des marqueurs, puis la découpe autour d'eux.
+
+        Établit aussi le token de fin de tour : `end_token` s'il est donné
+        (fiche), sinon le seul token spécial du texte qui suit une réponse ;
+        puis vérifie qu'une génération contrainte peut finir sur lui
+        (`_check_end_token`)."""
         system, user, reply = _SENTINELS
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         opening = self.detokenize(self._render(messages, options, add_generation_prompt=True))
@@ -184,8 +252,9 @@ class SGLangService:
         before_system, rest = opening.split(system)
         system_to_user, user_to_assistant = rest.split(user)
         end_of_turn = answered.split(reply)[1]
-        if end_of_turn:
-            self._stop_ids.add(self.tokenize(end_of_turn)[0])
+        end_id = self._end_token(end_of_turn, end_token)
+        self._check_end_token(end_id, options)
+        self._end_ids.add(end_id)
         return ChatSkeleton(
             before_system=before_system,
             system_to_user=system_to_user,
@@ -193,13 +262,61 @@ class SGLangService:
             end_of_turn=end_of_turn,
         )
 
+    def _end_token(self, end_of_turn: str, declared: str | None) -> int:
+        """Le token de fin de tour : le token déclaré, ou le seul token spécial
+        (que `/detokenize` sans les tokens spéciaux efface) de la fin de tour
+        du gabarit."""
+        if declared is not None:
+            ids = self.tokenize(declared)
+            if len(ids) != 1:
+                raise SGLangError(f"fin de tour déclarée {declared!r} : {ids}, un token attendu")
+            return ids[0]
+        ids = self.tokenize(end_of_turn)
+        special = [t for t in ids if self._detokenize([t], skip_special=True) == ""]
+        if len(special) != 1:
+            raise SGLangError(
+                f"fin de tour du gabarit {end_of_turn!r} : tokens {ids}, dont {len(special)} "
+                "spéciaux ; un seul attendu, sinon le déclarer dans la fiche (`fin_de_tour`)"
+            )
+        return special[0]
+
+    def _check_end_token(self, end_id: int, options: dict[str, Any]) -> None:
+        """Vérifie qu'une génération contrainte peut finir sur `end_id` : après
+        une réponse complète, sous une contrainte qui admet la fin, sa
+        probabilité ne doit pas être nulle. SGLang ne s'arrête que sur les
+        tokens de fin du modèle, et la contrainte interdit tout autre token
+        spécial, même ajouté comme arrêt à la requête."""
+        prompt = self._render(_CHECK_MESSAGES, options, add_generation_prompt=True)
+        body = {
+            "input_ids": [*prompt, *self.tokenize(_CHECK_ANSWER)],
+            "sampling_params": {"max_new_tokens": 1, "temperature": 0.0,
+                                "regex": _CHECK_CONSTRAINT},
+            "return_logprob": True,
+            "token_ids_logprob": [end_id],
+        }
+        what = "vérification de la fin de tour"
+        out = self.request("POST", "/generate", body)
+        logprob = _logprobs(_meta(out, what), what).get(end_id)
+        if logprob is None or not logprob > _MASKED_LOGPROB:
+            raise SGLangError(
+                f"le token de fin de tour {end_id} ({self.detokenize([end_id])!r}) n'est pas "
+                "un token de fin pour le serveur : une génération contrainte ne pourrait pas "
+                "finir son tour. L'ajouter aux `eos_token_id` du `generation_config.json` du "
+                "modèle servi, ou déclarer dans la fiche (`fin_de_tour`) le token de fin que "
+                "le modèle émet."
+            )
+
     def check_skeleton(
-        self, options: dict[str, Any], system: str = "Consignes.", user: str = "Bonjour."
+        self,
+        options: dict[str, Any],
+        end_token: str | None = None,
+        system: str = "Consignes.",
+        user: str = "Bonjour.",
     ) -> tuple[list[int], list[int]]:
         """Diagnostic : les tokens d'une conversation rendue par le serveur, et
         les mêmes assemblés morceau par morceau d'après le gabarit découvert ;
         ils doivent être égaux."""
-        skeleton = self.chat_skeleton(options)
+        skeleton = self.chat_skeleton(options, end_token)
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         server = self._render(messages, options, add_generation_prompt=True)
         pieces = [skeleton.before_system, system, skeleton.system_to_user, user,
@@ -235,20 +352,21 @@ class SGLangService:
         }
         out = self._post_generate(body, rids, token)
         results = out if isinstance(out, list) else [out]
+        if len(results) != len(branches):
+            raise SGLangError(
+                f"évaluation : {len(results)} résultats pour {len(branches)} fins : {out!r:.300}"
+            )
         scores = []
         for result in results:
-            meta = result["meta_info"]
+            meta = _meta(result, "évaluation")
             reason = meta.get("finish_reason") or {}
-            items = (meta.get("output_token_ids_logprobs") or [None])[0]
-            if (isinstance(reason, dict) and reason.get("type") == "abort") or items is None:
+            if isinstance(reason, dict) and reason.get("type") == "abort":
                 token.check()
                 raise SGLangError(f"évaluation interrompue par le serveur : {reason}")
-            probabilities = {c: 0.0 for c in candidates}
-            for item in items:
-                logprob, token_id = item[0], item[1]
-                if logprob is not None and token_id in probabilities:
-                    probabilities[token_id] = math.exp(logprob)
-            scores.append(probabilities)
+            logprobs = _logprobs(meta, "évaluation")
+            scores.append({
+                c: 0.0 if logprobs.get(c) is None else math.exp(logprobs[c]) for c in candidates
+            })
         return scores
 
     def generate(
@@ -261,6 +379,10 @@ class SGLangService:
         deadline: Deadline,
         token: CancelToken,
     ) -> Generation:
+        """`chat_skeleton` doit avoir été appelé : il établit le token de fin
+        de tour ; `SGLangError` sinon."""
+        if not self._end_ids:
+            raise SGLangError("génération avant `chat_skeleton` : fin de tour inconnue")
         params: dict[str, Any] = {"max_new_tokens": max_tokens, "temperature": sampling.temperature}
         if sampling.top_k is not None:
             params["top_k"] = sampling.top_k
@@ -276,18 +398,17 @@ class SGLangService:
             **self._priority_field(deadline),
         }
         out = self._post_generate(body, [rid], token)
-        reason = out["meta_info"].get("finish_reason") or {}
+        reason = _meta(out, "génération").get("finish_reason") or {}
         kind = reason.get("type") if isinstance(reason, dict) else str(reason)
         if kind == "abort":
             token.check()
             raise SGLangError(f"génération interrompue par le serveur : {reason}")
         tokens = list(out.get("output_ids") or [])
         matched = reason.get("matched") if isinstance(reason, dict) else None
-        if kind == "stop" and isinstance(matched, int):
-            self._stop_ids.add(matched)
-        # une fin de tour sur le dernier token permis peut être rapportée en
-        # fin `length` selon la version du serveur
-        end_of_turn = kind == "stop" or bool(tokens and tokens[-1] in self._stop_ids)
-        if end_of_turn and tokens and tokens[-1] in (matched, *self._stop_ids):
+        # `stop` : le serveur s'est arrêté sur un token de fin du modèle. Une
+        # fin de tour sur le dernier token permis peut aussi être rapportée en
+        # fin `length`, selon la version du serveur.
+        end_of_turn = kind == "stop" or bool(tokens and tokens[-1] in self._end_ids)
+        if end_of_turn and tokens and tokens[-1] in (matched, *self._end_ids):
             tokens.pop()
         return Generation(out.get("text", ""), tuple(tokens), end_of_turn)

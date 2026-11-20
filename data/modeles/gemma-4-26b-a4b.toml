@@ -6,6 +6,8 @@
 nom = "nvidia/Gemma-4-26B-A4B-NVFP4"
 # Options du gabarit de chat, passées au serveur pour le découvrir.
 gabarit = { enable_thinking = false }
+# Le token de fin de tour se déduit du gabarit (son seul token spécial après
+# une réponse) ; sinon, le déclarer : fin_de_tour = "<turn|>".
 
 [prompts]
 consignes = "consignes/v2.md"

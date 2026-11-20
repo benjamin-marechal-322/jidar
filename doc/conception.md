@@ -1260,11 +1260,13 @@ chacune reçoit un **jeton d'annulation** (`CancelToken`) : le participant en
 crée un par demande du moteur et le passe à tous les appels qu'elle
 déclenche (une demande peut en enchaîner plusieurs, 7.4).
 
-- `tokenize(text) -> list[int]` — un morceau de texte, avec cache : le même
-  texte n'est jamais tokenisé deux fois ; `detokenize(tokens)`, pour les
-  traces.
-- `chat_skeleton(options) -> ChatSkeleton` — les textes du gabarit de chat du
-  modèle autour des messages (7.3).
+- `tokenize(text) -> list[int]` — un morceau de texte, avec cache : un même
+  texte n'est en principe tokenisé qu'une fois (deux appels simultanés
+  peuvent le faire tokeniser chacun) ; `detokenize(tokens)`, pour les traces.
+- `chat_skeleton(options, end_token) -> ChatSkeleton` — les textes du gabarit
+  de chat du modèle autour des messages (7.3). Établit aussi le token de fin
+  de tour, d'après le gabarit ou le token que déclare la fiche (7.5) ; à
+  appeler avant `generate`.
 - `score(context, branches, candidates, deadline, token) -> list[dict]` —
   pour chaque fin (tokens ajoutés au contexte), la probabilité de chaque
   token candidat au premier token de réponse. Une seule requête au serveur
@@ -1304,12 +1306,27 @@ lot, `regex` pour la contrainte de caractères, un `rid` par requête pour
 identifiant qui n'est pas exact quand il n'a qu'un fil de tokenisation, et
 une annulation arrivée avant sa requête ; l'adaptateur coupe donc aussi la
 connexion (l'appel revient aussitôt) et renvoie l'annulation quelques fois.
-Une fin de tour sur le dernier token permis est reconnue même rapportée en
-fin `length`. `/tokenize` pour les morceaux et pour
-découvrir le gabarit (`check_skeleton` vérifie que l'assemblage par morceaux
-redonne le rendu du serveur). Priorités sans
-préemption et annulation vérifiées sur la machine de Benjamin
-(`exps/sglang_priorite/`).
+`/tokenize` pour les morceaux et pour découvrir le gabarit (`check_skeleton`
+vérifie que l'assemblage par morceaux redonne le rendu du serveur).
+
+Fin de tour : le token de fin de tour est le seul token spécial du texte qui
+suit une réponse dans le gabarit (`/detokenize` sans les tokens spéciaux
+l'efface), ou celui que déclare la fiche. SGLang ne s'arrête de lui-même que
+sur les tokens de fin du modèle (son `generation_config.json`), sans moyen de
+les lire, et sous contrainte il interdit tout autre token spécial, même
+ajouté comme arrêt à la requête. L'adaptateur vérifie donc, en découvrant le
+gabarit, qu'une génération contrainte peut finir sur ce token (sa
+probabilité, après une réponse complète, n'est pas nulle) ; sinon, il lève
+une erreur qui dit quoi corriger côté serveur. Une génération finit son tour
+si SGLang s'arrête sur un token de fin (`stop`), ou si son dernier token est
+le token de fin de tour (une fin sur le dernier token permis peut être
+rapportée en fin `length`).
+
+Une réponse inattendue (lot incomplet, réponse qui n'est pas du JSON, champ
+absent) ou un serveur injoignable lèvent `SGLangError`, sans rien corriger.
+L'URL est `http://hôte[:port]`, sans chemin. Priorités sans préemption,
+annulation et fin de tour vérifiées sur la machine de Benjamin
+(`exps/sglang_priorite/`, `exps/sglang_verifs/`).
 
 ## 7.3 Construction des prompts (forme A)
 
@@ -1425,7 +1442,8 @@ Un fichier TOML par modèle, en données (`data/modeles/`) ; les textes sont
 des fichiers à part, hors du code : consignes (`data/consignes/`, une
 section par partie, choisies selon le rôle), profils (`data/profils.md`).
 
-- modèle servi, options du gabarit de chat (raisonnement désactivé) ;
+- modèle servi, options du gabarit de chat (raisonnement désactivé), token
+  de fin de tour s'il ne se déduit pas du gabarit (7.2) ;
 - fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
   en réflexion longue pour Gemma) ;
 - réglages de tirage (température, top-k, top-p), contrainte de caractères ;

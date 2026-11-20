@@ -29,9 +29,12 @@ la consigne. Tout l'enjeu est de ne calculer le contexte commun qu'une fois.
 - **Consigne de tâche en fin de contexte** : `<parler>`, `<penser>` ou `<agir>`,
   expliquées dans les consignes de début (§ 3).
 - **Forme A, en tokens** : le gabarit de chat du modèle est appliqué de notre
-  côté (fichiers du tokenizer du modèle), la tokenisation est faite par nous,
-  de façon incrémentale, morceau par morceau, et le serveur reçoit des numéros
-  de tokens en complétion brute. Raisons : contrôle exact de ce que voit le
+  côté, et le serveur reçoit des numéros de tokens en complétion brute. Le
+  prompt est tokenisé de façon incrémentale, morceau par morceau, pour éviter
+  les tokenisations redondantes ; le service d'inférence en a la charge —
+  avec SGLang, par son `/tokenize`, qui sert aussi à découvrir le gabarit (un
+  serveur qui n'en offrirait pas demanderait un fichier de tokenizer dans son
+  adaptateur). Raisons : contrôle exact de ce que voit le
   modèle, stabilité du préfixe par construction, changement de modèle par une
   simple fiche de configuration, et coût : un serveur qui reçoit du texte
   retokenise tout le contexte à chaque requête (mesuré : 543 ms par lot à
@@ -111,7 +114,9 @@ Exigences :
   en cours ;
 - assez de mémoire pour garder résidents les contextes des P participants,
   plus une réserve de reconstruction (§ 5) ;
-- arrêt sur le token de fin de tour, annulation d'une génération ;
+- arrêt sur le token de fin de tour, annulation d'une génération (avec
+  SGLang, le token de fin de tour doit faire partie des tokens de fin du
+  modèle servi : conception 7.2) ;
 - génération contrainte à un jeu de caractères (expression régulière) ;
 - frais fixes par requête faibles (§ 6).
 
@@ -232,8 +237,9 @@ toucher ni au moteur, ni au participant LLM.
 - **Interface de type `fork`** entre le participant LLM et le service (§ 2) :
   le participant ne connaît pas le serveur ; un adaptateur par serveur
   (SGLang d'abord).
-- **Fiche par modèle**, en données : chemin du modèle et du tokenizer, options
-  du gabarit de chat (raisonnement désactivé), variante de consignes, forme de
+- **Fiche par modèle**, en données : modèle servi, options du gabarit de chat
+  (raisonnement désactivé), token de fin de tour s'il ne se déduit pas du
+  gabarit, variante de consignes, forme de
   `<agir>`, libellés des actions, réglages de tirage, exposant correctif,
   contrainte de caractères. Les consignes peuvent différer d'un modèle à
   l'autre.

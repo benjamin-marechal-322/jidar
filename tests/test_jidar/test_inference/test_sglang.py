@@ -12,8 +12,14 @@ import pytest
 from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLangService
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
-         "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour."]
-EOS = 99
+         "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour.", "Bonjour",
+         "<|r|>"]
+#: Les tokens spéciaux : `/detokenize` les efface quand on le lui demande.
+SPECIAL = {"<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "<|r|>"}
+#: Le token de fin de tour du gabarit par défaut, token de fin du modèle.
+END = VOCAB.index("</r>")
+#: Le plus petit flottant : la log-probabilité d'un token interdit par la contrainte.
+MASKED = -3.4e38
 
 
 def tokenize(text):
@@ -25,19 +31,16 @@ def tokenize(text):
     return ids
 
 
-def render(messages, add_generation_prompt):
-    text = "<d>"
-    for message in messages:
-        tag = {"system": "s", "user": "u", "assistant": "r"}[message["role"]]
-        text += f"<{tag}>{message['content']}</{tag}>"
-    return text + ("<r>" if add_generation_prompt else "")
-
-
 class Server:
     def __init__(self):
         self.requests = []
         self.aborted = set()
-        self.block = threading.Event()  # ouverte : les générations bloquent jusqu'à leur annulation
+        self.block = threading.Event()  # ouverte : les requêtes bloquent jusqu'à leur annulation
+        self.end_text = "</r>"  # ce que le gabarit met après une réponse
+        self.ends = {END}  # les tokens de fin du modèle
+        #: réponses imposées par point d'entrée : (statut, octets), ou None pour
+        #: couper la connexion sans répondre
+        self.override = {}
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -47,10 +50,16 @@ class Server:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 server.requests.append((self.path, body))
-                out = server.handle(self.path, body)
-                data = json.dumps(out).encode()
+                if self.path in server.override:
+                    answer = server.override[self.path]
+                    if answer is None:
+                        self.close_connection = True
+                        return
+                    status, data = answer
+                else:
+                    status, data = 200, json.dumps(server.handle(self.path, body)).encode()
                 try:
-                    self.send_response(200)
+                    self.send_response(status)
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
@@ -61,22 +70,59 @@ class Server:
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
+    def render(self, messages, add_generation_prompt):
+        text = "<d>"
+        for message in messages:
+            match message["role"]:
+                case "system":
+                    text += f"<s>{message['content']}</s>"
+                case "user":
+                    text += f"<u>{message['content']}</u>"
+                case "assistant":
+                    text += f"<r>{message['content']}{self.end_text}"
+        return text + ("<r>" if add_generation_prompt else "")
+
     def handle(self, path, body):
-        if path == "/tokenize":
-            if "messages" in body:
-                return {"tokens": tokenize(render(body["messages"],
-                                                  body.get("add_generation_prompt", False)))}
-            return {"tokens": tokenize(body["prompt"])}
-        if path == "/detokenize":
-            return {"text": "".join(VOCAB[t] for t in body["tokens"])}
-        if path == "/abort_request":
-            self.aborted.add(body["rid"])
-            return None
-        if path == "/generate":
-            if isinstance(body["input_ids"][0], list):  # requête groupée : des scores
+        match path:
+            case "/tokenize" if "messages" in body:
+                return {"tokens": tokenize(self.render(body["messages"],
+                                                       body.get("add_generation_prompt", False)))}
+            case "/tokenize":
+                return {"tokens": tokenize(body["prompt"])}
+            case "/detokenize":
+                pieces = [VOCAB[t] for t in body["tokens"]]
+                if body["skip_special_tokens"]:
+                    pieces = [p for p in pieces if p not in SPECIAL]
+                return {"text": "".join(pieces)}
+            case "/abort_request":
+                self.aborted.add(body["rid"])
+                return None
+            case "/generate" if isinstance(body["input_ids"][0], list):  # des scores
+                if self.block.is_set():
+                    self.wait_aborted(body["rid"])
+                    return [self.aborted_result() for _ in body["rid"]]
                 return [self.score(ids, body) for ids in body["input_ids"]]
-            return self.generate(body)
+            case "/generate" if "regex" in body["sampling_params"] and "rid" not in body:
+                return self.check(body)  # vérification de la fin de tour
+            case "/generate":
+                if self.block.is_set():
+                    self.wait_aborted([body["rid"]])
+                    return self.aborted_result()
+                return self.generate(body)
         raise AssertionError(path)
+
+    def wait_aborted(self, rids):
+        while not set(rids) <= self.aborted:
+            threading.Event().wait(0.01)
+
+    @staticmethod
+    def aborted_result():
+        return {"text": "", "output_ids": [], "meta_info": {"finish_reason": {"type": "abort"}}}
+
+    def check(self, body):
+        # sous contrainte, seul un token de fin du modèle peut clore la réponse
+        items = [[-0.5 if t in self.ends else MASKED, t, None] for t in body["token_ids_logprob"]]
+        return {"text": "", "meta_info": {"output_token_ids_logprobs": [items]}}
 
     def score(self, ids, body):
         # la probabilité de « 1 » dépend du dernier token d'entrée
@@ -85,14 +131,10 @@ class Server:
         return {"text": "1", "meta_info": {"output_token_ids_logprobs": [items]}}
 
     def generate(self, body):
-        if self.block.is_set():
-            while body["rid"] not in self.aborted:
-                threading.Event().wait(0.01)
-            return {"text": "", "output_ids": [], "meta_info": {"finish_reason": {"type": "abort"}}}
         n = body["sampling_params"]["max_new_tokens"]
         if n >= 3:
-            return {"text": " a b", "output_ids": [10, 11, EOS],
-                    "meta_info": {"finish_reason": {"type": "stop", "matched": EOS}}}
+            return {"text": " a b", "output_ids": [10, 11, END],
+                    "meta_info": {"finish_reason": {"type": "stop", "matched": END}}}
         return {"text": " a b"[: 2 * n], "output_ids": [10, 11][:n],
                 "meta_info": {"finish_reason": {"type": "length"}}}
 
@@ -105,6 +147,17 @@ def server():
     s = Server()
     yield s
     s.close()
+
+
+def ready(server, **options):
+    """Un service dont le gabarit est découvert (ce qui établit la fin de tour)."""
+    service = SGLangService(server.url, **options)
+    service.chat_skeleton({})
+    return service
+
+
+def generations(server):
+    return [body for path, body in server.requests if path == "/generate" and "rid" in body]
 
 
 def test_tokenize_is_cached(server):
@@ -125,44 +178,136 @@ def test_chat_skeleton_is_discovered_around_sentinels(server):
     assert tokens_server == tokens_pieces
 
 
+def test_a_misplaced_sentinel_fails(server):
+    server.end_text = "§REPONSE§"  # le marqueur de la réponse apparaît deux fois
+    with pytest.raises(SGLangError, match="marqueur"):
+        SGLangService(server.url).chat_skeleton({})
+
+
+def test_the_end_token_is_checked_under_a_constraint(server):
+    service = SGLangService(server.url)
+    service.chat_skeleton({"enable_thinking": False})
+    (body,) = [b for path, b in server.requests if path == "/generate"]
+    assert body["token_ids_logprob"] == [END]
+    assert "regex" in body["sampling_params"]
+    assert body["input_ids"][-1] == VOCAB.index("Bonjour")  # après une réponse complète
+
+
+def test_the_end_token_is_the_special_token_of_the_end_of_turn(server):
+    """Une fin de tour qui commence par un token ordinaire (une espace, par
+    exemple) : seul le token spécial est la fin de tour."""
+    server.end_text = " a</r>"
+    service = ready(server)
+    server.generate = lambda body: {"text": " b a", "output_ids": [11, 10],
+                                    "meta_info": {"finish_reason": {"type": "length"}}}
+    cut = service.generate(service.context([1]), [], 2, Sampling(), None, None, CancelToken())
+    assert (cut.text, cut.tokens, cut.end_of_turn) == (" b a", (11, 10), False)
+
+
+def test_an_end_of_turn_without_a_single_special_token_must_be_declared(server):
+    for end_text in (" a", "</r></u>"):
+        server.end_text = end_text
+        with pytest.raises(SGLangError, match="fin_de_tour"):
+            SGLangService(server.url).chat_skeleton({})
+    service = SGLangService(server.url)
+    service.chat_skeleton({}, end_token="</r>")
+    server.generate = lambda body: {"text": " a", "output_ids": [10, END],
+                                    "meta_info": {"finish_reason": {"type": "length"}}}
+    out = service.generate(service.context([1]), [], 2, Sampling(), None, None, CancelToken())
+    assert (out.tokens, out.end_of_turn) == ((10,), True)
+
+
+def test_the_declared_end_token_replaces_the_template_one(server):
+    """Le gabarit finit ses tours par `</r>`, mais le modèle émet `<|r|>`
+    (comme gpt-oss) : la fiche le déclare."""
+    server.ends = {VOCAB.index("<|r|>")}
+    with pytest.raises(SGLangError):
+        SGLangService(server.url).chat_skeleton({})
+    SGLangService(server.url).chat_skeleton({}, end_token="<|r|>")
+
+
+def test_a_declared_end_token_is_a_single_token(server):
+    with pytest.raises(SGLangError, match="un token attendu"):
+        SGLangService(server.url).chat_skeleton({}, end_token=" a b")
+
+
+def test_an_end_token_the_server_does_not_stop_on_is_rejected(server):
+    """Sous contrainte, SGLang interdit un token spécial qui n'est pas un token
+    de fin du modèle : le modèle ne pourrait jamais finir son tour."""
+    server.ends = set()
+    with pytest.raises(SGLangError, match="generation_config"):
+        SGLangService(server.url).chat_skeleton({})
+
+
+def test_generate_needs_the_chat_skeleton_first(server):
+    service = SGLangService(server.url)
+    with pytest.raises(SGLangError, match="chat_skeleton"):
+        service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
+
+
 def test_score_is_one_grouped_request_with_priority(server):
     service = SGLangService(server.url)
     context = service.context([1, 2])
     scores = service.score(context, [[10], [11]], [7, 8, 9], (3, 4), CancelToken())
     assert scores[0] == pytest.approx({7: 0.75, 8: 0.25, 9: 0.0})
     assert scores[1] == pytest.approx({7: 0.5, 8: 0.5, 9: 0.0})
-    (body,) = [b for path, b in server.requests if path == "/generate"]
+    (body,) = generations(server)
     assert body["input_ids"] == [[1, 2, 10], [1, 2, 11]]
     assert body["token_ids_logprob"] == [7, 8, 9]
     assert len(set(body["rid"])) == 2
     assert body["priority"] < SGLangService(server.url)._priority_field((3, 5))["priority"]
 
 
+def test_without_priority_no_priority_is_sent(server):
+    service = ready(server, priority=False)
+    service.score(service.context([1]), [[10]], [7], (3, 4), CancelToken())
+    service.generate(service.context([1]), [], 3, Sampling(top_p=0.9), None, (3, 4),
+                     CancelToken())
+    assert all("priority" not in body for body in generations(server))
+    assert generations(server)[-1]["sampling_params"]["top_p"] == 0.9
+
+
 def test_score_fails_on_an_item_aborted_by_the_server(server):
     service = SGLangService(server.url)
-    server.score = lambda ids, body: {"meta_info": {"finish_reason": {"type": "abort"}}}
+    server.score = lambda ids, body: Server.aborted_result()
     with pytest.raises(SGLangError):
         service.score(service.context([1]), [[10]], [7], None, CancelToken())
+
+
+def test_score_fails_when_results_are_missing(server):
+    """Un lot rendu incomplet ne passe pas : les frontières manquantes
+    vaudraient « ne rien faire » sans trace."""
+    service = SGLangService(server.url)
+    handle = server.handle
+    server.handle = lambda path, body: handle(path, body)[:1]
+    with pytest.raises(SGLangError, match="1 résultats pour 2 fins"):
+        service.score(service.context([1]), [[10], [11]], [7, 8], None, CancelToken())
+
+
+def test_a_generation_aborted_by_the_server_fails(server):
+    service = ready(server)
+    server.generate = lambda body: Server.aborted_result()
+    with pytest.raises(SGLangError, match="interrompue"):
+        service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
 
 
 def test_end_of_turn_on_the_last_allowed_token_is_recognized(server):
     """Selon la version du serveur, une fin de tour sur le dernier token permis
     peut être rapportée en fin `length`."""
-    service = SGLangService(server.url)
-    service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
-    server.generate = lambda body: {"text": " a", "output_ids": [10, EOS],
+    service = ready(server)
+    server.generate = lambda body: {"text": " a", "output_ids": [10, END],
                                     "meta_info": {"finish_reason": {"type": "length"}}}
     out = service.generate(service.context([1]), [], 2, Sampling(), None, None, CancelToken())
     assert (out.text, out.tokens, out.end_of_turn) == (" a", (10,), True)
 
 
 def test_generate_reports_end_of_turn_without_its_token(server):
-    service = SGLangService(server.url)
+    service = ready(server)
     sampling = Sampling(temperature=0.7, top_k=64)
     out = service.generate(service.context([1]), [2], 3, sampling, "[a-z ]*", None,
                            CancelToken())
     assert (out.text, out.tokens, out.end_of_turn) == (" a b", (10, 11), True)
-    body = server.requests[-1][1]
+    body = generations(server)[-1]
     assert body["input_ids"] == [1, 2]
     assert body["sampling_params"] == {"max_new_tokens": 3, "temperature": 0.7, "top_k": 64,
                                        "regex": "[a-z ]*"}
@@ -170,29 +315,101 @@ def test_generate_reports_end_of_turn_without_its_token(server):
     assert (cut.text, cut.tokens, cut.end_of_turn) == (" a", (10,), False)
 
 
-def test_cancel_aborts_the_request_by_its_exact_id(server):
-    service = SGLangService(server.url)
+def cancel_while_blocked(server, call):
+    """Lance `call(token)` contre un serveur qui bloque, l'annule une fois la
+    requête arrivée ; l'issue de l'appel."""
     server.block.set()
     token = CancelToken()
     outcome = []
 
-    def call():
+    def run():
         try:
-            service.generate(service.context([1]), [], 5, Sampling(), None, None, token)
+            call(token)
             outcome.append("fini")
         except Cancelled:
             outcome.append("annulé")
 
-    thread = threading.Thread(target=call)
+    thread = threading.Thread(target=run)
     thread.start()
-    while not any(path == "/generate" for path, _ in server.requests):
+    while not generations(server):
         threading.Event().wait(0.01)
     token.cancel()
     thread.join(1)
-    assert outcome == ["annulé"]  # la connexion coupée : l'appel revient aussitôt
-    rid = next(b["rid"] for path, b in server.requests if path == "/generate")
+    return outcome
+
+
+def wait_for(condition):
     for _ in range(200):  # l'annulation part en arrière-plan
-        if rid in server.aborted:
-            break
+        if condition():
+            return True
         threading.Event().wait(0.01)
-    assert rid in server.aborted
+    return False
+
+
+def test_cancel_aborts_the_request_by_its_exact_id(server):
+    service = ready(server)
+    outcome = cancel_while_blocked(server, lambda token: service.generate(
+        service.context([1]), [], 5, Sampling(), None, None, token))
+    assert outcome == ["annulé"]  # la connexion coupée : l'appel revient aussitôt
+    rid = generations(server)[0]["rid"]
+    assert wait_for(lambda: rid in server.aborted)
+
+
+def test_cancel_during_a_grouped_score_aborts_every_request(server):
+    service = SGLangService(server.url)
+    outcome = cancel_while_blocked(server, lambda token: service.score(
+        service.context([1]), [[10], [11], [12]], [7], None, token))
+    assert outcome == ["annulé"]
+    rids = set(generations(server)[0]["rid"])
+    assert len(rids) == 3
+    assert wait_for(lambda: rids <= server.aborted)
+
+
+def test_a_failed_abort_does_not_hide_the_cancellation(server):
+    service = ready(server)
+    server.override["/abort_request"] = (500, b"erreur")
+    outcome = cancel_while_blocked(server, lambda token: service.generate(
+        service.context([1]), [], 5, Sampling(), None, None, token))
+    assert outcome == ["annulé"]
+    server.override.clear()
+    server.block.clear()
+    rid = generations(server)[0]["rid"]
+    assert wait_for(lambda: rid in server.aborted)  # un renvoi est passé
+
+
+def test_an_http_error_is_an_sglang_error(server):
+    server.override["/tokenize"] = (500, b"erreur interne")
+    with pytest.raises(SGLangError, match="HTTP 500"):
+        SGLangService(server.url).tokenize(" a")
+
+
+def test_an_answer_that_is_not_json_is_an_sglang_error(server):
+    """Un mandataire qui répond une page d'erreur, avec un statut 200."""
+    service = ready(server)
+    server.override["/generate"] = (200, b"Bad Gateway")
+    with pytest.raises(SGLangError, match="JSON"):
+        service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
+
+
+def test_a_missing_field_is_an_sglang_error(server):
+    server.override["/tokenize"] = (200, b'{"ids": [1]}')
+    with pytest.raises(SGLangError, match="réponse inattendue"):
+        SGLangService(server.url).tokenize(" a")
+    server.override["/generate"] = (200, b'{"text": "1"}')
+    service = SGLangService(server.url)
+    with pytest.raises(SGLangError, match="réponse inattendue"):
+        service.score(service.context([1]), [[10]], [7], None, CancelToken())
+
+
+def test_a_server_that_hangs_up_is_an_sglang_error(server):
+    server.override["/tokenize"] = None
+    with pytest.raises(SGLangError, match="injoignable"):
+        SGLangService(server.url).tokenize(" a")
+
+
+def test_the_url_is_plain_http_without_a_path(server):
+    for url in ("https://127.0.0.1:30000", "http://127.0.0.1:30000/v1", "127.0.0.1:30000",
+                "http://:30000", "http://127.0.0.1:30000?x=1"):
+        with pytest.raises(ValueError):
+            SGLangService(url)
+    assert SGLangService(server.url + "/").tokenize(" a") == [10]

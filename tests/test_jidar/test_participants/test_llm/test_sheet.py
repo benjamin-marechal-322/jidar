@@ -17,6 +17,15 @@ def test_the_repository_sheet_and_texts_load():
     assert "Ton participant est le maître du jeu" in game_master
     assert "Ton participant est un joueur." not in game_master
     assert {"Yoko", "Zorro", "Vera", "Xéna", "Walter"} <= set(sections(DATA_DIR / "profils.md"))
+    assert sheet.end_token is None  # déduit du gabarit
+
+
+def test_the_sheet_may_declare_the_end_token(tmp_path):
+    text = (DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml").read_text(encoding="utf-8")
+    text = text.replace("[modele]\n", '[modele]\nfin_de_tour = "<|return|>"\n')
+    path = tmp_path / "fiche.toml"
+    path.write_text(text, encoding="utf-8")
+    assert ModelSheet.load(path).end_token == "<|return|>"
 
 
 def test_the_game_master_profile_carries_the_scenario(tmp_path):

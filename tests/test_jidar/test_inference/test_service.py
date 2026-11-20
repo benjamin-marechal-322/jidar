@@ -135,6 +135,7 @@ def test_fake_call_blocked_at_the_gate_returns_cancelled():
     token.cancel()
     thread.join(2)
     assert outcome == ["annulé"]
+    assert not service.waiting.is_set()  # l'appel annulé n'attend plus
 
 
 def test_fake_call_with_cancelled_token_fails_at_once():

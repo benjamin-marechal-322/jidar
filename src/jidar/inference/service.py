@@ -167,16 +167,19 @@ class InferenceService(Protocol):
 
     def tokenize(self, text: str) -> list[int]:
         """Les tokens d'un morceau de texte, sans token spécial ajouté ; avec
-        cache : le même texte n'est jamais tokenisé deux fois."""
+        cache : un même texte n'est en principe tokenisé qu'une fois (deux
+        appels simultanés peuvent le faire tokeniser chacun)."""
         ...
 
     def detokenize(self, tokens: Sequence[int]) -> str:
         """Le texte de tokens, tokens spéciaux compris (traces, diagnostics)."""
         ...
 
-    def chat_skeleton(self, options: dict[str, Any]) -> ChatSkeleton:
+    def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
         """Les textes du gabarit de chat ; `options` : celles du gabarit
-        (raisonnement désactivé, par exemple)."""
+        (raisonnement désactivé, par exemple). Établit aussi le token de fin de
+        tour, d'après le gabarit ou `end_token` (le texte du token, déclaré par
+        la fiche) ; à appeler avant `generate`."""
         ...
 
     def score(
@@ -209,7 +212,9 @@ class InferenceService(Protocol):
 
 
 class TokenCache:
-    """Le cache de tokenisation d'un adaptateur, sûr entre fils."""
+    """Le cache de tokenisation d'un adaptateur, sûr entre fils. Deux appels
+    simultanés pour un même texte absent du cache le font tokeniser chacun :
+    une requête de plus, sans effet sur le résultat."""
 
     def __init__(self, tokenize: Callable[[str], list[int]]) -> None:
         self._tokenize = tokenize

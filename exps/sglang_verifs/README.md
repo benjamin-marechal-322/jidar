@@ -17,6 +17,11 @@ python exps/sglang_verifs/temperatures.py
 
 (`temperatures.py` reprend la vérification 8, répétée.)
 
+`fin_de_tour.py` fait ce que fait le participant LLM au démarrage : découvrir
+le gabarit et le token de fin de tour d'une fiche, et vérifier ce token
+(conception 7.2). Avec `--fin-de-tour <texte>`, il remplace le token de la
+fiche : un token qui n'est pas un token de fin du modèle doit être refusé.
+
 Bibliothèque standard seulement ; la contrainte de caractères est lue dans
 la fiche `data/modeles/gemma-4-26b-a4b.toml`.
 
@@ -86,3 +91,8 @@ jobs 185 à 187.
     une évaluation à une fin prend 50 à 80 ms, une génération de 16 tokens
     290 à 330 ms. Poser la demande sur l'ouverture avant la génération
     (E3b-8) retarde le premier mot d'un LLM d'environ 20 %.
+
+Vérification de la fin de tour par l'adaptateur (21 novembre 2026, cache en
+bf16, mode déterministe) : `<turn|>` (106) est trouvé seul token spécial de la
+fin de tour du gabarit et accepté ; `--fin-de-tour "<|turn>"` (105) est
+refusé avec le message prévu.

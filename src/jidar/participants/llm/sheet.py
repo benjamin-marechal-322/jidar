@@ -31,6 +31,9 @@ class ModelSheet:
     constraint: str | None = None
     exponent: float = 1.0
     segment_tokens: int = 16
+    #: Le token de fin de tour, s'il ne se déduit pas du gabarit (le texte du
+    #: token ; conception 7.2).
+    end_token: str | None = None
 
     @classmethod
     def load(cls, path: Path | str, data_dir: Path = DATA_DIR) -> "ModelSheet":
@@ -55,6 +58,7 @@ class ModelSheet:
             constraint=drawing.get("contrainte"),
             exponent=raw.get("decision", {}).get("exposant", 1.0),
             segment_tokens=raw.get("generation", {}).get("tokens_par_segment", 16),
+            end_token=model.get("fin_de_tour"),
         )
 
     def system_text(self, game_master: bool) -> str:
