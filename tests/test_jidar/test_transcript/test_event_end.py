@@ -7,8 +7,10 @@ from jidar.transcript.model import EndCause, EventEnd, EventType, Marker
 from jidar.transcript.presentation import render_view
 from test_jidar.test_transcript.helpers import (
     add_spoken,
+    follow_locution,
     make_replica,
     make_transcript,
+    open_aside,
 )
 
 TAKE_FLOOR = EndCause.TAKE_FLOOR
@@ -45,7 +47,8 @@ def test_only_a_locution_or_a_silence_has_an_end():
 
 def test_the_author_of_an_end_perceives_the_event():
     transcript = make_transcript()
-    transcript.add_locution("alice", "Psst.", visibility=frozenset({"alice", "benjamin"}))
+    open_aside(transcript, {"alice", "benjamin"})
+    follow_locution(transcript, "alice", "Psst.")
     with pytest.raises(ValueError):
         transcript.end_event(TAKE_FLOOR, "charlie")
     with pytest.raises(ValueError):

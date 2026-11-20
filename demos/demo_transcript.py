@@ -18,6 +18,7 @@ from jidar.transcript import (
     SILENCE_TICK_DURATION,
     AnnotationType,
     Document,
+    EndCause,
     EventType,
     FakeNumberConverter,
     Marker,
@@ -48,6 +49,62 @@ def open_locution(replica: TranscriptCore, speaker: str, text: str, cuts) -> Non
     ouverture, puis son texte en contenu canonique (conception 3.2)."""
     replica.add_locution(speaker)
     replica.extend_locution(text, cuts)
+
+
+def speak(transcript: Transcript, speaker: str, raw_text: str):
+    """Une locution de `speaker`, après ce que contient le transcript : la fin
+    dit ce qui suit (spec I.2, conception 2.4) — une locution ou un silence
+    en cours est d'abord terminé par la prise de parole de `speaker` ; s'il
+    parlait déjà, il termine sa locution et reprend la parole après un
+    silence de 0 s."""
+    last = transcript.event(len(transcript) - 1) if len(transcript) else None
+    if last is not None and last.type is EventType.LOCUTION and last.speaker == speaker:
+        pause(transcript, 0)
+    _close(transcript, EndCause.TAKE_FLOOR, speaker)
+    return transcript.add_locution(speaker, raw_text)
+
+
+def pause(transcript: Transcript, ticks: int):
+    """Un silence après ce que contient le transcript : une locution en cours
+    est d'abord terminée par son locuteur."""
+    last = transcript.event(len(transcript) - 1) if len(transcript) else None
+    if last is not None and last.type is EventType.LOCUTION:
+        _close(transcript, EndCause.STOP_SPEAKING, last.speaker)
+    return transcript.add_silence(ticks)
+
+
+def pilot(transcript: Transcript, type: EventType, payload: dict | None = None):
+    """Un événement d'aparté piloté par le MJ, après ce que contient le
+    transcript : un aparté se termine par un silence, ici de 0 s, et
+    l'événement en cours reçoit la fin d'aparté du MJ. Refusé, l'événement
+    garde sa fin d'avant."""
+    if transcript.event(len(transcript) - 1).type not in (EventType.LOCUTION, EventType.SILENCE):
+        transcript.add_silence(0)
+    closed = _close(transcript, EndCause(_ASIDE_CAUSE[type]), transcript.game_master().id)
+    try:
+        return transcript.add_event(type, payload=payload)
+    except ValueError:
+        if closed:
+            transcript.remove_end()
+        raise
+
+
+_ASIDE_CAUSE = {
+    EventType.ASIDE_START: "aside_start",
+    EventType.ASIDE_ADD_PARTICIPANT: "aside_add",
+    EventType.ASIDE_REMOVE_PARTICIPANT: "aside_remove",
+    EventType.ASIDE_END: "aside_end",
+}
+
+
+def _close(transcript: Transcript, cause: EndCause, author: str) -> bool:
+    if not len(transcript):
+        return False
+    last = transcript.event(len(transcript) - 1)
+    if last.end is not None:
+        return False
+    transcript.end_event(cause, author)
+    return True
 
 
 def silence_ticks(duration_s: float) -> int:
@@ -101,7 +158,7 @@ def main() -> None:
     replicas = {p.id: TranscriptCore(participants) for p in participants}
 
     section(2, "Locution : normalisation, points de coupure, ticks (I.2, conception 2.2)")
-    event = transcript.add_locution("charlie", "  J'aime les chatons  ")
+    event = speak(transcript, "charlie", "  J'aime les chatons  ")
     # Normalisation (conception 2.3) : espaces multiples supprimés ; le texte est coupé
     # en ticks selon la famille complète — un tick par son voyelle atteint.
     print(f"texte normalisé : « {event.text} »")
@@ -110,7 +167,7 @@ def main() -> None:
     print(f"durée portée par l'événement : {event.duration_ticks} ticks (stockée, conception 2.1)")
     # Un nombre est converti avant le découpage (I.3) : c'est le texte parlé
     # (celui du convertisseur) qui est coupé.
-    code = transcript.add_locution("denis", "Le code est 1234")
+    code = speak(transcript, "denis", "Le code est 1234")
     print(f"« Le code est 1234 » -> « {code.text} » -> {code.ticks}")
     # Le tick absolu est stocké sur l'événement à l'insertion (somme des
     # durées précédentes, conception 2.1).
@@ -125,7 +182,7 @@ def main() -> None:
     # avant d'être complet et se prolonge par extend_locution. Contrat de
     # frontière de mot (conception 2.4) : un chunk commence par un espace — le moteur
     # tamponne le mot incomplet avant de l'émettre (phase 2).
-    loc = transcript.add_locution("charlie", "Il va")
+    loc = speak(transcript, "charlie", "Il va")
     first_chunk_ticks = loc.ticks
     transcript.extend_locution(" partir")
     print(f"après extension : « {loc.text} » -> {loc.ticks}")
@@ -133,34 +190,30 @@ def main() -> None:
     print(f"coupures stables des mots terminés : {stable} (conception 2.4)")
     # Rien n'est re-normalisé : le chunk seul est normalisé, le convertisseur
     # de nombres reçoit le texte précédent comme contexte.
-    number = transcript.add_locution("benjamin", "J'ai")
+    number = speak(transcript, "benjamin", "J'ai")
     transcript.extend_locution(" 1234")
     print(f"après extension : « {number.text} » (numéro entier dans le chunk)")
     # Un chunk sans espace de tête n'est pas une extension : le mot est coupé
     # à mi-mot — c'est la fin de la locution, pas une couture (conception 2.4).
     contract = Transcript(participants)
-    contract.add_locution("denis", "J'ai 12")
+    speak(contract, "denis", "J'ai 12")
     expect_rejection("chunk sans espace de tête", lambda: contract.extend_locution("34"))
     show(transcript, "après production incrémentale")
 
     section(4, "Silences : durée initiale et accumulée, invariants (conception 2.4, 2.1)")
     # conception 2.1 : un silence commence par son tick d'ouverture, sans
     # durée, suivi de ses ticks de silence — il peut n'en avoir aucun (0 s).
-    silence = transcript.add_silence(20)
+    silence = pause(transcript, 20)
     print(f"durée initiale : {silence.duration_ticks} ticks, ouverture comprise (conception 2.1)")
     expect_rejection(
         "nombre de ticks négatif",
-        lambda: transcript.add_silence(-1),
+        lambda: Transcript(participants).add_silence(-1),
     )
     # L'annotation se place structurellement sur le dernier tick de
     # l'événement (position dérivée, conception 2.4) : le moteur a d'abord supprimé le
     # contenu qui suit le tick d'insertion (delete_after) — phase 2.
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE,
-        "denis",
-        frozenset({"denis", "alice"}),
-    )
-    print("Denis lève la main après 2,0 s de silence (visible de Denis et du MJ)")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    print("Denis lève la main après 2,0 s de silence (visible de tous)")
     transcript.extend_silence(20)  # 41 ticks, ouverture comprise = 4,0 s
     print(f"durée accumulée : {transcript.event(4).duration_ticks} ticks (4,0 s)")
     show(transcript, "après le silence")
@@ -189,7 +242,7 @@ def main() -> None:
     # de l'événement), l'événement reste extensible — le moteur a diffusé
     # jusqu'à la fin du contenu généré et la génération continue (III.1).
     frontier = Transcript(participants)
-    frontier_locution = frontier.add_locution("charlie", "Bonjour.")
+    frontier_locution = speak(frontier, "charlie", "Bonjour.")
     frontier.commit_to(Marker(event_index=0, boundary=len(frontier_locution.ticks)))
     frontier.extend_locution(" tout le monde")
     print(f"extension à la frontière : « {frontier.event(0).text} »")
@@ -243,15 +296,13 @@ def main() -> None:
     # (III.6, conception 3) : le présent partagé commit le silence entier — le
     # tick 20, où est posée l'annotation (main de Denis, §4), est diffusé :
     # la réplique reçoit d'abord le prolongement du silence d'un tick,
-    # puis l'annotation (filtrée par visibilité : Denis et le MJ), puis le
-    # reste du silence.
+    # puis l'annotation (visible de tous, comme le silence qui la porte),
+    # puis le reste du silence.
     transcript.commit_to(Marker(event_index=4, boundary=transcript.event(4).duration_ticks))
     for replica in replicas.values():
         replica.extend_silence(1)  # le tick 20 (l'annotation)
-    for replica in (replicas["denis"], replicas["alice"]):
-        replica.add_annotation(
-            AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
-        )
+    for replica in replicas.values():
+        replica.add_annotation(AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids)
     for replica in replicas.values():
         replica.extend_silence(20)  # 21 -> 41
     # Charlie continue de parler (production incrémentale, conception 2.4) ; au
@@ -262,12 +313,8 @@ def main() -> None:
     # extension — la position de l'annotation est celle du dernier tick de
     # la base, avant l'extension). Le snapshot de la locution — la main de
     # Denis levée (§4, commitée) — est dérivé par chaque réplique (conception 2.6).
-    transcript.add_locution("charlie", "J'accepte qu'on me bande les yeux")
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST,
-        "benjamin",
-        frozenset({"benjamin", "alice"}),
-    )
+    speak(transcript, "charlie", "J'accepte qu'on me bande les yeux")
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
     transcript.extend_locution(" mais pas qu'on me lie les mains.")
     transcript.commit_to(Marker(event_index=5, boundary=len(transcript.event(5).ticks)))
     for replica in replicas.values():
@@ -295,23 +342,19 @@ def main() -> None:
         print(textwrap.indent(render_view(replicas[participant_id], participant_id), "    "))
 
     section(8, "Interruption et jet de la spéculation (I.4, III.3, conception 2.4)")
-    # Le présent atteint la fin de la locution 5 ; Charlie commence une
-    # nouvelle locution, et le moteur anticipe la suite en supposant que les
+    # Le présent atteint la fin de la locution 5 ; Alice prend la parole, et
+    # le moteur anticipe la suite en supposant que les
     # humains restent silencieux (III.3).
     transcript.commit_to(Marker(event_index=5, boundary=len(transcript.event(5).ticks)))
-    transcript.add_locution("charlie", "Et si on partait à la plage")
+    speak(transcript, "alice", "Et si on partait à la plage")
     # L'annotation se place structurellement sur le dernier tick de la
     # locution (conception 2.4) — au-delà de la zone qui sera diffusée : elle sera
     # jetée par la coupure. C'est Denis qui baisse la main : il l'avait
     # levée au §4 (I.7, conception 2.6 — on ne baisse qu'une main levée).
-    transcript.add_annotation(
-        AnnotationType.HAND_LOWER,
-        "denis",
-        transcript.all_participant_ids,
-    )
-    transcript.add_locution("benjamin", "Bonne idée.")  # spéculation (III.3)
+    transcript.add_annotation(AnnotationType.HAND_LOWER, "denis")
+    speak(transcript, "benjamin", "Bonne idée.")  # spéculation (III.3)
     show(transcript, "spéculation en file")
-    # Le présent avance dans la locution de Charlie (l'ouverture et 2 ticks)...
+    # Le présent avance dans la locution d'Alice (l'ouverture et 2 ticks)...
     transcript.commit_to(Marker(event_index=6, boundary=3))
     # ...et Denis coupe la parole : delete_after tronque la locution au
     # présent et jette la spéculation — l'opération unique qui unifie I.4
@@ -340,11 +383,11 @@ def main() -> None:
         f"(annotations : {truncated.annotations} — celle du dernier tick est jetée)",
     )
     for replica in replicas.values():
-        open_locution(replica, "charlie", truncated.text, truncated.cuts[1:])
+        open_locution(replica, "alice", truncated.text, truncated.cuts[1:])
     # Denis prend la parole : le moteur commit la locution et la diffuse aux
     # répliques (append-only), qui portent alors la même séquence dense que
     # le transcript moteur — la position est l'index du transcript (conception 2.7).
-    transcript.add_locution("denis", "Attendez, j'ai une idée.")
+    speak(transcript, "denis", "Attendez, j'ai une idée.")
     transcript.commit_to(Marker(event_index=7, boundary=len(transcript.event(7).ticks)))
     for replica in replicas.values():
         open_locution(replica, "denis", *canonical_content("Attendez, j'ai une idée.", converter))
@@ -380,14 +423,10 @@ def main() -> None:
     # égale — le transcript valide donc chaque action contre l'état courant
     # (transcript.state) ; l'arbitrage concurrent reste au moteur (I.6).
     game = Transcript(participants)
-    game.add_locution("charlie", "Bonsoir tout le monde.")
-    game.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
-    )
-    game.add_silence(3)
-    game.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-    )
+    speak(game, "charlie", "Bonsoir tout le monde.")
+    game.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    pause(game, 3)
+    game.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
     print("snapshots (état au début de l'événement) :")
     for index, event in enumerate(game.events):
         print(f"  [{index}] {show_state(game, event.state)}")
@@ -397,65 +436,48 @@ def main() -> None:
     # consommation (présentation, prompt — conception 2.6).
     expect_rejection(
         "main déjà levée (I.7)",
-        lambda: game.add_annotation(
-            AnnotationType.HAND_RAISE, "denis", game.all_participant_ids
-        ),
+        lambda: game.add_annotation(AnnotationType.HAND_RAISE, "denis"),
     )
     expect_rejection(
         "baisser une main baissée (I.7)",
-        lambda: game.add_annotation(
-            AnnotationType.HAND_LOWER, "benjamin", game.all_participant_ids
-        ),
+        lambda: game.add_annotation(AnnotationType.HAND_LOWER, "benjamin"),
     )
-    game.add_annotation(
-        AnnotationType.HAND_LOWER, "denis", game.all_participant_ids
-    )
+    game.add_annotation(AnnotationType.HAND_LOWER, "denis")
     # Les demandes d'aparté sont réservées aux joueurs (I.7) ; les apartés
     # sont déclenchés par le MJ qui en fait partie, non imbriqués (I.8).
     expect_rejection(
         "demande d'aparté du MJ (I.7)",
-        lambda: game.add_annotation(
-            AnnotationType.ASIDE_REQUEST, "alice", frozenset({"alice"})
-        ),
+        lambda: game.add_annotation(AnnotationType.ASIDE_REQUEST, "alice"),
     )
     expect_rejection(
         "aparté sans le MJ (I.8)",
-        lambda: game.add_event(
-            EventType.ASIDE_START, payload={"participants": ["benjamin", "charlie"]}
+        lambda: pilot(
+            game, EventType.ASIDE_START, payload={"participants": ["benjamin", "charlie"]}
         ),
     )
-    game.add_event(
-        EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
-    )
+    pilot(game, EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]})
     print(f"  après le déclenchement : {show_state(game, game.state)}")
     expect_rejection(
         "aparté imbriqué (I.8)",
-        lambda: game.add_event(
-            EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}
-        ),
+        lambda: pilot(game, EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}),
     )
     expect_rejection(
         "retrait du MJ de son aparté (I.8)",
-        lambda: game.add_event(
-            EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "alice"}
-        ),
+        lambda: pilot(game, EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "alice"}),
     )
-    game.add_event(
-        EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
-    )
-    game.add_event(EventType.ASIDE_END)
+    pilot(game, EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"})
+    pilot(game, EventType.ASIDE_END)
     expect_rejection(
         "fin d'aparté sans aparté (I.8)",
-        lambda: game.add_event(EventType.ASIDE_END),
+        lambda: pilot(game, EventType.ASIDE_END),
     )
     # Les accès aux documents (I.9) : pas d'octroi en double, pas de
     # révocation sans accès.
     game.add_document(Document(id="lettre", content="Une lettre."))
-    game.add_locution("alice", "Voici la lettre.")
+    speak(game, "alice", "Voici la lettre.")
     game.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
         "alice",
-        game.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["benjamin"]},
     )
     print(f"  après l'octroi : {show_state(game, game.state)}")
@@ -464,14 +486,12 @@ def main() -> None:
         lambda: game.add_annotation(
             AnnotationType.DOCUMENT_GRANT,
             "alice",
-            game.all_participant_ids,
             payload={"document_id": "lettre", "participants": ["benjamin"]},
         ),
     )
     game.add_annotation(
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
-        game.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["benjamin"]},
     )
     expect_rejection(
@@ -479,23 +499,18 @@ def main() -> None:
         lambda: game.add_annotation(
             AnnotationType.DOCUMENT_REVOKE,
             "alice",
-            game.all_participant_ids,
             payload={"document_id": "lettre", "participants": ["benjamin"]},
         ),
     )
     # Rollback : la coupure (I.4, III.3) rejette l'effet de l'action
     # supprimée — la main redevient levable (conception 2.6).
     cut = Transcript(participants)
-    cut.add_locution("charlie", "J'aime les chatons")
-    cut.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", cut.all_participant_ids
-    )
+    speak(cut, "charlie", "J'aime les chatons")
+    cut.add_annotation(AnnotationType.HAND_RAISE, "denis")
     print(f"  avant coupure : {show_state(cut, cut.state)}")
     cut.delete_after(Marker(event_index=0, boundary=1))
     print(f"  après coupure : {show_state(cut, cut.state)}")
-    cut.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", cut.all_participant_ids
-    )
+    cut.add_annotation(AnnotationType.HAND_RAISE, "denis")
     print(f"  re-lever accepté : {show_state(cut, cut.state)}")
     print()
     print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")

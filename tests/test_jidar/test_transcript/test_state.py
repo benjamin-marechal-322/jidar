@@ -12,7 +12,13 @@ from jidar.transcript.model import (
     GameState,
     Marker,
 )
-from test_jidar.test_transcript.helpers import make_transcript
+from test_jidar.test_transcript.helpers import (
+    follow_event,
+    follow_locution,
+    follow_silence,
+    make_transcript,
+    open_aside,
+)
 
 
 def test_event_state_is_state_at_event_start():
@@ -20,13 +26,11 @@ def test_event_state_is_state_at_event_start():
     # une fois à l'insertion — les annotations ajoutées ensuite à
     # l'événement ne le modifient pas (l'état de début).
     transcript = make_transcript()
-    first = transcript.add_locution("charlie", "Bonsoir.")
+    first = follow_locution(transcript, "charlie", "Bonsoir.")
     assert first.state == INITIAL_STATE
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     assert first.state == INITIAL_STATE
-    second = transcript.add_silence(1)
+    second = follow_silence(transcript, 1)
     assert second.state == GameState(hands_raised=frozenset({"denis"}))
 
 
@@ -43,30 +47,24 @@ def test_event_states_track_full_sequence():
     # complets de l'événement i — l'effet propre des apartés, les
     # annotations à l'ordre des ticks.
     transcript = make_transcript()
-    e0 = transcript.add_locution("charlie", "Bonsoir.")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
-    e1 = transcript.add_silence(2)
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST,
-        "benjamin",
-        frozenset({"benjamin", "alice"}),
-    )
-    e2 = transcript.add_locution("alice", "D'accord.")
-    e3 = transcript.add_event(
+    e0 = follow_locution(transcript, "charlie", "Bonsoir.")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    e1 = follow_silence(transcript, 2)
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
+    e2 = follow_locution(transcript, "alice", "D'accord.")
+    e3 = follow_event(transcript,
         EventType.ASIDE_START,
         payload={"participants": ["alice", "benjamin"]},
     )
-    e4 = transcript.add_event(
+    e4 = follow_event(transcript,
         EventType.ASIDE_ADD_PARTICIPANT,
         payload={"participant": "charlie"},
     )
-    e5 = transcript.add_event(
+    e5 = follow_event(transcript,
         EventType.ASIDE_REMOVE_PARTICIPANT,
         payload={"participant": "charlie"},
     )
-    e6 = transcript.add_event(EventType.ASIDE_END)
+    e6 = follow_event(transcript, EventType.ASIDE_END)
     assert e0.state == INITIAL_STATE
     assert e1.state == GameState(hands_raised=frozenset({"denis"}))
     assert e2.state == GameState(
@@ -90,11 +88,9 @@ def test_ongoing_aside_keeps_pending_requests():
     # spec I.7, conception 2.6 : le déclenchement de l'aparté ne consomme pas
     # la demande en attente — seule l'annulation la lève.
     transcript = make_transcript()
-    transcript.add_silence(1)
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-    )
-    transcript.add_event(
+    follow_silence(transcript, 1)
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     assert transcript.state.aside == frozenset({"alice", "benjamin"})
@@ -106,14 +102,10 @@ def test_transcript_state_is_current_tail_state():
     # annotations — l'état auquel la prochaine action s'exerce.
     transcript = make_transcript()
     assert transcript.state == INITIAL_STATE
-    transcript.add_locution("charlie", "Bonsoir.")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    follow_locution(transcript, "charlie", "Bonsoir.")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     assert transcript.state == GameState(hands_raised=frozenset({"denis"}))
-    transcript.add_annotation(
-        AnnotationType.HAND_LOWER, "denis", transcript.all_participant_ids
-    )
+    transcript.add_annotation(AnnotationType.HAND_LOWER, "denis")
     assert transcript.state == INITIAL_STATE
 
 
@@ -121,42 +113,32 @@ def test_transcript_state_updates_on_event_effects():
     # conception 2.6 : l'effet propre d'un événement d'aparté entre dans l'état
     # courant dès l'insertion.
     transcript = make_transcript()
-    transcript.add_silence(1)
-    transcript.add_event(
+    follow_silence(transcript, 1)
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     assert transcript.state.aside == frozenset({"alice", "benjamin"})
-    transcript.add_event(EventType.ASIDE_END)
+    follow_event(transcript, EventType.ASIDE_END)
     assert transcript.state.aside == frozenset()
 
 
 def test_hand_raise_rejects_already_raised():
     # I.7, conception 2.6 : jamais lever une main déjà levée.
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonsoir.")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    follow_locution(transcript, "charlie", "Bonsoir.")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     with pytest.raises(ValueError):
-        transcript.add_annotation(
-            AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-        )
+        transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
 
 
 def test_hand_lower_requires_raised_hand():
     # I.7, conception 2.6 : jamais baisser une main baissée.
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonsoir.")
+    follow_locution(transcript, "charlie", "Bonsoir.")
     with pytest.raises(ValueError):
-        transcript.add_annotation(
-            AnnotationType.HAND_LOWER, "denis", transcript.all_participant_ids
-        )
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
-    transcript.add_annotation(
-        AnnotationType.HAND_LOWER, "denis", transcript.all_participant_ids
-    )
+        transcript.add_annotation(AnnotationType.HAND_LOWER, "denis")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    transcript.add_annotation(AnnotationType.HAND_LOWER, "denis")
     assert transcript.state == INITIAL_STATE
 
 
@@ -164,71 +146,47 @@ def test_parallel_hand_raises_are_allowed():
     # conception 2.5 : deux mains levées simultanées (auteurs distincts) sont
     # légitimes.
     transcript = make_transcript()
-    transcript.add_locution("charlie", "Bonsoir.")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "benjamin", transcript.all_participant_ids
-    )
+    follow_locution(transcript, "charlie", "Bonsoir.")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin")
     assert transcript.state.hands_raised == frozenset({"denis", "benjamin"})
 
 
 def test_aside_request_rejects_game_master():
     # I.7, conception 2.6 : la demande d'aparté est réservée aux joueurs.
     transcript = make_transcript()
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     with pytest.raises(ValueError):
-        transcript.add_annotation(
-            AnnotationType.ASIDE_REQUEST, "alice", frozenset({"alice"})
-        )
+        transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "alice")
 
 
 def test_aside_request_rejects_duplicate_pending():
     # I.7, conception 2.6 : une seule demande en attente par participant — les
     # demandes distinctes (autres joueurs) restent permises.
     transcript = make_transcript()
-    transcript.add_silence(1)
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-    )
+    follow_silence(transcript, 1)
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
     with pytest.raises(ValueError):
-        transcript.add_annotation(
-            AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-        )
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "charlie", frozenset({"charlie", "alice"})
-    )
+        transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "charlie")
     assert transcript.state.aside_requests == frozenset({"benjamin", "charlie"})
 
 
 def test_aside_request_cancel_requires_pending():
     # I.7, conception 2.6 : l'annulation suppose une demande en attente.
     transcript = make_transcript()
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     with pytest.raises(ValueError):
-        transcript.add_annotation(
-            AnnotationType.ASIDE_REQUEST_CANCEL,
-            "benjamin",
-            frozenset({"benjamin", "alice"}),
-        )
+        transcript.add_annotation(AnnotationType.ASIDE_REQUEST_CANCEL, "benjamin")
 
 
 def test_aside_request_cancel_then_new_request():
     transcript = make_transcript()
-    transcript.add_silence(1)
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-    )
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST_CANCEL,
-        "benjamin",
-        frozenset({"benjamin", "alice"}),
-    )
+    follow_silence(transcript, 1)
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST_CANCEL, "benjamin")
     assert transcript.state.aside_requests == frozenset()
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-    )
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
     assert transcript.state.aside_requests == frozenset({"benjamin"})
 
 
@@ -236,22 +194,22 @@ def test_aside_start_requires_valid_participants_payload():
     # I.8, conception 2.6 : payload participants présent, non vide, sans doublon,
     # connu et incluant le MJ.
     transcript = make_transcript()
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     for payload in (None, {}, {"participants": []}):
         with pytest.raises(ValueError):
-            transcript.add_event(EventType.ASIDE_START, payload=payload)
+            follow_event(transcript, EventType.ASIDE_START, payload=payload)
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_START, payload={"participants": ["nobody"]})
+        follow_event(transcript, EventType.ASIDE_START, payload={"participants": ["nobody"]})
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_START,
             payload={"participants": ["alice", "benjamin", "benjamin"]},
         )
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_START, payload={"participants": ["benjamin", "charlie"]}
         )
-    transcript.add_event(
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     assert transcript.state.aside == frozenset({"alice", "benjamin"})
@@ -260,16 +218,16 @@ def test_aside_start_requires_valid_participants_payload():
 def test_aside_start_rejects_ongoing_aside():
     # I.8, conception 2.6 : les apartés ne s'imbriquent pas.
     transcript = make_transcript()
-    transcript.add_silence(1)
-    transcript.add_event(
+    follow_silence(transcript, 1)
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}
         )
-    transcript.add_event(EventType.ASIDE_END)
-    transcript.add_event(
+    follow_event(transcript, EventType.ASIDE_END)
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}
     )
     assert transcript.state.aside == frozenset({"alice", "charlie"})
@@ -277,30 +235,32 @@ def test_aside_start_rejects_ongoing_aside():
 
 def test_aside_end_requires_ongoing_aside():
     transcript = make_transcript()
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_END)
+        follow_event(transcript, EventType.ASIDE_END)
 
 
 def test_aside_add_requires_ongoing_aside_and_valid_participant():
     transcript = make_transcript()
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
         )
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT)
-    transcript.add_event(
+        follow_event(transcript, EventType.ASIDE_ADD_PARTICIPANT)
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT)  # pendant l'aparté, sans payload
+        follow_event(transcript, EventType.ASIDE_ADD_PARTICIPANT)  # pendant l'aparté, sans payload
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "nobody"})
+        follow_event(transcript, EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "nobody"})
     with pytest.raises(ValueError):
-        transcript.add_event(EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "benjamin"})
-    transcript.add_event(
+        follow_event(
+            transcript, EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "benjamin"}
+        )
+    follow_event(transcript,
         EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
     )
     assert transcript.state.aside == frozenset({"alice", "benjamin", "charlie"})
@@ -310,23 +270,23 @@ def test_aside_remove_requires_member_and_not_game_master():
     # I.8, conception 2.6 : le retrait suppose un membre de l'aparté — et le MJ ne
     # peut pas se retirer de l'aparté qu'il pilote.
     transcript = make_transcript()
-    transcript.add_silence(1)
-    transcript.add_event(
+    follow_silence(transcript, 1)
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin", "charlie"]}
     )
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "nobody"}
         )
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "alice"}
         )
-    transcript.add_event(
+    follow_event(transcript,
         EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "charlie"}
     )
     with pytest.raises(ValueError):
-        transcript.add_event(
+        follow_event(transcript,
             EventType.ASIDE_REMOVE_PARTICIPANT, payload={"participant": "charlie"}
         )
     assert transcript.state.aside == frozenset({"alice", "benjamin"})
@@ -336,7 +296,7 @@ def test_document_grant_rejects_invalid_participants():
     # I.9, conception 2.6 : destinataires présents, non vides et connus.
     transcript = make_transcript()
     transcript.add_document(Document(id="lettre", content="Une lettre."))
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     for payload in (
         None,
         {"document_id": "lettre"},
@@ -344,16 +304,10 @@ def test_document_grant_rejects_invalid_participants():
         {"document_id": "lettre", "participants": ["nobody"]},
     ):
         with pytest.raises(ValueError):
-            transcript.add_annotation(
-                AnnotationType.DOCUMENT_GRANT,
-                "alice",
-                transcript.all_participant_ids,
-                payload=payload,
-            )
+            transcript.add_annotation(AnnotationType.DOCUMENT_GRANT, "alice", payload=payload)
     transcript.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
         "alice",
-        transcript.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["benjamin"]},
     )
     assert transcript.state.documents == frozenset({("lettre", "benjamin")})
@@ -363,18 +317,16 @@ def test_document_grant_rejects_duplicate():
     # I.9, conception 2.6 : pas d'octroi en double.
     transcript = make_transcript()
     transcript.add_document(Document(id="lettre", content="Une lettre."))
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     transcript.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
         "alice",
-        transcript.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["benjamin", "charlie"]},
     )
     with pytest.raises(ValueError):
         transcript.add_annotation(
             AnnotationType.DOCUMENT_GRANT,
             "alice",
-            transcript.all_participant_ids,
             payload={"document_id": "lettre", "participants": ["charlie"]},
         )
     assert transcript.state.documents == frozenset(
@@ -386,24 +338,21 @@ def test_document_revoke_requires_access():
     # I.9, conception 2.6 : pas de révocation sans accès, pas de double révocation.
     transcript = make_transcript()
     transcript.add_document(Document(id="lettre", content="Une lettre."))
-    transcript.add_silence(1)
+    follow_silence(transcript, 1)
     with pytest.raises(ValueError):
         transcript.add_annotation(
             AnnotationType.DOCUMENT_REVOKE,
             "alice",
-            transcript.all_participant_ids,
             payload={"document_id": "lettre", "participants": ["benjamin"]},
         )
     transcript.add_annotation(
         AnnotationType.DOCUMENT_GRANT,
         "alice",
-        transcript.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["benjamin", "charlie"]},
     )
     transcript.add_annotation(
         AnnotationType.DOCUMENT_REVOKE,
         "alice",
-        transcript.all_participant_ids,
         payload={"document_id": "lettre", "participants": ["benjamin"]},
     )
     assert transcript.state.documents == frozenset({("lettre", "charlie")})
@@ -411,7 +360,6 @@ def test_document_revoke_requires_access():
         transcript.add_annotation(
             AnnotationType.DOCUMENT_REVOKE,
             "alice",
-            transcript.all_participant_ids,
             payload={"document_id": "lettre", "participants": ["benjamin"]},
         )
 
@@ -420,16 +368,12 @@ def test_delete_after_rolls_back_annotation_effect():
     # conception 2.6 : une annotation jetée par la coupure perd son effet — la main
     # redevient levable.
     transcript = make_transcript()
-    transcript.add_locution("charlie", "J'aime les chatons")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    follow_locution(transcript, "charlie", "J'aime les chatons")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     assert transcript.state.hands_raised == frozenset({"denis"})
     transcript.delete_after(Marker(event_index=0, boundary=1))
     assert transcript.state == INITIAL_STATE
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     assert transcript.state.hands_raised == frozenset({"denis"})
 
 
@@ -438,8 +382,8 @@ def test_delete_after_rolls_back_ongoing_aside():
     # nouvel aparté est re-déclenchable ; le snapshot du préfixe gardé est
     # invariable.
     transcript = make_transcript()
-    first = transcript.add_locution("charlie", "Bonsoir.")
-    transcript.add_event(
+    first = follow_locution(transcript, "charlie", "Bonsoir.")
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     assert transcript.state.aside == frozenset({"alice", "benjamin"})
@@ -448,7 +392,7 @@ def test_delete_after_rolls_back_ongoing_aside():
     assert transcript.state == INITIAL_STATE
     assert transcript.event(0) is first
     assert transcript.event(0).state == snapshot
-    transcript.add_event(
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "charlie"]}
     )
     assert transcript.state.aside == frozenset({"alice", "charlie"})
@@ -456,17 +400,13 @@ def test_delete_after_rolls_back_ongoing_aside():
 
 def test_delete_after_all_restores_initial_state():
     transcript = make_transcript()
-    transcript.add_silence(2)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    follow_silence(transcript, 2)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     transcript.delete_after(Marker(event_index=-1, boundary=0))
     assert len(transcript) == 0
     assert transcript.state == INITIAL_STATE
-    transcript.add_silence(1)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    follow_silence(transcript, 1)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     assert transcript.state.hands_raised == frozenset({"denis"})
 
 
@@ -475,13 +415,9 @@ def test_state_is_world_state_regardless_of_visibility():
     # actions est filtrée à la consommation (présentation, prompt), pas
     # dans l'état stocké.
     transcript = make_transcript()
-    transcript.add_silence(2)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
-    )
-    transcript.add_annotation(
-        AnnotationType.ASIDE_REQUEST, "benjamin", frozenset({"benjamin", "alice"})
-    )
+    follow_silence(transcript, 2)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    transcript.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin")
     assert transcript.state.hands_raised == frozenset({"denis"})
     assert transcript.state.aside_requests == frozenset({"benjamin"})
 
@@ -491,9 +427,8 @@ def test_projects_to_visible_events_only():
     # la réplique ne porte que l'événement visible, le moteur réserve un
     # slot vide (`skip_event`) sinon.
     transcript = make_transcript()
-    event = transcript.add_locution(
-        "charlie", "Bonjour.", visibility=frozenset({"charlie", "alice"})
-    )
+    open_aside(transcript, {"alice", "charlie"})
+    event = follow_locution(transcript, "charlie", "Bonjour.")
     assert transcript.projects_to(event, "charlie")
     assert transcript.projects_to(event, "alice")
     assert not transcript.projects_to(event, "benjamin")
@@ -505,21 +440,18 @@ def test_aside_add_and_end_carry_the_world_hands():
     # l'aparté portent l'état des mains du monde, pour les copies qui ont
     # manqué des changements de main ; l'état du monde est inchangé.
     transcript = make_transcript()
-    transcript.add_locution("alice", "Avant.")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
-    transcript.add_event(
+    follow_locution(transcript, "alice", "Avant.")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
-    members = frozenset({"alice", "benjamin"})
-    transcript.add_locution("alice", "Pendant.", visibility=members)
-    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", members)
-    add = transcript.add_event(
+    follow_locution(transcript, "alice", "Pendant.")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin")
+    add = follow_event(transcript,
         EventType.ASIDE_ADD_PARTICIPANT, payload={"participant": "charlie"}
     )
     assert add.payload["hands_raised"] == ["benjamin", "denis"]
-    end = transcript.add_event(EventType.ASIDE_END)
+    end = follow_event(transcript, EventType.ASIDE_END)
     assert end.payload["hands_raised"] == ["benjamin", "denis"]
     assert transcript.state.hands_raised == frozenset({"benjamin", "denis"})
     assert transcript.state.aside == frozenset()
@@ -536,16 +468,14 @@ def test_state_at_marker_is_the_prefix_state():
 
     # Une locution n'a pas d'effet propre : l'état à n'importe lequel de
     # ses ticks est l'état initial.
-    locution = transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
+    locution = follow_locution(transcript, "alice", "Bonjour ! Comment allez-vous ?")
     duration = locution.duration_ticks
     assert transcript.state_at(Marker(event_index=0, boundary=1)) is INITIAL_STATE
     assert transcript.state_at(Marker(event_index=0, boundary=duration - 2)) is INITIAL_STATE
 
     # La main levée en fin de locution (dernier tick) : absente de l'état
     # avant son tick, présente dans l'état de queue.
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "charlie", transcript.all_participant_ids
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie")
     assert transcript.state_at(Marker(event_index=0, boundary=duration - 1)) is INITIAL_STATE
     tail = transcript.state_at(Marker(event_index=0, boundary=duration))
     assert tail.hands_raised == frozenset({"charlie"})
@@ -553,7 +483,7 @@ def test_state_at_marker_is_the_prefix_state():
     # L'effet de l'événement d'aparté n'est appliqué qu'à sa fin : l'état
     # au début de l'événement (la queue de l'événement précédent) ne
     # l'inclut pas.
-    transcript.add_event(
+    follow_event(transcript,
         EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]}
     )
     before = transcript.state_at(Marker(event_index=1, boundary=0))
@@ -570,11 +500,10 @@ def test_state_at_inside_an_event_counts_the_annotations_up_to_the_boundary():
     # comprises —, pas les suivantes. C'est l'état contre lequel une action à
     # cette frontière est validée.
     transcript = make_transcript()
-    everyone = transcript.all_participant_ids
-    transcript.add_silence(1)
-    transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie", everyone)  # frontière 2
+    follow_silence(transcript, 1)
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "charlie")  # frontière 2
     transcript.extend_silence(3)
-    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin", everyone)  # frontière 5
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "benjamin")  # frontière 5
     transcript.extend_silence(3)
     assert transcript.state_at(Marker(0, 1)).hands_raised == frozenset()
     assert transcript.state_at(Marker(0, 2)).hands_raised == {"charlie"}
@@ -585,7 +514,7 @@ def test_state_at_inside_an_event_counts_the_annotations_up_to_the_boundary():
 
 def test_state_at_rejects_a_negative_boundary():
     transcript = make_transcript()
-    transcript.add_silence(3)
+    follow_silence(transcript, 3)
     with pytest.raises(ValueError):
         transcript.state_at(Marker(event_index=0, boundary=-1))
 
@@ -623,7 +552,7 @@ def test_state_at_rejects_markers_beyond_the_tail():
     # face arrière `(i, durée)` ; l'« état après tout » est la propriété
     # `state`).
     transcript = make_transcript()
-    transcript.add_locution("alice", "Bonjour ! Comment allez-vous ?")
+    follow_locution(transcript, "alice", "Bonjour ! Comment allez-vous ?")
     length = len(transcript)
     for marker in (
         Marker(event_index=length, boundary=0),

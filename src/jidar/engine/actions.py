@@ -167,15 +167,3 @@ def _toggle_reason(
     if is_set == TOGGLES[action][1]:
         return Refusal(RejectReason.ALREADY_SET, _ALREADY[action])
     return None
-
-
-def annotation_visibility(
-    transcript: Transcript, author: str, type: AnnotationType, event: Event
-) -> frozenset[str]:
-    """La visibilité de l'annotation d'une action d'insertion : une demande
-    d'aparté (ou son annulation) ne concerne que le MJ et le demandeur
-    (spec I.7) ; les autres sont perçues de tous ceux qui perçoivent
-    l'événement."""
-    if type in (AnnotationType.ASIDE_REQUEST, AnnotationType.ASIDE_REQUEST_CANCEL):
-        return frozenset({transcript.game_master().id, author})
-    return event.visibility

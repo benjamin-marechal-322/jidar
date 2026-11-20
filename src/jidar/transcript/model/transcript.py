@@ -213,13 +213,7 @@ class Transcript:
         if type is AnnotationType.DOCUMENT_REVOKE and not pairs <= state.documents:
             raise ValueError("le document n'est pas remis à ce participant")
 
-    def add_event(
-        self,
-        type: EventType,
-        *,
-        visibility: frozenset[str] | None = None,
-        payload: dict[str, Any] | None = None,
-    ) -> Event:
+    def add_event(self, type: EventType, *, payload: dict[str, Any] | None = None) -> Event:
         """Ajoute un événement d'aparté après validation (spec I.8). Les locutions
         passent par `add_locution`, les silences par `add_silence`.
 
@@ -229,29 +223,24 @@ class Transcript:
         changements de main (conception 2.6).
         """
         payload = dict(payload or {})
-        if visibility is not None and visibility != self.all_participant_ids:
-            raise ValueError("les événements d'aparté sont visibles de tous")
         self.validate_aside_event(type, payload)
+        self._check_successor(type)
         if type in (EventType.ASIDE_ADD_PARTICIPANT, EventType.ASIDE_END):
             payload["hands_raised"] = sorted(self.state.hands_raised)
-        event = self._core.add_event(type, visibility=visibility, payload=payload)
+        event = self._core.add_event(type, payload=payload)
         return event
 
-    def add_locution(
-        self,
-        speaker: str,
-        raw_text: str | None = None,
-        *,
-        visibility: frozenset[str] | None = None,
-    ) -> Event:
+    def add_locution(self, speaker: str, raw_text: str | None = None) -> Event:
         """Ouvre une locution — son tick d'ouverture, sans texte (spec I.3) —
         et, si `raw_text` est donné, y ajoute ce premier texte
         (`extend_locution`). La locution se prolonge par `extend_locution`.
+        Sa visibilité est celle du contenu (`content_visibility`).
         """
         if speaker not in self.participants:
             raise ValueError(f"participant inconnu : {speaker}")
+        self._check_successor(EventType.LOCUTION, speaker)
         part = None if raw_text is None else self.canonical_part(raw_text, "")
-        event = self._core.add_locution(speaker, visibility=visibility)
+        event = self._core.add_locution(speaker, visibility=self.content_visibility)
         if part is not None:
             self._core.extend_locution(*part)
         return event
@@ -298,13 +287,47 @@ class Transcript:
         re-découpé."""
         self._core.extend_locution(text, cuts)
 
-    def add_silence(self, ticks: int, visibility: frozenset[str] | None = None) -> Event:
+    def add_silence(self, ticks: int) -> Event:
         """Ajoute un silence : son tick d'ouverture et `ticks ≥ 0` ticks de
         silence ; il se prolonge par `extend_silence` tant qu'il est le dernier
-        événement.
+        événement. Sa visibilité est celle du contenu (`content_visibility`).
         """
-        event = self._core.add_silence(ticks, visibility=visibility)
-        return event
+        self._check_successor(EventType.SILENCE)
+        return self._core.add_silence(ticks, visibility=self.content_visibility)
+
+    @property
+    def content_visibility(self) -> frozenset[str]:
+        """La visibilité d'un nouveau contenu, locution ou silence (spec I.1,
+        I.8) : les membres de l'aparté en cours, sinon tous."""
+        return self.state.aside or self.all_participant_ids
+
+    def _check_successor(self, type: EventType, speaker: str | None = None) -> None:
+        """La fin dit ce qui suit (spec I.2, conception 2.4) : après une
+        locution ou un silence, l'événement que désigne sa fin — un silence
+        après `STOP_SPEAKING` ou `START_SILENCE`, une locution de X après
+        `TAKE_FLOOR` de X, l'événement d'aparté correspondant après une cause
+        d'aparté ; après un événement d'aparté, un silence. Une locution ou un
+        silence sans fin est en cours : rien ne le suit."""
+        if not len(self._core):
+            return
+        last = self._core.event(len(self._core) - 1)
+        if last.type not in (EventType.LOCUTION, EventType.SILENCE):
+            if type is not EventType.SILENCE:
+                raise ValueError("un événement d'aparté est suivi d'un silence")
+            return
+        if last.end is None:
+            raise ValueError("le dernier événement est en cours : il n'a pas de fin")
+        match last.end.cause:
+            case EndCause.STOP_SPEAKING | EndCause.START_SILENCE:
+                ok = type is EventType.SILENCE
+            case EndCause.TAKE_FLOOR:
+                ok = type is EventType.LOCUTION and speaker == last.end.author
+            case cause:
+                ok = type is _ASIDE_EVENT_OF[cause]
+        if not ok:
+            raise ValueError(
+                f"la fin {last.end.cause.value} de {last.end.author} n'ouvre pas cet événement"
+            )
 
     def extend_silence(self, ticks: int) -> None:
         """Prolonge le dernier événement, un silence, de `ticks` ticks."""
@@ -313,13 +336,28 @@ class Transcript:
     def end_event(self, cause: EndCause, author: str) -> EventEnd:
         """Fixe la fin du dernier événement, une locution ou un silence
         (spec I.2) : l'action qui l'a terminé et son auteur, un participant
-        connu qui perçoit l'événement."""
+        connu qui perçoit l'événement. Seul le locuteur termine sa locution
+        ou y commence un silence ; il ne se coupe pas la parole ; un silence
+        ne se termine que par une prise de parole ou le pilotage d'un aparté,
+        réservé au MJ."""
         if author not in self.participants:
             raise ValueError(f"participant inconnu : {author}")
-        if len(self._core) and not self.projects_to(
-            self._core.event(len(self._core) - 1), author
-        ):
+        if not len(self._core):
+            raise ValueError("le transcript est vide")
+        event = self._core.event(len(self._core) - 1)
+        if not self.projects_to(event, author):
             raise ValueError("l'auteur d'une fin doit percevoir l'événement")
+        own = event.type is EventType.LOCUTION and event.speaker == author
+        match cause:
+            case EndCause.STOP_SPEAKING | EndCause.START_SILENCE:
+                if not own:
+                    raise ValueError("seul le locuteur termine sa locution")
+            case EndCause.TAKE_FLOOR:
+                if own:
+                    raise ValueError("le locuteur ne se coupe pas la parole")
+            case _:
+                if self.participant(author).role is not ParticipantRole.GAME_MASTER:
+                    raise ValueError("le pilotage d'un aparté est réservé au MJ")
         return self._core.end_event(cause, author)
 
     def remove_end(self) -> EventEnd:
@@ -384,15 +422,15 @@ class Transcript:
         self,
         type: AnnotationType,
         author: str,
-        visibility: frozenset[str],
         content: str | None = None,
         payload: dict[str, Any] | None = None,
     ) -> Annotation:
         """Rattache une annotation au dernier tick du dernier événement, une
         locution ou un silence (conception 2.5), après contrôle : auteur connu qui
-        perçoit l'annotation, visibilité incluse dans celle de l'événement,
-        document enregistré, état (conception 2.6). Pour agir à une frontière
-        antérieure, le moteur tronque d'abord (`delete_after`).
+        perçoit l'annotation, document enregistré, état (conception 2.6). Sa
+        visibilité est celle de l'événement, sauf une demande d'aparté ou son
+        annulation, perçue du MJ et du demandeur (spec I.7). Pour agir à une
+        frontière antérieure, le moteur tronque d'abord (`delete_after`).
         """
         if len(self._core) == 0:
             raise ValueError("le transcript est vide")
@@ -401,10 +439,11 @@ class Transcript:
             raise ValueError("une annotation ne se rattache qu'à une locution ou à un silence")
         if author not in self.participants:
             raise ValueError(f"participant inconnu : {author}")
+        visibility = event.visibility
+        if type in (AnnotationType.ASIDE_REQUEST, AnnotationType.ASIDE_REQUEST_CANCEL):
+            visibility = frozenset({self.game_master().id, author}) & event.visibility
         if author not in visibility:
-            raise ValueError("l'auteur d'une annotation doit la percevoir")
-        if not visibility <= event.visibility:
-            raise ValueError("la visibilité d'une annotation ne dépasse pas celle de son événement")
+            raise ValueError("l'auteur d'une annotation doit percevoir l'événement")
         if type in (AnnotationType.DOCUMENT_GRANT, AnnotationType.DOCUMENT_REVOKE):
             # l'annotation référence un document enregistré : contrôle à
             # l'ajout, pas une KeyError au rendu.
@@ -425,3 +464,11 @@ class Transcript:
     def document(self, document_id: str) -> Document:
         return self._core.document(document_id)
 
+
+#: L'événement d'aparté qu'ouvre chaque cause de fin d'aparté (spec I.2).
+_ASIDE_EVENT_OF = {
+    EndCause.ASIDE_START: EventType.ASIDE_START,
+    EndCause.ASIDE_ADD: EventType.ASIDE_ADD_PARTICIPANT,
+    EndCause.ASIDE_REMOVE: EventType.ASIDE_REMOVE_PARTICIPANT,
+    EndCause.ASIDE_END: EventType.ASIDE_END,
+}

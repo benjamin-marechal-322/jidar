@@ -41,9 +41,9 @@ class TranscriptWriter:
         self._speculative_ids = tuple(speculative_ids)
         self._emit = emit
 
-    def add_locution(self, speaker: str, visibility: frozenset[str] | None) -> Event:
+    def add_locution(self, speaker: str) -> Event:
         """Ouvre une locution : son tick d'ouverture, sans texte."""
-        event = self._transcript.add_locution(speaker, visibility=visibility)
+        event = self._transcript.add_locution(speaker)
         self._send_new_event(
             event, ReplicaOperation(Kind.ADD_LOCUTION, (speaker, event.visibility))
         )
@@ -57,8 +57,8 @@ class TranscriptWriter:
         self._transcript.extend_locution_canonical(text, cuts)
         self._send_to_carriers(ReplicaOperation(Kind.EXTEND_LOCUTION, (text, cuts)))
 
-    def add_silence(self, ticks: int, visibility: frozenset[str] | None) -> Event:
-        event = self._transcript.add_silence(ticks, visibility=visibility)
+    def add_silence(self, ticks: int) -> Event:
+        event = self._transcript.add_silence(ticks)
         self._send_new_event(
             event, ReplicaOperation(Kind.ADD_SILENCE, (ticks, event.visibility))
         )
@@ -80,13 +80,9 @@ class TranscriptWriter:
         self._send_to_carriers(ReplicaOperation(Kind.EXTEND_SILENCE, (ticks,)))
 
     def add_annotation(
-        self,
-        type: AnnotationType,
-        author: str,
-        visibility: frozenset[str],
-        payload: dict[str, Any] | None = None,
+        self, type: AnnotationType, author: str, payload: dict[str, Any] | None = None
     ) -> Annotation:
-        annotation = self._transcript.add_annotation(type, author, visibility, payload=payload)
+        annotation = self._transcript.add_annotation(type, author, payload=payload)
         operation = annotation_operation(annotation)
         for participant_id in self._speculative_ids:
             if participant_id in annotation.visibility:

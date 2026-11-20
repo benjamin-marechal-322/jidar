@@ -47,7 +47,6 @@ from .actions import (
     INSERTIONS,
     TOGGLES,
     Refusal,
-    annotation_visibility,
     gesture_invalid_reason,
     inscribed,
     invalid_reason,
@@ -266,7 +265,7 @@ class Engine:
         et le marqueur d'anticipation à (0, 0)."""
         if len(self._transcript):
             raise RuntimeError("la partie est déjà ouverte")
-        self._open_silence(visibility=None)
+        self._open_silence()
         self._transcript.commit_to(Marker(0, 0))
         self._anticipation = Marker(0, 0)
         return self._flush()
@@ -700,7 +699,7 @@ class Engine:
             return False
         if last.end is not None:
             # terminée par son locuteur, et personne n'a la parole
-            self._open_silence(self._content_visibility())
+            self._open_silence()
         else:
             self._writer.extend_silence(self._config.silence_block)
         return True
@@ -733,17 +732,17 @@ class Engine:
         else:
             self._writer.extend_locution(text.lstrip())
 
-    def _open_silence(self, visibility: frozenset[str] | None) -> None:
+    def _open_silence(self) -> None:
         """Ouvre un silence d'un bloc : X ticks, son tick d'ouverture compris
         (conception 4.3)."""
-        self._writer.add_silence(self._config.silence_block - 1, visibility)
+        self._writer.add_silence(self._config.silence_block - 1)
 
     def _open_aside_silence(self) -> None:
         """Le silence qui suit un événement d'aparté, créé avec lui
         (conception 4.4) : son ouverture d'abord, où la mise en conformité
         inscrit les gestes de ceux que l'aparté vient de dégeler, puis un
         bloc."""
-        self._writer.add_silence(0, self._content_visibility())
+        self._writer.add_silence(0)
         self._conform()
         self._writer.extend_silence(self._config.silence_block - 1)
 
@@ -798,7 +797,7 @@ class Engine:
         vide — un LLM est aussitôt prié de la remplir —, l'événement d'aparté
         et son silence, ou le silence d'un LLM qui s'interrompt."""
         if cut.action is Action.TAKE_FLOOR:
-            self._writer.add_locution(cut.author, self._content_visibility())
+            self._writer.add_locution(cut.author)
             if cut.author in self._speculative:
                 self._request_generation(cut.author)
         elif cut.action in ASIDE_EVENTS:
@@ -807,7 +806,7 @@ class Engine:
             self._writer.add_aside_event(ASIDE_EVENTS[cut.action], cut.payload)
             self._open_aside_silence()
         else:
-            self._open_silence(self._content_visibility())
+            self._open_silence()
 
     def _inscribed_end(self, frontier: Marker) -> _InscribedEnd | None:
         """La fin inscrite à la frontière, si elle termine un événement déjà
@@ -854,10 +853,10 @@ class Engine:
             return
         match successor.type:
             case EventType.LOCUTION:
-                self._writer.add_locution(successor.speaker, self._content_visibility())
+                self._writer.add_locution(successor.speaker)
                 self._request_generation(successor.speaker)
             case EventType.SILENCE:
-                self._open_silence(self._content_visibility())
+                self._open_silence()
             case _:
                 self._writer.add_aside_event(successor.type, successor.payload)
                 self._open_aside_silence()
@@ -926,9 +925,7 @@ class Engine:
     def _annotate(self, author: str, type: AnnotationType) -> None:
         """Inscrit une annotation à la fin du transcript ; au présent, la voie
         réactive la reçoit tout de suite."""
-        event = self._transcript.event(len(self._transcript) - 1)
-        visibility = annotation_visibility(self._transcript, author, type, event)
-        annotation = self._writer.add_annotation(type, author, visibility)
+        annotation = self._writer.add_annotation(type, author)
         if self._end_marker() == self._transcript.present:
             # le tick qu'elle ferme est déjà diffusé : la voie réactive la
             # reçoit tout de suite
@@ -1000,11 +997,6 @@ class Engine:
         if last.type is EventType.LOCUTION and last.end is None:
             return last.speaker
         return None
-
-    def _content_visibility(self) -> frozenset[str] | None:
-        """La visibilité d'un nouveau contenu : les membres de l'aparté en
-        cours, sinon tous (`None`)."""
-        return self._transcript.state.aside or None
 
     def _duration(self, event_index: int) -> int:
         return self._transcript.event(event_index).duration_ticks

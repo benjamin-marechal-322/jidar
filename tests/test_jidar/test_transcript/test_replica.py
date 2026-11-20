@@ -23,6 +23,9 @@ from jidar.transcript.model import (
 from test_jidar.test_transcript.helpers import (
     add_spoken,
     extension_content,
+    follow_event,
+    follow_locution,
+    follow_silence,
     locution_content,
     make_replica,
     make_transcript,
@@ -34,24 +37,26 @@ def test_replica_is_dense_and_aligned_with_transcript_indices():
     # l'index du transcript — slot SKIP pour l'événement non porté (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
+    # la réplique est celle de Denis, absent de l'aparté d'Alice et Charlie
+    follow_locution(transcript, "charlie", "Bonjour.")  # ev0 : porté
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution(
-        "charlie", "Un secret.", visibility=frozenset({"charlie", "alice"})
-    )  # ev1 : non porté par la réplique
+    aside = {"participants": ["alice", "charlie"]}
+    follow_event(transcript, EventType.ASIDE_START, payload=aside)
+    replica.add_event(EventType.ASIDE_START, payload=aside)
+    transcript.add_silence(0)  # ev2 : non porté par la réplique
     replica.skip_event()
-    transcript.add_locution("denis", "Et vous ?")  # ev2 : porté
+    follow_event(transcript, EventType.ASIDE_END)
+    replica.add_event(EventType.ASIDE_END, payload={"hands_raised": []})
+    follow_silence(transcript, 0)
+    replica.add_silence(0)
+    follow_locution(transcript, "denis", "Et vous ?")  # ev5 : porté
     add_spoken(replica, "denis", "Et vous ?")
-    assert [e.type is not EventType.SKIP for e in replica.events] == [
-        True,
-        False,
-        True,
-    ]
-    assert len(replica) == 3
-    # l'alignement des index : la réplique porte l'événement 2 du
-    # transcript au slot 2, avec le même contenu.
-    assert replica.event(2).speaker == transcript.event(2).speaker
-    assert replica.event(2).text == transcript.event(2).text
+    carried = [e.type is not EventType.SKIP for e in replica.events]
+    assert carried == [True, True, False, True, True, True]
+    # l'alignement des index : la réplique porte l'événement 5 du
+    # transcript au slot 5, avec le même contenu.
+    assert replica.event(5).speaker == transcript.event(5).speaker
+    assert replica.event(5).text == transcript.event(5).text
 
 
 def test_replica_holds_local_copies():
@@ -61,16 +66,14 @@ def test_replica_holds_local_copies():
     # propagent.
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "J'aime")
+    follow_locution(transcript, "charlie", "J'aime")
     add_spoken(replica, "charlie", "J'aime")
     assert replica.event(0) is not transcript.event(0)
     transcript.extend_locution(" les chatons")
     assert replica.event(0).text == "J'aime"
     replica.extend_locution(*extension_content(" les chatons", "J'aime"))
     assert replica.event(0).text == "J'aime les chatons"
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     assert replica.event(0).annotations == {}
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
@@ -83,7 +86,7 @@ def test_replica_has_no_reference_to_engine_transcript():
     # portent aucun `Transcript` (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")
+    follow_locution(transcript, "charlie", "Bonjour.")
     add_spoken(replica, "charlie", "Bonjour.")
     assert all(not isinstance(value, Transcript) for value in vars(replica).values())
 
@@ -286,7 +289,7 @@ def test_replica_truncation_applies_transcript_marker_as_is():
     # conversion : la réplique tronque son propre événement (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "J'aime les chatons")
+    follow_locution(transcript, "charlie", "J'aime les chatons")
     add_spoken(replica, "charlie", "J'aime les chatons")
     transcript.delete_after(Marker(event_index=0, boundary=3))
     replica.delete_after(Marker(event_index=0, boundary=3))
@@ -300,10 +303,8 @@ def test_replica_truncation_drops_annotations_beyond_cut():
     # troncature (conception 2.4), comme sur le transcript moteur.
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "J'aime")
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", transcript.all_participant_ids
-    )
+    follow_locution(transcript, "charlie", "J'aime")
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     transcript.extend_locution(" les chatons")
     add_spoken(replica, "charlie", "J'aime")
     replica.add_annotation(
@@ -323,9 +324,9 @@ def test_replica_truncation_beyond_replica_is_noop():
     # no-op, la réplique est inchangée (III.2, conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
+    follow_locution(transcript, "charlie", "Bonjour.")  # ev0 : porté
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution("denis", "Salut.")  # ev1 : non porté
+    follow_locution(transcript, "denis", "Salut.")  # ev1 : non porté
     # coupure sur l'événement 1 (au-delà de la queue de la réplique) :
     # le transcript tronque sa locution, la réplique n'a rien à tronquer.
     transcript.delete_after(Marker(event_index=1, boundary=1))
@@ -340,13 +341,11 @@ def test_replica_truncation_at_empty_slot_drops_what_follows():
     # portés qui suivent — au-delà de la coupure — sont supprimés (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
+    follow_locution(transcript, "charlie", "Bonjour.")  # ev0 : porté
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution(
-        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
-    )  # ev1 : non porté
+    follow_locution(transcript, "alice", "Psst.")  # ev1 : non porté
     replica.skip_event()
-    transcript.add_locution("denis", "Et vous ?")  # ev2 : porté
+    follow_locution(transcript, "denis", "Et vous ?")  # ev2 : porté
     add_spoken(replica, "denis", "Et vous ?")
     # coupure au début de l'événement 1 (slot vide) : tout ce qui suit la
     # coupure est supprimé de part et d'autre.
@@ -363,13 +362,11 @@ def test_replica_truncation_keeps_empty_slot_when_cut_at_its_end():
     # tick), est sautée pour le slot SKIP.
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")
+    follow_locution(transcript, "charlie", "Bonjour.")
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution(
-        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
-    )
+    follow_locution(transcript, "alice", "Psst.")
     replica.skip_event()
-    transcript.add_locution("denis", "Et vous ?")
+    follow_locution(transcript, "denis", "Et vous ?")
     add_spoken(replica, "denis", "Et vous ?")
     # coupure à la fin de l'événement 1 (un tick) :
     # le slot SKIP est gardé, l'événement 2 est supprimé.
@@ -385,7 +382,7 @@ def test_replica_truncation_rejects_marker_beyond_event_content():
     # sur le transcript moteur (conception 2.1).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")
+    follow_locution(transcript, "charlie", "Bonjour.")
     add_spoken(replica, "charlie", "Bonjour.")
     with pytest.raises(ValueError):
         replica.delete_after(Marker(event_index=0, boundary=99))
@@ -397,13 +394,11 @@ def test_replica_start_tick_follows_replica_timeline():
     # pas de durée (conception 2.7).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")  # 4 ticks
+    follow_locution(transcript, "charlie", "Bonjour.")  # 4 ticks
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution(
-        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
-    )  # 2 ticks, non porté
+    follow_locution(transcript, "alice", "Psst.")  # 2 ticks, non porté
     replica.skip_event()
-    transcript.add_locution("denis", "Et vous ?")
+    follow_locution(transcript, "denis", "Et vous ?")
     add_spoken(replica, "denis", "Et vous ?")
     assert replica.absolute_tick(0) == 0
     # l'événement 2 de la réplique démarre après l'événement 0 porté : le
@@ -422,14 +417,12 @@ def test_replica_state_is_state_of_carried_content():
     # (qui porte l'annotation) la voit, celle de Benjamin (qui ne la
     # porte pas) non — deux états divergents, aucune référence au moteur.
     transcript = make_transcript()
-    transcript.add_silence(2)
+    follow_silence(transcript, 2)
     replica_denis = make_replica()
     replica_benjamin = make_replica()
     replica_denis.add_silence(2)
     replica_benjamin.add_silence(2)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     # l'annotation est diffusée à Denis (visible) et non à Benjamin :
     # la réplique de Benjamin ne la porte pas.
     replica_denis.add_annotation(
@@ -464,17 +457,15 @@ def test_replica_event_state_snapshot_is_replica_state_at_insertion():
     # l'état de la réplique à son insertion — invariant ensuite (conception 2.6).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_silence(2)
+    follow_silence(transcript, 2)
     replica.add_silence(2)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     # la locution ajoutée ensuite snapshot l'état de la réplique AVANT
     # elle (main de Denis levée), et ce snapshot est invariant.
-    transcript.add_locution("charlie", "Bonsoir.")
+    follow_locution(transcript, "charlie", "Bonsoir.")
     first = add_spoken(replica, "charlie", "Bonsoir.")
     assert first.state.hands_raised == frozenset({"denis"})
     replica.add_silence(1)
@@ -489,19 +480,15 @@ def test_replica_state_at_traverses_the_skip_hole():
     # fantôme (i, t > 0) : la durée du slot est 0 (conception 2.1).
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_silence(2)
+    follow_silence(transcript, 2)
     replica.add_silence(2)
-    transcript.add_annotation(
-        AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
-    )
+    transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )
     # l'événement 1 n'est pas porté par la réplique : slot SKIP portant
     # l'état perçu (main de Denis levée).
-    transcript.add_locution(
-        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
-    )
+    follow_locution(transcript, "alice", "Psst.")
     replica.skip_event()
     assert replica.event(1).type is EventType.SKIP
     assert replica.event(1).duration_ticks == 0
@@ -526,13 +513,11 @@ def test_replica_delete_after_on_skip_slot():
     # borne de tick du marqueur est sautée pour le slot SKIP.
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")  # ev0 : porté
+    follow_locution(transcript, "charlie", "Bonjour.")  # ev0 : porté
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution(
-        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
-    )  # ev1 : SKIP
+    follow_locution(transcript, "alice", "Psst.")  # ev1 : SKIP
     replica.skip_event()
-    transcript.add_locution("denis", "Et vous ?")  # ev2 : porté
+    follow_locution(transcript, "denis", "Et vous ?")  # ev2 : porté
     add_spoken(replica, "denis", "Et vous ?")
     # un marqueur au-delà de la durée de l'événement du transcript
     # (un tick) : valide sur la réplique dont le slot est
@@ -556,13 +541,11 @@ def test_replica_skip_slot_density_and_timeline():
     # l'événement après le trou est la somme des durées portées.
     transcript = make_transcript()
     replica = make_replica()
-    transcript.add_locution("charlie", "Bonjour.")  # 2 ticks
+    follow_locution(transcript, "charlie", "Bonjour.")  # 2 ticks
     add_spoken(replica, "charlie", "Bonjour.")
-    transcript.add_locution(
-        "alice", "Psst.", visibility=frozenset({"alice", "benjamin"})
-    )  # 1 tick, non porté
+    follow_locution(transcript, "alice", "Psst.")  # 1 tick, non porté
     replica.skip_event()
-    transcript.add_locution("denis", "Et vous ?")
+    follow_locution(transcript, "denis", "Et vous ?")
     add_spoken(replica, "denis", "Et vous ?")
     assert len(replica) == len(transcript) == 3
     assert [event.type for event in replica.events] == [

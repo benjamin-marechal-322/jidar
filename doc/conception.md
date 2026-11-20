@@ -227,7 +227,12 @@ d'ajouter un événement après une locution ou un silence sans fin, ou un
 événement que cette fin ne désigne pas : après `STOP_SPEAKING` ou
 `START_SILENCE`, un silence ; après `TAKE_FLOOR` de X, une locution de X ;
 après une cause d'aparté, l'événement d'aparté correspondant ; après un
-événement d'aparté, un silence. Le cœur ne le contrôle pas : une copie
+événement d'aparté, un silence. `end_event` contrôle aussi la cause
+selon l'événement et l'auteur : seul le locuteur termine sa locution
+(`STOP_SPEAKING`) ou y commence un silence (`START_SILENCE`) ; il ne se
+coupe pas la parole (`TAKE_FLOOR`) ; le pilotage d'un aparté est réservé
+au MJ ; un silence ne se termine donc que par une prise de parole ou le
+pilotage d'un aparté. Le cœur ne contrôle rien de tout cela : une copie
 reçoit des slots `SKIP` à la place des événements qu'elle ne porte pas.
 
 `event_prefix(event, boundary)` rend une copie d'un événement réduite à
@@ -253,9 +258,10 @@ Plusieurs annotations peuvent partager une
 position ; elles sont rendues par ordre d'auteur. À la troncature au
 marqueur `(i, b)`, une annotation est gardée si et seulement si k < b.
 
-Contrôles du transcript du moteur : l'auteur est connu et perçoit
-l'annotation ; la visibilité de l'annotation est incluse dans celle de
-l'événement ; un octroi ou une révocation référence un document
+Le transcript du moteur calcule la visibilité de l'annotation : celle de
+son événement, sauf une demande d'aparté ou son annulation, perçue du MJ
+et du demandeur (spec I.7). Il contrôle que l'auteur est connu et perçoit
+l'annotation, et qu'un octroi ou une révocation référence un document
 enregistré.
 
 ## 2.6 État du jeu
@@ -330,7 +336,11 @@ cœur, plus
   jamais du contenu commité ; `remove_end` ne porte que sur le dernier
   événement, dont la fin n'est jamais diffusée ; `remove_annotation` refuse une annotation que le présent a
   atteinte (frontière au présent ou avant) ;
-- la validation (2.5, 2.6) ;
+- la validation (2.4 à 2.6) ;
+- le calcul de la visibilité (`content_visibility` : les membres de
+  l'aparté en cours, sinon tous ; celle d'une annotation, 2.5) — le
+  moteur ne la fournit pas, la visibilité d'une locution ou d'un silence
+  ne se choisit pas (spec I.1, I.8) ;
 - `projects_to(event, participant)` : la copie de ce participant
   porte-t-elle l'événement, c'est-à-dire lui est-il visible ?
 
