@@ -842,7 +842,9 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   parole n'est pas encore diffusée — inscrite à sa locution, ou gardée
   derrière une coupure anticipée — ne coupe rien et ne clôt pas la
   frontière : elle annule cette fin (`remove_end`), et sa locution
-  continue (spec II.1). Deux humains qui prennent la parole
+  continue (spec II.1) — jusqu'à une coupure LLM déjà réglée à la
+  frontière de cette fin, gardée derrière elle : n'étant pas une coupure,
+  la reprise ne l'arbitre pas, et elle a lieu. Deux humains qui prennent la parole
   pendant le même tick : le premier traité ouvre sa locution ; le second
   attend la frontière suivante, la frontière 1 de cette locution, et la
   coupe (spec II.5).

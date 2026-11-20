@@ -312,6 +312,17 @@ def test_case_8_opening_ticks_and_ends_in_the_same_movement():
     assert outcomes(benjamin) == [(1, ACCEPTED, None), (1, COMPLETED, DONE)]
 
 
+def test_case_8_with_an_llm_a_floor_can_fall_at_the_silence_opening():
+    # avec Zorro, lent, la frontière 1 du silence 2 attend sa réponse : la
+    # prise de parole de Benjamin, reçue pendant cette attente, y est
+    # traitée, et le silence dure 0 s
+    alice = alice_says_hello()
+    benjamin = human("benjamin", at(2, 1, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([alice, benjamin], [llm("zorro")], latencies={"zorro": 0.3})
+    pilot.run(until=3.0)
+    assert shape(engine.transcript)[2:4] == [("silence", 1), ("locution", "benjamin", "")]
+
+
 GREETING = "Bonjour, comment allez-vous aujourd'hui mes amis ?"
 
 

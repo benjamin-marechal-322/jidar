@@ -213,11 +213,11 @@ l'auteur de la requête.
   locution de Benjamin est l'événement 2). Le `STOP_SPEAKING` d'Alice,
   traité avant, est recevable puis achevé sans effet ; traité après, il
   est irrecevable (`not_speaking`).
-- Une prise de parole humaine ne tombe pas à la frontière (2, 1) du
-  silence : reçue avant la fin d'Alice, elle est traitée à (1, 4) ; reçue
-  après, elle trouve l'ouverture du silence et son premier tick déjà
-  diffusés, partis au même instant, et coupe au plus tôt à (2, 2) (cas
-  8).
+- Sans LLM, une prise de parole humaine ne tombe pas à la frontière
+  (2, 1) du silence : reçue avant la fin d'Alice, elle est traitée à
+  (1, 4) ; reçue après, elle trouve l'ouverture du silence et son premier
+  tick déjà diffusés, partis dans le même traitement, et coupe au plus
+  tôt à (2, 2). Avec un LLM, elle peut y tomber (cas 8).
 - Indices des événements après coupure : l'événement tronqué garde son
   indice, le nouvel événement prend l'indice suivant — ici : silence
   d'ouverture (0), locution d'Alice (1), silence (2), locution de
@@ -398,11 +398,15 @@ ouverture comprise) et place les marqueurs présent et d'anticipation à
   sépare, et aucune requête n'est traitée entre les deux. Le présent passe
   de (i, durée) à (i + 1, 1) ; il n'est jamais nommé (i + 1, 0).
 - Une locution terminée par son locuteur est toujours suivie d'un
-  silence. Il dure 0 s si quelqu'un prend la parole dès son ouverture :
-  un LLM, qui peut agir à la frontière 1 du silence ; un humain seulement si
-  sa requête attendait déjà en file — le premier tick de silence part
-  aussitôt après l'ouverture, au même instant. Un silence de 0 s ne
-  s'affiche pas : `[MJ Alice parle] Bonjour.` puis `[Zorro parle] …`.
+  silence. Il dure 0 s si quelqu'un prend la parole dès son ouverture,
+  à la frontière 1 : un LLM, qui y est interrogé ; un humain, si sa
+  requête est en file quand cette frontière est résolue. Sans LLM, elle
+  l'est dans le même traitement que la diffusion de l'ouverture : aucune
+  requête ne peut arriver entre les deux, et le premier tick part
+  aussitôt (ligne 5). Avec un LLM, la frontière 1 attend sa réponse sur
+  le premier lot du silence : une prise de parole reçue pendant cette
+  attente y est traitée, et le silence dure 0 s. Un silence de 0 s ne
+  s'affiche pas : `[MJ Alice parle] Bonjour.` puis `[Benjamin parle] …`.
 - Si le `TAKE_FLOOR` de Benjamin est traité à la frontière (1, 4), avant
   que la fin d'Alice soit diffusée — reçu pendant le dernier tick d'Alice,
   avant ou après son `STOP_SPEAKING` —, Benjamin coupe la locution à sa
@@ -411,7 +415,10 @@ ouverture comprise) et place les marqueurs présent et d'anticipation à
   ou irrecevable s'il est traité après.
 - Si Alice reprend la parole (`TAKE_FLOOR`) avant que sa fin soit
   diffusée, sa fin est annulée : sa locution continue (spec II.1) ; le
-  `STOP_SPEAKING` est achevé sans effet.
+  `STOP_SPEAKING` est achevé sans effet, la reprise effectuée aussitôt.
+  Une coupure LLM déjà réglée à la frontière de cette fin a lieu quand
+  même : la reprise prolonge la locution, elle ne coupe personne et
+  n'est pas arbitrée.
 - Deux `TAKE_FLOOR` reçus pendant le même tick sont traités l'un après
   l'autre : le premier clôt la frontière et ouvre sa locution ; le second
   est traité à la frontière suivante, la frontière 1 de cette locution,
