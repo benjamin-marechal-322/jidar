@@ -250,7 +250,7 @@ class Transcript:
         """
         if speaker not in self.participants:
             raise ValueError(f"participant inconnu : {speaker}")
-        part = None if raw_text is None else self._canonical_part(raw_text, "")
+        part = None if raw_text is None else self.canonical_part(raw_text, "")
         event = self._core.add_locution(speaker, visibility=visibility)
         if part is not None:
             self._core.extend_locution(*part)
@@ -277,11 +277,11 @@ class Transcript:
             raise ValueError("l'événement n'est pas une locution")
         if event.text and not raw_text.startswith(" "):
             raise ValueError("le texte d'extension doit commencer par un espace")
-        part, cuts = self._canonical_part(raw_text, event.text)
+        part, cuts = self.canonical_part(raw_text, event.text)
         self._core.extend_locution(part, cuts)
         return part, cuts
 
-    def _canonical_part(self, raw_text: str, context: str) -> tuple[str, tuple[int, ...]]:
+    def canonical_part(self, raw_text: str, context: str) -> tuple[str, tuple[int, ...]]:
         """Le contenu canonique d'un morceau de locution (conception 2.3) : le
         texte normalisé — précédé d'une espace s'il suit du texte — et les
         bornes de ses ticks."""

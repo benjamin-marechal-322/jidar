@@ -2,8 +2,8 @@
 frontière permise, réinscription après une coupure, retrait d'un geste
 annulé avant d'être entendu."""
 
-import logging
 
+from jidar.protocol import Outcome, RejectReason
 from jidar.transcript import AnnotationType
 from test_jidar.test_engine.helpers import (
     Action,
@@ -135,7 +135,7 @@ def test_a_gesture_is_reinscribed_when_a_human_takes_the_floor():
     assert received_annotations(charlie) == [RAISE]
 
 
-def test_a_gesture_is_validated_against_the_declared_state(caplog):
+def test_a_gesture_is_validated_against_the_declared_state():
     # la main de Benjamin n'est pas encore inscrite au transcript quand il
     # tente de la lever une seconde fois
     alice = alice_says_the_long_word()
@@ -143,10 +143,12 @@ def test_a_gesture_is_validated_against_the_declared_state(caplog):
         "benjamin", at(1, 5, act(Action.RAISE_HAND)), at(1, 6, act(Action.RAISE_HAND))
     )
     engine, pilot = table([alice, benjamin])
-    with caplog.at_level(logging.WARNING, logger="jidar.engine.engine"):
-        pilot.run(until=4.0)
+    pilot.run(until=4.0)
     assert annotations(engine.transcript.event(1)) == [(10, RAISE, "benjamin")]
-    assert "la main est déjà levée" in caplog.text
+    refused = [reply for reply in benjamin.replies if reply.outcome is Outcome.REJECTED]
+    assert [(r.request, r.reason, r.detail) for r in refused] == [
+        (2, RejectReason.ALREADY_SET, "la main est déjà levée")
+    ]
 
 
 def test_an_aside_request_follows_the_same_rule():

@@ -527,8 +527,9 @@ par lui.
 
 Tout message porte un numéro, `seq`, par participant et par sens (spec
 II.5) : 1, 2, 3… sans trou. Chaque côté traite les messages dans l'ordre
-des numéros, met de côté ceux qui arrivent en avance, et ignore un numéro
-déjà traité (le moteur renvoie alors sa réponse telle quelle).
+des numéros (`InOrder`, `protocol/sequence.py`), met de côté ceux qui
+arrivent en avance, et ignore un numéro déjà traité — le moteur renvoie
+alors ses réponses à cette requête telles quelles.
 
 **Participant → moteur** (`ParticipantMessage`, une **requête**) :
 
@@ -542,7 +543,8 @@ déjà traité (le moteur renvoie alors sa réponse telle quelle).
 - `OPERATION` — `data` porte la `ReplicaOperation` ; une `TRUNCATE`, une
   `REMOVE_ANNOTATION` ou un `REMOVE_END` est refusé à la construction (append-only : ce que
   le présent a dépassé ne se défait pas) ;
-- `REPLY` — la réponse à une requête, `(request, outcome, reason)` :
+- `REPLY` — la réponse à une requête (`Reply` : `request`, `outcome`,
+  `reason` et `detail` d'un refus, `completion` d'un achèvement) :
   `ACCEPTED` ou `REJECTED` dès que la requête est traitée, à la frontière
   du présent (recevable, irrecevable avec sa raison, 4.2), puis
   `COMPLETED` pour une requête recevable, avec ce qu'elle
@@ -557,10 +559,16 @@ Les raisons d'un refus (`reason`) : `malformed` (type ou payload mal
 formé), `invalid_text` (caractère interdit, texte vide), `not_speaking`,
 `already_speaking`, `frozen` (absent d'un aparté), `game_master_only`,
 `players_only`, `already_set` (main déjà levée, …), `aside_state` (pas
-d'aparté en cours, aparté déjà en cours, composition invalide).
-L'achèvement d'un texte porte les ticks diffusés, jetés et le total ;
-celui d'un geste, s'il a été inscrit ou annulé (et par quelle requête) ;
-celui d'une fin de parole, si elle a eu lieu.
+d'aparté en cours, aparté déjà en cours, composition invalide) ; une
+dernière, `boundary` (frontière où l'action n'est pas permise), ne sert
+qu'à la voie spéculative. Les règles d'action (`engine/actions.py`)
+renvoient un `Refusal` : la raison et un détail lisible.
+L'achèvement (`Completion`) porte son résultat — `done` (effectuée),
+`no_effect` (sans effet), `inscribed`, `cancelled` — ; pour un texte, les
+ticks diffusés, jetés et le total (`TextTicks`) ; pour un geste annulé,
+le numéro de la requête qui l'a annulé. Le moteur tient les requêtes en
+cours dans un `RequestBook` (`engine/requests.py`), qui garde aussi les
+réponses envoyées, pour les doublons.
 
 **Diffusion tick par tick.** Le moteur transmet à la voie réactive une
 opération par tick, au rythme du présent : l'ajout de l'événement avec son
@@ -615,11 +623,15 @@ place des participants réels sur les mêmes interfaces
 (`participants/scripted_human.py`, `participants/scripted_llm.py`) :
 
 - `ScriptedReactiveParticipant` — derrière son relais ; `step()` consomme
-  les messages du moteur (applique les opérations à sa copie, garde les
-  réponses à ses requêtes) puis émet les étapes de son script dont le marqueur est
-  couvert par sa copie (`HumanScriptStep(at, message)`), une fois chacune,
-  dans l'ordre ; `run(stop)` le fait jouer en temps réel, dans son propre
-  fil.
+  les messages du moteur dans l'ordre de leurs numéros (applique les
+  opérations à sa copie, garde les réponses et les erreurs) puis émet,
+  numérotées, les étapes de son script dont le marqueur est couvert par sa
+  copie (`HumanScriptStep(at, message)`), une fois chacune, dans l'ordre.
+  Comme l'interface, après une prise de parole, il n'envoie son texte
+  qu'une fois sa locution ouverte dans sa copie — ou la prise de parole
+  refusée. `run(stop)` le fait jouer en temps réel, dans son propre fil.
+  Traces : `received`, `sent`, `replies`, `errors`, `floors` (ses
+  locutions ouvertes).
 - `ScriptedSpeculativeParticipant` — `generate()` renvoie les segments
   scriptés dans l'ordre ; `ask()` renvoie les actions scriptées
   `(événement, frontière, espèce, payload)` couvertes par le lot, chacune
@@ -1127,10 +1139,8 @@ aligné.
 
 - **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
   dédié). Le transcript, les copies, la présentation, le participant LLM et
-  le moteur suivent le modèle décrit ici. Restent : `HAS_FLOOR`, toujours
-  envoyé au preneur humain (l'interface scriptée lit déjà la parole sur sa
-  copie) ; messages non numérotés, sans réponse (les refus sont seulement
-  journalisés) ; la fin ne contrôle pas ce qui suit (le moteur, lui, la
+  le moteur et le protocole de la voie réactive suivent le modèle décrit
+  ici. Restent : la fin ne contrôle pas ce qui suit (le moteur, lui, la
   respecte) ; les cas 1 à 7 de `moteur-cas.md` (dont les frontières sont
   celles d'avant le tick d'ouverture) et l'exemple 3.7 décrivent encore
   l'ancien modèle.

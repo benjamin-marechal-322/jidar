@@ -2,10 +2,21 @@
 coupures du MJ, un aparté qui commence et finit sans locuteur, des absents
 gelés."""
 
-import logging
 
+from jidar.protocol import Outcome, RejectReason
 from jidar.transcript import EndCause, EventEnd, EventType, render_view
-from test_jidar.test_engine.helpers import Action, Op, act, at, human, llm, say, shape, table
+from test_jidar.test_engine.helpers import (
+    Action,
+    Op,
+    act,
+    at,
+    human,
+    llm,
+    outcomes,
+    say,
+    shape,
+    table,
+)
 
 # Ant|ic|onst|it|ut|ionn|ell|em|ent| p|arl|ant,| ou|i.
 LONG_WORD = "Anticonstitutionnellement parlant, oui."
@@ -82,7 +93,7 @@ def test_an_llm_game_master_starts_an_aside_in_the_middle_of_a_word():
     assert engine.transcript.event(3).visibility == {"alice"}
 
 
-def test_absents_are_frozen(caplog):
+def test_absents_are_frozen():
     alice = human(
         "alice",
         at(0, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])),
@@ -92,12 +103,15 @@ def test_absents_are_frozen(caplog):
         "benjamin", at(1, 1, act(Action.TAKE_FLOOR)), at(1, 1, act(Action.RAISE_HAND))
     )
     engine, pilot = table([alice, benjamin], [llm("zorro")])
-    with caplog.at_level(logging.WARNING, logger="jidar.engine.engine"):
-        pilot.run(until=2.0)
+    pilot.run(until=2.0)
     assert types(engine)[:3] == [EventType.SILENCE, EventType.ASIDE_START, EventType.SILENCE]
     assert benjamin.floors == 0
     assert engine.transcript.event(2).annotations == {}
-    assert "gelé" in caplog.text
+    # la prise de parole est refusée ; la main levée est recevable, et attend
+    assert outcomes(benjamin) == [
+        (1, Outcome.REJECTED, RejectReason.FROZEN),
+        (2, Outcome.ACCEPTED, None),
+    ]
 
 
 def test_absents_discover_hand_changes_at_the_end_of_the_aside():

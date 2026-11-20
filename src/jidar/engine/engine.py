@@ -11,13 +11,20 @@ from enum import Enum
 
 from jidar.protocol import (
     Action,
+    Completion,
+    CompletionResult,
     EngineMessage,
     EngineMessageType,
+    InOrder,
     Interruption,
     LlmSegment,
     ParticipantMessage,
     ParticipantMessageType,
+    ProtocolError,
+    RejectReason,
     ReplicaOperation,
+    Reply,
+    is_valid_seq,
 )
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
@@ -39,6 +46,7 @@ from .actions import (
     AXES,
     INSERTIONS,
     TOGGLES,
+    Refusal,
     annotation_visibility,
     gesture_invalid_reason,
     inscribed,
@@ -47,6 +55,7 @@ from .actions import (
     next_word_boundary,
 )
 from .policies import AnticipationPolicy, ArbitrationPolicy, LeadAnticipation, UniformArbitration
+from .requests import RequestBook
 from .signals import (
     Ask,
     AskAnswered,
@@ -138,7 +147,7 @@ class _Held:
     frontier: Marker
     rest: _HumanRest | None
     end: EndCause | None
-    chunks: list[str] = field(default_factory=list)
+    chunks: list[tuple[str, int]] = field(default_factory=list)  # (texte, n° de requête)
 
 
 @dataclass(frozen=True)
@@ -233,6 +242,9 @@ class Engine:
         }
         self._held: dict[str, _Held] = {}
         self._queue: deque[tuple[str, ParticipantMessage]] = deque()
+        self._incoming = {participant_id: InOrder() for participant_id in self._reactive}
+        self._sent = dict.fromkeys(self._reactive, 0)  # dernier n° envoyé à chacun
+        self._book = RequestBook(self._send)
         self._closed: Marker | None = None  # frontière close par une coupure humaine
         self._lot: _Lot | None = None
         self._generation: tuple[int, str] | None = None  # (n° de demande, participant)
@@ -304,8 +316,11 @@ class Engine:
         self._transcript.commit_to(Marker(event_index, index + 1))
         for participant_id in self._reactive:
             for operation in tick_operations(self._transcript, event_index, index, participant_id):
-                self._send(participant_id, EngineMessage(EngineMessageType.OPERATION, operation))
+                self._send(participant_id, EngineMessageType.OPERATION, operation)
+        for annotation in self._transcript.event(event_index).annotations.get(index, []):
+            self._book.annotation_diffused(annotation.author, annotation.type)
         self._forget_held()
+        self._book.present_moved(self._transcript)
         duration = self._tick_duration(event_index, index)
         if duration > 0:
             self._wait = self._new_id()
@@ -332,13 +347,25 @@ class Engine:
         return SILENCE_TICK_DURATION
 
     def _on_messages(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
-        """Les requêtes reçues : mises en file, elles sont traitées à la
-        frontière du présent une fois celle-ci résolue (conception 4.2)."""
+        """Les requêtes reçues, remises dans l'ordre de leurs numéros
+        (conception 3.4) : mises en file, elles sont traitées à la frontière
+        du présent une fois celle-ci résolue (conception 4.2). Un message
+        sans numéro valable reçoit une erreur ; un doublon, les réponses déjà
+        envoyées à sa requête."""
         for participant_id, message in messages:
             if participant_id not in self._reactive:
                 logger.warning("message d'un participant non réactif : %s", participant_id)
                 continue
-            self._queue.append((participant_id, message))
+            if not is_valid_seq(message.seq):
+                error = ProtocolError("numéro de message manquant ou invalide", message.seq)
+                self._send(participant_id, EngineMessageType.ERROR, error)
+                continue
+            ready = self._incoming[participant_id].push(message.seq, message)
+            if ready is None:
+                for reply in self._book.resend(participant_id, message.seq):
+                    self._outbox.append(SendToReactive(participant_id, reply))
+                continue
+            self._queue.extend((participant_id, request) for request in ready)
 
     def _resolved(self) -> bool:
         """La frontière du présent est-elle résolue (conception 4.2) : aucune
@@ -365,20 +392,26 @@ class Engine:
         cut = None
         while self._queue and cut is None:
             participant_id, message = self._queue[0]
+            seq = message.seq
             if message.type is ParticipantMessageType.LOCUTION:
                 self._queue.popleft()
-                self._on_text(participant_id, message.data)
+                self._on_text(participant_id, seq, message.data)
                 continue
             action = message.data.kind
+            malformed = _malformed(action, message.data.payload)
+            if malformed:
+                self._queue.popleft()
+                self._book.reject(participant_id, seq, Refusal(RejectReason.MALFORMED, malformed))
+                continue
             if action not in _HUMAN_CUTS:
                 self._queue.popleft()
                 if action in (Action.STOP_SPEAKING, Action.START_SILENCE):
-                    self._on_stop(participant_id, EndCause(action.value))
+                    self._on_stop(participant_id, seq, EndCause(action.value))
                 else:
-                    gestures |= self._on_gesture(participant_id, action)
+                    gestures |= self._on_gesture(participant_id, seq, action)
                 continue
             candidate = _Cut(participant_id, action, message.data.payload)
-            match self._examine(candidate):
+            match self._examine(candidate, seq):
                 case _Verdict.DEFER:
                     # une coupure LLM plus prioritaire a lieu d'abord : la
                     # coupure humaine reste en tête de file (spec I.6)
@@ -386,41 +419,46 @@ class Engine:
                     break
                 case _Verdict.APPLY:
                     self._queue.popleft()
-                    cut = candidate
+                    cut, cut_seq = candidate, seq
                 case _Verdict.DONE:
                     self._queue.popleft()
         if cut is not None:
             self._closed = present
             self._act(present, (), cut)
+            self._book.cut(cut.author, cut_seq, present.event_index)
         elif gestures:
             self._act(self._gesture_frontier(), ())
         return True
 
-    def _examine(self, cut: _Cut) -> _Verdict:
-        """Examine une coupure humaine au présent (conception 4.2) : refusée,
-        sans objet, reportée derrière une coupure LLM plus prioritaire, ou à
+    def _examine(self, cut: _Cut, seq: int) -> _Verdict:
+        """Examine la coupure humaine n° `seq` au présent (conception 4.2) :
+        irrecevable ; une prise de parole qui annule la fin de parole de son
+        auteur, recevable et achevée aussitôt ; reportée sans réponse
+        derrière une coupure LLM plus prioritaire ; ou recevable, à
         appliquer."""
+        present = self._transcript.present
+        refusal = None
         if cut.action is Action.TAKE_FLOOR:
-            if self._speaker() == cut.author:
-                logger.warning("action de %s ignorée : il a déjà la parole", cut.author)
+            held = self._held.get(cut.author)
+            if self._speaker() == cut.author or (held is not None and held.end is None):
+                # privé de la parole par une coupure anticipée, il l'a encore
+                # jusqu'à ce que le présent l'atteigne
+                refusal = Refusal(RejectReason.ALREADY_SPEAKING, "il a déjà la parole")
+            elif self._cancel_end(cut.author):
+                self._book.accept(cut.author, seq)
+                self._book.complete(cut.author, seq, Completion(CompletionResult.DONE))
                 return _Verdict.DONE
-            if self._cancel_end(cut.author):
-                return _Verdict.DONE
-            reason = (
-                "participant gelé par un aparté"
-                if is_frozen(self._transcript, cut.author, self._transcript.present)
-                else None
-            )
+            elif is_frozen(self._transcript, cut.author, present):
+                refusal = Refusal(RejectReason.FROZEN, "participant gelé par un aparté")
         else:
-            reason = invalid_reason(
-                self._transcript, cut.author, cut.action, self._transcript.present, cut.payload
-            )
-        if reason:
-            logger.warning("action de %s ignorée : %s", cut.author, reason)
+            refusal = invalid_reason(self._transcript, cut.author, cut.action, present, cut.payload)
+        if refusal is not None:
+            self._book.reject(cut.author, seq, refusal)
             return _Verdict.DONE
-        inscribed = self._inscribed_end(self._transcript.present)
+        inscribed = self._inscribed_end(present)
         if inscribed is not None and self._end_priority(inscribed.end) > _PRIORITY[cut.action]:
             return _Verdict.DEFER
+        self._book.accept(cut.author, seq)
         return _Verdict.APPLY
 
     def _cancel_end(self, author: str) -> bool:
@@ -430,6 +468,7 @@ class Engine:
         held = self._held.get(author)
         if held is not None and held.end is not None:
             held.end = None
+            self._book.end_cancelled(author)
             return True
         index = self._transcript.present.event_index
         event = self._transcript.event(index)
@@ -444,6 +483,7 @@ class Engine:
         self._cut(Marker(index, event.duration_ticks))
         self._writer.remove_end()
         self._conform()
+        self._book.end_cancelled(author)
         return True
 
     def _arbitrate(self, candidates: Sequence[str]) -> str:
@@ -453,46 +493,74 @@ class Engine:
             return candidates[0]
         return self._arbitration.choose(candidates, self._transcript)
 
-    def _on_text(self, participant_id: str, text: str) -> None:
-        """Un morceau de texte humain : il prolonge la locution de son auteur,
-        ou est gardé derrière une coupure anticipée (conception 4.2)."""
-        if not text.strip():
-            return
-        if self._speaker() == participant_id:
-            self._speak(text)
-            return
+    def _on_text(self, participant_id: str, seq: int, text: str) -> None:
+        """Le texte humain n° `seq` : il prolonge la locution de son auteur, ou
+        est gardé derrière une coupure anticipée (conception 4.2). Un texte
+        vide ou interdit est irrecevable ; un texte hors tour aussi — c'est
+        normal : un humain qui a perdu la parole peut encore taper (spec
+        II.1)."""
         held = self._held.get(participant_id)
-        if held is not None and held.end is None:
-            held.chunks.append(text)
-            return
-        # normal : un humain qui a perdu la parole peut encore taper (spec II.1)
-        logger.info("texte hors tour ignoré : %s", participant_id)
-
-    def _on_stop(self, participant_id: str, cause: EndCause) -> None:
-        """La fin de parole humaine (spec II.1) : la locution se termine à la
-        fin du texte transmis — sans texte s'il n'a rien transmis —, achevée
-        (`stop_speaking`) ou non (`start_silence`, sur inactivité)."""
         if self._speaker() == participant_id:
+            try:
+                self._speak_tracked(participant_id, seq, text)
+            except ValueError as error:
+                self._book.reject(participant_id, seq, _invalid_text(error))
+            else:
+                self._book.accept(participant_id, seq)
+        elif held is not None and held.end is None:
+            try:
+                _, cuts = self._transcript.canonical_part(text, "…")
+            except ValueError as error:
+                self._book.reject(participant_id, seq, _invalid_text(error))
+                return
+            self._book.accept(participant_id, seq)
+            held.chunks.append((text, seq))
+            self._book.text_held(participant_id, seq, len(cuts))
+        else:
+            refusal = Refusal(RejectReason.NOT_SPEAKING, "il n'a pas la parole")
+            self._book.reject(participant_id, seq, refusal)
+
+    def _speak_tracked(self, participant_id: str, seq: int, text: str) -> None:
+        """Prolonge la locution de l'humain par son texte n° `seq`, et note la
+        place de ses ticks pour l'achèvement de la requête (spec II.5)."""
+        index = len(self._transcript) - 1
+        first = self._duration(index)
+        self._speak(text)
+        self._book.text_placed(participant_id, seq, index, first, self._duration(index) - first)
+
+    def _on_stop(self, participant_id: str, seq: int, cause: EndCause) -> None:
+        """La fin de parole humaine n° `seq` (spec II.1) : la locution se
+        termine à la fin du texte transmis — sans texte s'il n'a rien
+        transmis —, achevée (`stop_speaking`) ou non (`start_silence`, sur
+        inactivité) ; gardée derrière une coupure anticipée."""
+        held = self._held.get(participant_id)
+        if self._speaker() == participant_id:
+            index = len(self._transcript) - 1
             self._end_last_event(cause, participant_id)
-            return
-        held = self._held.get(participant_id)
-        if held is not None and held.end is None:
+        elif held is not None and held.end is None:
+            index = held.frontier.event_index
             held.end = cause
+        else:
+            refusal = Refusal(RejectReason.NOT_SPEAKING, "il n'a pas la parole")
+            self._book.reject(participant_id, seq, refusal)
             return
-        logger.info("fin de parole hors tour ignorée : %s", participant_id)
+        self._book.accept(participant_id, seq)
+        self._book.end(participant_id, seq, index, cause)
 
-    def _on_gesture(self, participant_id: str, action: Action) -> bool:
-        """Un geste humain (spec II.1) : il modifie l'état déclaré, que le
-        transcript inscrit à la fin du traitement de la frontière, à la
-        première frontière permise — après l'aparté pour un absent. Renvoie
-        vrai si l'état déclaré a changé."""
+    def _on_gesture(self, participant_id: str, seq: int, action: Action) -> bool:
+        """Le geste humain n° `seq` (spec II.1) : il modifie l'état déclaré,
+        que le transcript inscrit à la fin du traitement de la frontière, à
+        la première frontière permise — après l'aparté pour un absent.
+        Renvoie vrai si l'état déclaré a changé."""
         declared = self._declared[participant_id]
-        reason = gesture_invalid_reason(self._transcript, participant_id, action, declared)
-        if reason:
-            logger.warning("action de %s ignorée : %s", participant_id, reason)
+        refusal = gesture_invalid_reason(self._transcript, participant_id, action, declared)
+        if refusal is not None:
+            self._book.reject(participant_id, seq, refusal)
             return False
         axis, sets = TOGGLES[action]
         self._declared[participant_id] = declared | {axis} if sets else declared - {axis}
+        self._book.accept(participant_id, seq)
+        self._book.gesture(participant_id, seq, axis)
         return True
 
     def _gesture_frontier(self) -> Marker:
@@ -512,6 +580,7 @@ class Engine:
         for participant_id, held in list(self._held.items()):
             if held.frontier < present:
                 del self._held[participant_id]
+                self._book.texts_dropped(participant_id, [seq for _, seq in held.chunks])
 
     # --- Partie spéculative --------------------------------------------------
 
@@ -739,9 +808,7 @@ class Engine:
         et son silence, ou le silence d'un LLM qui s'interrompt."""
         if cut.action is Action.TAKE_FLOOR:
             self._writer.add_locution(cut.author, self._content_visibility())
-            if cut.author in self._reactive:
-                self._send(cut.author, EngineMessage(EngineMessageType.HAS_FLOOR, None))
-            else:
+            if cut.author in self._speculative:
                 self._request_generation(cut.author)
         elif cut.action in ASIDE_EVENTS:
             # un aparté commence sans locuteur, et à sa fin personne n'a la
@@ -831,8 +898,8 @@ class Engine:
             del self._held[last.speaker]
             if held.rest is not None and held.rest.text:
                 self._writer.extend_locution_canonical(held.rest.text, held.rest.cuts)
-            for chunk in held.chunks:
-                self._speak(chunk)
+            for chunk, seq in held.chunks:
+                self._speak_tracked(last.speaker, seq, chunk)
             end = held.end
         if end is not None:
             self._end_last_event(end, last.speaker)
@@ -874,14 +941,11 @@ class Engine:
         if self._end_marker() == self._transcript.present:
             # le tick qu'elle ferme est déjà diffusé : la voie réactive la
             # reçoit tout de suite
-            self._send_diffused(annotation_operation(annotation), annotation.visibility)
-
-    def _send_diffused(self, operation: ReplicaOperation, visibility: frozenset[str]) -> None:
-        """Envoie aux participants réactifs qui la perçoivent une opération qui
-        porte sur ce qui leur est déjà diffusé."""
-        for participant_id in self._reactive:
-            if participant_id in visibility:
-                self._send(participant_id, EngineMessage(EngineMessageType.OPERATION, operation))
+            operation = annotation_operation(annotation)
+            for participant_id in self._reactive:
+                if participant_id in annotation.visibility:
+                    self._send(participant_id, EngineMessageType.OPERATION, operation)
+            self._book.annotation_diffused(author, type)
 
     def _human_rest(self, frontier: Marker) -> _HumanRest | None:
         """La fin du texte humain qui contient la frontière, au-delà d'elle,
@@ -958,8 +1022,18 @@ class Engine:
         last = len(self._transcript) - 1
         return Marker(last, self._duration(last)) if last >= 0 else Marker(-1, 0)
 
-    def _send(self, participant_id: str, message: EngineMessage) -> None:
+    def _send(
+        self,
+        participant_id: str,
+        type: EngineMessageType,
+        data: ReplicaOperation | Reply | ProtocolError,
+    ) -> EngineMessage:
+        """Envoie un message à un participant réactif, numéroté pour lui
+        (conception 3.4), et le renvoie."""
+        self._sent[participant_id] += 1
+        message = EngineMessage(type, data, self._sent[participant_id])
         self._outbox.append(SendToReactive(participant_id, message))
+        return message
 
     def _new_id(self) -> int:
         self._last_id += 1
@@ -969,6 +1043,30 @@ class Engine:
 #: Les coupures qu'un humain envoie au moteur, au présent (conception 4.2) ;
 #: ses fins de parole n'en sont pas : elles ne coupent rien.
 _HUMAN_CUTS = frozenset({Action.TAKE_FLOOR, *ASIDE_EVENTS})
+
+def _invalid_text(error: ValueError) -> Refusal:
+    return Refusal(RejectReason.INVALID_TEXT, str(error))
+
+
+def _malformed(action: Action, payload: dict) -> str:
+    """Ce qui ne va pas dans la charge utile d'une action humaine (conception
+    3.3) : les participants d'un aparté qui commence, une liste de noms ; le
+    participant ajouté ou retiré, un nom ; rien pour les autres actions.
+    Chaîne vide si elle est bien formée."""
+    match action:
+        case Action.ASIDE_START:
+            expected = {"participants"}
+            names = payload.get("participants")
+            ok = isinstance(names, list) and all(isinstance(n, str) for n in names)
+        case Action.ASIDE_ADD | Action.ASIDE_REMOVE:
+            expected = {"participant"}
+            ok = isinstance(payload.get("participant"), str)
+        case _:
+            expected, ok = set(), True
+    if set(payload) != expected or not ok:
+        return f"charge utile invalide pour {action.value} : {payload!r}"
+    return ""
+
 
 #: La priorité des coupures (spec I.6) : piloter un aparté, puis prendre la
 #: parole, puis commencer un silence ; une fin naturelle passe après toutes.

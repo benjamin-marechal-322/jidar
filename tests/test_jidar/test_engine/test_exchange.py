@@ -3,6 +3,7 @@
 de 5 ticks ; Zorro met 0,3 s à répondre."""
 
 from jidar.engine import Ask, Cancel, Generate, SendToReactive
+from jidar.protocol import EngineMessageType
 from jidar.transcript import AnnotationType, Marker
 from test_jidar.test_engine.helpers import Action, Op, act, at, human, llm, say, shape, table
 
@@ -106,7 +107,8 @@ def test_zorro_speaks_once_his_segment_is_generated():
         for _, c in pilot.commands
         if isinstance(c, SendToReactive) and c.participant_id == "alice"
         for op in [c.message.data]
-        if op is not None and op.kind in (Op.ADD_LOCUTION, Op.EXTEND_LOCUTION)
+        if c.message.type is EngineMessageType.OPERATION
+        and op.kind in (Op.ADD_LOCUTION, Op.EXTEND_LOCUTION)
     ]
     start = heard.index((Op.ADD_LOCUTION, "zorro"))
     assert heard[start + 1 : start + 4] == [

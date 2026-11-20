@@ -3,8 +3,8 @@ conception 4.2 et 4.4) : elles attendent que la frontière soit résolue ;
 une coupure humaine clôt sa frontière ; une action qui arrive à une
 frontière où une fin est déjà inscrite est arbitrée contre elle."""
 
-import logging
 
+from jidar.protocol import RejectReason
 from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
 from test_jidar.test_engine.helpers import (
     Action,
@@ -15,6 +15,7 @@ from test_jidar.test_engine.helpers import (
     human,
     kinds,
     llm,
+    rejections,
     say,
     shape,
     table,
@@ -196,7 +197,7 @@ def test_starting_a_silence_prevails_over_a_natural_end():
 # --- les absents d'un aparté
 
 
-def test_an_absent_cannot_take_the_floor_but_his_gesture_waits(caplog):
+def test_an_absent_cannot_take_the_floor_but_his_gesture_waits():
     # Benjamin, absent, demande la parole et lève la main dès qu'il voit
     # l'aparté commencer (sa copie n'a pas le silence de l'aparté) : la prise
     # de parole est refusée ; la main est inscrite à la première frontière
@@ -210,9 +211,8 @@ def test_an_absent_cannot_take_the_floor_but_his_gesture_waits(caplog):
         "benjamin", at(1, 1, act(Action.TAKE_FLOOR)), at(1, 1, act(Action.RAISE_HAND))
     )
     engine, pilot = table([alice, benjamin], [llm("zorro")])
-    with caplog.at_level(logging.WARNING, logger="jidar.engine.engine"):
-        pilot.run(until=3.0)
-    assert "gelé" in caplog.text
+    pilot.run(until=3.0)
+    assert rejections(benjamin) == [RejectReason.FROZEN]
     assert [e.type for e in engine.transcript.events][1:5] == [
         EventType.ASIDE_START,
         EventType.SILENCE,

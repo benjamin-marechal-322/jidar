@@ -111,3 +111,18 @@ def annotations(event) -> list[tuple]:
 def kinds(participant) -> list[Op]:
     """Les espèces des opérations reçues par un participant, dans l'ordre."""
     return [operation.kind for operation in participant.received]
+
+
+def outcomes(participant) -> list[tuple]:
+    """Les réponses reçues par un participant réactif : (n° de requête,
+    issue, raison d'un refus ou résultat d'un achèvement)."""
+    result = []
+    for reply in participant.replies:
+        detail = reply.reason or (reply.completion.result if reply.completion else None)
+        result.append((reply.request, reply.outcome, detail))
+    return result
+
+
+def rejections(participant) -> list:
+    """Les raisons des refus reçus par un participant réactif, dans l'ordre."""
+    return [reply.reason for reply in participant.replies if reply.reason is not None]

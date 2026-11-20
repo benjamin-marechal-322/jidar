@@ -1,9 +1,10 @@
 """Règles des actions des participants (spec I.6, I.7, conception 4.4) :
 nature, lieu permis, validité contre l'état du jeu."""
 
+from dataclasses import dataclass
 from typing import Any
 
-from jidar.protocol import Action
+from jidar.protocol import Action, RejectReason
 from jidar.transcript import (
     AnnotationType,
     Event,
@@ -36,6 +37,18 @@ TOGGLES: dict[Action, tuple[AnnotationType, bool]] = {
 INSERTIONS: dict[Action, AnnotationType] = {
     action: axis if sets else AXES[axis] for action, (axis, sets) in TOGGLES.items()
 }
+
+@dataclass(frozen=True)
+class Refusal:
+    """Pourquoi une action est invalide : la raison, telle que la voie
+    réactive la transmet (conception 3.4), et un détail lisible."""
+
+    reason: RejectReason
+    detail: str
+
+    def __str__(self) -> str:
+        return self.detail
+
 
 _ALREADY = {
     Action.RAISE_HAND: "la main est déjà levée",
@@ -82,45 +95,57 @@ def invalid_reason(
     action: Action,
     marker: Marker,
     payload: dict[str, Any] | None = None,
-) -> str | None:
+) -> Refusal | None:
     """Pourquoi l'action de `author` au marqueur est-elle invalide (spec I.7,
     I.8) ? `None` si elle est valide. L'état considéré est celui du
     marqueur."""
     if marker.event_index < 0:
-        return "aucun événement à cette frontière"
+        return Refusal(RejectReason.BOUNDARY, "aucun événement à cette frontière")
     event = transcript.event(marker.event_index)
     if event.type not in (EventType.LOCUTION, EventType.SILENCE):
-        return "aucune action à l'intérieur d'un événement d'aparté"
+        return Refusal(
+            RejectReason.BOUNDARY, "aucune action à l'intérieur d'un événement d'aparté"
+        )
     if is_frozen(transcript, author, marker):
-        return "participant gelé par un aparté"
+        return Refusal(RejectReason.FROZEN, "participant gelé par un aparté")
     if action in ASIDE_EVENTS:
         if transcript.participant(author).role is not ParticipantRole.GAME_MASTER:
-            return "le pilotage d'un aparté est réservé au MJ"
+            return Refusal(
+                RejectReason.GAME_MASTER_ONLY, "le pilotage d'un aparté est réservé au MJ"
+            )
         try:
             transcript.validate_aside_event(ASIDE_EVENTS[action], dict(payload or {}), marker)
         except ValueError as error:
-            return str(error)
+            return Refusal(RejectReason.ASIDE_STATE, str(error))
         return None
     own_locution = event.type is EventType.LOCUTION and event.speaker == author
     match action:
         case Action.TAKE_FLOOR:
-            return "le locuteur a déjà la parole" if own_locution else None
+            if own_locution:
+                return Refusal(RejectReason.ALREADY_SPEAKING, "le locuteur a déjà la parole")
+            return None
         case Action.STOP_SPEAKING:
-            return "la fin naturelle d'une locution LLM est son dernier segment"
+            return Refusal(
+                RejectReason.MALFORMED,
+                "la fin naturelle d'une locution LLM est son dernier segment",
+            )
         case Action.START_SILENCE:
             if own_locution:
                 return None
-            return "seul le locuteur commence un silence, sur sa propre locution"
+            return Refusal(
+                RejectReason.NOT_SPEAKING,
+                "seul le locuteur commence un silence, sur sa propre locution",
+            )
         case _:  # une insertion, discrète
             if event.type is EventType.LOCUTION and not is_word_boundary(event, marker.boundary):
-                return "action d'insertion au milieu d'un mot"
+                return Refusal(RejectReason.BOUNDARY, "action d'insertion au milieu d'un mot")
             is_set = author in inscribed(transcript.state_at(marker), TOGGLES[action][0])
             return _toggle_reason(transcript, author, action, is_set)
 
 
 def gesture_invalid_reason(
     transcript: Transcript, author: str, action: Action, declared: frozenset[AnnotationType]
-) -> str | None:
+) -> Refusal | None:
     """Pourquoi le geste d'un humain est-il invalide (spec II.1, I.7) ? `None`
     s'il est valide. Il se valide contre son état déclaré — les axes qu'il a
     posés —, au présent. Un humain gelé par un aparté peut faire un geste :
@@ -129,14 +154,18 @@ def gesture_invalid_reason(
     return _toggle_reason(transcript, author, action, TOGGLES[action][0] in declared)
 
 
-def _toggle_reason(transcript: Transcript, author: str, action: Action, is_set: bool) -> str | None:
+def _toggle_reason(
+    transcript: Transcript, author: str, action: Action, is_set: bool
+) -> Refusal | None:
     """Le contrôle commun d'une action qui pose ou lève un axe : le rôle, et
     l'état de l'axe."""
     if action is Action.REQUEST_ASIDE:
         if transcript.participant(author).role is not ParticipantRole.PLAYER:
-            return "la demande d'aparté est réservée aux joueurs"
+            return Refusal(
+                RejectReason.PLAYERS_ONLY, "la demande d'aparté est réservée aux joueurs"
+            )
     if is_set == TOGGLES[action][1]:
-        return _ALREADY[action]
+        return Refusal(RejectReason.ALREADY_SET, _ALREADY[action])
     return None
 
 

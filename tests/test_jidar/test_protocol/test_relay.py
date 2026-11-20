@@ -5,14 +5,23 @@ import pytest
 
 from jidar.protocol import (
     Action,
+    Completion,
+    CompletionResult,
     EngineMessage,
     EngineMessageType,
+    InOrder,
+    Outcome,
     ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
+    ProtocolError,
     ReactiveParticipantRelay,
+    RejectReason,
     ReplicaOperation,
     ReplicaOperationKind,
+    Reply,
+    TextTicks,
+    is_valid_seq,
 )
 
 
@@ -37,7 +46,9 @@ def test_get_engine_messages_reads_engine_queue():
 
 def test_get_participant_messages_reads_participant_queue():
     relay = ReactiveParticipantRelay()
-    engine_message = EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None)
+    engine_message = EngineMessage(
+        type=EngineMessageType.REPLY, data=Reply(1, Outcome.ACCEPTED), seq=1
+    )
     participant_message = ParticipantMessage(
         type=ParticipantMessageType.ACTION,
         data=ParticipantAction(Action.STOP_SPEAKING),
@@ -145,12 +156,49 @@ def test_operation_message_requires_an_operation():
         EngineMessage(type=EngineMessageType.OPERATION, data=None)
 
 
-def test_has_floor_message_is_bare():
-    """`HAS_FLOOR` ne porte pas de donnée (conception 3) : `data` est `None`, et
-    un `HAS_FLOOR` portant une donnée est refusé à la construction."""
-    assert EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None).data is None
+def test_reply_and_error_messages_carry_their_data():
+    """`REPLY` porte une `Reply`, `ERROR` une `ProtocolError` (conception 3.4) ;
+    toute autre donnée est refusée à la construction."""
+    reply = Reply(3, Outcome.REJECTED, RejectReason.NOT_SPEAKING, "il n'a pas la parole")
+    assert EngineMessage(EngineMessageType.REPLY, reply, seq=7).data is reply
+    assert EngineMessage(EngineMessageType.ERROR, ProtocolError("illisible")).seq is None
+    with pytest.raises(ValueError):
+        EngineMessage(EngineMessageType.REPLY, ProtocolError("illisible"))
     with pytest.raises(ValueError):
         EngineMessage(
-            type=EngineMessageType.HAS_FLOOR,
-            data=ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (10, None)),
+            EngineMessageType.ERROR,
+            ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (10, None)),
         )
+
+
+def test_a_reply_carries_what_its_outcome_needs():
+    """Un refus porte sa raison, un achèvement ce qu'est devenue la requête,
+    et rien d'autre (spec II.5)."""
+    with pytest.raises(ValueError):
+        Reply(1, Outcome.REJECTED)
+    with pytest.raises(ValueError):
+        Reply(1, Outcome.ACCEPTED, RejectReason.FROZEN)
+    with pytest.raises(ValueError):
+        Reply(1, Outcome.COMPLETED)
+    with pytest.raises(ValueError):
+        Completion(CompletionResult.CANCELLED)
+    with pytest.raises(ValueError):
+        TextTicks(2, 2, 3)
+    done = Completion(CompletionResult.DONE, TextTicks(2, 1, 3))
+    assert Reply(1, Outcome.COMPLETED, completion=done).completion.ticks.total == 3
+
+
+def test_messages_are_put_back_in_order():
+    """Chaque côté traite les messages dans l'ordre de leurs numéros, met de
+    côté ceux qui arrivent en avance, et reconnaît un numéro déjà traité
+    (conception 3.4)."""
+    order = InOrder()
+    assert order.push(2, "b") == []
+    assert order.push(1, "a") == ["a", "b"]
+    assert order.push(2, "b") is None
+    assert order.push(4, "d") == []
+    assert order.push(4, "d") == []
+    assert order.push(3, "c") == ["c", "d"]
+    with pytest.raises(ValueError):
+        order.push(0, "x")
+    assert not is_valid_seq(True) and not is_valid_seq("1") and is_valid_seq(1)

@@ -10,19 +10,29 @@ SKIP n'est jamais due). Les tests sont unitaires : le relais est alimenté
 par les tests du moteur, `test_engine/`).
 """
 
+from dataclasses import replace
+from itertools import count
+from weakref import WeakKeyDictionary
+
 import pytest
 
 from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant
 from jidar.protocol import (
     Action,
+    Completion,
+    CompletionResult,
     EngineMessage,
     EngineMessageType,
+    Outcome,
     ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
+    ProtocolError,
     ReactiveParticipantRelay,
+    RejectReason,
     ReplicaOperation,
     ReplicaOperationKind,
+    Reply,
 )
 from jidar.transcript import EventType, Marker, Participant, ParticipantRole
 from test_jidar.test_transcript.helpers import (
@@ -37,6 +47,21 @@ PARTICIPANTS = [
 
 LOCUTION_TEXT, LOCUTION_CUTS = locution_content("Bonjour !")
 EXTENSION_PART, EXTENSION_CUTS = extension_content(" Comment allez-vous ?", LOCUTION_TEXT)
+
+
+_NUMBERS: WeakKeyDictionary = WeakKeyDictionary()  # relais -> numéros
+
+
+def put(relay: ReactiveParticipantRelay, message: EngineMessage) -> EngineMessage:
+    """Dépose un message du moteur, numéroté comme le ferait le moteur."""
+    numbers = _NUMBERS.setdefault(relay, count(1))
+    numbered = replace(message, seq=next(numbers))
+    relay.put_engine_message(numbered)
+    return numbered
+
+
+def numbered(request: ParticipantMessage, seq: int) -> ParticipantMessage:
+    return replace(request, seq=seq)
 
 
 def message(type: ParticipantMessageType, text: str | None = None) -> ParticipantMessage:
@@ -60,13 +85,13 @@ def participant(script=()) -> ScriptedReactiveParticipant:
 
 
 def push_locution(relay: ReactiveParticipantRelay) -> None:
-    relay.put_engine_message(
+    put(relay,
         EngineMessage(
             type=EngineMessageType.OPERATION,
             data=ReplicaOperation(ReplicaOperationKind.ADD_LOCUTION, ("alice", None)),
         )
     )
-    relay.put_engine_message(
+    put(relay,
         EngineMessage(
             type=EngineMessageType.OPERATION,
             data=ReplicaOperation(
@@ -81,25 +106,91 @@ def push_locution(relay: ReactiveParticipantRelay) -> None:
 # --------------------------------------------------------------------- #
 
 
-def test_has_floor_is_counted_and_not_traced():
-    part = participant()
-    relay = ReactiveParticipantRelay()
-    relay.put_engine_message(
-        EngineMessage(type=EngineMessageType.HAS_FLOOR, data=None)
+def test_requests_are_numbered_and_replies_kept():
+    part = participant(
+        [
+            HumanScriptStep(Marker(-1, 0), action_message(Action.RAISE_HAND)),
+            HumanScriptStep(Marker(-1, 0), action_message(Action.RAISE_HAND)),
+        ]
     )
-    part2 = ScriptedReactiveParticipant(relay, "alice", PARTICIPANTS)
-    part2.step()
-    assert part2.floors == 1
-    assert part2.received == []
     part.step()
+    assert [m.seq for m in part.relay.get_participant_messages()] == [1, 2]
+    assert [m.seq for m in part.sent] == [1, 2]
+    accepted = Reply(1, Outcome.ACCEPTED)
+    refused = Reply(2, Outcome.REJECTED, RejectReason.ALREADY_SET, "la main est déjà levée")
+    put(part.relay, EngineMessage(EngineMessageType.REPLY, accepted))
+    put(part.relay, EngineMessage(EngineMessageType.REPLY, refused))
+    put(part.relay, EngineMessage(EngineMessageType.ERROR, ProtocolError("illisible")))
+    part.step()
+    assert part.replies == [accepted, refused]
+    assert part.errors == [ProtocolError("illisible")]
+    assert part.received == []
+
+
+def test_engine_messages_are_applied_in_order_once():
+    part = participant()
+    relay = part.relay
+    first = EngineMessage(
+        EngineMessageType.OPERATION,
+        ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (0, None)),
+        seq=1,
+    )
+    second = EngineMessage(
+        EngineMessageType.OPERATION,
+        ReplicaOperation(ReplicaOperationKind.EXTEND_SILENCE, (1,)),
+        seq=2,
+    )
+    # en avance, mis de côté ; puis le premier ; puis un doublon, ignoré
+    relay.put_engine_message(second)
+    part.step()
+    assert part.received == []
+    relay.put_engine_message(first)
+    relay.put_engine_message(second)
+    part.step()
+    assert [op.kind for op in part.received] == [
+        ReplicaOperationKind.ADD_SILENCE,
+        ReplicaOperationKind.EXTEND_SILENCE,
+    ]
+    assert part.replica.event(0).duration_ticks == 2
+
+
+def test_text_waits_for_the_floor_or_its_refusal():
+    part = participant(
+        [
+            HumanScriptStep(Marker(-1, 0), action_message(Action.TAKE_FLOOR)),
+            locution_step(Marker(-1, 0), "Bonjour !"),
+        ]
+    )
+    part.step()
+    assert [m.type for m in part.relay.get_participant_messages()] == [
+        ParticipantMessageType.ACTION
+    ]
+    refused = Reply(1, Outcome.REJECTED, RejectReason.FROZEN, "participant gelé")
+    put(part.relay, EngineMessage(EngineMessageType.REPLY, refused))
+    part.step()
+    assert [m.seq for m in part.relay.get_participant_messages()] == [2]
     assert part.floors == 0
+
+
+def test_floors_count_the_own_locutions():
+    part = participant()
+    push_locution(part.relay)
+    put(
+        part.relay,
+        EngineMessage(
+            EngineMessageType.REPLY,
+            Reply(1, Outcome.COMPLETED, completion=Completion(CompletionResult.DONE)),
+        ),
+    )
+    part.step()
+    assert part.floors == 1
 
 
 def test_engine_operations_are_applied_and_traced():
     part = participant()
     relay = part.relay
     push_locution(relay)
-    relay.put_engine_message(
+    put(relay,
         EngineMessage(
             type=EngineMessageType.OPERATION,
             data=ReplicaOperation(
@@ -107,7 +198,7 @@ def test_engine_operations_are_applied_and_traced():
             ),
         )
     )
-    relay.put_engine_message(
+    put(relay,
         EngineMessage(
             type=EngineMessageType.OPERATION,
             data=ReplicaOperation(ReplicaOperationKind.ADD_SILENCE, (9, None)),
@@ -133,7 +224,7 @@ def test_skip_slot_is_dense_and_zero_duration():
     part = participant()
     relay = part.relay
     push_locution(relay)
-    relay.put_engine_message(
+    put(relay,
         EngineMessage(
             type=EngineMessageType.OPERATION,
             data=ReplicaOperation(ReplicaOperationKind.SKIP_EVENT),
@@ -163,14 +254,14 @@ def test_start_marker_is_always_due():
     push_locution(relay)
     part.step()
     assert relay.get_participant_messages() == [
-        message(ParticipantMessageType.LOCUTION, "Bonjour !")
+        numbered(message(ParticipantMessageType.LOCUTION, "Bonjour !"), 1)
     ]
     assert part.script_exhausted
 
     fresh = participant([locution_step(Marker(event_index=-1, boundary=0), "Bonjour !")])
     fresh.step()
     assert fresh.relay.get_participant_messages() == [
-        message(ParticipantMessageType.LOCUTION, "Bonjour !")
+        numbered(message(ParticipantMessageType.LOCUTION, "Bonjour !"), 1)
     ]
     assert fresh.script_exhausted
 
@@ -192,7 +283,7 @@ def test_step_is_emitted_once_when_the_marker_is_covered():
     push_locution(relay)
     part.step()
     assert relay.get_participant_messages() == [
-        action_message(Action.STOP_SPEAKING)
+        numbered(action_message(Action.STOP_SPEAKING), 1)
     ]
     assert part.script_exhausted
     # Consommée une seule fois : aucun autre pas ne ré-émet.
@@ -211,8 +302,8 @@ def test_steps_due_at_the_same_marker_go_out_in_script_order():
     push_locution(part.relay)
     part.step()
     assert part.relay.get_participant_messages() == [
-        action_message(Action.RAISE_HAND),
-        action_message(Action.LOWER_HAND),
+        numbered(action_message(Action.RAISE_HAND), 1),
+        numbered(action_message(Action.LOWER_HAND), 2),
     ]
 
 
@@ -230,7 +321,7 @@ def test_a_marker_on_a_skip_slot_with_ticks_is_never_due():
     )
     relay = part.relay
     push_locution(relay)
-    relay.put_engine_message(
+    put(relay,
         EngineMessage(
             type=EngineMessageType.OPERATION,
             data=ReplicaOperation(ReplicaOperationKind.SKIP_EVENT),

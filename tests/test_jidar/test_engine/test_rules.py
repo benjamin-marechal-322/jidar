@@ -4,6 +4,7 @@ entre humains et LLM, insertions, arbitrage, actions invalides
 
 import logging
 
+from jidar.protocol import RejectReason
 from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker, render_view
 from test_jidar.test_engine.helpers import (
     GREETING,
@@ -15,6 +16,7 @@ from test_jidar.test_engine.helpers import (
     human,
     kinds,
     llm,
+    rejections,
     say,
     shape,
     table,
@@ -223,7 +225,7 @@ def test_floor_requests_of_the_same_tick_are_taken_in_turn():
     )
 
 
-def test_out_of_turn_messages_are_ignored(caplog):
+def test_out_of_turn_messages_are_refused(caplog):
     benjamin = human(
         "benjamin", at(0, 4, say("Coucou.")), at(0, 5, act(Action.STOP_SPEAKING))
     )
@@ -231,10 +233,10 @@ def test_out_of_turn_messages_are_ignored(caplog):
     with caplog.at_level(logging.INFO, logger="jidar.engine.engine"):
         pilot.run(until=1.0)
     assert [event.type for event in engine.transcript.events] == [EventType.SILENCE]
-    # une situation normale (spec II.1), pas une anomalie
-    assert {record.levelno for record in caplog.records} == {logging.INFO}
-    assert "texte hors tour" in caplog.text
-    assert "fin de parole hors tour" in caplog.text
+    # irrecevables (spec II.5) ; une situation normale (spec II.1), pas une
+    # anomalie du moteur
+    assert rejections(benjamin) == [RejectReason.NOT_SPEAKING, RejectReason.NOT_SPEAKING]
+    assert not caplog.records
 
 
 def test_a_human_extends_the_locution_chunk_by_chunk():

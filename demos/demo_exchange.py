@@ -50,12 +50,14 @@ from jidar.participants import (
 from jidar.protocol import (
     Action,
     EngineMessageType,
+    Outcome,
     ParticipantAction,
     ParticipantMessage,
     ParticipantMessageType,
     ReactiveParticipantRelay,
     ReplicaOperation,
     ReplicaOperationKind,
+    Reply,
 )
 from jidar.transcript import Marker, Participant, ParticipantRole, render_view
 
@@ -104,8 +106,20 @@ def operation_text(operation: ReplicaOperation) -> str:
 
 def message_text(message: ParticipantMessage) -> str:
     if message.type is ParticipantMessageType.LOCUTION:
-        return f"LOCUTION « {message.data} »"
-    return message.data.kind.value
+        return f"n° {message.seq} LOCUTION « {message.data} »"
+    return f"n° {message.seq} {message.data.kind.value}"
+
+
+def reply_text(reply: Reply) -> str:
+    """Une réponse à une requête (spec II.5)."""
+    match reply.outcome:
+        case Outcome.ACCEPTED:
+            return f"n° {reply.request} recevable"
+        case Outcome.REJECTED:
+            return f"n° {reply.request} irrecevable ({reply.reason.value})"
+    ticks = reply.completion.ticks
+    done = f" : {ticks.diffused} ticks diffusés sur {ticks.total}" if ticks else ""
+    return f"n° {reply.request} achevée, {reply.completion.result.value}{done}"
 
 
 def line(signal) -> str | None:
@@ -129,14 +143,12 @@ def line(signal) -> str | None:
             return f"→ {NAMES[pid]:<8} n° {request_id} generate()"
         case Cancel(request_id):
             return f"→ (pilote) annule la demande n° {request_id}"
-        case SendToReactive("alice", message):
-            if message.type is EngineMessageType.HAS_FLOOR:
-                return "→ Alice    HAS_FLOOR"
+        case SendToReactive(pid, message) if message.type is EngineMessageType.REPLY:
+            return f"→ {NAMES[pid]:<8} {reply_text(message.data)}"
+        case SendToReactive("alice", message) if message.type is EngineMessageType.OPERATION:
             if message.data.kind is Op.EXTEND_SILENCE:
                 return None
             return f"→ Alice    {operation_text(message.data)}"
-        case SendToReactive("benjamin", message) if message.type is EngineMessageType.HAS_FLOOR:
-            return "→ Benjamin HAS_FLOOR"
     return None
 
 

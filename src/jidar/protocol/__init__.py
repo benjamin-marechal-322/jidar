@@ -7,28 +7,45 @@ humains (`reactive`, `relay`) et la voie spéculative des LLM
 from .action import Action, ParticipantAction
 from .operation import ReplicaOperation, ReplicaOperationKind, apply_to_core
 from .reactive import (
+    Completion,
+    CompletionResult,
     EngineMessage,
     EngineMessageType,
+    Outcome,
     ParticipantMessage,
     ParticipantMessageType,
+    ProtocolError,
+    RejectReason,
+    Reply,
+    TextTicks,
 )
 from .relay import BatchQueue, ReactiveParticipantRelay
+from .sequence import InOrder, is_valid_seq
 from .speculative import Interruption, LlmSegment, RequestCancelled, SpeculativeParticipant
 
 __all__ = [
     "Action",
     "BatchQueue",
+    "Completion",
+    "CompletionResult",
     "EngineMessage",
     "EngineMessageType",
+    "InOrder",
     "Interruption",
     "LlmSegment",
+    "Outcome",
     "ParticipantAction",
     "ParticipantMessage",
     "ParticipantMessageType",
+    "ProtocolError",
     "ReactiveParticipantRelay",
+    "RejectReason",
+    "Reply",
     "ReplicaOperation",
     "ReplicaOperationKind",
     "RequestCancelled",
     "SpeculativeParticipant",
+    "TextTicks",
     "apply_to_core",
+    "is_valid_seq",
 ]
