@@ -809,7 +809,9 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   (spec II.5).
 - **Coupure humaine** (`take_floor`, pilotage d'un aparté par un MJ
   humain). Une prise de parole est recevable si le demandeur n'a pas
-  déjà la parole et n'est pas gelé ; le pilotage d'un aparté, si le
+  déjà la parole et n'est pas gelé — un humain a la parole jusqu'à ce que
+  le présent dépasse la coupure qui la lui retire, qu'elle soit anticipée
+  ou réglée à la frontière du présent ; le pilotage d'un aparté, si le
   demandeur est le MJ et que l'action est valide contre l'état au
   présent (2.6, 4.4). C'est une coupure au présent (4.4) : troncature, mise en
   conformité avec l'état déclaré, fin de l'événement coupé, puis la

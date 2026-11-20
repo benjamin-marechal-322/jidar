@@ -265,6 +265,25 @@ def test_taking_the_floor_back_cancels_an_end_not_yet_diffused():
     assert speakers(engine) == ["alice"]
 
 
+def test_taking_the_floor_again_before_an_llm_cut_at_the_present_is_diffused():
+    # Benjamin prend la parole deux fois (un double clic) ; la seconde attend
+    # la frontière suivante, la première de sa locution. Zorro, lent, y prend
+    # la parole : sa coupure est réglée quand le présent l'atteint. Benjamin
+    # a la parole jusqu'à ce qu'elle soit diffusée : sa seconde prise de
+    # parole est irrecevable, comme derrière une coupure anticipée
+    benjamin = human(
+        "benjamin",
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, act(Action.TAKE_FLOOR)),
+    )
+    zorro = llm("zorro", segments=[("Bonsoir.", True)], actions=[(1, 1, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([benjamin], [zorro], latencies={"zorro": SLOW})
+    pilot.run(until=4.0)
+    assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "zorro")
+    assert speakers(engine) == ["benjamin", "zorro"]
+    assert rejections(benjamin) == [RejectReason.ALREADY_SPEAKING]
+
+
 def test_a_gesture_undone_in_the_same_tick_leaves_no_trace():
     # Benjamin lève puis baisse la main pendant le même tick de silence :
     # l'état déclaré n'a pas changé quand la frontière est traitée

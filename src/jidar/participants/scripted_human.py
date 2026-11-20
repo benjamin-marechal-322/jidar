@@ -171,19 +171,27 @@ class ScriptedReactiveParticipant:
                             self._awaiting_floor = None
                     case EngineMessageType.ERROR:
                         self._errors.append(ready.data)
-        if self._has_floor():
+        if self.has_floor:
             self._awaiting_floor = None
         while self._script and self._covers(self._script[0].at):
             message = self._script[0].message
             if message.type is ParticipantMessageType.LOCUTION and self._awaiting_floor:
                 break
             self._script.pop(0)
-            numbered = replace(message, seq=len(self._sent) + 1)
-            self._sent.append(numbered)
-            self._relay.put_participant_message(numbered)
-            if message.type is ParticipantMessageType.ACTION:
-                if message.data.kind is Action.TAKE_FLOOR and not self._has_floor():
-                    self._awaiting_floor = numbered.seq
+            self.send(message)
+
+    def send(self, message: ParticipantMessage) -> ParticipantMessage:
+        """Envoie une requête au moteur, numérotée ; une prise de parole fait
+        attendre les textes qui suivent dans le script, jusqu'à ce que la
+        copie montre la locution du participant ouverte ou que la prise de
+        parole soit refusée."""
+        numbered = replace(message, seq=len(self._sent) + 1)
+        self._sent.append(numbered)
+        self._relay.put_participant_message(numbered)
+        if message.type is ParticipantMessageType.ACTION:
+            if message.data.kind is Action.TAKE_FLOOR and not self.has_floor:
+                self._awaiting_floor = numbered.seq
+        return numbered
 
     def run(self, stop: threading.Event, poll: float = 0.05) -> None:
         """Pompe le relais au fil des messages du moteur, jusqu'à ce que `stop`
@@ -194,7 +202,8 @@ class ScriptedReactiveParticipant:
             if self._relay.wait_engine_message(poll):
                 self.step()
 
-    def _has_floor(self) -> bool:
+    @property
+    def has_floor(self) -> bool:
         """La copie montre-t-elle la parole au participant : sa locution, la
         dernière, sans fin (conception 4.1) ?"""
         if not len(self._replica):

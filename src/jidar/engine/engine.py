@@ -435,10 +435,7 @@ class Engine:
         present = self._transcript.present
         refusal = None
         if cut.action is Action.TAKE_FLOOR:
-            held = self._held.get(cut.author)
-            if self._speaker() == cut.author or (held is not None and held.end is None):
-                # privé de la parole par une coupure anticipée, il l'a encore
-                # jusqu'à ce que le présent l'atteigne
+            if self._still_speaking(cut.author):
                 refusal = Refusal(RejectReason.ALREADY_SPEAKING, "il a déjà la parole")
             elif self._cancel_end(cut.author):
                 self._book.accept(cut.author, seq)
@@ -456,6 +453,25 @@ class Engine:
             return _Verdict.DEFER
         self._book.accept(cut.author, seq)
         return _Verdict.APPLY
+
+    def _still_speaking(self, author: str) -> bool:
+        """Vrai si l'humain `author` a encore la parole (conception 4.2) : il
+        est le locuteur, ou une coupure la lui retire que le présent n'a pas
+        dépassée — anticipée, tant qu'il n'a pas lui-même terminé sa
+        locution ; ou réglée à la frontière du présent, à la fin de sa
+        locution."""
+        if self._speaker() == author:
+            return True
+        held = self._held.get(author)
+        if held is not None:
+            return held.end is None
+        event = self._transcript.event(self._transcript.present.event_index)
+        return (
+            event.type is EventType.LOCUTION
+            and event.speaker == author
+            and event.end is not None
+            and _natural_end(event.end) is None
+        )
 
     def _cancel_end(self, author: str) -> bool:
         """Une prise de parole d'un humain dont la fin de parole n'est pas
