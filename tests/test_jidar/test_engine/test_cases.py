@@ -1,20 +1,43 @@
-"""Les cas de comportement du moteur (doc/moteur-cas.md, cas 1 à 7), joués
-en temps virtuel avec des participants scriptés (X = 10, M = 5)."""
+"""Les cas de comportement du moteur (doc/moteur-cas.md), joués en temps
+virtuel avec des participants scriptés (X = 10, M = 5) ; le cas 12, avec
+le moteur piloté à la main."""
 
 import pytest
 
-from jidar.engine import Ask, SendToReactive, Wait
-from jidar.protocol import EngineMessageType
-from jidar.transcript import EndCause, EventType, Marker
+from jidar.engine import (
+    Ask,
+    AskAnswered,
+    Cancel,
+    Engine,
+    Generate,
+    MessagesReceived,
+    SegmentGenerated,
+    SendToReactive,
+    Wait,
+    WaitElapsed,
+)
+from jidar.protocol import (
+    CompletionResult,
+    EngineMessageType,
+    Interruption,
+    LlmSegment,
+    Outcome,
+    ParticipantMessage,
+    TextTicks,
+)
+from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker, render_view
 from test_jidar.test_engine.helpers import (
     EVERYONE,
+    PEOPLE,
     Action,
     Op,
     act,
+    annotations,
     at,
     human,
     kinds,
     llm,
+    outcomes,
     say,
     shape,
     table,
@@ -254,3 +277,178 @@ def test_case_7_an_llm_takes_the_floor_in_the_middle_of_a_locution():
     ]
     asks = [(c.event_index, c.start) for _, c in pilot.commands if isinstance(c, Ask)]
     assert (1, 2) not in asks
+
+
+ACCEPTED, COMPLETED, DONE = Outcome.ACCEPTED, Outcome.COMPLETED, CompletionResult.DONE
+RAISE = AnnotationType.HAND_RAISE
+
+
+def test_case_8_opening_ticks_and_ends_in_the_same_movement():
+    # Benjamin prend la parole pendant le premier tick du silence 2 : un
+    # silence d'un tick, l'ouverture comprise ; chaque fin part avec
+    # l'ouverture qui suit
+    alice = alice_says_hello()
+    benjamin = human("benjamin", at(2, 2, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([alice, benjamin])
+    pilot.run(until=1.5)
+    assert shape(engine.transcript) == [
+        ("silence", 4),
+        ("locution", "alice", "Bonjour."),
+        ("silence", 2),
+        ("locution", "benjamin", ""),
+    ]
+    assert [op.kind for op in benjamin.received][-5:] == [
+        Op.END_EVENT,
+        Op.ADD_SILENCE,
+        Op.EXTEND_SILENCE,
+        Op.END_EVENT,
+        Op.ADD_LOCUTION,
+    ]
+    assert outcomes(alice) == [
+        (n, outcome, None if outcome is ACCEPTED else DONE)
+        for n in (1, 2, 3)
+        for outcome in (ACCEPTED, COMPLETED)
+    ]
+    assert outcomes(benjamin) == [(1, ACCEPTED, None), (1, COMPLETED, DONE)]
+
+
+GREETING = "Bonjour, comment allez-vous aujourd'hui mes amis ?"
+
+
+def case_9(*benjamin_steps):
+    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)), at(0, 4, say(GREETING)))
+    benjamin = human("benjamin", *benjamin_steps)
+    zorro = llm("zorro", segments=[("Pardon.", True)], actions=[(1, 7, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice, benjamin], [zorro])
+    pilot.run(until=4.0)
+    texts = [r.completion.ticks for r in alice.replies if r.completion and r.completion.ticks]
+    return engine, zorro, benjamin, texts
+
+
+def test_case_9_a_human_gesture_throws_an_anticipated_llm_cut_away():
+    # Benjamin lève la main au milieu de « Bonjour, », avant la coupure de
+    # Zorro à 7 : la coupure est jetée, Alice garde la parole et son texte
+    engine, zorro, benjamin, texts = case_9(at(1, 3, act(Action.RAISE_HAND)))
+    locution = engine.transcript.event(1)
+    assert shape(engine.transcript)[1] == ("locution", "alice", GREETING)
+    assert locution.end is None
+    assert annotations(locution) == [(4, RAISE, "benjamin")]
+    assert (1, 4, 9) in zorro.asks
+    assert outcomes(benjamin)[-1] == (1, COMPLETED, CompletionResult.INSCRIBED)
+    assert texts == [TextTicks(17, 0, 17)]
+
+
+def test_case_9_without_gesture_the_cut_is_heard_and_the_rest_dropped():
+    engine, zorro, benjamin, texts = case_9()
+    assert shape(engine.transcript)[1:3] == [
+        ("locution", "alice", "Bonjour, comment"),
+        ("locution", "zorro", "Pardon."),
+    ]
+    assert texts == [TextTicks(6, 11, 17)]
+
+
+@pytest.mark.parametrize("zorro_action", [None, Action.TAKE_FLOOR, Action.RAISE_HAND])
+def test_case_10_a_human_cut_at_a_waiting_frontier(zorro_action):
+    # Zorro est lent ; Benjamin prend la parole quand le présent attend la
+    # réponse de Zorro à la frontière 7 de la locution d'Alice. Zorro ne fait
+    # rien, prend la parole — sa coupure cède à celle de Benjamin — ou lève
+    # la main — l'annotation est inscrite avec la coupure de Benjamin
+    actions = [(1, 7, zorro_action, {})] if zorro_action else []
+    alice = human(
+        "alice", at(0, 4, act(Action.TAKE_FLOOR)), at(0, 4, say("Bonjour, comment allez-vous ?"))
+    )
+    benjamin = human("benjamin", at(1, 7, act(Action.TAKE_FLOOR)))
+    zorro = llm("zorro", segments=[("Pardon.", True)], actions=actions)
+    engine, pilot = table([alice, benjamin], [zorro], latencies={"zorro": 1.0})
+    pilot.run(until=6.0)
+    locution = engine.transcript.event(1)
+    assert shape(engine.transcript)[1:3] == [
+        ("locution", "alice", "Bonjour, comment"),
+        ("locution", "benjamin", ""),
+    ]
+    assert locution.end == EventEnd(EndCause.TAKE_FLOOR, "benjamin")
+    expected = [(7, RAISE, "zorro")] if zorro_action is Action.RAISE_HAND else []
+    assert annotations(locution) == expected
+    assert outcomes(benjamin) == [(1, ACCEPTED, None), (1, COMPLETED, DONE)]
+
+
+def test_case_11_an_aside_end_event_and_silence_in_the_same_movement():
+    # Alice déclenche un aparté avec Benjamin ; pendant le même tick, Charlie
+    # lève la main et Benjamin prend la parole, après elle
+    alice = human(
+        "alice",
+        at(0, 4, act(Action.ASIDE_START, participants=["alice", "benjamin"])),
+        at(3, 1, act(Action.ASIDE_END)),
+    )
+    charlie = human("charlie", at(0, 4, act(Action.RAISE_HAND)))
+    benjamin = human("benjamin", at(0, 4, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([alice, charlie, benjamin])
+    pilot.run(until=3.0)
+    events = engine.transcript.events
+    assert [e.type for e in events][:6] == [
+        EventType.SILENCE,
+        EventType.ASIDE_START,
+        EventType.SILENCE,  # 0 s : Benjamin le coupe à sa frontière 1
+        EventType.LOCUTION,
+        EventType.ASIDE_END,
+        EventType.SILENCE,
+    ]
+    assert events[0].end == EventEnd(EndCause.ASIDE_START, "alice")
+    assert events[2].duration_ticks == 1
+    assert events[2].end == EventEnd(EndCause.TAKE_FLOOR, "benjamin")
+    # Charlie reçoit l'événement d'aparté, puis rien de ce qui s'y passe ; sa
+    # main est inscrite à la fin de l'aparté
+    assert [op.kind for op in charlie.received][4:8] == [
+        Op.END_EVENT,
+        Op.ADD_EVENT,
+        Op.SKIP_EVENT,
+        Op.SKIP_EVENT,
+    ]
+    assert annotations(events[5]) == [(1, RAISE, "charlie")]
+    assert "[Fin d'aparté]\n[Charlie lève la main]" in render_view(charlie.replica, "charlie")
+    assert outcomes(charlie)[-1] == (1, COMPLETED, CompletionResult.INSCRIBED)
+
+
+def test_case_12_an_llm_cut_before_its_first_word():
+    # le moteur piloté à la main : Alice transmet « Bonjour. » ; Zorro prend
+    # la parole à la fin de son texte, et sa génération tarde ; Benjamin le
+    # coupe à la frontière 1 de sa locution, sans attendre son premier mot
+    engine = Engine(PEOPLE, reactive_ids=["alice", "benjamin"], speculative_ids=["zorro"])
+    generates = []
+
+    def until(condition, commands):
+        while True:
+            generates.extend(c for c in commands if isinstance(c, Generate))
+            asks = [c for c in commands if isinstance(c, Ask)]
+            if asks:
+                ask = asks[0]
+                cut = ask.event_index == 1 and ask.start < 4 <= ask.end
+                actions = [Interruption(4, Action.TAKE_FLOOR)] if cut else []
+                commands = engine.handle(AskAnswered(ask.request_id, actions))
+            elif condition():
+                return
+            else:
+                commands = engine.handle(WaitElapsed(engine._wait))
+
+    def send(participant_id, message, seq):
+        numbered = ParticipantMessage(message.type, message.data, seq)
+        return engine.handle(MessagesReceived(((participant_id, numbered),)))
+
+    def present():
+        return engine.transcript.present
+
+    until(lambda: present() >= Marker(0, 4), engine.start())
+    until(lambda: present() >= Marker(1, 1), send("alice", act(Action.TAKE_FLOOR), 1))
+    until(lambda: present() >= Marker(2, 1), send("alice", say("Bonjour."), 2))
+    assert present() == Marker(2, 1)
+    assert shape(engine.transcript)[2] == ("locution", "zorro", "")
+    commands = send("benjamin", act(Action.TAKE_FLOOR), 1)
+    assert Cancel(generates[0].request_id) in commands
+    engine.handle(SegmentGenerated(generates[0].request_id, LlmSegment("Je réfléchis.", True)))
+    assert shape(engine.transcript)[1:4] == [
+        ("locution", "alice", "Bonjour."),
+        ("locution", "zorro", ""),
+        ("locution", "benjamin", ""),
+    ]
+    assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "zorro")
+    assert engine.transcript.event(2).end == EventEnd(EndCause.TAKE_FLOOR, "benjamin")

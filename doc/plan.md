@@ -28,12 +28,16 @@ humains **et** LLM — **scriptés** : pas de LLM, pas de réseau, pas d'IHM.
 d'échange (conception 3.7) sont des tests ; démos `demos/demo_exchange.py`
 et `demos/demo_speculation.py` (temps virtuel), `demos/demo_engine.py`
 (une table en temps réel : coupure, main levée, aparté). Le pilotage des
-documents est reporté (spec annexe C).
+documents est reporté (spec annexe C). Le moteur suit le modèle du tick
+d'ouverture (spec I.3) : requêtes humaines numérotées, traitées à la
+frontière du présent et suivies de réponses (spec II.5), priorités des
+coupures (spec I.6) ; un test joue des parties tirées au hasard et en
+vérifie les invariants.
 
 Livrables :
 - Moteur (conception 4, `doc/moteur-cas.md`) : unique écrivain du
   transcript ; partie réactive (présent, diffusion tick par tick au
-  rythme de la `PacingPolicy`, prises de parole humaines) et partie
+  rythme de la `PacingPolicy`, requêtes humaines et leurs réponses) et partie
   spéculative (marqueur d'anticipation, lots, prolongement du silence,
   segments, actions LLM) ; protocole de la conception 3 sur les deux
   voies ; validation et arbitrage des actions (spec I.6) ; moteur sans

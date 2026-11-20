@@ -657,50 +657,63 @@ place des participants réels sur les mêmes interfaces
 ## 3.7 Exemple d'échange
 
 Alice (MJ, humaine), Benjamin (humain), Zorro (LLM) ; silence par blocs de
-X = 10 ticks, lots de M = 5 ticks ; Zorro met 0,3 s à répondre. Cet
-exemple suit encore le modèle du code, sans tick d'ouverture (section 6).
-Les cas détaillés sont dans `doc/moteur-cas.md`. Cet échange est rejoué par le
-moteur, en temps virtuel : test `test_engine/test_exchange.py`, démo
-`demos/demo_exchange.py`.
+X = 10 ticks, lots de M = 5 ticks, un tick par 0,1 s ; Zorro met 0,3 s à
+répondre. Les cas détaillés sont dans `doc/moteur-cas.md`. Cet échange
+est rejoué par le moteur, en temps virtuel : test
+`test_engine/test_exchange.py`, démo `demos/demo_exchange.py`.
 
-1. **Ouverture.** Le moteur crée le silence 0 (10 ticks). Zorro reçoit
-   `ADD_SILENCE(10)` et la demande `ask(0, 0, 5)` ; il répond `[]`, le
-   marqueur d'anticipation passe à (0, 5), puis `ask(0, 5, 10)`. En
-   parallèle, Alice et Benjamin reçoivent `ADD_SILENCE(1)` au présent
-   (0, 1), puis `EXTEND_SILENCE(1)` à chaque tick.
-2. **Alice demande la parole** au présent (0, 3). Le moteur la lui accorde :
-   il tronque au présent (`delete_after((0, 3))`, Zorro reçoit
-   `TRUNCATE((0, 3))`, la réponse de Zorro à `ask(0, 5, 10)` sera ignorée),
-   fixe la fin du silence (`END_EVENT` : `take_floor`, Alice), envoie
-   `HAS_FLOOR` à Alice et attend son texte ; l'anticipation est en pause.
-3. **Alice envoie `Bonjour⍽!`.** Locution 1, ticks `B|onj|our⍽!` ; le
-   présent passe à (1, 0). Zorro reçoit la locution entière et
-   `ask(1, 0, 3)` ; il répond `[]`, l'anticipation passe à (1, 3), et la
-   locution est diffusée aux humains tick par tick (`ADD_LOCUTION` avec
-   `B`, `EXTEND_LOCUTION` avec `onj`, …).
-4. **Alice envoie ` Comment allez-vous⍽?`** pendant la diffusion. La
-   locution est prolongée (ticks 3 à 8 : ` C|omm|ent| all|ez-v|ous⍽?`) ;
-   Zorro reçoit `EXTEND_LOCUTION` et `ask(1, 3, 8)`.
-5. **Zorro lève la main à la frontière 6** (après « Comment »). Le moteur
-   tronque à (1, 6), ajoute l'annotation `HAND_RAISE` de Zorro, puis
-   rajoute la fin du texte d'Alice (` allez-vous⍽?`) : Zorro reçoit
-   `TRUNCATE((1, 6))`, `ADD_ANNOTATION`, `EXTEND_LOCUTION`, puis
-   `ask(1, 6, 9)` sur la fin. Les humains reçoivent l'annotation juste
-   après le tick 5 (`ent`).
-6. **Alice envoie `stop_speaking`.** Quand l'anticipation atteint la fin de
-   la locution, le moteur crée le silence 2 ; Zorro reçoit `ADD_SILENCE(10)`
-   et les demandes sur ses lots.
-7. **Zorro prend la parole à la frontière 4 du silence.** Le moteur tronque
-   le silence à (2, 4) (Zorro reçoit `TRUNCATE((2, 4))`), en fixe la fin
-   (`take_floor`, Zorro) et appelle
-   `generate()` ; Zorro renvoie `Je m'appelle Zorro.` (final). Locution 3
-   (8 ticks), transmise à Zorro avec la demande sur ses lots — le locuteur
-   est interrogé sur sa propre locution. Si la réponse de `generate` tarde,
-   le présent attend à (2, 4).
-8. **Benjamin prend la parole** pendant la diffusion de la locution 3, au
-   présent (3, 2). Le moteur tronque au présent : la fin non entendue de la
-   locution de Zorro est jetée (`TRUNCATE((3, 2))`), la locution reçoit sa
-   fin (`take_floor`, Benjamin), puis il envoie `HAS_FLOOR` à Benjamin.
+1. **Ouverture.** Le moteur crée le silence 0 (10 ticks, ouverture
+   comprise). Zorro reçoit `ADD_SILENCE(9)` et la demande `ask(0, 0, 5)` ;
+   il répond `[]`, le marqueur d'anticipation passe à (0, 5), puis
+   `ask(0, 5, 10)`. En parallèle, Alice et Benjamin reçoivent le tick
+   d'ouverture, `ADD_SILENCE(0)`, et aussitôt le premier tick,
+   `EXTEND_SILENCE(1)` ; puis un `EXTEND_SILENCE(1)` par tick.
+2. **Alice prend la parole.** Sa requête n° 1, `take_floor`, arrive
+   pendant le tick 3 ; le moteur la traite à la fin de ce tick, à la
+   frontière du présent (0, 4) : `REPLY` recevable. Il tronque au présent
+   (`delete_after((0, 4))` ; Zorro reçoit `TRUNCATE((0, 4))`, et la
+   demande en cours, `ask(0, 10, 15)`, est annulée), fixe la fin du
+   silence (`take_floor`, Alice) et ouvre la locution 1 d'Alice. Les
+   humains reçoivent la fin et l'ouverture dans le même mouvement
+   (`END_EVENT`, `ADD_LOCUTION`), puis Alice le `REPLY` achevé ; Zorro
+   reçoit les mêmes opérations et `ask(1, 0, 1)`, sur l'ouverture.
+   L'anticipation attend le texte.
+3. **Alice envoie `Bonjour⍽!`** (n° 2) : ticks 1 à 3 de la locution,
+   `B|onj|our⍽!` ; `REPLY` recevable. Zorro reçoit le texte entier et
+   `ask(1, 1, 4)` ; les humains reçoivent chaque tick dès que la frontière
+   qui le précède est réglée (`EXTEND_LOCUTION` avec `B`, puis `onj`, …).
+4. **Alice envoie ` Comment allez-vous⍽?`** (n° 3) pendant la diffusion.
+   La locution est prolongée (ticks 4 à 9 : ` C|omm|ent| all|ez-v|ous⍽?`)
+   ; Zorro reçoit `EXTEND_LOCUTION` et `ask(1, 4, 9)`.
+5. **Zorro lève la main à la frontière 7** (après « Comment »). Le moteur
+   tronque à (1, 7), ajoute l'annotation `HAND_RAISE` de Zorro, puis
+   remet la fin du texte d'Alice (` allez-vous⍽?`) et sa fin de parole
+   (6.) : Zorro reçoit `TRUNCATE((1, 7))`, `ADD_ANNOTATION`,
+   `EXTEND_LOCUTION`, `END_EVENT`, puis `ask(1, 7, 10)` sur la fin. Les
+   humains reçoivent l'annotation juste après le tick 6 (`ent`).
+6. **Alice a envoyé `stop_speaking`** (n° 4) avant la main levée, pendant
+   la diffusion de `onj` : la fin de la locution est inscrite à la fin du
+   texte (`REPLY` recevable ; Zorro reçoit `END_EVENT`). Quand
+   l'anticipation atteint la fin de la locution, le moteur crée le
+   silence 2 ; Zorro reçoit `ADD_SILENCE(9)` et `ask(2, 0, 5)`. Les
+   humains reçoivent la fin de la locution avec l'ouverture du silence,
+   quand le présent les atteint, et Alice les `REPLY` achevés.
+7. **Zorro prend la parole à la frontière 5 du silence.** Le moteur
+   tronque le silence à (2, 5) (Zorro reçoit `TRUNCATE((2, 5))`), en fixe
+   la fin (`take_floor`, Zorro), ouvre la locution 3 de Zorro, appelle
+   `generate()` et pose `ask(3, 0, 1)` — le locuteur est interrogé sur sa
+   propre locution, dès son ouverture. Zorro renvoie `Je m'appelle
+   Zorro.` (final) : 8 ticks de texte, transmis à Zorro avec la fin
+   (`stop_speaking`, Zorro) et les demandes sur ses lots. Les humains
+   reçoivent la fin du silence et l'ouverture de la locution de Zorro
+   quand le présent atteint (2, 5) ; si `generate` tarde, le présent
+   attend à (3, 1).
+8. **Benjamin prend la parole** pendant la diffusion de la locution 3 : sa
+   requête n° 1 arrive pendant le tick `e`, et le moteur la traite au
+   présent (3, 3). Il tronque au présent : la fin non entendue de la
+   locution de Zorro est jetée (`TRUNCATE((3, 3))`, la demande en cours
+   annulée), la locution reçoit sa fin (`take_floor`, Benjamin), et la
+   locution de Benjamin est ouverte ; son texte, `Enchanté.`, suit.
 
 # 4. Moteur (`jidar.engine`)
 
@@ -1163,13 +1176,6 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
 
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
-
-- **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
-  dédié). Le transcript, les copies, la présentation, le participant LLM et
-  le moteur et le protocole de la voie réactive suivent le modèle décrit
-  ici. Restent : les cas 1 à 7 de `moteur-cas.md` (dont les frontières
-  sont celles d'avant le tick d'ouverture) et l'exemple 3.7 décrivent
-  encore l'ancien modèle.
 
 - **Participant LLM (section 7).** Codé, avec deux manques : le MJ LLM n'a
   pas encore de section de consignes (la fiche ne lui donne que le tronc
