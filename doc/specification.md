@@ -243,14 +243,19 @@ l'événement suivant, une fois réglée la frontière qui les sépare (II.1,
 III.2) ; plus généralement, des ticks sans durée qui se suivent sont
 diffusés dans le même mouvement. Rien ne se place entre les deux : une
 action qui arrive ensuite a lieu après le tick d'ouverture. Par exemple,
-Zorro coupe Alice à la fin de sa phrase ; Benjamin prend la parole avant
-que Zorro ait dit un mot :
+Zorro coupe Alice à la fin de sa phrase ; Benjamin prend la parole juste
+après l'ouverture de la locution de Zorro, avant que Zorro ait dit un
+mot :
 
 ```
 [MJ Alice parle] Bonjour, comment allez-vous ? [Zorro coupe la parole]
 [Zorro parle] [Benjamin coupe la parole]
 [Benjamin parle] Pardon, une question.
 ```
+
+Si la prise de parole de Benjamin avait été traitée à la frontière même
+où Zorro coupe Alice — reçue pendant le dernier tick d'Alice —, elle
+aurait eu lieu à la place de celle de Zorro (I.6, II.5).
 
 **Diffusion réelle et diffusion anticipée.** En théorie, la diffusion
 révèle la conversation un tick après l'autre, en laissant à chaque
@@ -467,16 +472,35 @@ une même frontière.
    annotations sont rattachées à l'événement auquel la coupure met fin.
    Ces actions ont été décidées indépendamment les unes des autres (I.3).
 2. **Les actions de coupure sont exclusives.** À une même frontière, une
-   seule est retenue :
-   - prendre la parole l'emporte sur commencer un silence — le silence
-     n'a pas lieu ;
-   - une action humaine l'emporte sur une action LLM : un humain ne fait
-     jamais l'expérience d'une action tentée puis ignorée, expérience à
-     laquelle un LLM est par construction insensible — rien n'empêche un
-     LLM déterminé d'agir à la frontière suivante ;
-   - entre participants de même nature, une politique d'arbitrage
-     départage (par défaut, un tirage uniforme ; d'autres politiques sont
-     envisageables : priorité au MJ, au dernier orateur, …).
+   seule a lieu. Elles se classent par **priorité** : piloter un aparté
+   (le déclencher, en modifier la composition, le terminer), puis prendre
+   la parole, puis commencer un silence. Le pilotage d'un aparté passe en
+   premier parce que c'est le MJ qui mène la partie. Une fin de locution
+   — terminer sa locution, ou, pour un humain, commencer un silence, qui
+   prend effet à la fin de son texte (I.7) — n'est pas une coupure et
+   passe après toutes : tant qu'elle n'est pas diffusée, une coupure à la
+   même frontière la remplace (I.2).
+   - **Entre actions LLM**, la plus prioritaire a lieu ; à priorité
+     égale, une politique d'arbitrage départage (par défaut, un tirage
+     uniforme ; d'autres politiques sont envisageables : priorité au
+     dernier orateur, …).
+   - **Entre une action humaine et une action LLM**, l'action humaine
+     l'emporte sur une action LLM de priorité égale ou inférieure, qui
+     n'a pas lieu : un humain ne fait jamais l'expérience d'une action
+     tentée puis ignorée, expérience à laquelle un LLM est par
+     construction insensible — rien n'empêche un LLM déterminé d'agir à
+     la frontière suivante. Face à une action LLM plus prioritaire — un
+     aparté piloté par un MJ LLM —, l'action humaine est reportée à la
+     frontière suivante et examinée à nouveau (II.5) : elle a lieu si
+     l'humain fait partie de l'aparté, elle est refusée s'il en est absent
+     (II.1).
+   - **Entre actions humaines**, rien n'est arbitré : elles sont traitées
+     une à une, dans l'ordre où elles arrivent (II.5). Une action de
+     coupure humaine clôt sa frontière : l'action humaine suivante a lieu
+     à la frontière suivante, si bien que deux prises de parole presque
+     simultanées donnent deux coupures successives, et non une seule.
+     Seule une fin de locution, qui ne clôt pas sa frontière, peut être
+     remplacée par une coupure humaine traitée après elle.
 
 La manière dont un participant LLM décide de ses actions est décrite en
 III.2.
@@ -488,7 +512,8 @@ Actions disponibles (avec leur identifiant) :
 - **Prendre la parole** (`take_floor`) — un participant qui n'est pas le
   locuteur coupe une locution ou un silence en cours et devient le nouveau
   locuteur. Le locuteur qui vient de s'arrêter peut de même **reprendre la
-  parole** pendant le silence qui suit.
+  parole** pendant le silence qui suit ; pour un humain, la reprendre
+  avant que la fin de sa locution soit diffusée annule cette fin (II.1).
 - **Terminer sa locution** (`stop_speaking`) — le locuteur signale qu'il a
   dit ce qu'il avait à dire : la locution s'achève à la fin de son texte,
   un silence commence. Ce n'est pas une coupure : rien n'est jeté. Pour un
@@ -635,8 +660,9 @@ silence dure alors 0 s (I.5).
 peut pas déclencher un aparté dans un aparté en cours. Il doit d'abord
 terminer l'aparté courant, ce qui rouvre nécessairement au moins un tick
 de flux principal — le tick d'ouverture du silence qui suit la fin de
-l'aparté —, à la frontière duquel n'importe quel participant — y compris
-le MJ, à égalité pour l'arbitrage (I.6) — peut agir. S'il veut faire
+l'aparté —, à la frontière duquel n'importe quel participant peut agir —
+le MJ y compris, un nouvel aparté l'emportant alors sur une prise de
+parole (I.6). S'il veut faire
 évoluer la composition d'un échange en cours sans repasser par le flux
 principal, le MJ modifie la composition de l'aparté existant : il s'agit
 alors du même aparté, pas de deux épisodes distincts. On n'ajoute à
@@ -719,13 +745,20 @@ complets, avec un léger différé qui permet à l'humain de corriger le mot
 en cours et l'avant-dernier avant qu'ils ne deviennent visibles des
 autres ; un mot transmis ne peut plus être corrigé. Le différé est
 volontairement léger, pour qu'une coupure par un autre participant ne soit
-pas frustrante ; son réglage est un détail de l'interface. La fin de la locution est un geste
-explicite (`stop_speaking`) : la locution se termine à la fin du texte
-transmis — sans texte s'il n'a rien transmis. Quand l'humain ne tape plus depuis un certain temps, l'interface
-commence un silence (`start_silence`) : la locution se termine de même, à
-la fin du texte transmis, mais inachevée ; quand il se remet à taper,
-l'interface redemande la parole (`take_floor`) et attend de l'avoir pour
-transmettre la suite. Le délai d'inactivité est un réglage de l'interface.
+pas frustrante ; son réglage est un détail de l'interface.
+
+**Fin de la locution.** La fin de la locution est un geste explicite
+(`stop_speaking`) : la locution se termine à la fin du texte transmis —
+sans texte s'il n'a rien transmis. Quand l'humain ne tape plus depuis un
+certain temps, l'interface commence un silence (`start_silence`) : la
+locution se termine de même, à la fin du texte transmis, mais inachevée ;
+quand il se remet à taper, l'interface redemande la parole (`take_floor`)
+et attend de l'avoir pour transmettre la suite. Le délai d'inactivité est
+un réglage de l'interface. Tant qu'elle n'est pas diffusée, une fin de
+locution peut encore changer : une coupure d'un autre participant à la
+même frontière la remplace (I.6) ; une prise de parole de l'humain
+lui-même l'annule, et sa locution continue comme s'il ne l'avait pas
+terminée.
 
 Le texte transmis est révélé progressivement aux autres humains, tick par
 tick (à la granularité de la famille complète, I.4), à un rythme temps
@@ -741,8 +774,9 @@ fin de l'événement que la prise de parole a coupé, dès que la frontière de
 la prise de parole est réglée (I.3) — sans attendre la réponse des LLM sur
 la frontière 1 : le plus souvent aussitôt.
 
-Les actions d'un humain prennent effet **au présent** (I.3) : il agit sur
-ce qu'il a entendu. Une action de coupure — prendre la parole, et pour le
+Les actions d'un humain prennent effet **au présent** (I.3) — à la
+frontière où le système les traite (II.5) : il agit sur ce qu'il a
+entendu. Une action de coupure — prendre la parole, et pour le
 MJ piloter un aparté — coupe au présent, même au milieu d'un mot ; une
 action d'insertion est inscrite à la première frontière permise (état
 déclaré, ci-dessous).
@@ -828,15 +862,39 @@ chaque participant. Chaque côté les traite dans l'ordre de leurs numéros,
 quel que soit leur ordre d'arrivée ; un message reçu deux fois n'a d'effet
 qu'une fois.
 
-**Une requête à la fois.** Le système traite les requêtes d'un participant
-— texte, actions — une par une, dans l'ordre, chacune complètement, avec
-ses conséquences immédiates, avant la suivante.
+**Une requête à la fois.** Le système prend les requêtes des humains à
+la frontière où se trouve le présent, une fois achevée la diffusion du
+tick qui la précède et connues les actions des LLM à cette frontière
+(III.2) ; jusque-là, elles attendent — le plus souvent une fraction de
+seconde. Il les traite alors une par une, dans l'ordre de leurs numéros
+pour un participant, dans l'ordre d'arrivée entre participants, chacune
+complètement :
+
+- un texte prolonge la locution de son auteur ; une fin de parole
+  s'inscrit à la fin du texte transmis, et une prise de parole qui
+  l'annule la retire (II.1) ; un geste modifie l'état déclaré (II.1) ;
+  puis le système passe à la requête suivante ;
+- une action de coupure — prendre la parole, piloter un aparté — clôt la
+  frontière : elle y prend effet, avec les gestes traités avant elle et
+  les insertions des LLM, puis le présent avance, et les requêtes
+  suivantes attendent la frontière suivante. Si une action LLM plus
+  prioritaire a lieu à cette frontière (I.6), c'est elle qui prend
+  effet, et l'action humaine attend, avec les requêtes qui la suivent,
+  la frontière suivante, où elle est examinée à nouveau et reçoit alors
+  sa réponse : recevable si l'humain fait partie de l'aparté,
+  irrecevable s'il en est absent.
+
+Les gestes sont inscrits une fois les requêtes de la frontière traitées
+(II.1) : lever puis baisser la main pendant le même tick ne laisse pas
+de trace. Deux humains qui prennent la parole pendant le même tick l'obtiennent
+l'un après l'autre : le second coupe le premier à la frontière 1 de sa
+locution.
 
 **Recevable ou irrecevable.** Chaque requête est d'abord contrôlée contre
 l'état du jeu au présent, ou à la frontière où elle prend effet (I.7,
-II.1), et contre l'état déclaré pour un geste. Le système répond aussitôt
-qu'elle est **recevable**, ou **irrecevable** avec la raison : pas la
-parole, main déjà levée, gelé par un aparté, réservé au MJ, caractère
+II.1), et contre l'état déclaré pour un geste. Le système répond, dès
+qu'il la traite, qu'elle est **recevable**, ou **irrecevable** avec la
+raison : pas la parole, main déjà levée, gelé par un aparté, réservé au MJ, caractère
 interdit dans un texte, etc. Rien n'est corrigé en silence : une requête
 mal formée est irrecevable.
 
@@ -848,7 +906,7 @@ l'atteindra plus. Il dit ce qu'elle est devenue :
 | --- | --- | --- |
 | Prendre la parole, piloter un aparté | le présent atteint la coupure | effectuée |
 | Texte | le présent dépasse son dernier tick, ou une coupure jette ceux qu'il n'a pas encore dépassés | diffusé en entier, en partie ou pas du tout : ticks diffusés, ticks jetés, total |
-| Terminer sa locution, commencer un silence | le présent atteint la fin de la locution, ou une coupure la devance | effectuée, ou sans effet |
+| Terminer sa locution, commencer un silence | le présent atteint la fin de la locution, ou une coupure la devance, ou une prise de parole du même humain l'annule (II.1) | effectuée, ou sans effet |
 | Geste (main, demande d'aparté) | le présent atteint son annotation, ou un geste contraire la retire avant (II.1) | inscrit, ou annulé |
 | Geste contraire d'un geste que le présent n'a pas encore atteint | aussitôt | sans effet : il annule le premier |
 
@@ -859,8 +917,10 @@ moitié est achevé, avec la part diffusée et la part jetée.
 humain a la parole dès l'ouverture de sa locution, et jusqu'à sa fin,
 quelle qu'en soit la cause (II.1).
 
-**Exemple.** Alice et Benjamin demandent la parole au même instant ; la
-requête d'Alice arrive la première.
+**Exemple.** Alice et Benjamin demandent la parole pendant le même tick
+de silence ; la requête d'Alice arrive la première. Le système la traite
+à la frontière où se trouve le présent ; celle de Benjamin attend la
+frontière suivante, la frontière 1 de la locution d'Alice.
 
 ```
 Alice    → système : n° 4, prendre la parole
@@ -999,12 +1059,13 @@ La diffusion réelle (II.1) n'attend pas que le lot soit réglé : un tick
 est diffusé dès que les actions à la frontière qui le précède sont
 connues. Elle s'arrête au premier des trois événements suivants — une
 action humaine, la frontière d'action LLM ainsi déterminée, ou une
-frontière dont les réponses sont encore attendues. À la frontière exacte
-de l'action LLM, une action de coupure humaine l'emporte sur une action
-de coupure LLM ; une action d'insertion humaine s'y ajoute (I.6). Il en
-va de même pour une coupure humaine à une frontière dont les réponses sont
-encore attendues : la diffusion attend ces réponses ; une coupure LLM
-qu'elles portent cède à la coupure humaine, une insertion s'y ajoute.
+frontière dont les réponses sont encore attendues. Les requêtes humaines
+ne sont traitées à une frontière qu'une fois connues les actions LLM à
+cette frontière (II.5). Une coupure humaine l'emporte alors sur une
+coupure LLM de priorité égale ou inférieure ; face à une coupure LLM
+plus prioritaire, elle est reportée à la frontière suivante, où elle a
+lieu si l'humain fait partie de l'aparté et est refusée sinon (I.6). Une
+insertion humaine s'ajoute aux insertions LLM.
 
 **Option — une coupure humaine règle sa frontière.** Pour réduire la
 latence, une coupure humaine pourrait régler sa frontière : les réponses
@@ -1719,7 +1780,7 @@ empiriquement.
   produire la suite (prolonger le silence, générer le segment suivant)
   (III.3).
 - **Politique d'arbitrage** — règle qui départage les actions de coupure
-  de participants de même nature à une même frontière (I.6).
+  de même priorité de participants LLM à une même frontière (I.6).
 - **Politique de rythme** — règle qui donne la durée d'un tick de
   locution (I.3).
 - **Post-scriptum (PS)** — contenu attaché à un nœud existant, sans

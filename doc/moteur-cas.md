@@ -455,9 +455,13 @@ Lignes A : l'ouverture et la locution d'Alice (A1–A3 identiques au cas 6)
 *Modèle à venir (voir l'en-tête).* Dans les cas 8 et suivants, tout
 événement commence par un tick d'ouverture, sans durée : une locution de
 n ticks de texte compte n + 1 ticks, et la frontière b du texte est la
-frontière b + 1 de la locution ; un silence de X ticks de silence en
-compte X + 1. Les requêtes humaines reçoivent une réponse (`REPLY`) :
-recevable ou irrecevable aussitôt, puis achevée (spec II.5).
+frontière b + 1 de la locution ; un silence est créé avec X ticks, son
+ouverture comprise. Les requêtes humaines sont mises en file et traitées
+à la frontière du présent une fois celle-ci résolue — attente de rythme
+finie, réponses LLM connues ; une coupure humaine clôt la frontière, et
+les requêtes suivantes attendent la frontière suivante. Elles reçoivent
+une réponse (`REPLY`) : recevable ou irrecevable à leur traitement, puis
+achevée (spec II.5).
 
 **Dispositif**
 
@@ -466,17 +470,17 @@ recevable ou irrecevable aussitôt, puis achevée (spec II.5).
 
 **Comportement du moteur**
 
-L'initialisation crée le silence d'ouverture (événement 0 : ouverture et
-X ticks de silence) et place les marqueurs présent et d'anticipation à
+L'initialisation crée le silence d'ouverture (événement 0 : X ticks,
+ouverture comprise) et place les marqueurs présent et d'anticipation à
 (0, 0).
 
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
 | 1 | Diffuse le tick d'ouverture du silence (`ADD_SILENCE(0)`, visibility=tous) → (0, 1), sans attente de rythme ; puis les ticks de silence (`EXTEND_SILENCE(1)`), attente de rythme entre chaque tick | Anticipe : `extend_silence` (X) tant que la policy le demande |
-| 2 | Reçoit la requête `TAKE_FLOOR` d'Alice au présent (0, k) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (`END_EVENT` : take_floor, alice) et le tick d'ouverture de la locution 1 (`ADD_LOCUTION` : speaker=alice) → (1, 1) ; `REPLY` achevée | Coupe au présent : le silence est tronqué à (0, k), reçoit sa fin ; la locution 1 d'Alice est ouverte, sans texte ; le marqueur d'anticipation passe à (1, 1) ; l'anticipation s'arrête là : elle attend le texte |
+| 2 | Reçoit la requête `TAKE_FLOOR` d'Alice pendant le tick k − 1 ; la traite à la fin de son attente, au présent (0, k) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (`END_EVENT` : take_floor, alice) et le tick d'ouverture de la locution 1 (`ADD_LOCUTION` : speaker=alice) → (1, 1) ; `REPLY` achevée | Coupe au présent : le silence est tronqué à (0, k), reçoit sa fin ; la locution 1 d'Alice est ouverte, sans texte ; le marqueur d'anticipation passe à (1, 1) ; l'anticipation s'arrête là : elle attend le texte |
 | 3 | Reçoit la requête `LOCUTION` « Bonjour. » d'Alice : `REPLY` recevable ; diffuse les ticks de texte (`EXTEND_LOCUTION` : `B`, `onj`, `our.`) → (1, 4) ; `REPLY` achevée quand le présent dépasse le dernier tick : 3 ticks diffusés, 0 jeté, 3 au total | Prolonge la locution 1 (ticks 1 à 3) ; le marqueur d'anticipation passe à (1, 4) |
-| 4 | Reçoit `STOP_SPEAKING` d'Alice : `REPLY` recevable ; le dernier tick étant diffusé, diffuse dans le même mouvement la fin de la locution (`END_EVENT` : stop_speaking, alice) et l'ouverture du silence 2 (`ADD_SILENCE(0)`) → (2, 1) ; `REPLY` achevée | Fixe la fin de la locution 1 ; crée le silence 2 (ouverture et X ticks de silence) |
-| 5 | Reçoit `TAKE_FLOOR` de Benjamin avant le premier tick de silence, au présent (2, 1) : `REPLY` recevable ; diffuse la fin du silence 2 (take_floor, benjamin) et l'ouverture de la locution 3 (speaker=benjamin) → (3, 1) ; `REPLY` achevée | Tronque le silence 2 à (2, 1) : un silence de 0 s, réduit à son ouverture ; ouvre la locution 3 de Benjamin |
+| 4 | Reçoit `STOP_SPEAKING` d'Alice après la diffusion de son dernier tick ; le traite à la fin de l'attente : `REPLY` recevable ; diffuse dans le même mouvement la fin de la locution (`END_EVENT` : stop_speaking, alice) et l'ouverture du silence 2 (`ADD_SILENCE(0)`) → (2, 1) ; `REPLY` achevée | Fixe la fin de la locution 1 ; crée le silence 2 (X ticks, ouverture comprise) |
+| 5 | Reçoit `TAKE_FLOOR` de Benjamin après la diffusion de l'ouverture du silence 2, avant son premier tick ; le traite au présent (2, 1) : `REPLY` recevable ; diffuse la fin du silence 2 (take_floor, benjamin) et l'ouverture de la locution 3 (speaker=benjamin) → (3, 1) ; `REPLY` achevée | Tronque le silence 2 à (2, 1) : un silence de 0 s, réduit à son ouverture ; ouvre la locution 3 de Benjamin |
 
 **Points confirmés**
 
@@ -490,16 +494,20 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 - Une locution terminée par son locuteur est toujours suivie d'un
   silence, éventuellement de 0 s (ligne 5) ; le rendu ne l'affiche pas :
   `[MJ Alice parle] Bonjour.` puis `[Benjamin parle] …`.
-- Si `TAKE_FLOOR` de Benjamin arrive avant que la fin d'Alice soit
-  diffusée — pendant l'attente de rythme de son dernier tick —, le
-  présent est à (1, 4) : Benjamin coupe la locution à sa fin, qui devient
-  « take_floor, benjamin » (spec I.2), et le silence 2 anticipé est jeté.
-- Deux `TAKE_FLOOR` sont traités dans l'ordre : le premier ouvre sa
-  locution ; si son ouverture est déjà diffusée, le second la coupe à sa
-  frontière 1 — `[MJ Alice parle] [Benjamin coupe la parole]` (spec
-  II.5) ; si elle attend encore la fin de l'attente de rythme du dernier
-  tick du silence, les deux coupures tombent à la même frontière, et
-  l'`ArbitrationPolicy` les départage (conception 4.4).
+- Si le `TAKE_FLOOR` de Benjamin est traité à la frontière (1, 4), avant
+  que la fin d'Alice soit diffusée — reçu pendant le dernier tick d'Alice,
+  avant ou après son `STOP_SPEAKING` —, Benjamin coupe la locution à sa
+  fin, qui devient « take_floor, benjamin » (spec I.2, I.6), et le
+  silence 2 anticipé est jeté ; le `STOP_SPEAKING` est achevé sans effet,
+  ou irrecevable s'il est traité après.
+- Si Alice reprend la parole (`TAKE_FLOOR`) avant que sa fin soit
+  diffusée, sa fin est annulée : sa locution continue (spec II.1) ; le
+  `STOP_SPEAKING` est achevé sans effet.
+- Deux `TAKE_FLOOR` reçus pendant le même tick sont traités l'un après
+  l'autre : le premier clôt la frontière et ouvre sa locution ; le second
+  est traité à la frontière suivante, la frontière 1 de cette locution,
+  et la coupe — `[MJ Alice parle] [Benjamin coupe la parole]` (spec
+  II.5).
 - Un `STOP_SPEAKING` sans texte termine une locution sans texte, suivie
   d'un silence : la vue montre `[MJ Alice parle] [MJ Alice s'interrompt]`.
 
@@ -557,10 +565,10 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
-| 1 | Reçoit `TAKE_FLOOR` de Benjamin au présent (1, k) : `REPLY` recevable ; la frontière n'est pas réglée : rien n'est diffusé | Le transcript ne change pas : la coupure de Benjamin attend le règlement du lot en cours, dont k est la première frontière, comme une action de cette frontière |
-| 2a | Diffuse, dans le même mouvement, la fin de la locution d'Alice et l'ouverture de celle de Benjamin ; `REPLY` achevée | Zorro répond « rien » : la coupure de Benjamin est appliquée — troncature à (1, k), fin (take_floor, benjamin), locution de Benjamin ouverte |
-| 2b | Idem | Zorro répond « prendre la parole à k » : sa coupure cède à celle de Benjamin (spec I.6) ; la coupure de Benjamin est appliquée comme en 2a |
-| 2c | Diffuse l'annotation de Zorro, puis la fin et l'ouverture | Zorro répond « lever la main à k » : l'annotation `hand_raise` de Zorro est inscrite à k, puis la coupure de Benjamin est appliquée comme en 2a |
+| 1 | Reçoit `TAKE_FLOOR` de Benjamin ; la frontière du présent (1, k) n'est pas réglée : la requête reste en file, rien n'est diffusé | Le transcript ne change pas : le lot en cours, dont k est la première frontière, attend la réponse de Zorro |
+| 2a | La frontière est résolue : traite la requête de Benjamin, `REPLY` recevable ; diffuse, dans le même mouvement, la fin de la locution d'Alice et l'ouverture de celle de Benjamin ; `REPLY` achevée | Zorro répond « rien » ; la coupure de Benjamin est appliquée — troncature à (1, k), fin (take_floor, benjamin), locution de Benjamin ouverte |
+| 2b | Idem | Zorro répond « prendre la parole à k » : sa coupure, inscrite au règlement du lot, cède à celle de Benjamin, de même priorité (spec I.6) ; la coupure de Benjamin est appliquée comme en 2a |
+| 2c | Idem, en diffusant d'abord l'annotation de Zorro | Zorro répond « lever la main à k » : l'annotation `hand_raise` de Zorro est inscrite à k, puis la coupure de Benjamin est appliquée comme en 2a |
 
 **Points confirmés**
 
@@ -569,11 +577,17 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
   locution s'ouvrir. Son interface peut le laisser taper, et envoie le
   texte à l'ouverture.
 - La coupure humaine est réglée avec les réponses LLM de sa frontière,
-  comme une action de plus du lot : une coupure LLM lui cède, une
-  insertion LLM s'applique avec elle, les réponses au-delà de k sont
-  jetées. Une seconde coupure humaine au même instant attend aussi, et
-  l'`ArbitrationPolicy` les départage au règlement. (L'option où la coupure humaine abandonne ces réponses est notée
-  dans la spec III.2, non retenue.)
+  comme une action de plus du lot : une coupure LLM de priorité égale ou
+  inférieure lui cède, une insertion LLM s'applique avec elle, les
+  réponses au-delà de k sont jetées. Les requêtes qui la suivent dans la file attendent avec elle,
+  puis la frontière suivante : une seconde prise de parole, reçue au même
+  instant, coupera la locution de Benjamin à sa frontière 1. (L'option où
+  la coupure humaine abandonne ces réponses est notée dans la spec III.2,
+  non retenue.)
+- Si c'est un MJ LLM qui pilote un aparté à k, l'aparté a lieu (spec
+  I.6) ; la prise de parole de Benjamin reste en tête de file, examinée
+  à la frontière 1 du silence de l'aparté : recevable s'il en est
+  membre, irrecevable (`frozen`) sinon.
 
 ## Cas 11 — Un aparté : la fin, l'événement et le silence dans le même mouvement
 
@@ -589,9 +603,9 @@ X ticks de silence) et place les marqueurs présent et d'anticipation à
 
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
-| 1 | Reçoit `ASIDE_START` (participants : alice, benjamin) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (aside_start, alice), l'événement d'aparté (`ADD_EVENT`, à tous) et l'ouverture du silence 2 (`ADD_SILENCE(0)` à Alice et Benjamin, `SKIP_EVENT` à Charlie) → (2, 1) ; `REPLY` achevée | Tronque le silence 0 à (0, k), lui donne sa fin ; ajoute l'événement d'aparté 1 et le silence 2 (ouverture et X ticks, visible des membres), créés ensemble |
+| 1 | Reçoit `ASIDE_START` (participants : alice, benjamin) : `REPLY` recevable ; dans le même mouvement, diffuse la fin du silence (aside_start, alice), l'événement d'aparté (`ADD_EVENT`, à tous) et l'ouverture du silence 2 (`ADD_SILENCE(0)` à Alice et Benjamin, `SKIP_EVENT` à Charlie) → (2, 1) ; `REPLY` achevée | Tronque le silence 0 à (0, k), lui donne sa fin ; ajoute l'événement d'aparté 1 et le silence 2 (X ticks, ouverture comprise, visible des membres), créés ensemble |
 | 2 | Reçoit `RAISE_HAND` de Charlie, envoyé avant qu'il connaisse l'aparté : `REPLY` recevable ; l'état déclaré de Charlie a la main levée | Rien à inscrire : Charlie est gelé ; le transcript s'y conformera à la première frontière où il ne l'est plus |
-| 3 | Reçoit `TAKE_FLOOR` de Benjamin au présent (2, 1) : `REPLY` recevable ; diffuse aux membres la fin du silence 2 et l'ouverture de la locution 3 ; `SKIP_EVENT` à Charlie | Tronque le silence 2 à (2, 1) : 0 s ; ouvre la locution 3 de Benjamin, visible des membres |
+| 3 | Reçoit `TAKE_FLOOR` de Benjamin pendant le même tick que l'`ASIDE_START`, après lui : la coupure d'Alice a clos la frontière, la requête de Benjamin est traitée à la suivante, au présent (2, 1) : `REPLY` recevable ; diffuse aux membres la fin du silence 2 et l'ouverture de la locution 3 ; `SKIP_EVENT` à Charlie | Tronque le silence 2 à (2, 1) : 0 s ; ouvre la locution 3 de Benjamin, visible des membres |
 
 **Points confirmés**
 

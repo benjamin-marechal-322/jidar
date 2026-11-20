@@ -543,11 +543,12 @@ déjà traité (le moteur renvoie alors sa réponse telle quelle).
   `REMOVE_ANNOTATION` ou un `REMOVE_END` est refusé à la construction (append-only : ce que
   le présent a dépassé ne se défait pas) ;
 - `REPLY` — la réponse à une requête, `(request, outcome, reason)` :
-  `ACCEPTED` ou `REJECTED` aussitôt (recevable, irrecevable avec sa
-  raison), puis `COMPLETED` pour une requête recevable, avec ce qu'elle
+  `ACCEPTED` ou `REJECTED` dès que la requête est traitée, à la frontière
+  du présent (recevable, irrecevable avec sa raison, 4.2), puis
+  `COMPLETED` pour une requête recevable, avec ce qu'elle
   est devenue (spec II.5) ;
 - `ERROR` — une erreur qui ne vise pas une requête (numéro manquant,
-  message illisible).
+  message illisible), envoyée dès la réception.
 
 La parole n'a pas de message : un humain l'a dès que sa copie porte
 l'ouverture de sa locution, et la perd quand elle en reçoit la fin.
@@ -726,6 +727,7 @@ lui avait donnée (2.4). Le moteur tient en plus :
   n'a pas encore atteinte, a privé de la parole : la fin de son texte
   au-delà de la frontière, les morceaux reçus depuis, sa fin de parole
   (4.4) ;
+- la **file des requêtes** humaines reçues et pas encore traitées (4.2) ;
 - les **requêtes en cours** de chaque humain : celles qui sont recevables
   et pas encore achevées, avec ce qu'elles attendent (des ticks, une
   annotation, une fin), pour leur message d'achèvement (3.4).
@@ -742,59 +744,80 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
 - **Diffusion.** Si aucune attente de rythme n'est en cours et que la
   frontière qui précède le tick suivant est réglée (4.1) : avancer le
   présent (`commit_to`), envoyer les opérations du tick à chaque
-  participant réactif (3.4), puis attendre la durée du tick. Les ticks sans
-  durée qui suivent — la fin de l'événement et le tick d'ouverture du
-  suivant, l'ouverture du silence qui suit un événement d'aparté — sont
-  diffusés **dans le même mouvement**, sans attente de rythme, dès que
-  leur frontière est réglée (spec I.3) : aucune requête n'est traitée entre
-  eux.
-- **Requêtes, une à une.** Les requêtes d'un relevé sont traitées dans
-  l'ordre de leurs numéros (3.4), chacune complètement : contrôle,
-  réponse `ACCEPTED` ou `REJECTED`, effet, puis le moteur avance
-  (anticipation, diffusion des ticks sans durée) avant la requête
-  suivante. Une requête recevable reçoit son `COMPLETED` quand le présent
-  atteint son effet, ou quand il ne l'atteindra plus (spec II.5).
+  participant réactif (3.4), puis, pour un tick de contenu, attendre sa
+  durée. Les ticks sans durée — la fin d'un événement et le tick
+  d'ouverture du suivant, l'ouverture du silence qui suit un événement
+  d'aparté — n'appellent pas d'attente : ceux qui se suivent sont
+  diffusés **dans le même mouvement** (spec I.3).
+- **La frontière du présent et la file des requêtes** (spec II.5). Les
+  requêtes reçues sont mises en file. Le moteur les traite à la frontière
+  du présent quand elle est **résolue** : aucune attente de rythme en
+  cours, frontière réglée (les actions LLM y sont connues, et une coupure
+  LLM retenue y est déjà inscrite par anticipation, révocable, 4.4). Il
+  les prend alors une à une, dans l'ordre (3.4), et contrôle chacune :
+  une requête irrecevable reçoit `REJECTED`, et le moteur passe à la
+  suivante ; une requête recevable :
+  - un **texte**, une **fin de parole** ou un **geste** reçoit
+    `ACCEPTED`, est traité (voir ci-dessous), et le moteur passe à la
+    requête suivante ;
+  - une **coupure humaine** clôt la frontière. Elle est arbitrée contre
+    la fin d'événement déjà inscrite à cette frontière, s'il y en a une
+    (4.4). Si elle l'emporte, elle
+    reçoit `ACCEPTED` et prend effet. Si une coupure LLM plus prioritaire
+    y est inscrite (spec I.6), c'est celle-ci qui a lieu ; la coupure
+    humaine ne reçoit pas encore de réponse : elle reste en tête de file,
+    et elle est contrôlée de nouveau à la frontière suivante — recevable
+    si l'humain fait partie de l'aparté, irrecevable (`frozen`) s'il en
+    est absent. Dans les deux cas, le moteur avance — la fin et
+    l'ouverture qui suivent sont diffusées —, et le reste de la file
+    attend la frontière suivante.
+
+  Les gestes de la frontière sont inscrits ensemble, à la fin de son
+  traitement et avant la coupure, qui les rattache à l'événement qu'elle
+  termine (spec I.6) : lever puis baisser la main pendant le même tick ne
+  laisse donc pas de trace. Une requête recevable reçoit son `COMPLETED`
+  quand le présent atteint son effet, ou quand il ne l'atteindra plus
+  (spec II.5).
 - **Coupure humaine** (`take_floor`, pilotage d'un aparté par un MJ
-  humain). Recevable si le demandeur n'a pas déjà la parole (prise de
-  parole), n'est pas gelé, et si l'action est valide contre l'état au
-  présent (4.4). C'est une coupure au présent (4.4) : troncature, mise en
+  humain). Une prise de parole est recevable si le demandeur n'a pas
+  déjà la parole et n'est pas gelé ; le pilotage d'un aparté, si le
+  demandeur est le MJ et que l'action est valide contre l'état au
+  présent (2.6, 4.4). C'est une coupure au présent (4.4) : troncature, mise en
   conformité avec l'état déclaré, fin de l'événement coupé, puis la
   locution du preneur, ouverte et vide, ou l'événement d'aparté et le
-  silence qui le suit. Si la frontière du présent attend encore les
-  réponses LLM, la coupure attend avec elle, sans rien changer au
-  transcript : le présent est alors forcément à la première frontière du
-  lot en attente (4.1), et la coupure rejoint ce lot comme une action de
-  cette frontière. Au règlement du lot, elle l'emporte sur une coupure LLM
-  à la même frontière, les insertions LLM de cette frontière s'appliquent
-  avec elle, et les réponses au-delà sont jetées (4.4). Deux humains qui
-  prennent la parole au même instant : si la frontière est réglée, le
-  premier traité ouvre sa locution ; si l'ouverture en est déjà diffusée,
-  le second la coupe à sa frontière 1 (spec II.5) ; sinon — l'attente de
-  rythme du tick précédent est en cours — sa coupure tombe à la frontière
-  où la décision du premier est inscrite, et l'`ArbitrationPolicy` les
-  départage (4.4). Si la frontière attend encore les LLM, les deux
-  coupures attendent à la même frontière, et l'`ArbitrationPolicy` les
-  départage au règlement.
+  silence qui le suit. Une prise de parole d'un humain dont la fin de
+  parole n'est pas encore diffusée — inscrite à sa locution, ou gardée
+  derrière une coupure anticipée — ne coupe rien et ne clôt pas la
+  frontière : elle annule cette fin (`remove_end`), et sa locution
+  continue (spec II.1). Deux humains qui prennent la parole
+  pendant le même tick : le premier traité ouvre sa locution ; le second
+  attend la frontière suivante, la frontière 1 de cette locution, et la
+  coupe (spec II.5).
 - **Texte humain** (`LOCUTION`). Recevable du locuteur : il prolonge sa
   locution. D'un humain privé de la parole par une coupure anticipée que
   le présent n'a pas atteinte : recevable, le texte est gardé (4.1, 4.4).
   Sinon irrecevable (`not_speaking`) : c'est une situation normale — un
   humain qui a perdu la parole peut encore taper (spec II.1).
-- **Fin de parole humaine** (`stop_speaking`, `start_silence`). La
-  locution se termine à la fin du texte transmis — sans texte s'il n'a
-  rien transmis —, et le silence suivant est créé aussitôt, en avant du
-  présent si la diffusion n'est pas terminée. Gardée comme le texte
-  derrière une coupure anticipée ; irrecevable de qui n'a pas la parole.
+- **Fin de parole humaine** (`stop_speaking`, `start_silence`). Ce n'est
+  pas une coupure au présent : la locution se termine à la fin du texte
+  transmis — sans texte s'il n'a rien transmis —, et le silence suivant
+  est créé aussitôt, en avant du présent si la diffusion n'est pas
+  terminée. C'est une fin naturelle, qui passe après toute coupure : une
+  coupure qui tombe à sa frontière avant qu'elle soit diffusée la
+  remplace (4.4), une prise de parole de son auteur l'annule (ci-dessus).
+  Gardée comme le texte derrière une coupure anticipée ;
+  irrecevable de qui n'a pas la parole.
 - **Gestes humains** (main, demande d'aparté, spec II.1). Un geste se
   valide contre l'état déclaré (`gesture_invalid_reason`) et le modifie ;
-  puis le moteur agit, sans action de coupure (4.4), à la première
-  frontière permise à partir du présent : au présent, ou à la frontière
-  entre mots suivante si le présent est au milieu d'un mot. Pour un humain
-  gelé, l'inscription attend la première frontière où il ne l'est plus —
-  la mise en conformité saute les absents (4.4) : le geste est recevable,
-  et achevé quand le présent atteint son annotation, après l'aparté. Cette frontière se lit sur le transcript
-  tel qu'il est : la fin d'une locution déjà coupée par anticipation en
-  est une. L'inscription elle-même est la mise en conformité (4.4).
+  la mise en conformité (4.4), à la fin du traitement de la frontière,
+  inscrit l'état déclaré à la première frontière permise à partir du présent : au
+  présent, ou à la frontière entre mots suivante si le présent est au
+  milieu d'un mot. Pour un humain gelé, l'inscription attend la première
+  frontière où il ne l'est plus — la mise en conformité saute les absents
+  (4.4) : le geste est recevable, et achevé quand le présent atteint son
+  annotation, après l'aparté. Cette frontière se lit sur le transcript tel
+  qu'il est : la fin d'une locution déjà coupée par anticipation en est
+  une.
 - **Attente indéfinie.** Si le présent atteint la fin du transcript sans
   suite possible (la politique d'anticipation ne prolonge plus le silence),
   le moteur attend — c'est un comportement de robustesse, pas un
@@ -859,27 +882,49 @@ contre l'état déclaré (4.2).
 **Arbitrage au règlement d'un lot.** Parmi les actions LLM valides du lot,
 la frontière la plus précoce l'emporte ; les actions ultérieures sont
 jetées. À cette frontière (spec I.6) : toutes les actions d'insertion sont
-gardées ; parmi les actions de coupure, `take_floor` l'emporte sur
-`start_silence`, puis l'`ArbitrationPolicy` départage.
+gardées ; parmi les actions de coupure, la plus prioritaire est retenue
+— une action d'aparté, puis `take_floor`, puis `start_silence` —, et
+l'`ArbitrationPolicy` départage les actions de même priorité.
 
-**La décision déjà inscrite à une frontière.** Une frontière qui est la
-fin d'un événement terminé porte une décision : la fin de cet événement
-(sa cause, son auteur) et l'événement qu'elle ouvre (spec I.2) — la
-locution du preneur, l'événement d'aparté et sa charge utile, le silence
-qui suit une fin naturelle. Une action qui arrive plus tard à cette même
+**La fin déjà inscrite à une frontière.** Quand un événement est déjà
+terminé, la frontière qui le termine porte sa **fin inscrite** : la fin
+de l'événement (sa cause, son auteur) et l'événement qu'elle ouvre (spec
+I.2) — la locution du preneur, l'événement d'aparté et sa charge utile,
+le silence qui suit une fin naturelle. Elle a été inscrite par
+anticipation — une coupure LLM d'un lot réglé, la fin de parole d'un
+humain — ou par une coupure humaine, et reste révocable tant qu'elle
+n'est pas diffusée. Une action qui arrive plus tard à cette même
 frontière — un geste humain, une coupure humaine, la réponse d'un lot —
 est une action de la même frontière (spec I.3) : une insertion laisse la
-décision en place ; une coupure est arbitrée contre elle comme à un
-règlement de lot — une coupure humaine l'emportant sur une coupure LLM,
-l'`ArbitrationPolicy` départageant deux coupures de même nature —, et
-toute coupure l'emportant sur une fin naturelle (`stop_speaking`,
-`start_silence`) que le présent n'a pas dépassée — la spec I.2 le dit :
-une locution achevée dont la fin n'est pas diffusée peut encore être
-coupée.
+fin inscrite en place ; une coupure est arbitrée contre elle (spec I.6) :
+toute coupure l'emporte sur une fin naturelle (`stop_speaking`, ou
+`start_silence` d'un humain) pas encore diffusée (spec I.2) ; une coupure
+humaine l'emporte sur une coupure LLM de priorité égale ou inférieure,
+et laisse la place à une coupure LLM plus prioritaire en attendant la
+frontière suivante (4.2). Deux coupures de même origine ne se
+rencontrent jamais à une même frontière : un lot n'est réglé qu'une
+fois, et une coupure humaine clôt sa frontière (4.2).
 
-**Effets** (`_act(frontière, insertions, coupure)`), dans l'ordre :
+**Matérialiser des actions à une frontière** (`_act(frontière,
+insertions, coupure)`). Toutes les actions passent par cette même
+procédure : celles d'un lot réglé, une coupure humaine, la mise en
+conformité des gestes. Le transcript ne s'écrit qu'à sa fin (spec I.3) :
+pour inscrire quoi que ce soit à une frontière f, le moteur tronque tout
+ce qui suit f, inscrit ce qui se passe à f, puis remet ce qui ne devait
+pas être jeté. Par exemple, Alice a transmis « Bonjour, comment
+allez-vous ? » et Zorro lève la main à la frontière 7, après
+« comment » : le moteur note la fin du texte d'Alice (« allez-vous ? »),
+tronque à 7, inscrit la main levée de Zorro, puis remet la fin du texte
+telle quelle. Les LLM reçoivent la troncature puis la remise ; les
+humains, à qui rien au-delà du présent n'a été diffusé, voient seulement
+la main levée, à son tour. Si Zorro prend la parole à 7, la fin du
+texte d'Alice est gardée de côté — elle reviendrait si la coupure de
+Zorro était jetée avant que le présent l'atteigne —, et la locution
+d'Alice reçoit sa fin avant que celle de Zorro s'ouvre.
 
-1. **Ce qui est noté** avant la troncature : la décision inscrite à la
+Les étapes, dans l'ordre :
+
+1. **Ce qui est noté** avant la troncature : la fin inscrite à la
    frontière, s'il y en a une ; la fin du texte humain au-delà de la
    frontière, qu'une insertion ne jette pas (spec I.3) ; avec une coupure
    qui prive un humain de la parole au-delà du présent, ce même texte est
@@ -901,24 +946,46 @@ coupée.
    la frontière de la coupure, et un geste annulé avant d'avoir été
    diffusé ne laisse pas de trace.
 4. **Insertions LLM** — une annotation par action d'insertion retenue.
-5. **Restauration ou coupure.**
-   - Sans coupure : la décision notée est rétablie — la fin, puis
-     l'événement qu'elle ouvre : la locution du preneur, rouverte vide
-     (un LLM la régénère, l'annotation désormais dans son contexte, spec
-     III.1), l'événement d'aparté et son silence, ou le silence d'une fin
-     naturelle. Sans décision notée, la fin du texte humain est remise
-     telle quelle (contenu canonique, ni re-normalisé ni re-découpé),
-     suivie, si une coupure anticipée qui en privait l'humain vient d'être
-     jetée, de ce qui était gardé derrière elle — ses morceaux, puis sa
-     fin de parole.
-   - Avec une coupure : elle est arbitrée contre la décision notée ; la
-     coupure retenue fixe la fin de l'événement qu'elle termine (une fin
-     naturelle que le présent n'a pas dépassée est d'abord retirée,
-     `remove_end`), puis ouvre ce qui suit : `take_floor`, la locution du
-     preneur, ouverte et vide (`generate()` pour un LLM, sans étape de
-     décision ; un humain la voit s'ouvrir dans sa copie) ;
-     `start_silence`, un silence ; une action d'aparté, l'événement
-     d'aparté et le silence qui le suit, créés ensemble.
+5. **Remise de ce que la troncature a jeté à tort, ou coupure.** La
+   troncature de l'étape 2 jette tout ce qui suit la frontière, y
+   compris ce que l'action ne remet pas en cause (spec I.3) : une
+   insertion ne jette ni le texte d'un humain, ni la fin d'un événement
+   déjà inscrite à cette frontière. Le moteur le remet.
+   - **Sans coupure**, il remet ce qui a été noté à l'étape 1 :
+     - la fin inscrite à la frontière, s'il y en a une — la fin, puis
+       l'événement qu'elle ouvre : la locution du preneur, rouverte
+       vide (un LLM la régénère, l'annotation désormais dans son
+       contexte, spec III.1 ; un humain y retrouve son texte),
+       l'événement d'aparté et son silence, ou le silence d'une fin
+       naturelle. Exemple : Zorro a pris la parole à 7, par anticipation ;
+       Benjamin lève la main à 7 ; la troncature à 7 a jeté la locution
+       de Zorro, qui est rouverte et régénérée ;
+     - sinon, la fin du texte humain au-delà de la frontière, telle
+       quelle (contenu canonique, ni re-normalisé ni re-découpé) — c'est
+       l'exemple de la main levée de Zorro ci-dessus. Si la troncature a
+       jeté une coupure anticipée qui privait cet humain de la parole, ce
+       qui était gardé derrière elle suit — ses morceaux, puis sa fin de
+       parole. Exemple : Zorro a coupé Alice à 7, par anticipation ;
+       Benjamin lève la main à 4 ; la troncature à 4 jette la coupure de
+       Zorro ; le texte d'Alice de 4 à 7 est remis, puis ce qui était
+       gardé au-delà de 7 : Alice a toujours la parole.
+   - **Avec une coupure**, elle est arbitrée contre la fin inscrite
+     notée. Si celle-ci l'emporte — une coupure LLM plus prioritaire face
+     à une coupure humaine —, elle est remise comme sans coupure, et la
+     coupure humaine reste en file (4.2). Sinon, la coupure a lieu, en
+     deux temps :
+     - elle donne sa fin à l'événement qu'elle termine : la cause est
+       la coupure (`take_floor`, `start_silence`, une action d'aparté),
+       l'auteur celui qui coupe. Si cet événement portait déjà une fin
+       naturelle pas encore diffusée — Alice avait terminé sa locution —,
+       celle-ci est d'abord retirée (`remove_end`) : un événement n'a
+       qu'une fin ;
+     - elle ouvre l'événement qui suit, selon sa nature : pour
+       `take_floor`, la locution du preneur, ouverte et vide (un LLM est
+       aussitôt prié de la remplir, `generate()` ; un humain la voit
+       s'ouvrir dans sa copie) ; pour `start_silence`, un silence ; pour
+       une action d'aparté, l'événement d'aparté et le silence qui le
+       suit, créés ensemble.
 
 Une action d'insertion LLM sur une locution LLM tronque son texte au-delà
 de l'annotation : la suite est régénérée. Sur un silence, le silence se
@@ -938,9 +1005,10 @@ après sa fin. Leurs ticks d'ouverture sont diffusés dans le même
 mouvement que la fin de l'événement coupé (4.2). Un MJ humain agit au
 présent, comme pour prendre la parole ; un MJ LLM, à la frontière de son
 choix, même au milieu d'un mot (spec I.4). À une même frontière, une
-action d'aparté est une coupure comme une autre (spec I.6) :
-`start_silence` lui cède, et l'`ArbitrationPolicy` la départage d'une
-prise de parole de même nature (humaine ou LLM). L'état des mains porté
+action d'aparté est la coupure la plus prioritaire (spec I.6) : une prise
+de parole ou une fin de locution lui cède — une prise de parole humaine
+attend alors la frontière suivante, où elle est examinée à nouveau
+(4.2). L'état des mains porté
 par un ajout n'est transmis qu'au participant ajouté (3.2) ; celui porté
 par la fin d'aparté, à tous.
 
@@ -968,7 +1036,8 @@ n'appelle jamais rien de bloquant. `start()` puis `handle(événement)`
 renvoient des **ordres** (`signals.py`) :
 
 - événements : `MessagesReceived` (requêtes des participants réactifs
-  reçues depuis le dernier relevé, traitées une à une, 4.2), `AskAnswered` et `SegmentGenerated` (réponse à la
+  reçues depuis le dernier relevé, mises en file et traitées à la
+  frontière du présent, 4.2), `AskAnswered` et `SegmentGenerated` (réponse à la
   demande n° k), `WaitElapsed` (fin d'une attente de rythme) ;
 - ordres : `SendToReactive` (opération ou réponse à une requête, sur un
   relais),
@@ -976,11 +1045,12 @@ renvoient des **ordres** (`signals.py`) :
   (poser la demande n° k), `Cancel` (annuler la demande n° k), `Wait`
   (attendre une durée).
 
-Après chaque événement — et après chaque requête d'un relevé —, le
-moteur fait avancer ses deux parties tant qu'elles progressent : la
-partie spéculative d'abord (poser un lot, franchir la fin d'un événement,
-produire la suite), puis la diffusion. C'est un seul **mouvement** :
-aucun autre événement n'est traité pendant qu'il dure.
+Après chaque événement, le moteur fait avancer ses deux parties tant
+qu'elles progressent : la partie spéculative d'abord (poser un lot,
+franchir la fin d'un événement, produire la suite), puis le traitement
+des requêtes en file si la frontière du présent est résolue (4.2), puis
+la diffusion. C'est un seul **mouvement** : aucun autre événement n'est
+traité pendant qu'il dure.
 
 Un **pilote** exécute ces ordres et rapporte les événements :
 
@@ -1055,7 +1125,12 @@ aligné.
 
 - **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
   dédié). Le transcript, les copies, la présentation, le participant LLM et
-  le moteur suivent le modèle décrit ici. Restent : `HAS_FLOOR`, toujours
+  le moteur suivent le modèle décrit ici, à ceci près que le moteur traite
+  encore chaque requête dès son arrivée, sans file ni frontière résolue
+  (4.2), et arbitre les coupures sans les priorités de la spec I.6
+  (prise de parole contre commencer un silence seulement, humain contre
+  LLM, puis l'`ArbitrationPolicy`, y compris entre humains). Restent
+  aussi : `HAS_FLOOR`, toujours
   envoyé au preneur humain (l'interface scriptée lit déjà la parole sur sa
   copie) ; messages non numérotés, sans réponse (les refus sont seulement
   journalisés) ; la fin ne contrôle pas ce qui suit (le moteur, lui, la
