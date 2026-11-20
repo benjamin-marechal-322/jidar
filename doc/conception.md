@@ -796,9 +796,12 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   durée. Les ticks sans durée — la fin d'un événement et le tick
   d'ouverture du suivant, l'ouverture du silence qui suit un événement
   d'aparté — n'appellent pas d'attente : ceux qui se suivent sont
-  diffusés **dans le même mouvement** (spec I.3), et aucune requête n'est
-  traitée entre eux — jamais à la fin d'un événement d'aparté, entre son
-  ouverture et celle du silence qui le suit.
+  diffusés **dans le même mouvement** (spec I.3). Aucune requête n'est
+  traitée entre la fin d'un événement et l'ouverture du suivant, ni à la
+  fin d'un événement d'aparté, entre son ouverture et celle du silence qui
+  le suit. La frontière 1 d'un silence, en revanche, en est une, même s'il
+  dure 0 s : les requêtes en file y sont traitées (spec I.8, moteur-cas
+  cas 11).
 - **La frontière du présent et la file des requêtes** (spec II.5). Les
   requêtes reçues sont mises en file. Le moteur les traite à la frontière
   du présent quand elle est **résolue** : aucune attente de rythme en
@@ -1005,7 +1008,10 @@ Les étapes, dans l'ordre :
    retirée (`remove_annotation`) ; sinon l'annotation qui rétablit l'axe
    est inscrite. Ainsi une inscription jetée par une coupure est refaite à
    la frontière de la coupure, et un geste annulé avant d'avoir été
-   diffusé ne laisse pas de trace.
+   diffusé ne laisse pas de trace. Les humains gelés à la fin du
+   transcript sont sautés : leur état déclaré est inscrit à l'ouverture
+   du silence qui suit l'événement d'aparté qui les dégèle — fin ou
+   ajout —, où la mise en conformité est refaite (`_open_aside_silence`).
 4. **Insertions LLM** — une annotation par action d'insertion retenue.
 5. **Remise de ce que la troncature a jeté à tort, ou coupure.** La
    troncature de l'étape 2 jette tout ce qui suit la frontière, y

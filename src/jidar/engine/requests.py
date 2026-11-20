@@ -32,7 +32,8 @@ Send = Callable[[str, EngineMessageType, Reply], EngineMessage]
 class _Text:
     """Un texte recevable : son total de ticks et sa place dans le
     transcript — l'événement et son premier tick —, ou aucune tant qu'il est
-    gardé derrière une coupure anticipée (conception 4.1)."""
+    gardé derrière une coupure que le présent n'a pas dépassée (conception
+    4.1)."""
 
     participant_id: str
     seq: int
@@ -111,7 +112,8 @@ class RequestBook:
         self._texts.append(_Text(participant_id, seq, count, (event_index, first)))
 
     def text_held(self, participant_id: str, seq: int, total: int) -> None:
-        """Un texte gardé derrière une coupure anticipée, sans place."""
+        """Un texte gardé derrière une coupure que le présent n'a pas
+        dépassée, sans place."""
         self._texts.append(_Text(participant_id, seq, total, None))
 
     def texts_dropped(self, participant_id: str, seqs: list[int]) -> None:

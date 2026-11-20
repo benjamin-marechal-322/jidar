@@ -184,7 +184,6 @@ class _Verdict(Enum):
     APPLY = "apply"  # elle prend effet et clôt la frontière
     DEFER = "defer"  # une coupure LLM plus prioritaire passe d'abord
     DONE = "done"  # refusée, ou sans objet : la requête suivante est traitée
-    TAKEN_BACK = "taken_back"  # elle annule la fin de son auteur, sans couper
 
 
 class Engine:
@@ -395,7 +394,7 @@ class Engine:
         if not self._queue or not self._resolved():
             return False
         present = self._transcript.present
-        gestures = False  # un geste recevable, ou une fin de parole annulée
+        gestures = False
         cut = None
         while self._queue and cut is None:
             participant_id, message = self._queue[0]
@@ -424,10 +423,6 @@ class Engine:
                     cut, cut_seq = candidate, seq
                 case _Verdict.DONE:
                     self._queue.popleft()
-                case _Verdict.TAKEN_BACK:
-                    # la troncature a pu jeter des gestes inscrits au-delà
-                    self._queue.popleft()
-                    gestures = True
         if cut is not None:
             self._closed = present
             self._act(present, (), cut)
@@ -452,7 +447,7 @@ class Engine:
             elif self._cancel_end(cut.author):
                 self._book.accept(cut.author, seq)
                 self._book.complete(cut.author, seq, Completion(CompletionResult.DONE))
-                return _Verdict.TAKEN_BACK
+                return _Verdict.DONE
         else:
             refusal = invalid_reason(self._transcript, cut.author, cut.action, present, cut.payload)
         if refusal is None:
@@ -606,17 +601,13 @@ class Engine:
         return earliest
 
     def _first_unfrozen(self, participant_id: str, after: int) -> Marker | None:
-        """La première frontière permise d'un événement après `after` où le
-        participant n'est plus gelé, ou rien."""
+        """La première frontière, après l'événement `after`, où le participant
+        n'est plus gelé, ou rien : seul un événement d'aparté (fin, ajout) le
+        dégèle, et il est toujours suivi d'un silence — la frontière 1 de ce
+        silence (spec I.8)."""
         for index in range(after + 1, len(self._transcript)):
-            event = self._transcript.event(index)
-            if event.type not in (EventType.LOCUTION, EventType.SILENCE):
-                continue  # un geste ne s'inscrit pas sur un événement d'aparté
             if not is_frozen(self._transcript, participant_id, Marker(index, 0)):
-                boundary = 1  # après le tick d'ouverture
-                if event.type is EventType.LOCUTION:
-                    boundary = next_word_boundary(event, boundary)
-                return Marker(index, boundary)
+                return Marker(index, 1)
         return None
 
     def _gesture_frontier(self) -> Marker:
@@ -848,11 +839,11 @@ class Engine:
             else:
                 self._restore(frontier, rest)
             return
-        last = self._transcript.event(len(self._transcript) - 1)
-        if last.type in (EventType.LOCUTION, EventType.SILENCE):
-            if last.end is not None:
-                self._writer.remove_end()  # une fin pas encore diffusée cède à la coupure
-            self._end_last_event(EndCause(cut.action.value), cut.author)
+        # après la troncature, l'événement coupé — une locution ou un silence —
+        # est le dernier
+        if self._transcript.event(len(self._transcript) - 1).end is not None:
+            self._writer.remove_end()  # une fin pas encore diffusée cède à la coupure
+        self._end_last_event(EndCause(cut.action.value), cut.author)
         self._open_after(cut)
 
     def _open_after(self, cut: _Move) -> None:

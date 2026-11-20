@@ -72,10 +72,11 @@ class RandomHuman(ScriptedReactiveParticipant):
             return
         if self.has_floor:
             match rng.randrange(6):
-                case 0:
-                    self.send(act(Action.STOP_SPEAKING))
-                case 1:
-                    self.send(act(Action.START_SILENCE))
+                case 0 | 1 as choice:
+                    end = Action.STOP_SPEAKING if choice == 0 else Action.START_SILENCE
+                    self.send(act(end))
+                    if rng.random() < 0.3:
+                        self.send(act(Action.TAKE_FLOOR))  # se ravise : reprise
                 case _:
                     self.send(say(words(rng, rng.randrange(1, 4))))
             return
@@ -215,11 +216,16 @@ def test_random_games_keep_the_invariants(seed, llm_game_master):
         assert set(seen) <= {m.seq for m in human.sent}
         # toute requête reçue reçoit à temps sa réponse finale — sauf le geste
         # d'un absent, en attente de la fin de son absence
-        if not is_frozen(transcript, pid, transcript.present):
-            for (author, seq), time in received.items():
-                if author == pid and time < until - 8:
-                    final = seen.get(seq, [])[-1:]
-                    assert final in ([Outcome.COMPLETED], [Outcome.REJECTED]), (seq, time)
+        frozen = is_frozen(transcript, pid, transcript.present)
+        requests = {m.seq: m for m in human.sent}
+        for (author, seq), time in received.items():
+            if author != pid or time >= until - 8:
+                continue
+            message = requests[seq]
+            gesture = message.type.value == "action" and message.data.kind in GESTURES
+            if not (frozen and gesture):
+                final = seen.get(seq, [])[-1:]
+                assert final in ([Outcome.COMPLETED], [Outcome.REJECTED]), (seq, time)
         # les opérations reçues ne défont jamais rien (contrôlé à la
         # construction des messages)
         assert all(
