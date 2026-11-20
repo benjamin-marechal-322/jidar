@@ -251,12 +251,24 @@ class Engine:
         self._closed: Marker | None = None  # frontière close par une coupure humaine
         self._lot: _Lot | None = None
         self._generation: tuple[int, str] | None = None  # (n° de demande, participant)
+        # une demande de génération part après les demandes du même mouvement
+        self._deferred: list[Generate] = []
         self._wait: int | None = None
         self._last_id = 0
 
     @property
     def transcript(self) -> Transcript:
         return self._transcript
+
+    @property
+    def reactive_ids(self) -> tuple[str, ...]:
+        """Les participants réactifs (humains), que les pilotes relient."""
+        return self._reactive
+
+    @property
+    def speculative_ids(self) -> tuple[str, ...]:
+        """Les participants spéculatifs (LLM), que les pilotes font jouer."""
+        return self._speculative
 
     @property
     def anticipation(self) -> Marker:
@@ -292,9 +304,15 @@ class Engine:
         return self._flush()
 
     def _flush(self) -> list[Command]:
+        """Les ordres d'un mouvement. Une demande de génération part en
+        dernier : un LLM traite ses demandes l'une après l'autre, et celle
+        sur l'ouverture de sa locution règle la frontière 1 ; derrière sa
+        génération, elle ferait attendre un humain qui veut le couper avant
+        son premier mot (moteur-cas, cas 12)."""
         self._advance()
-        commands = list(self._outbox)
+        commands = [*self._outbox, *self._deferred]
         self._outbox.clear()
+        self._deferred.clear()
         return commands
 
     def _advance(self) -> None:
@@ -761,7 +779,7 @@ class Engine:
     def _request_generation(self, participant_id: str) -> None:
         request_id = self._new_id()
         self._generation = (request_id, participant_id)
-        self._outbox.append(Generate(request_id, participant_id))
+        self._deferred.append(Generate(request_id, participant_id))
 
     def _on_segment(self, request_id: int, segment: LlmSegment) -> None:
         """Un segment généré : il prolonge la locution du LLM qui parle (spec
@@ -1041,8 +1059,12 @@ class Engine:
         réponses restent valables jusque-là (spec III.2, option)."""
         pending = []
         if self._generation is not None:
-            pending.append(self._generation[0])
+            request_id = self._generation[0]
             self._generation = None
+            unsent = [g for g in self._deferred if g.request_id != request_id]
+            if len(unsent) == len(self._deferred):
+                pending.append(request_id)
+            self._deferred = unsent  # pas encore envoyée : rien à annuler
         lot = self._lot
         if lot is not None:
             if marker <= Marker(lot.event_index, lot.start):

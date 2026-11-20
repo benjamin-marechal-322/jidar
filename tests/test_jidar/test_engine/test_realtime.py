@@ -15,9 +15,10 @@ from jidar.engine import (
     Generate,
     RealTimePilot,
     UniformArbitration,
+    VirtualPilot,
     WaitElapsed,
 )
-from jidar.engine.realtime_pilot import _SpeculativeWorker
+from jidar.engine.realtime_pilot import _SpeculativeWorker, wait_deadline
 from jidar.protocol import Interruption, ReactiveParticipantRelay, RequestCancelled
 from test_jidar.test_engine.helpers import (
     PEOPLE,
@@ -249,3 +250,124 @@ def test_catching_up_is_bounded_to_one_tick():
     # le retard n'est pas rattrapé par une rafale de ticks
     assert max(gaps) >= 0.3
     assert min(gaps) >= 0.05
+
+
+def test_a_wait_is_dated_from_the_previous_deadline_and_catches_up_once():
+    # sans dérive : datée de l'échéance précédente, même traitée en retard ;
+    # plus d'une attente de retard : elle repart de l'instant présent
+    assert wait_deadline(base=10.0, seconds=0.1, now=10.03) == 10.1
+    assert wait_deadline(base=10.0, seconds=0.1, now=10.35) == 10.45
+
+
+class _Hanging(_Cancellable):
+    """Un participant dont la première demande bloque jusqu'à son
+    annulation, longtemps s'il le faut."""
+
+    def ask(self, event_index, start, end, request_id=None):
+        self.started.set()
+        self.cancelled.wait(5.0)
+        raise RequestCancelled()
+
+
+@pytest.mark.parametrize("ending", ["durée", "stop"])
+def test_the_end_of_the_run_cancels_the_request_in_progress(ending):
+    # la partie finit — durée écoulée, ou `stop()` d'un autre fil — pendant
+    # que Zorro réfléchit : sa demande est annulée, la partie ne l'attend pas
+    zorro = _Hanging()
+    engine = Engine(PEOPLE, speculative_ids=["zorro"])
+    pilot = RealTimePilot(engine, speculative={"zorro": zorro})
+    start = time.monotonic()
+    if ending == "stop":
+        threading.Timer(0.2, pilot.stop).start()
+        pilot.run()
+    else:
+        pilot.run(0.3)
+    assert zorro.cancelled.is_set()
+    assert time.monotonic() - start < 1.0
+
+
+class _FailingEngine(Engine):
+    def handle(self, signal):
+        if isinstance(signal, WaitElapsed):
+            raise ValueError("panne du moteur")
+        return super().handle(signal)
+
+
+def test_an_engine_failure_stops_the_pilot_and_its_threads():
+    before = threading.active_count()
+    engine = _FailingEngine(PEOPLE, reactive_ids=["alice"], speculative_ids=["zorro"])
+    pilot = RealTimePilot(
+        engine, relays={"alice": human("alice").relay}, speculative={"zorro": llm("zorro")}
+    )
+    with pytest.raises(ValueError, match="panne"):
+        pilot.run(2.0)
+    assert threading.active_count() == before
+
+
+def test_a_real_time_pilot_runs_once():
+    engine = Engine(PEOPLE, reactive_ids=["alice"])
+    pilot = RealTimePilot(engine, relays={"alice": human("alice").relay})
+    pilot.run(0.1)
+    with pytest.raises(RuntimeError, match="qu'une fois"):
+        pilot.run(0.1)
+
+
+@pytest.mark.parametrize("pilot_class", [RealTimePilot, VirtualPilot])
+def test_the_pilot_participants_are_those_of_the_engine(pilot_class):
+    engine = Engine(PEOPLE, reactive_ids=["alice"], speculative_ids=["zorro"])
+    with pytest.raises(ValueError, match=r"réactifs.*manquants \['alice'\]"):
+        pilot_class(engine, speculative={"zorro": llm("zorro")})
+    with pytest.raises(ValueError, match=r"spéculatifs.*en trop \['yoko'\]"):
+        reactive = {"alice": human("alice")}
+        if pilot_class is RealTimePilot:
+            reactive = {"alice": reactive["alice"].relay}
+        keyword = "relays" if pilot_class is RealTimePilot else "reactive"
+        pilot_class(engine, **{keyword: reactive},
+                    speculative={"zorro": llm("zorro"), "yoko": llm("yoko")})
+
+
+class _SlowSpeaker:
+    """Zorro prend la parole à la frontière 4 du silence d'ouverture, puis
+    sa génération bloque jusqu'à son annulation."""
+
+    def __init__(self):
+        self.cancelled = threading.Event()
+
+    def apply(self, operation):
+        pass
+
+    def ask(self, event_index, start, end, request_id=None):
+        if (event_index, start) == (0, 0):
+            return [Interruption(boundary=4, kind=Action.TAKE_FLOOR)]
+        return []
+
+    def generate(self, request_id=None):
+        self.cancelled.wait(5.0)
+        raise RequestCancelled()
+
+    def cancel(self, request_id):
+        self.cancelled.set()
+
+
+def test_a_cut_cancels_a_generation_in_progress_through_the_pilot():
+    # Benjamin coupe Zorro avant son premier mot : le moteur annule la
+    # génération, le pilote interrompt l'appel en cours
+    zorro = _SlowSpeaker()
+    benjamin = human("benjamin", at(1, 1, act(Action.TAKE_FLOOR)))
+    engine = Engine(PEOPLE, reactive_ids=["benjamin"], speculative_ids=["zorro"])
+    pilot = RealTimePilot(
+        engine, relays={"benjamin": benjamin.relay}, speculative={"zorro": zorro}
+    )
+    stop = threading.Event()
+    pump = threading.Thread(target=benjamin.run, args=(stop,))
+    pump.start()
+    try:
+        pilot.run(1.5)
+    finally:
+        stop.set()
+        pump.join()
+    assert zorro.cancelled.is_set()
+    assert shape(engine.transcript)[1:3] == [
+        ("locution", "zorro", ""),
+        ("locution", "benjamin", ""),
+    ]

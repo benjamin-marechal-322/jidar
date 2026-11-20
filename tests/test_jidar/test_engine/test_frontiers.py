@@ -6,7 +6,6 @@ frontière où une fin est déjà inscrite est arbitrée contre elle."""
 
 import pytest
 
-from jidar.engine import MessagesReceived
 from jidar.protocol import Completion, CompletionResult, RejectReason, TextTicks
 from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
 from test_jidar.test_engine.helpers import (
@@ -118,7 +117,7 @@ def absent_charlie_at_an_aside_frontier(action):
         pilot.run(until=instant)
     request = charlie.send(act(Action.TAKE_FLOOR))
     charlie.relay.get_participant_messages()  # remise au moteur ci-dessous
-    pilot._schedule(0.0, MessagesReceived((("charlie", request),)))
+    pilot.deliver([("charlie", request)])
     pilot.run(until=instant + 3.0)
     return engine, charlie
 
@@ -325,7 +324,7 @@ def test_gestures_around_a_taking_back_are_inscribed_together():
     ]:
         messages.append((who.participant_id, who.send(message)))
         who.relay.get_participant_messages()  # remis au moteur ci-dessous, dans l'ordre
-    pilot._schedule(0.0, MessagesReceived(tuple(messages)))
+    pilot.deliver(messages)
     pilot.run(until=1.5)
     assert engine.transcript.event(1).end is None  # Alice a repris la parole
     assert annotations(engine.transcript.event(1)) == []

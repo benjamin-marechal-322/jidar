@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from jidar.protocol import ReactiveParticipantRelay, RequestCancelled, SpeculativeParticipant
 
 from .engine import Engine
-from .jobs import SpeculativeJob, run_job, without_request
+from .jobs import SpeculativeJob, check_participants, run_job, without_request
 from .signals import (
     ApplyToSpeculative,
     Ask,
@@ -77,8 +77,12 @@ class _SpeculativeWorker:
                 self._participant.cancel(request_id)
 
     def stop(self) -> None:
+        """Arrête le fil ; la demande en cours est annulée (conception 7.6),
+        pour ne pas faire attendre la fin de la partie."""
         with self._condition:
             self._stopping = True
+            if self._current is not None:
+                self._participant.cancel(self._current)
             self._condition.notify()
         self._thread.join()
 
@@ -152,7 +156,8 @@ class RealTimePilot:
     ticks pour rattraper l'horloge.
 
     Une exception levée par un participant spéculatif arrête le pilote et
-    est relevée par `run`.
+    est relevée par `run`. À l'arrêt, les demandes en cours sont annulées.
+    Un pilote ne joue qu'une fois : `run` ne s'appelle qu'une fois.
     """
 
     def __init__(
@@ -161,10 +166,10 @@ class RealTimePilot:
         *,
         relays: Mapping[str, ReactiveParticipantRelay] | None = None,
         speculative: Mapping[str, SpeculativeParticipant] | None = None,
-        clock: Callable[[], float] = time.monotonic,
     ):
+        check_participants(engine, relays or {}, speculative or {})
         self._engine = engine
-        self._clock = clock
+        self._started = False
         self._inbox: queue.Queue[_Item] = queue.Queue()
         self._relays = dict(relays or {})
         self._workers = {
@@ -183,7 +188,12 @@ class RealTimePilot:
 
     def run(self, duration: float | None = None) -> None:
         """Ouvre la partie si besoin, puis exécute les ordres du moteur
-        jusqu'à `stop()`, ou pendant `duration` secondes."""
+        jusqu'à `stop()`, ou pendant `duration` secondes. Ne s'appelle
+        qu'une fois : les demandes encore en file à l'arrêt sont perdues, la
+        partie ne pourrait pas reprendre."""
+        if self._started:
+            raise RuntimeError("un pilote temps réel ne joue qu'une fois")
+        self._started = True
         for worker in self._workers.values():
             worker.start()
         for reader in self._readers:
@@ -197,14 +207,14 @@ class RealTimePilot:
                 worker.stop()
 
     def _loop(self, duration: float | None) -> None:
-        self._now = self._clock()
+        self._now = time.monotonic()
         end = None if duration is None else self._now + duration
         if not len(self._engine.transcript):
             self._execute(self._engine.start())
         while True:
             next_timer = self._timers[0][0] if self._timers else None
             deadlines = [d for d in (end, next_timer) if d is not None]
-            timeout = max(0.0, min(deadlines) - self._clock()) if deadlines else None
+            timeout = max(0.0, min(deadlines) - time.monotonic()) if deadlines else None
             try:
                 item = self._inbox.get(timeout=timeout)
             except queue.Empty:
@@ -217,12 +227,12 @@ class RealTimePilot:
                 case None:
                     pass
                 case _:
-                    self._now = self._clock()
+                    self._now = time.monotonic()
                     self._execute(self._engine.handle(item))
-            while self._timers and self._timers[0][0] <= self._clock():
+            while self._timers and self._timers[0][0] <= time.monotonic():
                 self._now, wait_id = heapq.heappop(self._timers)
                 self._execute(self._engine.handle(WaitElapsed(wait_id)))
-            if end is not None and self._clock() >= end:
+            if end is not None and time.monotonic() >= end:
                 return
 
     def _execute(self, commands: list[Command]) -> None:
@@ -240,7 +250,15 @@ class RealTimePilot:
                     for worker in self._workers.values():
                         worker.cancel(request_id)
                 case Wait(wait_id, seconds):
-                    deadline = self._now + seconds
-                    if deadline <= self._clock():  # plus d'un tick de retard
-                        deadline = self._clock() + seconds
+                    deadline = wait_deadline(self._now, seconds, time.monotonic())
                     heapq.heappush(self._timers, (deadline, wait_id))
+
+
+def wait_deadline(base: float, seconds: float, now: float) -> float:
+    """L'échéance d'une attente de rythme (conception 4.6) : datée de `base`
+    — l'échéance de l'attente précédente, ou l'instant du traitement —, sans
+    dérive ; si elle est déjà passée à `now` — plus d'une attente de retard
+    —, elle repart de `now`, sans rafale pour rattraper l'horloge."""
+    deadline = base + seconds
+    return deadline if deadline > now else now + seconds
+

@@ -237,7 +237,7 @@ def test_random_games_keep_the_invariants(seed, llm_game_master):
     for llm in llms:
         # les opérations encore en file derrière une demande en cours
         # rejoignent la copie (le pilote les lui transmettra dans l'ordre)
-        for job in pilot._lanes[llm.participant_id].jobs:
+        for job in pilot.pending(llm.participant_id):
             if isinstance(job, ApplyToSpeculative):
                 llm.apply(job.operation)
         # la copie d'un LLM : tout le transcript du moteur, futur anticipé

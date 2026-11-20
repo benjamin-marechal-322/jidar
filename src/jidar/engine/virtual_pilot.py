@@ -4,16 +4,16 @@ sont reproductibles, pour les tests et les démos."""
 
 import heapq
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import count
 
 from jidar.participants import ScriptedReactiveParticipant
-from jidar.protocol import SpeculativeParticipant
+from jidar.protocol import ParticipantMessage, SpeculativeParticipant
 
 from .engine import Engine
-from .jobs import SpeculativeJob, run_job, without_request
+from .jobs import SpeculativeJob, check_participants, run_job, without_request
 from .signals import (
     ApplyToSpeculative,
     Ask,
@@ -58,8 +58,10 @@ class VirtualPilot:
 
     `parallel` : les files des participants spéculatifs sont traitées en
     même temps, chacune dans son fil, puis les réponses sont rapportées dans
-    l'ordre des files — exactement le déroulé du mode séquentiel, plus vite
-    quand les participants attendent un serveur (de vrais LLM). Le temps de
+    l'ordre des files — exactement le déroulé du mode séquentiel, pourvu que
+    les participants ne partagent pas d'état modifiable (un cache, un
+    générateur aléatoire commun) ; plus vite quand ils attendent un serveur
+    (de vrais LLM). Le temps de
     calcul ne compte pas dans le temps virtuel : la partie avance au plus vite
     (régime sans humain, `doc/service-llm.md`, § 6).
     """
@@ -73,6 +75,7 @@ class VirtualPilot:
         latencies: Mapping[str, float] | None = None,
         parallel: bool = False,
     ):
+        check_participants(engine, reactive or {}, speculative or {})
         latencies = latencies or {}
         self._parallel = parallel
         self._engine = engine
@@ -82,7 +85,7 @@ class VirtualPilot:
             for pid, participant in (speculative or {}).items()
         }
         self._now = 0.0
-        self._agenda: list[tuple[float, int, str, Input | None]] = []
+        self._agenda: list[tuple[float, int, str, Input]] = []
         self._sequence = count()
         self.commands: list[tuple[float, Command]] = []
         self.log: list[tuple[float, Input | Command]] = []
@@ -99,15 +102,22 @@ class VirtualPilot:
         while self._agenda and self._agenda[0][0] <= until:
             self._now, _, lane, signal = heapq.heappop(self._agenda)
             if lane:
-                self._lanes[lane].busy = False
-            if signal is not None:
-                self.log.append((self._now, signal))
-                self._execute(self._engine.handle(signal))
-            if lane:
-                self._run_lanes([lane])
+                self._lanes[lane].busy = False  # la file avance après `handle`
+            self.log.append((self._now, signal))
+            self._execute(self._engine.handle(signal))
         self._now = max(self._now, until)
 
-    def _schedule(self, delay: float, signal: Input | None, lane: str = "") -> None:
+    def deliver(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
+        """Remet au moteur, à l'instant courant, des messages de participants
+        réactifs — dans un ordre choisi par un test, par exemple."""
+        self._schedule(0.0, MessagesReceived(tuple(messages)))
+
+    def pending(self, participant_id: str) -> list[SpeculativeJob]:
+        """Les ordres encore en file d'un participant spéculatif, que sa
+        copie n'a pas encore reçus."""
+        return list(self._lanes[participant_id].jobs)
+
+    def _schedule(self, delay: float, signal: Input, lane: str = "") -> None:
         heapq.heappush(self._agenda, (self._now + delay, next(self._sequence), lane, signal))
 
     def _execute(self, commands: list[Command]) -> None:

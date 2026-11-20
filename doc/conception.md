@@ -700,9 +700,9 @@ est rejoué par le moteur, en temps virtuel : test
    quand le présent les atteint, et Alice les `REPLY` achevés.
 7. **Zorro prend la parole à la frontière 5 du silence.** Le moteur
    tronque le silence à (2, 5) (Zorro reçoit `TRUNCATE((2, 5))`), en fixe
-   la fin (`take_floor`, Zorro), ouvre la locution 3 de Zorro, appelle
-   `generate()` et pose `ask(3, 0, 1)` — le locuteur est interrogé sur sa
-   propre locution, dès son ouverture. Zorro renvoie `Je m'appelle
+   la fin (`take_floor`, Zorro), ouvre la locution 3 de Zorro, pose
+   `ask(3, 0, 1)` — le locuteur est interrogé sur sa propre locution, dès
+   son ouverture —, puis appelle `generate()`. Zorro renvoie `Je m'appelle
    Zorro.` (final) : 8 ticks de texte, transmis à Zorro avec la fin
    (`stop_speaking`, Zorro) et les demandes sur ses lots. Les humains
    reçoivent la fin du silence et l'ouverture de la locution de Zorro
@@ -921,6 +921,14 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
     suivant ;
   - après une locution humaine non terminée : rien, on attend le texte.
 
+  Une demande de génération part après les autres ordres du même
+  mouvement : un LLM traite ses demandes l'une après l'autre, et la
+  demande sur l'ouverture de sa locution, qui règle la frontière 1, ne
+  doit pas attendre derrière sa génération — un humain pourrait sinon le
+  couper avant son premier mot qu'après l'avoir attendu (moteur-cas, cas
+  12). Une génération annulée dans le mouvement qui l'a demandée n'est
+  jamais envoyée.
+
   Le silence qui suit un événement d'aparté n'est pas produit ici : il
   est créé avec l'événement (4.4), c'est la structure de l'aparté, pas de
   l'anticipation.
@@ -1120,7 +1128,9 @@ des requêtes en file si la frontière du présent est résolue (4.2), puis
 la diffusion. C'est un seul **mouvement** : aucun autre événement n'est
 traité pendant qu'il dure.
 
-Un **pilote** exécute ces ordres et rapporte les événements :
+Un **pilote** exécute ces ordres et rapporte les événements. Ses
+participants sont exactement ceux du moteur (`reactive_ids`,
+`speculative_ids`) : un écart est refusé à sa construction.
 
 - le **pilote en temps virtuel** (`VirtualPilot`, `virtual_pilot.py`) —
   horloge simulée, latences des LLM scriptées, aucune attente réelle :
@@ -1129,7 +1139,9 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   qui n'a pas commencé est retirée de la file. En mode parallèle
   (`parallel=True`), les files avancent en même temps, chacune dans son fil,
   et les réponses sont rapportées dans l'ordre des files : même déroulé
-  qu'en séquentiel, mais de vrais LLM sont interrogés ensemble. Le temps de
+  qu'en séquentiel, pourvu que les participants ne partagent pas d'état
+  modifiable (un cache, un générateur aléatoire commun), mais de vrais LLM
+  sont interrogés ensemble. Le temps de
   calcul ne compte pas dans le temps virtuel : la partie avance au plus vite
   (régime sans humain) ;
 - le **pilote temps réel** (`RealTimePilot`, `realtime_pilot.py`) —
@@ -1137,8 +1149,9 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   `run` ; les autres fils lui rapportent par une file :
   - une **file par participant LLM**, traitée dans l'ordre par un fil :
     les opérations, puis les demandes ; la copie d'un participant est
-    ainsi toujours à jour quand une demande lui est posée, et annuler une
-    demande consiste à la retirer de la file si elle n'a pas commencé ;
+    ainsi toujours à jour quand une demande lui est posée ; annuler une
+    demande consiste à la retirer de la file si elle n'a pas commencé, à
+    l'interrompre sinon (7.6) ;
   - un **fil lecteur par relais réactif**, qui rapporte les messages du
     participant par lots.
 
@@ -1148,9 +1161,12 @@ Un **pilote** exécute ces ordres et rapporte les événements :
   quand l'attente est programmée (plus d'un tick de retard), elle repart
   de l'instant présent, sans rafale de ticks. Un LLM lent, lui, ne
   provoque aucun rattrapage : la diffusion attend l'anticipation (4.1),
-  et reprend à l'arrivée de la réponse. Une exception d'un participant arrête
-  le pilote et est relevée par `run` ; `stop()` l'arrête depuis n'importe
-  quel fil. C'est la couche d'asynchronisme du moteur : les méthodes du
+  et reprend à l'arrivée de la réponse. Une exception d'un participant ou du
+  moteur arrête le pilote et est relevée par `run` ; `stop()` l'arrête
+  depuis n'importe quel fil. À l'arrêt, les demandes en cours sont
+  annulées : la fin de la partie n'attend pas une génération. Un pilote ne
+  joue qu'une fois : les demandes encore en file à l'arrêt sont perdues.
+  C'est la couche d'asynchronisme du moteur : les méthodes du
   participant restent synchrones (3.5). Un participant réactif scripté se
   joue en temps réel dans son propre fil (`ScriptedReactiveParticipant.run`).
 

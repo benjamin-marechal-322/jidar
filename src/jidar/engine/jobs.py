@@ -1,12 +1,14 @@
-"""Le travail confié à un participant spéculatif — opérations sur sa copie,
-demandes `ask` et `generate` —, commun aux pilotes (conception 4.6) : son
-exécution synchrone, et le retrait d'une demande annulée de sa file."""
+"""Ce qui est commun aux pilotes (conception 4.6) : le travail confié à un
+participant spéculatif — opérations sur sa copie, demandes `ask` et
+`generate` —, son exécution synchrone et le retrait d'une demande annulée de
+sa file ; le contrôle des participants donnés à un pilote."""
 
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from jidar.protocol import SpeculativeParticipant
 
+from .engine import Engine
 from .signals import ApplyToSpeculative, Ask, AskAnswered, Generate, Input, SegmentGenerated
 
 #: Un ordre destiné à un participant spéculatif, traité dans sa file.
@@ -35,3 +37,20 @@ def without_request(jobs: Iterable[SpeculativeJob], request_id: int) -> deque[Sp
         for job in jobs
         if not (isinstance(job, (Ask, Generate)) and job.request_id == request_id)
     )
+
+
+def check_participants(
+    engine: Engine, reactive: Mapping[str, object], speculative: Mapping[str, object]
+) -> None:
+    """Les participants d'un pilote sont exactement ceux du moteur : un écart
+    se signale à la construction, pas en cours de partie."""
+    for kind, given, expected in (
+        ("réactifs", set(reactive), set(engine.reactive_ids)),
+        ("spéculatifs", set(speculative), set(engine.speculative_ids)),
+    ):
+        if given != expected:
+            missing, extra = sorted(expected - given), sorted(given - expected)
+            raise ValueError(
+                f"participants {kind} du pilote différents de ceux du moteur : "
+                f"manquants {missing}, en trop {extra}"
+            )

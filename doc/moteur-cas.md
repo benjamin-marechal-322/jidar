@@ -286,7 +286,7 @@ lot demandé.
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
 | A | Comme au cas 5, lignes 1 à 5 ; le silence 2 se diffuse | Comme au cas 5 ; demande sur ]0, 5] du silence 2 (« rien »), puis sur ]5, 10] |
-| B1 | Poursuit la diffusion du silence ; si le présent atteint (2, 7) avant la réponse de Zorro, il attend | Reçoit la réponse : prendre la parole à 7 ; tronque le silence à (2, 7) (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 3 de Zorro (`ADD_LOCUTION`) ; demande à Zorro de la remplir (`generate()`) et pose le lot ]0, 1], son ouverture ; le marqueur d'anticipation passe à (2, 7), puis à (3, 1) quand Zorro a répondu |
+| B1 | Poursuit la diffusion du silence ; si le présent atteint (2, 7) avant la réponse de Zorro, il attend | Reçoit la réponse : prendre la parole à 7 ; tronque le silence à (2, 7) (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 3 de Zorro (`ADD_LOCUTION`) ; pose le lot ]0, 1], son ouverture, puis demande à Zorro de la remplir (`generate()`) ; le marqueur d'anticipation passe à (2, 7), puis à (3, 1) quand Zorro a répondu |
 | B2 | Le présent atteint (2, 7), réglée : diffuse dans le même mouvement la fin du silence 2 (take_floor, zorro) et l'ouverture de la locution 3 → (3, 1) ; attend que le premier tick de texte existe et que la frontière (3, 1) soit réglée | Attend le segment de Zorro |
 | B3 | — | Reçoit le segment de Zorro, « Je m'appelle Zorro, je suis un LLM. » (14 ticks de texte), final : prolonge la locution 3 et lui donne sa fin (stop_speaking, zorro) ; les envoie à Zorro (`EXTEND_LOCUTION`, `END_EVENT`) ; demande sur les lots ]1, 6], ]6, 11], ]11, 15] — l'auteur est interrogé sur sa propre locution |
 | B4 | Diffuse le texte de Zorro, tick par tick, à mesure que les lots sont réglés → (3, 15) | Zorro répond « rien » sur chaque lot ; le marqueur d'anticipation atteint la fin du transcript, la fin de la locution est connue : crée le silence 4 en avant du présent, le fournit à Zorro et demande sur ses lots ; anticipe |
@@ -339,7 +339,7 @@ diffusé, `our.`, est supprimé.
 | Ligne | Partie réactive (marqueur présent) | Partie spéculative (marqueur d'anticipation) |
 |---|---|---|
 | A | Comme au cas 6 jusqu'à l'ouverture de la locution 1 d'Alice → (1, 1) ; reçoit n° 2, « Bonjour. » : `REPLY` recevable | Pose le lot ]0, 1] (l'ouverture) ; puis envoie le texte à Zorro et pose le lot ]1, 4] |
-| B1 | La frontière (1, 1) est réglée : diffuse `B` → (1, 2) ; attend que (1, 2) soit réglée | Reçoit la réponse sur ]1, 4] : prendre la parole à 3 ; tronque la locution d'Alice à (1, 3) (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 2 de Zorro, demande `generate()` et pose le lot ]0, 1] ; le marqueur d'anticipation passe à (1, 3) |
+| B1 | La frontière (1, 1) est réglée : diffuse `B` → (1, 2) ; attend que (1, 2) soit réglée | Reçoit la réponse sur ]1, 4] : prendre la parole à 3 ; tronque la locution d'Alice à (1, 3) (`TRUNCATE` à Zorro), lui donne sa fin (take_floor, zorro), ouvre la locution 2 de Zorro, pose le lot ]0, 1] et demande `generate()` ; le marqueur d'anticipation passe à (1, 3) |
 | B2 | Diffuse `onj` → (1, 3) ; reçoit n° 3, `STOP_SPEAKING` d'Alice, envoyé après `onj` ; le traite à la fin de l'attente, au présent (1, 3) : `REPLY` recevable ; diffuse la fin de la locution d'Alice (take_floor, zorro) et l'ouverture de celle de Zorro → (2, 1) ; `REPLY` n° 3 achevée sans effet ; `REPLY` n° 2 achevée : 2 ticks diffusés, 1 jeté, 3 au total | La fin naturelle d'Alice, arrivée après la coupure de Zorro à la même frontière, lui cède (spec I.6) |
 | B3 | Comme au cas 6, lignes B3 à B5 : le texte de Zorro, puis le silence 3 | Comme au cas 6 |
 
@@ -557,6 +557,8 @@ ouverture comprise) et place les marqueurs présent et d'anticipation à
   Benjamin : chacun voit que Zorro avait pris la parole, sans événement
   de durée nulle et sans que Benjamin attende la première syllabe de
   Zorro.
-- Si les réponses des LLM sur l'ouverture de la locution de Zorro sont
-  encore attendues à la ligne 3, la diffusion attend ces réponses (cas
-  10).
+- La demande sur l'ouverture part avant la génération : Zorro, qui traite
+  ses demandes l'une après l'autre, y répond d'abord, et la frontière 1
+  est réglée sans attendre son premier segment. Si les réponses des LLM
+  sur l'ouverture sont encore attendues à la ligne 3, la diffusion les
+  attend (cas 10).

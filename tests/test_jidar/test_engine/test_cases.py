@@ -463,3 +463,33 @@ def test_case_12_an_llm_cut_before_its_first_word():
     ]
     assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "zorro")
     assert engine.transcript.event(2).end == EventEnd(EndCause.TAKE_FLOOR, "benjamin")
+
+
+def test_case_12_the_cut_does_not_wait_for_the_generation():
+    # Zorro (0,5 s par demande) prend la parole à la fin de « Bonjour. » ; sa
+    # demande sur l'ouverture de sa locution passe avant sa génération : la
+    # frontière 1 est réglée après une demande, et Benjamin le coupe sans
+    # attendre que son premier segment soit généré
+    zorro = llm(
+        "zorro", segments=[("Je réfléchis.", True)], actions=[(1, 4, Action.TAKE_FLOOR, {})]
+    )
+    benjamin = human("benjamin", at(2, 1, act(Action.TAKE_FLOOR)))
+    engine, pilot = table([alice_says_hello(), benjamin], [zorro], latencies={"zorro": 0.5})
+    pilot.run(until=4.0)
+    assert shape(engine.transcript)[2:4] == [
+        ("locution", "zorro", ""),
+        ("locution", "benjamin", ""),
+    ]
+    opened = {
+        op.data[0]: time
+        for time, op in sends(pilot, "benjamin")
+        if op.kind is Op.ADD_LOCUTION
+    }
+    assert opened["benjamin"] - opened["zorro"] < 0.6  # une demande, pas deux
+    commands = [c for _, c in pilot.commands if isinstance(c, (Ask, Generate))]
+    zorro_opening = next(
+        i
+        for i, c in enumerate(commands)
+        if isinstance(c, Ask) and (c.event_index, c.start) == (2, 0)
+    )
+    assert isinstance(commands[zorro_opening + 1], Generate)
