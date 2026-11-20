@@ -907,6 +907,7 @@ l'atteindra plus. Il dit ce qu'elle est devenue :
 | Prendre la parole, piloter un aparté | le présent atteint la coupure | effectuée |
 | Texte | le présent dépasse son dernier tick, ou une coupure jette ceux qu'il n'a pas encore dépassés | diffusé en entier, en partie ou pas du tout : ticks diffusés, ticks jetés, total |
 | Terminer sa locution, commencer un silence | le présent atteint la fin de la locution, ou une coupure la devance, ou une prise de parole du même humain l'annule (II.1) | effectuée, ou sans effet |
+| Reprendre la parole avant que sa fin soit diffusée | aussitôt | effectuée : sa fin est retirée ; une coupure déjà réglée à cette frontière a lieu quand même |
 | Geste (main, demande d'aparté) | le présent atteint son annotation, ou un geste contraire la retire avant (II.1) | inscrit, ou annulé |
 | Geste contraire d'un geste que le présent n'a pas encore atteint | aussitôt | sans effet : il annule le premier |
 

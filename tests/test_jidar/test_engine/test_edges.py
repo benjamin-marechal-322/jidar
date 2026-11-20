@@ -17,7 +17,7 @@ from jidar.engine import (
     SegmentGenerated,
     WaitElapsed,
 )
-from jidar.engine.engine import _HUMAN_CUTS, _PRIORITY
+from jidar.engine.engine import _HUMAN_CUTS, _PRIORITY, _InscribedEnd, _Successor
 from jidar.protocol import Action, Interruption, LlmSegment, ParticipantMessage
 from jidar.transcript import EndCause, EventEnd, EventType, Marker, render_view
 from test_jidar.test_engine.helpers import (
@@ -136,3 +136,17 @@ def test_every_cut_has_its_end_cause_and_priority():
     for action in (*_HUMAN_CUTS, Action.START_SILENCE):
         assert EndCause(action.value).value == action.value
         assert action in _PRIORITY
+
+
+def test_reopening_a_human_locution_is_refused():
+    # inatteignable par le protocole (une coupure humaine clôt sa frontière) :
+    # si l'invariant cassait, le moteur le signalerait au lieu de demander
+    # une génération à un humain
+    engine = Engine(PEOPLE, reactive_ids=["benjamin"], speculative_ids=["zorro"])
+    engine.start()
+    end = _InscribedEnd(
+        EventEnd(EndCause.TAKE_FLOOR, "benjamin"),
+        _Successor(EventType.LOCUTION, speaker="benjamin"),
+    )
+    with pytest.raises(RuntimeError, match="locution humaine"):
+        engine._reopen(end)

@@ -916,6 +916,13 @@ class Engine:
             return
         match successor.type:
             case EventType.LOCUTION:
+                if successor.speaker not in self._speculative:
+                    # inatteignable : voir `_Successor` ; une locution humaine
+                    # rouverte perdrait le texte de l'humain
+                    raise RuntimeError(
+                        f"locution humaine à rouvrir ({successor.speaker}) : "
+                        "une coupure humaine clôt sa frontière"
+                    )
                 self._writer.add_locution(successor.speaker)
                 self._request_generation(successor.speaker)
             case EventType.SILENCE:
