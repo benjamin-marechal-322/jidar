@@ -143,14 +143,15 @@ class _Held:
 
 @dataclass(frozen=True)
 class _Successor:
-    """L'événement qu'ouvre la fin d'un événement (spec I.2), tel qu'il faut
-    le rouvrir : la locution du preneur — avec son texte s'il est humain,
-    vide s'il est LLM, qui la régénère —, l'événement d'aparté et sa charge
-    utile, ou le silence qui suit une fin naturelle."""
+    """L'événement qu'ouvre une fin inscrite (spec I.2), tel qu'il faut le
+    rouvrir : la locution d'un LLM preneur, qui la régénère, l'événement
+    d'aparté et sa charge utile, ou le silence qui suit une fin naturelle.
+    La locution d'un humain preneur n'est jamais à rouvrir : une coupure
+    humaine clôt sa frontière, et sa fin est aussitôt diffusée (conception
+    4.2)."""
 
     type: EventType
     speaker: str | None = None
-    rest: _HumanRest | None = None
     payload: dict = field(default_factory=dict)
 
 
@@ -343,8 +344,9 @@ class Engine:
         """La frontière du présent est-elle résolue (conception 4.2) : aucune
         attente de rythme en cours, et les actions LLM y sont connues ? Une
         frontière close par une coupure ne reçoit plus de requête, ni la fin
-        d'un événement d'aparté : il est diffusé dans le même mouvement que
-        l'ouverture du silence qui le suit (spec I.8)."""
+        d'un événement d'aparté : aucune requête n'est traitée entre deux
+        ticks sans durée qui se suivent — ici, l'ouverture de l'événement
+        d'aparté et celle du silence qui le suit (conception 4.2)."""
         present = self._transcript.present
         if self._wait is not None or present > self._anticipation or present == self._closed:
             return False
@@ -701,13 +703,17 @@ class Engine:
         """Matérialise des actions à une frontière (conception 4.4) : la fin
         inscrite à cette frontière et ce qu'une insertion ne jette pas sont
         notés ; troncature ; mise en conformité avec l'état déclaré des
-        humains ; annotations des insertions LLM ; puis la coupure — si elle
-        l'emporte sur la fin inscrite —, ou, sans coupure, la remise de ce
-        que la troncature a jeté à tort."""
+        humains ; annotations des insertions LLM ; puis la coupure, ou, sans
+        coupure, la remise de ce que la troncature a jeté à tort.
+
+        Une coupure qui arrive ici l'emporte toujours sur la fin inscrite à
+        sa frontière (spec I.6) : une fin naturelle cède à toute coupure ;
+        une coupure humaine face à une coupure LLM plus prioritaire a été
+        reportée avant (`_examine`) ; et deux coupures de même origine ne se
+        rencontrent pas — un lot n'est réglé qu'une fois, une coupure humaine
+        clôt sa frontière."""
         inscribed = self._inscribed_end(frontier)
         rest = self._human_rest(frontier)
-        if cut is not None and inscribed is not None and not self._prevails(cut, inscribed):
-            cut = None
         if cut is not None:
             self._hold(frontier, rest)
         self._cut(frontier)
@@ -716,7 +722,7 @@ class Engine:
             self._annotate(author, INSERTIONS[action])
         if cut is None:
             if inscribed is not None:
-                self._reopen(frontier, inscribed)
+                self._reopen(inscribed)
             else:
                 self._restore(frontier, rest)
             return
@@ -762,31 +768,12 @@ class Engine:
     def _successor(self, event: Event) -> _Successor:
         match event.type:
             case EventType.LOCUTION:
-                rest = None
-                if event.speaker in self._reactive:
-                    rest = _HumanRest(event.text, event.cuts[1:], event.end)
-                return _Successor(EventType.LOCUTION, speaker=event.speaker, rest=rest)
+                return _Successor(EventType.LOCUTION, speaker=event.speaker)
             case EventType.SILENCE:
                 return _Successor(EventType.SILENCE)
             case _:
                 payload = {k: v for k, v in event.payload.items() if k != "hands_raised"}
                 return _Successor(event.type, payload=payload)
-
-    def _prevails(self, cut: _Cut, inscribed: _InscribedEnd) -> bool:
-        """La coupure l'emporte-t-elle sur la fin inscrite à sa frontière
-        (spec I.6, conception 4.4) ? La plus prioritaire l'emporte — une fin
-        naturelle cède à toute coupure ; à priorité égale, un humain
-        l'emporte sur un LLM, et l'`ArbitrationPolicy` départage deux LLM.
-        Deux coupures humaines ne se rencontrent pas : chacune clôt sa
-        frontière (conception 4.2)."""
-        old = inscribed.end
-        new_priority, old_priority = _PRIORITY[cut.action], self._end_priority(old)
-        if new_priority != old_priority:
-            return new_priority > old_priority
-        human, was_human = cut.author in self._reactive, old.author in self._reactive
-        if human or was_human:
-            return human
-        return self._arbitrate(sorted({cut.author, old.author})) == cut.author
 
     def _end_priority(self, end: EventEnd) -> int:
         """La priorité d'une fin inscrite (spec I.6) : celle de la coupure qui
@@ -799,23 +786,18 @@ class Engine:
             return _NATURAL_END
         return _PRIORITY[Action(end.cause.value)]
 
-    def _reopen(self, frontier: Marker, inscribed: _InscribedEnd) -> None:
+    def _reopen(self, inscribed: _InscribedEnd) -> None:
         """Remet, après une troncature à sa frontière, l'événement qu'ouvrait
         la fin inscrite : les actions d'une même frontière sont
         indépendantes (spec I.3). La locution d'un LLM est rouverte vide et
-        régénérée, l'annotation désormais dans son contexte (spec III.1) ;
-        celle d'un humain reprend son texte, et ce qui était gardé derrière
-        une coupure anticipée que la troncature a jetée."""
+        régénérée, l'annotation désormais dans son contexte (spec III.1)."""
         successor = inscribed.successor
         if successor is None:
             return
         match successor.type:
             case EventType.LOCUTION:
                 self._writer.add_locution(successor.speaker, self._content_visibility())
-                if successor.speaker in self._speculative:
-                    self._request_generation(successor.speaker)
-                else:
-                    self._restore(frontier, successor.rest)
+                self._request_generation(successor.speaker)
             case EventType.SILENCE:
                 self._open_silence(self._content_visibility())
             case _:

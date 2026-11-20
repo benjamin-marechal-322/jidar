@@ -748,7 +748,9 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   durée. Les ticks sans durée — la fin d'un événement et le tick
   d'ouverture du suivant, l'ouverture du silence qui suit un événement
   d'aparté — n'appellent pas d'attente : ceux qui se suivent sont
-  diffusés **dans le même mouvement** (spec I.3).
+  diffusés **dans le même mouvement** (spec I.3), et aucune requête n'est
+  traitée entre eux — jamais à la fin d'un événement d'aparté, entre son
+  ouverture et celle du silence qui le suit.
 - **La frontière du présent et la file des requêtes** (spec II.5). Les
   requêtes reçues sont mises en file. Le moteur les traite à la frontière
   du présent quand elle est **résolue** : aucune attente de rythme en
@@ -969,11 +971,11 @@ Les étapes, dans l'ordre :
        Benjamin lève la main à 4 ; la troncature à 4 jette la coupure de
        Zorro ; le texte d'Alice de 4 à 7 est remis, puis ce qui était
        gardé au-delà de 7 : Alice a toujours la parole.
-   - **Avec une coupure**, elle est arbitrée contre la fin inscrite
-     notée. Si celle-ci l'emporte — une coupure LLM plus prioritaire face
-     à une coupure humaine —, elle est remise comme sans coupure, et la
-     coupure humaine reste en file (4.2). Sinon, la coupure a lieu, en
-     deux temps :
+   - **Avec une coupure**, celle-ci l'emporte toujours sur la fin
+     inscrite notée : une fin naturelle cède à toute coupure, une coupure
+     humaine face à une coupure LLM plus prioritaire a été reportée avant
+     (4.2), et deux coupures de même origine ne se rencontrent pas. La
+     coupure a lieu, en deux temps :
      - elle donne sa fin à l'événement qu'elle termine : la cause est
        la coupure (`take_floor`, `start_silence`, une action d'aparté),
        l'auteur celui qui coupe. Si cet événement portait déjà une fin
