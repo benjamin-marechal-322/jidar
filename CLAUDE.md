@@ -36,6 +36,8 @@ options et une recommandation argumentée, puis attendre la décision.
    étape**, avant de rendre la main.
 3. **Pour les morceaux critiques** — le moteur, le participant LLM —, une
    relecture par un agent séparé, qui n'a pas vu le code s'écrire.
+   Claude en propose aussi de lui-même quand il la juge utile — après des
+   corrections importantes, par exemple.
 4. **Un compte rendu court à chaque étape** : ce qui a changé, et les
    « points à surveiller » où Claude est le moins sûr de lui.
 5. **La doc tenue à jour** : spécification, conception (sa section 6 liste
@@ -66,9 +68,11 @@ options et une recommandation argumentée, puis attendre la décision.
 - **Style** : `match` plutôt que des `if` en chaîne pour aiguiller sur une
   même valeur.
 - **Git** : une branche par phase (`phase2-engine`, …) ; messages de commit
-  en français, sans accents ; les commits sont faits par Claude, le push et
-  la fusion par Benjamin. Ne pas laisser de fichiers de verrou dans `.git`
-  (demander si besoin l'autorisation de supprimer dans le dossier).
+  en français, sans accents ; les commits sont faits par Claude, ainsi que
+  les fusions qui ne présentent ni conflit ni décision à prendre ; le push,
+  et les fusions avec conflits, par Benjamin. Ne pas laisser de fichiers de
+  verrou dans `.git` (demander si besoin l'autorisation de supprimer dans
+  le dossier).
 - **Expériences** (mesures, essais de serveurs ou de modèles) : dans
   `exps/<nom>/`, avec un README qui dit le but, comment lancer et ce qui
   est mesuré ; leurs résultats bruts ne sont pas commités.
