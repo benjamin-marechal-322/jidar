@@ -7,7 +7,8 @@ import random
 
 import pytest
 
-from jidar.engine import ApplyToSpeculative, SendToReactive
+from jidar.engine import ApplyToSpeculative, MessagesReceived, SendToReactive
+from jidar.engine.actions import is_frozen
 from jidar.participants import ScriptedReactiveParticipant, ScriptedSpeculativeParticipant
 from jidar.protocol import (
     Action,
@@ -23,6 +24,7 @@ from test_jidar.test_engine.helpers import PEOPLE, act, say, table
 WORDS = ["bonjour", "alors", "oui", "non", "peut-être", "la", "porte", "est", "fermée", "!"]
 HUMANS = ["alice", "benjamin", "charlie"]
 LLMS = ["zorro", "yoko"]
+PLAYERS = ["benjamin", "charlie", "zorro", "yoko"]
 GESTURES = [
     Action.RAISE_HAND,
     Action.LOWER_HAND,
@@ -81,7 +83,7 @@ class RandomHuman(ScriptedReactiveParticipant):
             case 0 | 1 | 2:
                 self.send(act(Action.TAKE_FLOOR))
             case 3 if self.participant_id == "alice":
-                kind, payload = aside_action(rng, HUMANS + LLMS)
+                kind, payload = aside_action(rng, PLAYERS)
                 self.send(act(kind, **payload))
             case 4:
                 self.send(say(words(rng, 2)))  # hors tour : irrecevable
@@ -123,17 +125,20 @@ class RandomLlm(ScriptedSpeculativeParticipant):
             boundary = rng.randrange(start + 1, end + 2)  # parfois hors du lot
             kind = rng.choice([Action.TAKE_FLOOR, Action.START_SILENCE, *GESTURES])
             payload = {}
-            if rng.random() < 0.05 and self.participant_id == "zorro":
-                kind, payload = aside_action(rng, HUMANS + LLMS)
+            # le MJ pilote des apartés ; d'un joueur, l'action est invalide
+            if rng.random() < (0.3 if self.participant_id == "alice" else 0.03):
+                kind, payload = aside_action(rng, PLAYERS)
             actions.append(Interruption(boundary, kind, payload))
         return actions
 
 
-def play(seed, until=25.0):
+def play(seed, until=25.0, llm_game_master=False):
+    """Une partie : Alice, MJ, est humaine, ou un LLM qui mène des apartés."""
     rng = random.Random(seed)
-    humans = [RandomHuman(pid, random.Random(rng.random()), rate=0.04) for pid in HUMANS]
-    llms = [RandomLlm(pid, random.Random(rng.random())) for pid in LLMS]
-    latencies = {pid: rng.choice([0.0, 0.05, 0.3]) for pid in LLMS}
+    human_ids, llm_ids = (HUMANS[1:], ["alice", *LLMS]) if llm_game_master else (HUMANS, LLMS)
+    humans = [RandomHuman(pid, random.Random(rng.random()), rate=0.04) for pid in human_ids]
+    llms = [RandomLlm(pid, random.Random(rng.random())) for pid in llm_ids]
+    latencies = {pid: rng.choice([0.0, 0.05, 0.3]) for pid in llm_ids}
     engine, pilot = table(humans, llms, latencies=latencies, seed=seed)
     pilot.run(until=until)
     return engine, pilot, humans, llms
@@ -173,10 +178,17 @@ def replica_view(replica):
 # cent parties de 25 secondes : quelques secondes en temps virtuel ; la
 # graine 5, entre autres, a trouvé un défaut (une prise de parole humaine à la
 # frontière d'une coupure LLM réglée au présent)
+@pytest.mark.parametrize("llm_game_master", [False, True])
 @pytest.mark.parametrize("seed", range(100))
-def test_random_games_keep_the_invariants(seed):
-    engine, pilot, humans, llms = play(seed)
+def test_random_games_keep_the_invariants(seed, llm_game_master):
+    until = 25.0
+    engine, pilot, humans, llms = play(seed, until, llm_game_master)
     transcript = engine.transcript
+    received = {}  # (participant, n° de requête) → instant de réception
+    for time, signal in pilot.log:
+        if isinstance(signal, MessagesReceived):
+            for pid, message in signal.messages:
+                received.setdefault((pid, message.seq), time)
     for human in humans:
         pid = human.participant_id
         # la copie d'un humain : exactement ce qui lui a été diffusé
@@ -201,6 +213,13 @@ def test_random_games_keep_the_invariants(seed):
                 assert outcomes == []
             outcomes.append(reply.outcome)
         assert set(seen) <= {m.seq for m in human.sent}
+        # toute requête reçue reçoit à temps sa réponse finale — sauf le geste
+        # d'un absent, en attente de la fin de son absence
+        if not is_frozen(transcript, pid, transcript.present):
+            for (author, seq), time in received.items():
+                if author == pid and time < until - 8:
+                    final = seen.get(seq, [])[-1:]
+                    assert final in ([Outcome.COMPLETED], [Outcome.REJECTED]), (seq, time)
         # les opérations reçues ne défont jamais rien (contrôlé à la
         # construction des messages)
         assert all(

@@ -852,14 +852,14 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   humain qui a perdu la parole peut encore taper (spec II.1).
 - **Fin de parole humaine** (`stop_speaking`, `start_silence`). Ce n'est
   pas une coupure au présent : la locution se termine à la fin du texte
-  transmis — sans texte s'il n'a rien transmis —, et le silence suivant
-  est créé aussitôt, en avant du présent si la diffusion n'est pas
-  terminée. C'est une fin naturelle, qui passe après toute coupure : une
-  coupure qui tombe à sa frontière avant qu'elle soit diffusée la
-  remplace (4.4), une prise de parole de son auteur l'annule (ci-dessus).
-  Gardée comme le texte derrière une coupure que le présent n'a pas
-  dépassée ;
-  irrecevable de qui n'a pas la parole.
+  transmis — sans texte s'il n'a rien transmis. La fin est inscrite
+  aussitôt ; le silence suivant est créé par la partie spéculative quand
+  l'anticipation atteint la fin de la locution (4.3), en avant du présent
+  si la diffusion n'est pas terminée. C'est une fin naturelle, qui passe
+  après toute coupure : une coupure qui tombe à sa frontière avant
+  qu'elle soit diffusée la remplace (4.4), une prise de parole de son
+  auteur l'annule (ci-dessus). Gardée comme le texte derrière une coupure
+  que le présent n'a pas dépassée ; irrecevable de qui n'a pas la parole.
 - **Gestes humains** (main, demande d'aparté, spec II.1). Un geste se
   valide contre l'état déclaré (`gesture_invalid_reason`) et le modifie ;
   la mise en conformité (4.4), à la fin du traitement de la frontière,
@@ -867,10 +867,14 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   présent, ou à la frontière entre mots suivante si le présent est au
   milieu d'un mot. Pour un humain gelé, l'inscription attend la première
   frontière où il ne l'est plus — la mise en conformité saute les absents
-  (4.4) : le geste est recevable, et achevé quand le présent atteint son
+  (4.4) : la frontière 1 du silence qui suit la fin de l'aparté ou son
+  ajout, si le transcript la porte déjà, sinon la coupure qui y mènera ;
+  le geste est recevable, et achevé quand le présent atteint son
   annotation, après l'aparté. Cette frontière se lit sur le transcript tel
   qu'il est : la fin d'une locution déjà coupée par anticipation en est
-  une.
+  une. Si l'état déclaré y est déjà inscrit — lever puis baisser la main
+  pendant le même tick —, rien n'est fait : un geste qui n'inscrit rien
+  ne remet rien en cause (spec I.3).
 - **Attente indéfinie.** Si le présent atteint la fin du transcript sans
   suite possible (la politique d'anticipation ne prolonge plus le silence),
   le moteur attend — c'est un comportement de robustesse, pas un

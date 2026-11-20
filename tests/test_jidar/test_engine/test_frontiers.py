@@ -4,6 +4,7 @@ une coupure humaine clôt sa frontière ; une action qui arrive à une
 frontière où une fin est déjà inscrite est arbitrée contre elle."""
 
 
+from jidar.engine import MessagesReceived
 from jidar.protocol import Completion, CompletionResult, RejectReason, TextTicks
 from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
 from test_jidar.test_engine.helpers import (
@@ -263,6 +264,36 @@ def test_taking_the_floor_back_cancels_an_end_not_yet_diffused():
     assert shape(engine.transcript)[1] == ("locution", "alice", GREETING_AND_MORE)
     assert engine.transcript.event(1).end == EventEnd(EndCause.STOP_SPEAKING, "alice")
     assert speakers(engine) == ["alice"]
+
+
+def test_gestures_around_a_taking_back_are_inscribed_together():
+    # à la frontière de la fin d'Alice, la file contient, dans cet ordre : la
+    # main levée de Benjamin, la reprise de parole d'Alice, la main baissée
+    # de Benjamin. Les gestes sont inscrits ensemble, à la fin du traitement
+    # de la frontière : ils ne laissent pas de trace
+    alice = human(
+        "alice",
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
+        at(1, 2, act(Action.STOP_SPEAKING)),
+    )
+    benjamin = human("benjamin")
+    engine, pilot = table([alice, benjamin])
+    pilot.run(until=0.55)  # pendant le dernier tick d'Alice, diffusé
+    assert engine.transcript.present == Marker(1, 4)
+    messages = []
+    for who, message in [
+        (benjamin, act(Action.RAISE_HAND)),
+        (alice, act(Action.TAKE_FLOOR)),
+        (benjamin, act(Action.LOWER_HAND)),
+    ]:
+        messages.append((who.participant_id, who.send(message)))
+        who.relay.get_participant_messages()  # remis au moteur ci-dessous, dans l'ordre
+    pilot._schedule(0.0, MessagesReceived(tuple(messages)))
+    pilot.run(until=1.5)
+    assert engine.transcript.event(1).end is None  # Alice a repris la parole
+    assert annotations(engine.transcript.event(1)) == []
+    assert all(op.kind is not Op.ADD_ANNOTATION for op in benjamin.received)
 
 
 def test_a_cut_settled_at_the_present_frontier_keeps_the_floor_until_diffused():

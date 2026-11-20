@@ -185,3 +185,69 @@ def test_a_gesture_after_a_human_floor_falls_inside_the_new_locution():
     assert annotations(engine.transcript.event(2)) == [(1, RAISE, "benjamin")]
     speakers = [op.data[0] for op in alice.received if op.kind is Op.ADD_LOCUTION]
     assert speakers == ["alice", "charlie"]
+
+
+# --- un geste qui ne change rien ne remet rien en cause (spec I.3)
+
+GREETING = "Bonjour, comment allez-vous aujourd'hui mes amis ?"
+
+
+def test_a_gesture_undone_in_the_same_tick_keeps_the_anticipated_future():
+    # Zorro prend la parole à 7, par anticipation ; Benjamin lève puis baisse
+    # la main pendant le même tick : rien n'est inscrit, la coupure de Zorro
+    # et sa locution générée restent
+    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)), at(0, 4, say(GREETING)))
+    benjamin = human("benjamin", at(1, 2, act(Action.RAISE_HAND)), at(1, 2, act(Action.LOWER_HAND)))
+    zorro = llm("zorro", segments=[("Pardon.", True)], actions=[(1, 7, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice, benjamin], [zorro])
+    pilot.run(until=4.0)
+    assert ("locution", "zorro", "Pardon.") in shape(engine.transcript)
+    assert zorro.generates == 1
+
+
+def aside_with_zorro(charlie_steps, zorro_actions):
+    alice = human("alice", at(0, 4, act(Action.ASIDE_START, participants=["alice", "zorro"])))
+    charlie = human("charlie", *charlie_steps)
+    zorro = llm("zorro", segments=[("Psst, ici.", True)], actions=zorro_actions)
+    engine, pilot = table([alice, charlie], [zorro])
+    pilot.run(until=4.0)
+    return engine, charlie, zorro
+
+
+def test_an_absent_gesture_leaves_the_aside_untouched():
+    # Charlie, absent, lève la main pendant l'aparté : rien n'est inscrit
+    # tant qu'il est gelé, et la prise de parole de Zorro, anticipée dans le
+    # silence de l'aparté, reste
+    engine, charlie, zorro = aside_with_zorro(
+        [at(1, 0, act(Action.RAISE_HAND))], [(2, 7, Action.TAKE_FLOOR, {})]
+    )
+    assert ("locution", "zorro", "Psst, ici.") in shape(engine.transcript)
+    assert zorro.generates == 1
+    assert all(annotations(event) == [] for event in engine.transcript.events)
+    assert [r.outcome for r in charlie.replies] == [Outcome.ACCEPTED]
+
+
+def test_an_absent_gesture_is_inscribed_after_an_aside_end_already_known():
+    # le MJ Alice (LLM) mène un court aparté avec Zorro, dont la fin est déjà
+    # inscrite quand Charlie, absent, lève la main : sa main est inscrite à
+    # la frontière 1 du silence qui suit la fin de l'aparté
+    alice = llm(
+        "alice",
+        actions=[
+            (0, 4, Action.ASIDE_START, {"participants": ["alice", "zorro"]}),
+            (2, 3, Action.ASIDE_END, {}),
+        ],
+    )
+    charlie = human("charlie", at(1, 0, act(Action.RAISE_HAND)))
+    engine, pilot = table([charlie], [alice, llm("zorro")])
+    pilot.run(until=3.0)
+    events = engine.transcript.events
+    assert [e.type.value for e in events[:5]] == [
+        "silence",
+        "aside_start",
+        "silence",
+        "aside_end",
+        "silence",
+    ]
+    assert annotations(events[4]) == [(1, RAISE, "charlie")]
+    assert all(annotations(event) == [] for event in events[:4])

@@ -2,6 +2,7 @@
 leurs réponses — recevable, irrecevable, achevée — et, pour chaque requête
 recevable, ce qu'elle attend pour être achevée."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -17,6 +18,8 @@ from jidar.protocol import (
 from jidar.transcript import AnnotationType, EndCause, Transcript
 
 from .actions import AXES, Refusal
+
+logger = logging.getLogger(__name__)
 
 #: L'axe de l'état déclaré que pose ou lève chaque annotation de geste.
 _AXIS_OF = {**{axis: axis for axis in AXES}, **{clear: axis for axis, clear in AXES.items()}}
@@ -75,6 +78,10 @@ class RequestBook:
         self._reply(participant_id, Reply(seq, Outcome.ACCEPTED))
 
     def reject(self, participant_id: str, seq: int, refusal: Refusal) -> None:
+        """Une requête irrecevable : journalisée en info (conception 4.6) —
+        c'est souvent une situation normale, un humain qui a perdu la parole
+        et tape encore."""
+        logger.info("requête n° %d de %s irrecevable : %s", seq, participant_id, refusal)
         reply = Reply(seq, Outcome.REJECTED, refusal.reason, refusal.detail)
         self._reply(participant_id, reply)
 

@@ -184,6 +184,7 @@ class _Verdict(Enum):
     APPLY = "apply"  # elle prend effet et clôt la frontière
     DEFER = "defer"  # une coupure LLM plus prioritaire passe d'abord
     DONE = "done"  # refusée, ou sans objet : la requête suivante est traitée
+    TAKEN_BACK = "taken_back"  # elle annule la fin de son auteur, sans couper
 
 
 class Engine:
@@ -209,7 +210,7 @@ class Engine:
     dernière locution, tant qu'elle n'a pas de fin (conception 4.1). Le
     moteur tient en plus l'état déclaré de chaque humain (`_declared`, spec
     II.1), le texte gardé d'un humain privé de la parole par une coupure
-    anticipée (`_held`), et la file des requêtes humaines, traitées à la
+    que le présent n'a pas dépassée (`_held`), et la file des requêtes humaines, traitées à la
     frontière du présent une fois celle-ci résolue (`_queue`).
     """
 
@@ -394,7 +395,7 @@ class Engine:
         if not self._queue or not self._resolved():
             return False
         present = self._transcript.present
-        gestures = False
+        gestures = False  # un geste recevable, ou une fin de parole annulée
         cut = None
         while self._queue and cut is None:
             participant_id, message = self._queue[0]
@@ -423,12 +424,18 @@ class Engine:
                     cut, cut_seq = candidate, seq
                 case _Verdict.DONE:
                     self._queue.popleft()
+                case _Verdict.TAKEN_BACK:
+                    # la troncature a pu jeter des gestes inscrits au-delà
+                    self._queue.popleft()
+                    gestures = True
         if cut is not None:
             self._closed = present
             self._act(present, (), cut)
             self._book.cut(cut.author, cut_seq, present.event_index)
         elif gestures:
-            self._act(self._gesture_frontier(), ())
+            frontier = self._conformity_frontier()
+            if frontier is not None:
+                self._act(frontier, ())
         return True
 
     def _examine(self, cut: _Move, seq: int) -> _Verdict:
@@ -445,7 +452,7 @@ class Engine:
             elif self._cancel_end(cut.author):
                 self._book.accept(cut.author, seq)
                 self._book.complete(cut.author, seq, Completion(CompletionResult.DONE))
-                return _Verdict.DONE
+                return _Verdict.TAKEN_BACK
             elif is_frozen(self._transcript, cut.author, present):
                 refusal = Refusal(RejectReason.FROZEN, "participant gelé par un aparté")
         else:
@@ -487,7 +494,6 @@ class Engine:
         # la suit — le silence qu'ouvrait la fin — est jeté
         self._cut(Marker(index, event.duration_ticks))
         self._writer.remove_end()
-        self._conform()
         self._book.end_cancelled(author)
         return True
 
@@ -500,7 +506,8 @@ class Engine:
 
     def _on_text(self, participant_id: str, seq: int, text: str) -> None:
         """Le texte humain n° `seq` : il prolonge la locution de son auteur, ou
-        est gardé derrière une coupure anticipée (conception 4.2). Un texte
+        est gardé derrière une coupure que le présent n'a pas dépassée
+        (conception 4.2). Un texte
         vide ou interdit est irrecevable ; un texte hors tour aussi — c'est
         normal : un humain qui a perdu la parole peut encore taper (spec
         II.1)."""
@@ -544,7 +551,8 @@ class Engine:
         """La fin de parole humaine n° `seq` (spec II.1) : la locution se
         termine à la fin du texte transmis — sans texte s'il n'a rien
         transmis —, achevée (`stop_speaking`) ou non (`start_silence`, sur
-        inactivité) ; gardée derrière une coupure anticipée."""
+        inactivité) ; gardée derrière une coupure que le présent n'a pas
+        dépassée."""
         held = self._held.get(participant_id)
         if self._speaker() == participant_id:
             index = len(self._transcript) - 1
@@ -574,6 +582,41 @@ class Engine:
         self._book.accept(participant_id, seq)
         self._book.gesture(participant_id, seq, axis)
         return True
+
+    def _conformity_frontier(self) -> Marker | None:
+        """Où inscrire les gestes traités à la frontière du présent (spec
+        II.1, conception 4.2) : à la première frontière permise ; pour un
+        absent, à la première frontière où il n'est plus gelé, si le
+        transcript la porte déjà — sinon, la coupure qui mettra fin à son
+        absence l'inscrira. Rien si l'état déclaré y est déjà inscrit : un
+        geste qui ne change rien ne remet rien en cause (spec I.3)."""
+        frontier = self._gesture_frontier()
+        earliest = None
+        for participant_id, declared in self._declared.items():
+            at = frontier
+            if is_frozen(self._transcript, participant_id, frontier):
+                at = self._first_unfrozen(participant_id, frontier.event_index)
+                if at is None:
+                    continue
+            state = self._transcript.state_at(at)
+            if any((axis in declared) != (participant_id in inscribed(state, axis))
+                   for axis in AXES):
+                earliest = at if earliest is None else min(earliest, at)
+        return earliest
+
+    def _first_unfrozen(self, participant_id: str, after: int) -> Marker | None:
+        """La première frontière permise d'un événement après `after` où le
+        participant n'est plus gelé, ou rien."""
+        for index in range(after + 1, len(self._transcript)):
+            event = self._transcript.event(index)
+            if event.type not in (EventType.LOCUTION, EventType.SILENCE):
+                continue  # un geste ne s'inscrit pas sur un événement d'aparté
+            if not is_frozen(self._transcript, participant_id, Marker(index, 0)):
+                boundary = 1  # après le tick d'ouverture
+                if event.type is EventType.LOCUTION:
+                    boundary = next_word_boundary(event, boundary)
+                return Marker(index, boundary)
+        return None
 
     def _gesture_frontier(self) -> Marker:
         """La première frontière permise à partir du présent : à la frontière
@@ -889,8 +932,6 @@ class Engine:
         anticipée, une coupure humaine au présent la lui retire plus tôt :
         ce qui est gardé le reste, et sera jeté quand le présent dépassera
         cette coupure."""
-        if frontier < self._transcript.present:
-            return
         event = self._transcript.event(frontier.event_index)
         speaker = event.speaker
         if (
