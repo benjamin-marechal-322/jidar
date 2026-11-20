@@ -247,3 +247,50 @@ Mise en œuvre (13 novembre 2026) : conception, section 7. La configuration
 de Gemma est la fiche `data/modeles/gemma-4-26b-a4b.toml` ; consignes v2 et
 profils sont dans `data/`. Démo : `demos/demo_llm.py` (lançable par le relais :
 `exps/participant_llm/demo.py`).
+
+## 9. Questions ouvertes
+
+### Probabilités dépendantes de l'état du cache (20 novembre 2026)
+
+Constaté avec Gemma 4 26B A4B sur SGLang (`exps/cache_probas/`, chiffres et
+commandes dans son README). Les probabilités rendues pour un même prompt
+dépendent de la manière dont son préfixe a été calculé : d'un coup, en
+plusieurs fois (les coupures du cache), et un peu des requêtes qui tournent en
+même temps. À historique du cache égal, le résultat est exactement
+reproductible.
+
+- Ampleur, sur une question à deux réponses presque à égalité : p = 0,90 à
+  froid, 0,78 avec le préfixe en cache, 0,25 quand une partie seulement du
+  préfixe était en cache. Or le cache partiel est notre cas normal : le
+  contexte d'un participant grandit par morceaux.
+- Le cache en fp8 amplifie les écarts sans en être la seule cause : en bf16,
+  ils restent nets (0,90 à 0,58). Avec ce modèle, `--kv-cache-dtype auto`
+  reprend le fp8 déclaré par l'export NVIDIA : il faut `bfloat16`.
+- `--enable-deterministic-inference` les supprime tous, mais un lot devient
+  sept fois plus lent (1 090 ms contre 149 à 12 000 tokens) et la génération
+  2,5 fois plus lente : hors du budget du temps réel. SGLang n'offre ce mode
+  que pour tout le serveur.
+- Le cache en bf16 seul divise la capacité par deux (159 000 tokens) : la
+  cible de cinq contextes de 30 000 tokens ne tient plus.
+
+Ce qui reste à faire :
+
+1. Mesurer l'ampleur sur les vraies décisions du participant (prompts
+   `<agir>`, distance en variation totale entre états du cache), en
+   configuration de référence. La question des chiffres est un cas fragile ;
+   l'effet sur le jeu peut être bien moindre, ou pas.
+2. Selon le résultat, chercher des solutions : une autre quantification du
+   modèle (le MoE en NVFP4 rend peut-être le calcul sensible), un autre
+   modèle ou un autre serveur, le mode déterministe restreint à certaines
+   requêtes ou plus rapide dans une version future de SGLang, des facteurs
+   d'échelle pour le cache en fp8 (l'export n'en a pas).
+3. Tester tout nouveau candidat (modèle, serveur, quantification) avec
+   `exps/cache_probas/mesure.py`, comme pour la performance et la qualité.
+
+Observations annexes, non expliquées :
+
+- Une fois, en fp8, une charge de huit générations a changé durablement le
+  résultat d'un prompt long déjà en cache (piste : éviction partielle des
+  couches à fenêtre glissante, `--swa-full-tokens-ratio 0.15`).
+- Lors des vérifications de l'adaptateur (`exps/sglang_verifs/`), la première
+  mesure, sans cache, différait aussi des suivantes : même phénomène.

@@ -106,6 +106,8 @@ Livrables :
 État (13 novembre 2026) : participant, service et adaptateur SGLang codés
 (conception 7) ; démo `demos/demo_llm.py` avec une MJ scriptée. Reste : une
 table avec de vrais humains (IHM, phase 3) pour les critères ci-dessous.
+Question ouverte (20 novembre 2026) : avec Gemma 4 sur SGLang, les
+probabilités dépendent de l'état du cache (`doc/service-llm.md`, § 9).
 
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.
