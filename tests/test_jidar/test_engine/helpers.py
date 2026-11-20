@@ -67,6 +67,7 @@ def table(
     arbitration=None,
     anticipation=None,
     parallel=False,
+    number_converter=None,
 ):
     """Un moteur et son pilote en temps virtuel, avec ces participants."""
     engine = Engine(
@@ -76,6 +77,7 @@ def table(
         config=EngineConfig(silence_block=silence_block, lot_size=lot_size),
         arbitration=arbitration or UniformArbitration(seed),
         anticipation=anticipation,
+        number_converter=number_converter,
     )
     pilot = VirtualPilot(
         engine,

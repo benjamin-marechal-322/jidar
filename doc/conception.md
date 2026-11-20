@@ -321,9 +321,11 @@ cœur, plus
 
 - la normalisation et le calcul du contenu canonique (2.3) —
   `extend_locution(raw_text)` renvoie la partie canonique ajoutée
-  `(texte, bornes)`, exactement ce qui sera transmis aux copies ; `extend_locution_canonical` remet une partie
-  déjà canonique, la fin d'un texte humain gardée par une insertion
-  (4.4) ;
+  `(texte, bornes)`, exactement ce qui sera transmis aux copies ;
+  `canonical_part(raw_text, contexte)` calcule cette partie sans
+  l'ajouter ; `extend_locution_canonical` remet une partie déjà
+  canonique : la fin d'un texte humain gardée par une insertion, ou un
+  texte gardé derrière une coupure (4.4) ;
 - le **présent** (`present`, initialement `Marker(-1, 0)`) et
   `commit_to(marker)`, monotone : le présent ne recule jamais. Il n'est
   jamais nommé au début d'un événement : à la fin de l'événement i, il
@@ -743,17 +745,23 @@ silence.
 
 **État du moteur.** La **parole** se lit sur le transcript : le locuteur
 est l'auteur de la dernière locution, tant qu'elle n'a pas de fin (spec
-I.2) ; une prise de parole ouvre aussitôt la locution du preneur. Une
+I.2) ; une prise de parole ouvre aussitôt la locution du preneur. C'est
+la parole au bout du transcript, là où l'anticipation l'a menée. Une
 troncature qui jette une coupure anticipée rend donc la parole d'elle-même
 à celui qui l'avait : sa locution, raccourcie, perd la fin que la coupure
-lui avait donnée (2.4). Le moteur tient en plus :
+lui avait donnée (2.4). Les requêtes humaines, elles, sont jugées au
+présent (4.2) : un humain privé de la parole par une coupure que le
+présent n'a pas dépassée — anticipée, ou réglée à la frontière du présent
+— a encore la parole jusqu'à ce qu'elle soit diffusée ; c'est le texte
+gardé, ci-dessous. Le moteur tient en plus :
 
 - l'**état déclaré** de chaque humain (`_declared`, spec II.1) : les axes
   — main, demande d'aparté — qu'il a posés par ses gestes ;
-- le **texte gardé** d'un humain qu'une coupure anticipée, que le présent
-  n'a pas encore atteinte, a privé de la parole : la fin de son texte
-  au-delà de la frontière, les morceaux reçus depuis, sa fin de parole
-  (4.4) ;
+- le **texte gardé** d'un humain qu'une coupure que le présent n'a pas
+  dépassée a privé de la parole : la fin de son texte au-delà de la
+  frontière, les morceaux reçus depuis — normalisés à leur arrivée, dans
+  le contexte de la locution qu'ils prolongeraient (2.3) —, sa fin de
+  parole (4.4) ;
 - la **file des requêtes** humaines reçues et pas encore traitées (4.2) ;
 - les **requêtes en cours** de chaque humain : celles qui sont recevables
   et pas encore achevées, avec ce qu'elles attendent (des ticks, une
@@ -825,8 +833,8 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   attend la frontière suivante, la frontière 1 de cette locution, et la
   coupe (spec II.5).
 - **Texte humain** (`LOCUTION`). Recevable du locuteur : il prolonge sa
-  locution. D'un humain privé de la parole par une coupure anticipée que
-  le présent n'a pas atteinte : recevable, le texte est gardé (4.1, 4.4).
+  locution. D'un humain privé de la parole par une coupure que le
+  présent n'a pas dépassée : recevable, le texte est gardé (4.1, 4.4).
   Sinon irrecevable (`not_speaking`) : c'est une situation normale — un
   humain qui a perdu la parole peut encore taper (spec II.1).
 - **Fin de parole humaine** (`stop_speaking`, `start_silence`). Ce n'est
@@ -836,7 +844,8 @@ elle, est diffusée tick par tick (`tick_operations`, 3.4).
   terminée. C'est une fin naturelle, qui passe après toute coupure : une
   coupure qui tombe à sa frontière avant qu'elle soit diffusée la
   remplace (4.4), une prise de parole de son auteur l'annule (ci-dessus).
-  Gardée comme le texte derrière une coupure anticipée ;
+  Gardée comme le texte derrière une coupure que le présent n'a pas
+  dépassée ;
   irrecevable de qui n'a pas la parole.
 - **Gestes humains** (main, demande d'aparté, spec II.1). Un geste se
   valide contre l'état déclaré (`gesture_invalid_reason`) et le modifie ;
@@ -958,9 +967,10 @@ Les étapes, dans l'ordre :
 1. **Ce qui est noté** avant la troncature : la fin inscrite à la
    frontière, s'il y en a une ; la fin du texte humain au-delà de la
    frontière, qu'une insertion ne jette pas (spec I.3) ; avec une coupure
-   qui prive un humain de la parole au-delà du présent, ce même texte est
-   **gardé** (4.1), avec les morceaux et la fin de parole qui arriveront
-   tant que le présent n'a pas atteint la coupure.
+   qui prive un humain de la parole, à une frontière que le présent n'a
+   pas dépassée, ce même texte est **gardé** (4.1), avec les morceaux et
+   la fin de parole qui arriveront jusqu'à ce que la coupure soit
+   diffusée.
 2. **Troncature** (`_cut`) — `delete_after(frontière)` (`TRUNCATE` aux
    copies LLM), demandes annulées ou raccourcies (4.3), marqueur
    d'anticipation ramené au plus tard à la frontière. Les coupures
@@ -1157,10 +1167,9 @@ aligné.
 - **Tick d'ouverture et retour à l'interface** (spec `1b9e5a3`, chantier
   dédié). Le transcript, les copies, la présentation, le participant LLM et
   le moteur et le protocole de la voie réactive suivent le modèle décrit
-  ici. Restent : la fin ne contrôle pas ce qui suit (le moteur, lui, la
-  respecte) ; les cas 1 à 7 de `moteur-cas.md` (dont les frontières sont
-  celles d'avant le tick d'ouverture) et l'exemple 3.7 décrivent encore
-  l'ancien modèle.
+  ici. Restent : les cas 1 à 7 de `moteur-cas.md` (dont les frontières
+  sont celles d'avant le tick d'ouverture) et l'exemple 3.7 décrivent
+  encore l'ancien modèle.
 
 - **Participant LLM (section 7).** Codé, avec deux manques : le MJ LLM n'a
   pas encore de section de consignes (la fiche ne lui donne que le tronc

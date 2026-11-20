@@ -4,7 +4,7 @@ une coupure humaine clôt sa frontière ; une action qui arrive à une
 frontière où une fin est déjà inscrite est arbitrée contre elle."""
 
 
-from jidar.protocol import RejectReason
+from jidar.protocol import Completion, CompletionResult, RejectReason, TextTicks
 from jidar.transcript import AnnotationType, EndCause, EventEnd, EventType, Marker
 from test_jidar.test_engine.helpers import (
     Action,
@@ -265,16 +265,20 @@ def test_taking_the_floor_back_cancels_an_end_not_yet_diffused():
     assert speakers(engine) == ["alice"]
 
 
-def test_taking_the_floor_again_before_an_llm_cut_at_the_present_is_diffused():
-    # Benjamin prend la parole deux fois (un double clic) ; la seconde attend
-    # la frontière suivante, la première de sa locution. Zorro, lent, y prend
-    # la parole : sa coupure est réglée quand le présent l'atteint. Benjamin
-    # a la parole jusqu'à ce qu'elle soit diffusée : sa seconde prise de
-    # parole est irrecevable, comme derrière une coupure anticipée
+def test_a_cut_settled_at_the_present_frontier_keeps_the_floor_until_diffused():
+    # Benjamin prend la parole deux fois (un double clic), puis transmet son
+    # texte et termine ; la seconde prise de parole attend la frontière
+    # suivante, la première de sa locution. Zorro, lent, y prend la parole :
+    # sa coupure est réglée quand le présent l'atteint. Benjamin a la parole
+    # jusqu'à ce qu'elle soit diffusée, comme derrière une coupure anticipée :
+    # sa seconde prise de parole est irrecevable, son texte est gardé puis
+    # jeté, sa fin de parole est sans effet
     benjamin = human(
         "benjamin",
         at(0, 4, act(Action.TAKE_FLOOR)),
         at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Bonjour.")),
+        at(0, 4, act(Action.STOP_SPEAKING)),
     )
     zorro = llm("zorro", segments=[("Bonsoir.", True)], actions=[(1, 1, Action.TAKE_FLOOR, {})])
     engine, pilot = table([benjamin], [zorro], latencies={"zorro": SLOW})
@@ -282,6 +286,66 @@ def test_taking_the_floor_again_before_an_llm_cut_at_the_present_is_diffused():
     assert engine.transcript.event(1).end == EventEnd(EndCause.TAKE_FLOOR, "zorro")
     assert speakers(engine) == ["benjamin", "zorro"]
     assert rejections(benjamin) == [RejectReason.ALREADY_SPEAKING]
+    completions = {r.request: r.completion for r in benjamin.replies if r.completion}
+    assert completions[3] == Completion(CompletionResult.DONE, TextTicks(0, 3, 3))
+    assert completions[4] == Completion(CompletionResult.NO_EFFECT)
+
+
+class Years:
+    """Un convertisseur de nombres qui dépend du contexte, et le note."""
+
+    def __init__(self):
+        self.contexts = []
+
+    def convert(self, number, context):
+        self.contexts.append(context)
+        return "dix-neuf cent" if "né en" in context else "mille neuf cents"
+
+
+def alice_born_in(converter, *others):
+    # Zorro coupe Alice à la fin de « Je suis né en », par anticipation ;
+    # elle ajoute « 1900 », gardé derrière la coupure
+    alice = human(
+        "alice",
+        at(0, 4, act(Action.TAKE_FLOOR)),
+        at(0, 4, say("Je suis né en")),
+        at(1, 5, say(" 1900")),
+    )
+    zorro = llm("zorro", segments=[("Pardon.", True)], actions=[(1, 8, Action.TAKE_FLOOR, {})])
+    engine, pilot = table([alice, *others], [zorro], number_converter=converter)
+    pilot.run(until=5.0)
+    return engine, alice
+
+
+def test_a_kept_text_is_normalized_once_in_the_context_of_its_locution():
+    # Benjamin lève la main avant la coupure, qui est jetée : le texte gardé
+    # rejoint la locution, tel qu'il a été normalisé à son arrivée, dans le
+    # contexte de la locution (conception 2.3)
+    years = Years()
+    engine, alice = alice_born_in(years, human("benjamin", at(1, 5, act(Action.RAISE_HAND))))
+    assert shape(engine.transcript)[1] == ("locution", "alice", "Je suis né en dix-neuf cent")
+    assert years.contexts == ["Je suis né en 1900"]
+
+
+def test_a_kept_text_thrown_away_counts_its_ticks_in_context():
+    # la coupure est diffusée : le texte gardé est jeté, et ses ticks sont
+    # ceux de « dix-neuf cent » (5), pas de « mille neuf cents »
+    years = Years()
+    engine, alice = alice_born_in(years)
+    assert speakers(engine) == ["alice", "zorro"]
+    completions = {r.request: r.completion for r in alice.replies if r.completion}
+    assert completions[3] == Completion(CompletionResult.DONE, TextTicks(0, 5, 5))
+    assert years.contexts == ["Je suis né en 1900"]
+
+
+def test_a_human_cut_before_an_anticipated_cut_throws_the_kept_text_away():
+    # Benjamin prend la parole au présent, avant la coupure de Zorro : il
+    # coupe Alice plus tôt, et le texte qu'elle avait gardé est jeté
+    years = Years()
+    engine, alice = alice_born_in(years, human("benjamin", at(1, 5, act(Action.TAKE_FLOOR))))
+    assert speakers(engine) == ["alice", "benjamin"]
+    completions = {r.request: r.completion for r in alice.replies if r.completion}
+    assert completions[3] == Completion(CompletionResult.DONE, TextTicks(0, 5, 5))
 
 
 def test_a_gesture_undone_in_the_same_tick_leaves_no_trace():

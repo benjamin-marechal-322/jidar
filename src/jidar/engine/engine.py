@@ -136,16 +136,21 @@ class _Candidate:
 
 @dataclass
 class _Held:
-    """Ce qu'un humain a transmis au-delà d'une coupure anticipée qui lui
-    retire la parole, à la frontière `frontier` (spec I.3, conception 4.1) :
-    la fin de son texte, les morceaux reçus depuis, et la fin de parole
-    qu'il a signalée. Gardé tant que le présent n'a pas atteint la coupure,
-    remis si elle est jetée."""
+    """Ce qu'un humain a transmis au-delà d'une coupure qui lui retire la
+    parole à la frontière `frontier`, et que le présent n'a pas dépassée
+    (spec I.3, conception 4.1) : la fin de son texte, les morceaux reçus
+    depuis, et la fin de parole qu'il a signalée. Gardé jusqu'à ce que la
+    coupure soit diffusée, remis si elle est jetée. Les morceaux sont
+    normalisés à leur arrivée, dans le contexte de la locution qu'ils
+    prolongeraient : `text`, le texte de la locution avant la coupure, sa
+    fin et les morceaux déjà gardés (conception 2.3)."""
 
     frontier: Marker
     rest: _HumanRest | None
     end: EndCause | None
-    chunks: list[tuple[str, int]] = field(default_factory=list)  # (texte, n° de requête)
+    text: str
+    chunks: list[tuple[str, tuple[int, ...], int]] = field(default_factory=list)
+    # (partie canonique, bornes de ses ticks, n° de requête)
 
 
 @dataclass(frozen=True)
@@ -455,23 +460,11 @@ class Engine:
         return _Verdict.APPLY
 
     def _still_speaking(self, author: str) -> bool:
-        """Vrai si l'humain `author` a encore la parole (conception 4.2) : il
-        est le locuteur, ou une coupure la lui retire que le présent n'a pas
-        dépassée — anticipée, tant qu'il n'a pas lui-même terminé sa
-        locution ; ou réglée à la frontière du présent, à la fin de sa
-        locution."""
-        if self._speaker() == author:
-            return True
+        """Vrai si l'humain `author` a encore la parole au présent
+        (conception 4.2) : il est le locuteur, ou une coupure la lui retire
+        que le présent n'a pas dépassée, et il n'a pas terminé sa locution."""
         held = self._held.get(author)
-        if held is not None:
-            return held.end is None
-        event = self._transcript.event(self._transcript.present.event_index)
-        return (
-            event.type is EventType.LOCUTION
-            and event.speaker == author
-            and event.end is not None
-            and _natural_end(event.end) is None
-        )
+        return self._speaker() == author or (held is not None and held.end is None)
 
     def _cancel_end(self, author: str) -> bool:
         """Une prise de parole d'un humain dont la fin de parole n'est pas
@@ -521,23 +514,30 @@ class Engine:
                 self._book.accept(participant_id, seq)
         elif held is not None and held.end is None:
             try:
-                _, cuts = self._transcript.canonical_part(text, "…")
+                part, cuts = self._transcript.canonical_part(text, held.text)
             except ValueError as error:
                 self._book.reject(participant_id, seq, _invalid_text(error))
                 return
             self._book.accept(participant_id, seq)
-            held.chunks.append((text, seq))
+            held.text += part
+            held.chunks.append((part, cuts, seq))
             self._book.text_held(participant_id, seq, len(cuts))
         else:
             refusal = Refusal(RejectReason.NOT_SPEAKING, "il n'a pas la parole")
             self._book.reject(participant_id, seq, refusal)
 
-    def _speak_tracked(self, participant_id: str, seq: int, text: str) -> None:
+    def _speak_tracked(
+        self, participant_id: str, seq: int, text: str, cuts: tuple[int, ...] | None = None
+    ) -> None:
         """Prolonge la locution de l'humain par son texte n° `seq`, et note la
-        place de ses ticks pour l'achèvement de la requête (spec II.5)."""
+        place de ses ticks pour l'achèvement de la requête (spec II.5). Avec
+        `cuts`, le texte est déjà canonique : un texte gardé, remis."""
         index = len(self._transcript) - 1
         first = self._duration(index)
-        self._speak(text)
+        if cuts is None:
+            self._speak(text)
+        else:
+            self._writer.extend_locution_canonical(text, cuts)
         self._book.text_placed(participant_id, seq, index, first, self._duration(index) - first)
 
     def _on_stop(self, participant_id: str, seq: int, cause: EndCause) -> None:
@@ -592,7 +592,7 @@ class Engine:
         for participant_id, held in list(self._held.items()):
             if held.frontier < present:
                 del self._held[participant_id]
-                self._book.texts_dropped(participant_id, [seq for _, seq in held.chunks])
+                self._book.texts_dropped(participant_id, [seq for *_, seq in held.chunks])
 
     # --- Partie spéculative --------------------------------------------------
 
@@ -881,16 +881,24 @@ class Engine:
                 self._open_aside_silence()
 
     def _hold(self, frontier: Marker, rest: _HumanRest | None) -> None:
-        """Une coupure anticipée — au-delà du présent — retire la parole à un
-        humain : garde ce qu'il a transmis au-delà de la frontière, sa fin de
-        parole, et ce qu'il transmettra tant que le présent n'a pas atteint
-        la coupure (spec I.3). Il n'a alors plus la parole au-delà du
-        présent : aucune autre coupure anticipée ne peut la lui retirer."""
-        if frontier <= self._transcript.present:
+        """Une coupure que le présent n'a pas dépassée — anticipée, ou réglée
+        à la frontière du présent — retire la parole à un humain : garde ce
+        qu'il a transmis au-delà de la frontière, sa fin de parole, et ce
+        qu'il transmettra jusqu'à ce que la coupure soit diffusée (spec I.3,
+        conception 4.1). S'il est déjà privé de la parole par une coupure
+        anticipée, une coupure humaine au présent la lui retire plus tôt :
+        ce qui est gardé le reste, et sera jeté quand le présent dépassera
+        cette coupure."""
+        if frontier < self._transcript.present:
             return
         event = self._transcript.event(frontier.event_index)
-        if event.type is EventType.LOCUTION and event.speaker in self._reactive:
-            self._held[event.speaker] = _Held(frontier, rest, _natural_end(event.end))
+        speaker = event.speaker
+        if (
+            event.type is EventType.LOCUTION
+            and speaker in self._reactive
+            and speaker not in self._held
+        ):
+            self._held[speaker] = _Held(frontier, rest, _natural_end(event.end), event.text)
 
     def _restore(self, frontier: Marker, rest: _HumanRest | None) -> None:
         """Après une troncature sans coupure, remet ce qu'elle a jeté sans le
@@ -907,8 +915,8 @@ class Engine:
             del self._held[last.speaker]
             if held.rest is not None and held.rest.text:
                 self._writer.extend_locution_canonical(held.rest.text, held.rest.cuts)
-            for chunk, seq in held.chunks:
-                self._speak_tracked(last.speaker, seq, chunk)
+            for part, cuts, seq in held.chunks:
+                self._speak_tracked(last.speaker, seq, part, cuts)
             end = held.end
         if end is not None:
             self._end_last_event(end, last.speaker)
