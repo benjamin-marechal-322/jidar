@@ -121,7 +121,9 @@ d'une locution pendant que les lots du segment en cours sont réglés. Gain
 estimé : environ 600 ms de calcul par segment (3 lots d'environ 140 ms, puis
 une génération d'environ 170 ms) ramenées vers 420 ms ; utile seulement sans
 humain (avec des humains, l'anticipation garde déjà plus de 3 fois d'avance
-sur la diffusion, `exps/participant_llm/`), et le gain fond quand les requêtes
+sur la diffusion, d'après les durées mesurées dans `exps/participant_llm/` :
+environ 600 ms de calcul pour un segment de 16 tokens, qui se diffuse en
+plusieurs secondes), et le gain fond quand les requêtes
 de la mémoire occupent le serveur. Coût : le moteur accepterait une
 génération avec un lot en attente, le participant des appels concurrents, et
 un segment anticipé serait jeté à chaque action pendant le segment courant.

@@ -32,33 +32,21 @@ from jidar.engine import (  # noqa: E402
 )
 from jidar.engine.signals import Ask, Generate  # noqa: E402
 from jidar.inference import SGLangService  # noqa: E402
-from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant  # noqa: E402
 from jidar.participants.llm import DATA_DIR, LlmParticipant, ModelSheet, profile_text  # noqa: E402
-from jidar.protocol import ReactiveParticipantRelay, RequestCancelled  # noqa: E402
-from jidar.transcript import Marker  # noqa: E402
+from jidar.protocol import RequestCancelled  # noqa: E402
 
 LOCK = threading.Lock()
-SUBMITTED: dict[tuple, list[float]] = defaultdict(list)  # clé de demande -> instants d'envoi
-CALLS: list[dict] = []  # un appel terminé : participant, espèce, clé, envoi, début, fin, issue
-
-
-def key_of(job) -> tuple | None:
-    match job:
-        case Ask(_, pid, event_index, start, end):
-            return (pid, "ask", (event_index, start, end))
-        case Generate(_, pid):
-            return (pid, "generate", None)
-    return None
+SUBMITTED: dict[int, float] = {}  # n° de demande -> instant d'envoi au fil du participant
+CALLS: list[dict] = []  # un appel terminé : participant, espèce, détail, envoi, début, fin, issue
 
 
 _submit = realtime_pilot._SpeculativeWorker.submit
 
 
 def submit(self, job) -> None:
-    key = key_of(job)
-    if key is not None:
+    if isinstance(job, (Ask, Generate)):
         with LOCK:
-            SUBMITTED[key].append(time.monotonic())
+            SUBMITTED[job.request_id] = time.monotonic()
     _submit(self, job)
 
 
@@ -78,11 +66,10 @@ class Timed:
     def cancel(self, request_id) -> None:
         self.inner.cancel(request_id)
 
-    def _timed(self, kind, detail, call):
-        key = (self.participant_id, kind, detail)
+    def _timed(self, kind, detail, request_id, call):
         start = time.monotonic()
         with LOCK:
-            sent = SUBMITTED[key].pop(0) if SUBMITTED[key] else start
+            sent = SUBMITTED.pop(request_id, start)
         outcome = "ok"
         try:
             return call()
@@ -96,11 +83,12 @@ class Timed:
                               "outcome": outcome})
 
     def ask(self, event_index, start, end, request_id=None):
-        return self._timed("ask", (event_index, start, end),
+        return self._timed("ask", (event_index, start, end), request_id,
                            lambda: self.inner.ask(event_index, start, end, request_id))
 
     def generate(self, request_id=None):
-        return self._timed("generate", None, lambda: self.inner.generate(request_id))
+        return self._timed("generate", None, request_id,
+                           lambda: self.inner.generate(request_id))
 
 
 def summary(values: list[float]) -> str:
@@ -132,12 +120,7 @@ def main() -> None:
                                   rng=random.Random(rng.random())))
         for pid, name in (("yoko", "Yoko"), ("zorro", "Zorro"))
     }
-    alice = ScriptedReactiveParticipant(
-        ReactiveParticipantRelay(), "alice", demo_llm.PEOPLE,
-        [HumanScriptStep(Marker(0, 3), demo_llm.act(demo_llm.Action.TAKE_FLOOR)),
-         HumanScriptStep(Marker(0, 3), demo_llm.say(demo_llm.OPENING)),
-         HumanScriptStep(Marker(1, 1), demo_llm.act(demo_llm.Action.STOP_SPEAKING))],
-    )
+    alice = demo_llm.scripted_alice()
     engine = Engine(demo_llm.PEOPLE, reactive_ids=["alice"], speculative_ids=list(llms),
                     config=EngineConfig(silence_block=10, lot_size=5),
                     arbitration=UniformArbitration(args.graine))

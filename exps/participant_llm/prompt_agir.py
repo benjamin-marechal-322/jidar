@@ -49,9 +49,11 @@ def op(kind, *data):
 
 
 def locution(speaker, raw):
+    """Une locution ouverte (son tick d'ouverture), puis prolongée de son
+    texte, comme le moteur la transmet."""
     text = normalize(raw)
-    return op(K.ADD_LOCUTION, speaker, text,
-              tuple(c.position for c in cut_points(text)) + (len(text),), ALL)
+    cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
+    return [op(K.ADD_LOCUTION, speaker, ALL), op(K.EXTEND_LOCUTION, text, cuts)]
 
 
 def extension(raw, context):
@@ -69,13 +71,13 @@ def main() -> None:
     for operation in [
         op(K.ADD_SILENCE, 1, ALL),
         op(K.END_EVENT, EndCause.TAKE_FLOOR, "vera"),
-        locution("vera", OPENING),
+        *locution("vera", OPENING),
         op(K.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "xena", ALL, None, {}),
         extension("chois", OPENING),  # le début de « choisir »
         op(K.END_EVENT, EndCause.TAKE_FLOOR, "xena"),
-        locution("xena", "Oh, allez, on"),
+        *locution("xena", "Oh, allez, on"),
         op(K.END_EVENT, EndCause.TAKE_FLOOR, "vera"),
-        locution("vera", "on"),
+        *locution("vera", "on"),
     ]:
         xena.apply(operation)
     event = len(xena.replica) - 1

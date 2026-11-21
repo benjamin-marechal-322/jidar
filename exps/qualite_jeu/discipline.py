@@ -66,16 +66,15 @@ def op(kind, *data):
 
 def say(speaker, raw, end=EndCause.STOP_SPEAKING, by=None):
     """Une locution entière, terminée (par son auteur, sauf `end`/`by`)."""
-    text = normalize(raw)
-    cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
-    return [op(K.ADD_LOCUTION, speaker, text, cuts, ALL), op(K.END_EVENT, end, by or speaker)]
+    return [*speaking(speaker, raw), op(K.END_EVENT, end, by or speaker)]
 
 
 def speaking(speaker, raw):
-    """Une locution en cours, non terminée."""
+    """Une locution en cours, non terminée : ouverte (son tick d'ouverture),
+    puis prolongée de son texte, comme le moteur la transmet."""
     text = normalize(raw)
     cuts = tuple(c.position for c in cut_points(text)) + (len(text),)
-    return [op(K.ADD_LOCUTION, speaker, text, cuts, ALL)]
+    return [op(K.ADD_LOCUTION, speaker, ALL), op(K.EXTEND_LOCUTION, text, cuts)]
 
 
 def more(raw, context):

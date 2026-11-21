@@ -12,12 +12,21 @@ des prompts (`doc/service-llm.md`, § 3). Les mesures de performance sont dans
 - `profils.md` — profils de Yoko et Zorro, début du message utilisateur.
 - `scene.md` — la scène de test et ses dix points de test, lisible ;
   `scene.py` — la même sous forme de données, utilisée par le script.
-- `qualite.py` — le script.
+- `qualite.py` — le script. Il assemble ses prompts lui-même, au format du 13
+  novembre 2026 : depuis, le participant a évolué (ligne « Autour de la
+  table », ligne des mains levées avant la tâche, durées avec une virgule…) ;
+  ses mesures ne portent donc plus exactement sur les prompts du jeu.
+- `discipline.py` — tests de discipline de la table à 5 LLM (situations D1 et
+  suivantes) : les questions posées par le vrai participant LLM
+  (`LlmParticipant`), évaluées par le serveur. `d1_variantes.py` — variantes
+  de la question de D1, sur les prompts écrits par `discipline.py --prompt`.
+- `variantes/` — variantes de consignes et de profils essayées ; la
+  référence retenue est `data/consignes/v2.md`.
 
 ## Lancer
 
 Démarrer le serveur SGLang avec le modèle à évaluer (commandes dans
-`exps/sglang_lot/README.md`), puis :
+`doc/serveurs.md`), puis :
 
 ```
 python exps/qualite_jeu/qualite.py
@@ -50,6 +59,14 @@ Pour que Claude puisse enchaîner les essais sans intervention, lancer
 dépose dans `exps/jobs/` (voir sa docstring).
 
 ## Ce qui est mesuré
+
+Note (21 novembre 2026) : les variantes `consignes_v2_coupures.md` et
+`coupures3` à `coupures15`, `profils_coupures` à `profils_coupures5`,
+`profils_sans_relance`, ainsi que les tests de discipline (`discipline.py`,
+`d1_variantes.py`), ont été produits pendant les essais des 13 à 15 novembre
+sur les participants LLM avec Gemma 4, dans une autre conversation. Ce README
+n'en consigne ni le but ni les conclusions ; on ne sait pas ici lesquels sont
+retenus ou abandonnés. Ce contexte est à compléter.
 
 Toutes les mesures ci-dessous ont été faites avec des durées de silence
 écrites avec un point (`[Silence 2.3 s]`, dans le transcript, `scene.md` et
@@ -504,4 +521,6 @@ une riposte) et L1-L4 (une boucle installée : en sort-on ?).
   termine le mot coupé de l'autre (« Tr » → « trêve », « mag » → « magique »).
 - Les mesures de `agir` varient d'un lancement à l'autre (ex. C1 à « on va » :
   0,31 puis 0,93 avec les mêmes textes) : Gemma tranche près de 0 ou de 1, un
-  petit écart numérique fait basculer.
+  petit écart numérique fait basculer. Cause probable, mesurée le 20
+  novembre : les probabilités dépendent de l'état du cache de préfixe du
+  serveur (`exps/cache_probas/`, `doc/service-llm.md` § 9).

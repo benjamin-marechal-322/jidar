@@ -229,7 +229,7 @@ dit en clair et « Réponds par un seul chiffre. » ; « penser » libellé
 pré-remplissage des douze derniers mots ou balises du transcript, marqueur de
 réponse (13 novembre 2026, T11-T12) ; génération à température 1,0, top-k 64 ;
 contrainte de caractères admettant apostrophes et guillemets typographiques.
-Serveur : commande dans `exps/sglang_lot/README.md`. Ces mesures ont été
+Serveur : commande dans `doc/serveurs.md`. Ces mesures ont été
 faites avec des durées écrites avec un point (`[Silence 2.3 s]`) ; le
 transcript les écrit depuis le 21 novembre avec une virgule
 (`[Silence 2,3 s]`, comme l'état présent de `<agir>`), changement non
@@ -251,7 +251,9 @@ toucher ni au moteur, ni au participant LLM.
   l'expérience.
 - **Expériences rejouables** pour tout nouveau candidat : `exps/sglang_lot`
   (performance) et `exps/qualite_jeu` (qualité), avec le relais
-  (`exps/relai.py`).
+  (`exps/relai.py`). Dans `exps/qualite_jeu`, `discipline.py` pose les
+  questions du vrai participant ; `qualite.py` assemble les siennes au format
+  du 13 novembre, qui a évolué depuis.
 
 Mise en œuvre (13 novembre 2026) : conception, section 7. La configuration
 de Gemma est la fiche `data/modeles/gemma-4-26b-a4b.toml` ; consignes v2 et
@@ -296,6 +298,10 @@ Ce qui reste à faire :
    d'échelle pour le cache en fp8 (l'export n'en a pas).
 3. Tester tout nouveau candidat (modèle, serveur, quantification) avec
    `exps/cache_probas/mesure.py`, comme pour la performance et la qualité.
+
+Le même effet a sans doute déjà été vu en jeu : dans `exps/qualite_jeu`,
+une même question `<agir>` a donné 0,31 puis 0,93 d'un lancement à l'autre,
+avec les mêmes textes (13 novembre).
 
 Observations annexes, non expliquées :
 

@@ -2,8 +2,8 @@
 joueurs LLM, et Alice, MJ humaine scriptée, qui ouvre la scène puis se tait.
 
 Il faut un serveur SGLang lancé avec la fiche du modèle (par défaut Gemma 4
-26B A4B, commande dans `exps/sglang_lot/README.md`, options de priorité
-comprises). La démo vérifie d'abord le serveur et le gabarit de chat, puis
+26B A4B, commande dans `doc/serveurs.md`, options de priorité comprises).
+La démo vérifie d'abord le serveur et le gabarit de chat, puis
 joue la scène :
 
 - en temps virtuel par défaut (régime sans humain réel, `doc/service-llm.md`
@@ -56,6 +56,7 @@ from jidar.transcript import (
     Participant,
     ParticipantRole,
     render_view,
+    silence_ticks,
 )
 
 PEOPLE = [
@@ -94,6 +95,20 @@ def act(kind: Action) -> ParticipantMessage:
 
 def say(text: str) -> ParticipantMessage:
     return ParticipantMessage(ParticipantMessageType.LOCUTION, text)
+
+
+def scripted_alice() -> ScriptedReactiveParticipant:
+    """Alice, MJ humaine scriptée : elle ouvre la scène, puis se tait."""
+    return ScriptedReactiveParticipant(
+        ReactiveParticipantRelay(),
+        "alice",
+        PEOPLE,
+        [
+            HumanScriptStep(Marker(0, 4), act(Action.TAKE_FLOOR)),
+            HumanScriptStep(Marker(0, 4), say(OPENING)),
+            HumanScriptStep(Marker(1, 2), act(Action.STOP_SPEAKING)),
+        ],
+    )
 
 
 def check_server(service: SGLangService, sheet: ModelSheet) -> None:
@@ -163,16 +178,7 @@ def main() -> None:
                             rng=random.Random(rng.random()))
         for pid, name in (("yoko", "Yoko"), ("zorro", "Zorro"))
     }
-    alice = ScriptedReactiveParticipant(
-        ReactiveParticipantRelay(),
-        "alice",
-        PEOPLE,
-        [
-            HumanScriptStep(Marker(0, 4), act(Action.TAKE_FLOOR)),
-            HumanScriptStep(Marker(0, 4), say(OPENING)),
-            HumanScriptStep(Marker(1, 2), act(Action.STOP_SPEAKING)),
-        ],
-    )
+    alice = scripted_alice()
     engine = Engine(
         PEOPLE,
         reactive_ids=["alice"],
@@ -350,7 +356,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
             until += 10.0
     print(f"\n=== La partie ({time.monotonic() - started:.0f} s écoulées) ===\n")
     events = engine.transcript.events
-    silences = sorted(e.duration_ticks * SILENCE_TICK_DURATION for e in events
+    silences = sorted(silence_ticks(e.duration_ticks) * SILENCE_TICK_DURATION for e in events
                       if e.type is EventType.SILENCE)
     cuts = sum(1 for e in events if e.type is EventType.LOCUTION and e.end is not None
                and e.end.cause is EndCause.TAKE_FLOOR)

@@ -50,4 +50,9 @@ uv run python demos/demo_transcript.py    # le transcript : ticks, copies, état
 uv run python demos/demo_speculation.py   # le futur anticipé, vu par chaque participant
 uv run python demos/demo_exchange.py      # l'échange moteur ↔ participants, en temps virtuel
 uv run python demos/demo_engine.py        # une scène jouée en temps réel
+uv run python demos/demo_llm.py           # des participants LLM réels (serveur requis)
 ```
+
+`demo_llm.py` demande un serveur d'inférence (`doc/serveurs.md`) ; ses options
+(`--help`) jouent aussi une table entièrement LLM. Les expériences sont dans
+`exps/`, chacune avec son README.

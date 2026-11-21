@@ -13,6 +13,10 @@ serveur SGLang, et mesurer leurs temps. Le serveur se lance selon
   et Zorro, LLM), chaque appel daté : durée des demandes `ask` et `generate`,
   attente dans la file du participant (en particulier derrière une génération
   du même participant), latence des lots, appels les plus lents.
+- `prompt_agir.py` — affiche une question `<agir>` telle que le participant
+  LLM la construit, dans une situation de la partie à 5 LLM (Xéna, juste
+  après que Vera lui a coupé la parole) ; sans `--url`, avec le double du
+  service (le gabarit de chat est alors factice).
 
 ## Lancer
 

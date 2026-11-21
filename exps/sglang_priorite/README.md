@@ -7,7 +7,7 @@ désignée par son identifiant.
 
 ## Lancer
 
-Serveur Gemma (commande de `exps/sglang_lot/README.md`) avec, en plus,
+Serveur Gemma (commande de `doc/serveurs.md`) avec, en plus,
 `--enable-priority-scheduling --disable-priority-preemption
 --schedule-low-priority-values-first`, et pour ce test seulement
 `--max-running-requests 2` (deux requêtes longues suffisent alors à remplir

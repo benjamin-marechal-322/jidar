@@ -141,7 +141,7 @@ def main() -> None:
     )
     # Le convertisseur de nombres est pluggable (I.3) ; l'implémentation
     # factice lit les chiffres un à un — l'implémentation LLM contextuelle
-    # sera branchée en phase 4.
+    # est prévue en phase 3 (`doc/plan.md`).
     converter = FakeNumberConverter()
     transcript = Transcript(participants, number_converter=converter)
     print(f"participants : {', '.join(p.name for p in transcript.participants.values())}")
@@ -181,7 +181,7 @@ def main() -> None:
     # Le moteur diffuse une locution produite en chunks : l'événement existe
     # avant d'être complet et se prolonge par extend_locution. Contrat de
     # frontière de mot (conception 2.4) : un chunk commence par un espace — le moteur
-    # tamponne le mot incomplet avant de l'émettre (phase 2).
+    # tamponne le mot incomplet avant de l'émettre.
     loc = speak(transcript, "charlie", "Il va")
     first_chunk_ticks = loc.ticks
     transcript.extend_locution(" partir")
@@ -211,7 +211,7 @@ def main() -> None:
     )
     # L'annotation se place structurellement sur le dernier tick de
     # l'événement (position dérivée, conception 2.4) : le moteur a d'abord supprimé le
-    # contenu qui suit le tick d'insertion (delete_after) — phase 2.
+    # contenu qui suit le tick d'insertion (delete_after).
     transcript.add_annotation(AnnotationType.HAND_RAISE, "denis")
     print("Denis lève la main après 2,0 s de silence (visible de tous)")
     transcript.extend_silence(20)  # 41 ticks, ouverture comprise = 4,0 s
@@ -233,7 +233,7 @@ def main() -> None:
     )
     # Discipline de pile (conception 2.4) : l'API ne porte que sur le dernier
     # événement — pour intervenir sur une locution dépassée, le moteur
-    # supprime d'abord le contenu qui suit (delete_after), phase 2.
+    # supprime d'abord le contenu qui suit (delete_after).
     expect_rejection(
         "prolonger une locution quand le dernier événement est un silence",
         lambda: transcript.extend_locution(" encore"),
@@ -513,7 +513,7 @@ def main() -> None:
     cut.add_annotation(AnnotationType.HAND_RAISE, "denis")
     print(f"  re-lever accepté : {show_state(cut, cut.state)}")
     print()
-    print("Fin de la démo. Le moteur (phase 2) pilotera ces opérations :")
+    print("Fin de la démo. Le moteur pilote ces opérations (demo_exchange.py, demo_engine.py) :")
     print("production incrémentale, commit du présent, interruptions, répliques.")
 
 
