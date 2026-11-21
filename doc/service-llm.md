@@ -110,9 +110,9 @@ Exigences :
   par le serveur ;
 - réutilisation d'un préfixe quelconque, y compris pour des requêtes arrivant
   ensemble ;
-- traitement simultané des P × M requêtes courtes d'un lot et d'une génération
-  en cours ;
-- assez de mémoire pour garder résidents les contextes des P participants,
+- traitement simultané des n × M requêtes courtes d'un lot (n participants
+  LLM, lots de M ticks) et d'une génération en cours ;
+- assez de mémoire pour garder résidents les contextes des n participants,
   plus une réserve de reconstruction (§ 5) ;
 - arrêt sur le token de fin de tour, annulation d'une génération (avec
   SGLang, le token de fin de tour doit faire partie des tokens de fin du

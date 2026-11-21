@@ -175,7 +175,12 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
   - qualité de jeu : `python exps/qualite_jeu/qualite.py` ;
   - priorités et annulation : `python exps/sglang_priorite/test.py` (avec
     `--max-running-requests 2` au lancement du serveur, pour ce test seulement) ;
-  - découpage du tokenizer : `python exps/tokenisation/espaces.py`.
+  - découpage du tokenizer : `python exps/tokenisation/espaces.py` ;
+  - ce que l'adaptateur suppose du serveur : `python exps/sglang_verifs/verifs.py`,
+    et pour toute fiche ou tout nouveau modèle, la fin de tour vérifiée comme
+    au démarrage du participant : `python exps/sglang_verifs/fin_de_tour.py` ;
+  - probabilités selon l'état du cache : `python exps/cache_probas/mesure.py`
+    (vide le cache du serveur : pas pendant une partie).
 
 ## Ce que font les options
 
@@ -185,7 +190,7 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
 | `--gpus all --ipc=host` | accès à la carte graphique, mémoire partagée pour SGLang |
 | `-p 30000:30000` | le serveur répond sur `http://localhost:30000` |
 | `-v hf-cache:/root/.cache/huggingface` | volume où sont gardés les modèles téléchargés |
-| `--kv-cache-dtype fp8_e4m3` | cache des contextes en 8 bits : deux fois plus de tokens en mémoire |
+| `--kv-cache-dtype fp8_e4m3` | cache des contextes en 8 bits : deux fois plus de tokens en mémoire. Avec l'export NVFP4 de Gemma, `auto` reprend déjà ce fp8 ; `bfloat16` force la pleine précision. Le fp8 amplifie la dépendance des probabilités à l'état du cache (`doc/service-llm.md`, § 9) |
 | `--mamba-ssm-dtype` | précision de l'état récurrent des modèles hybrides (Qwen) |
 | `--swa-full-tokens-ratio 0.15` | part de la mémoire pour les couches d'attention complète de Gemma (les autres ont une fenêtre glissante) |
 | `--radix-eviction-policy slru` | garde en cache les débuts de prompt les plus réutilisés (les troncs communs) |

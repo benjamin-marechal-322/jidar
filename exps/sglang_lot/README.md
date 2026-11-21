@@ -39,7 +39,8 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
   le cache KV se partagent ce reste, les graphes CUDA en prennent environ 1 Go.
   Le cache KV coûte 30 Ko par token en fp8 ; il faut environ 105 000 tokens
   pour deux troncs de 50 000 et les branches, soit 3,2 Go.
-- `--max-running-requests 12` : P × M = 10 branches plus une génération, plus
+- `--max-running-requests 12` : n × M = 10 branches (n participants LLM, lots
+  de M ticks) plus une génération, plus
   une de marge. Chaque requête en cours réserve 4 emplacements d'état
   (stratégie `extra_buffer_lazy`, sans perte de qualité d'après la doc de
   SGLang, contre 5 pour `extra_buffer`), d'où `--max-mamba-cache-size 48`
@@ -113,13 +114,14 @@ commité).
 
 ## Ce qui est mesuré
 
-Pour chaque taille de tronc, avec P participants aux contextes distincts :
+Pour chaque taille de tronc, avec n participants aux contextes distincts (n,
+plutôt que P, qui désigne autre chose dans la spec III.9) :
 
 - **tronc froid** : mise en cache d'un contexte jamais vu ;
 - **lot**, selon trois modes d'envoi : `texte` (une requête par branche, en texte, le
   serveur retokenise tout), `tokens` (une requête par branche, en tokens), `groupe` (une
   requête par participant contenant ses M branches) ; on relève la latence du lot entier
-  (P × M réponses) et le nombre de tokens réellement calculés (prompt moins cache) ;
+  (n × M réponses) et le nombre de tokens réellement calculés (prompt moins cache) ;
 - **masse des numéros** : probabilité totale des tokens « 1 », « 2 », « 3 » au premier
   token de réponse ; contrôle grossier que la lecture des probabilités fonctionne (le
   contenu étant synthétique, la valeur elle-même n'a pas de sens) ;

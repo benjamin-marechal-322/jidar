@@ -68,7 +68,7 @@ frontière qui les sépare ; le présent passe de (i, durée) à (i + 1, 1),
 il n'est jamais nommé (i + 1, 0). L'initialisation crée le silence
 d'ouverture (X ticks) et place les deux marqueurs à (0, 0).
 
-Dans les tableaux, les lignes ordonnent les évènements ; les deux colonnes
+Dans les tableaux, les lignes ordonnent les événements ; les deux colonnes
 montrent le travail en parallèle (case « — » : la partie ne fait rien à
 cette ligne). Les requêtes d'un humain sont numérotées à partir de 1
 (« n° 1 »).

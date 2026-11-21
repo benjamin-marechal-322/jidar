@@ -1181,26 +1181,35 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
   `presentation.py`.
 - `jidar.protocol` — ce que le moteur et les participants s'échangent
   (3) : `action.py` (le catalogue), `operation.py` (les opérations de
-  copie), `reactive.py` (les messages de la voie réactive), `relay.py`
-  (le relais et sa file, `BatchQueue`), `speculative.py` (le protocole
-  de la voie spéculative, `LlmSegment`, `Interruption`).
+  copie), `reactive.py` (les messages de la voie réactive), `sequence.py`
+  (la numérotation des messages et leur remise dans l'ordre, spec II.5),
+  `relay.py` (le relais et sa file, `BatchQueue`), `speculative.py` (le
+  protocole de la voie spéculative, `LlmSegment`, `Interruption`).
 - `jidar.participants` — ceux qui jouent : `scripted_human.py` et
   `scripted_llm.py` (les doubles scriptés, 3.6), `llm/` (`actions.py`,
   `prompt.py`, `sheet.py`, `participant.py`, 7).
 - `jidar.inference` — `service.py` (l'interface du service d'inférence),
   `fake.py` (son double déterministe), `sglang.py` (l'adaptateur SGLang), 7.
 - `jidar.engine` — `engine.py` (le moteur), `actions.py` (règles des
-  actions et des gestes), `writer.py` (l'écrivain et la diffusion tick
-  par tick), `policies.py`, `signals.py` (événements et ordres),
+  actions et des gestes), `requests.py` (le suivi des requêtes humaines
+  et de leurs réponses, spec II.5), `writer.py` (l'écrivain et la
+  diffusion tick par tick), `policies.py`, `signals.py` (événements et
+  ordres),
   `jobs.py` (le travail d'un participant LLM, commun aux pilotes),
   `virtual_pilot.py`, `realtime_pilot.py` (4) ; les pilotes sont exportés
   par `jidar.engine`.
 - `data/` — les données hors du code (7.5) : fiches des modèles
-  (`modeles/`), consignes (`consignes/`), profils (`profils.md`).
+  (`modeles/`), consignes (`consignes/`), profils (`profils.md`),
+  scénarios (`scenarios/`, provisoirement donnés au MJ LLM avec son
+  profil).
 - `demos/` — `demo_transcript.py` (le transcript), `demo_speculation.py`
   et `demo_exchange.py` (le moteur en temps virtuel), `demo_engine.py` (une
-  scène en temps réel), `demo_llm.py` (des LLM réels sur SGLang) ;
-  `tests/` — miroir de `src/`.
+  scène en temps réel), `demo_llm.py` (des LLM réels sur SGLang).
+- `exps/` — les expériences, une par dossier avec son README, et le relais
+  qui les lance depuis la machine du serveur (`relai.py`).
+- `tests/` — un dossier par paquet ; les tests du moteur sont rangés par
+  thème, `test_exps.py` fait tourner sur le double du service les scripts
+  d'expérience qui construisent des questions.
 
 # 6. Écarts connus avec le code
 
@@ -1214,6 +1223,13 @@ aligné.
   d'octroi et de révocation, état des accès, rendu), mais le protocole ne
   permet pas de les piloter : reporté (spec annexe C). Ce support est
   provisoire et sera revu avec les décisions.
+- **Durée d'un tick de silence.** La spec (I.3) en fait un paramètre du
+  système ; le code n'a qu'une constante (`pacing.SILENCE_TICK_DURATION`,
+  0,1 s), lue par le moteur, le rendu et le participant LLM.
+- **Conversion des nombres.** La spec (I.4) veut une conversion
+  contextuellement correcte ; seul existe le convertisseur factice,
+  chiffre à chiffre (2.3). Le convertisseur de production est prévu en
+  phase 3 (`doc/plan.md`).
 
 # 7. Participant LLM et service d'inférence (phase 4a)
 

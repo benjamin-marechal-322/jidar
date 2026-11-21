@@ -1719,6 +1719,8 @@ empiriquement.
 - **Consolidation légère** — processus déclenché à chaque rebuild de
   sélection, digérant les post-scriptums accumulés sur les nœuds présents
   dans le contexte (III.6).
+- **Copie** — le transcript tel que le détient un participant : ce qui lui
+  a été diffusé et qui lui est visible ; sa vue en est le rendu (I.1).
 - **Diffusion** — révélation de la conversation aux participants, tick par
   tick ; réelle pour les humains, anticipée pour les LLM (I.3).
 - **Document** — contenu textuel autonome de taille raisonnable, partagé
@@ -1742,6 +1744,9 @@ empiriquement.
   encore entendu, qu'une action peut remettre en cause (I.3).
 - **Gelé** — état d'un participant absent d'un aparté en cours : il attend
   et n'est interrogé sur aucune action (I.7, I.8).
+- **Geste** — action d'insertion d'un humain (lever ou baisser la main,
+  demander ou annuler un aparté), faite à son interface : elle modifie son
+  état déclaré, auquel le transcript se conforme (II.1).
 - **Graphe de connaissance** — représentation propre à chaque participant
   LLM de ce qu'il a choisi de noter délibérément (III.5.c).
 - **Graphe de souvenirs** — représentation propre à chaque participant LLM
@@ -1796,6 +1801,9 @@ empiriquement.
   conversation, de nœuds existants devenus pertinents (III.6).
 - **Rebuild** — reconstruction périodique de la sélection initiale d'un
   participant LLM, déclenchée par le franchissement du seuil S_max (III.6).
+- **Requête recevable, irrecevable, achevée** — ce que le système répond
+  à ce qu'une interface humaine lui envoie : contrôle immédiat, puis fin
+  du traitement (II.5).
 - **Score additif** — calcul de la pertinence d'un nœud candidat, par
   somme des scores de similarité entre les expressions clés d'une requête
   et celles du nœud (III.6).
@@ -1807,9 +1815,6 @@ empiriquement.
 - **Sélection initiale** — ensemble figé de nœuds déterminé au dernier
   rebuild, formant la deuxième partie du contexte d'un participant LLM
   (III.6).
-- **Requête recevable, irrecevable, achevée** — ce que le système répond
-  à ce qu'une interface humaine lui envoie : contrôle immédiat, puis fin
-  du traitement (II.5).
 - **Silence** — événement principal de durée non décidée à l'avance, qui
   suit une locution achevée par son locuteur ou un événement d'aparté, ou
   ouvre la partie ; il peut durer 0 s (I.5).

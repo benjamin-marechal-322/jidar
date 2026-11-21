@@ -6,8 +6,8 @@ comportements du moteur cas par cas `doc/moteur-cas.md` ; ce plan
 organise leur implémentation.
 
 Un principe traverse tout le plan : chaque phase est démontrable par une
-démo ou une table jouable, déterministe tant que la phase ne branchait pas
-de LLM (pas de LLM, pas de réseau dans les tests).
+démo ou une table jouable ; les tests restent déterministes, sans LLM ni
+réseau, même dans les phases qui branchent un LLM.
 
 ## Phase 1 — Transcript (terminée)
 
@@ -103,11 +103,17 @@ Livrables :
   participant passe par une interface indépendante du serveur et une fiche
   par modèle (`doc/service-llm.md`, § 8).
 
-État (13 novembre 2026) : participant, service et adaptateur SGLang codés
-(conception 7) ; démo `demos/demo_llm.py` avec une MJ scriptée. Reste : une
-table avec de vrais humains (IHM, phase 3) pour les critères ci-dessous.
-Question ouverte (20 novembre 2026) : avec Gemma 4 sur SGLang, les
-probabilités dépendent de l'état du cache (`doc/service-llm.md`, § 9).
+État (21 novembre 2026) : participant, service et adaptateur SGLang codés
+(conception 7) ; fiche du modèle validée au chargement, token de fin de
+tour vérifié au démarrage sur le serveur. Démo `demos/demo_llm.py` : deux
+joueurs LLM face à une MJ scriptée, ou une table entièrement LLM
+(`--mj-llm` : Vera, MJ LLM avec sa section de consignes et le scénario du
+Sanglier Roux, et quatre joueurs) ; tests de discipline de la table
+(`exps/qualite_jeu/discipline.py`). Reste : une table avec de vrais
+humains (IHM, phase 3) pour les critères ci-dessous, et le pilotage des
+apartés par un MJ LLM (conception 6). Question ouverte : avec Gemma 4 sur
+SGLang, les probabilités dépendent de l'état du cache
+(`doc/service-llm.md`, § 9).
 
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.
@@ -182,12 +188,6 @@ Critères d'acceptation :
 
 ## Conventions du projet
 
-- `uv` (Python ≥ 3.13), `pytest`, `ruff` (line-length 100, E/F/W/I).
-- Docstrings et commentaires français ; ils renvoient aux sections de la
-  spécification et de la conception.
-- Tests et démos déterministes : pas de LLM, pas de réseau.
-- Commits : messages français **sans accents**.
-- Une branche par phase (`phaseN-...`), merge fast-forward sur `main`,
-  push validé par l'utilisateur.
-- La documentation décrit l'état courant, sans historique (l'historique
-  est dans git).
+Elles sont dans `CLAUDE.md` (outils, langue, tests, personnages, git,
+expériences). La documentation décrit l'état courant, sans historique :
+l'historique est dans git.
