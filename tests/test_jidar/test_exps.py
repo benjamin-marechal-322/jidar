@@ -1,9 +1,12 @@
 """Les scripts d'expérience qui construisent des copies et des questions avec
 le vrai participant LLM tournent encore, sur le double du service (sans
 serveur) : un changement du protocole ou du participant les casserait sans
-bruit, puisqu'ils ne se lancent qu'avec un serveur."""
+bruit, puisqu'ils ne se lancent qu'avec un serveur. Et le relais des
+expériences (`exps/relai.py`), sur un dossier temporaire."""
 
+import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -37,3 +40,83 @@ def test_discipline_builds_and_asks_every_situation(exps_path, monkeypatch, caps
     discipline.main()
     out = capsys.readouterr().out
     assert all(f"=== {situation.name}" in out for situation in discipline.SITUATIONS)
+
+
+@pytest.fixture
+def relai(tmp_path, monkeypatch):
+    """Le relais, ses chemins redirigés vers un dossier temporaire, avec deux
+    scripts : `lent.py` (1 s, puis écrit `fini`) et `echo.py`."""
+    monkeypatch.syspath_prepend(str(EXPS))
+    import relai as module
+
+    exps = tmp_path / "exps"
+    (exps / "jobs").mkdir(parents=True)
+    monkeypatch.setattr(module, "EXPS", exps)
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(module, "JOBS", exps / "jobs")
+    (exps / "lent.py").write_text(
+        "import pathlib, time\nprint('début')\ntime.sleep(1)\n"
+        f"pathlib.Path({str(tmp_path / 'fini')!r}).write_text('oui')\n", encoding="utf-8")
+    (exps / "echo.py").write_text("import sys\nprint(sys.argv[1:])\n", encoding="utf-8")
+    return module
+
+
+def job(relai, name, **spec):
+    path = relai.JOBS / f"{name}.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    return path
+
+
+def done(path):
+    return json.loads(path.with_suffix(".done").read_text(encoding="utf-8"))
+
+
+def test_the_relay_runs_a_job_and_logs_its_output(relai):
+    path = job(relai, "a", script="echo.py", args=["--x", "1"])
+    relai.run(path)
+    assert path.with_suffix(".log").read_text(encoding="utf-8") == "['--x', '1']\n"
+    assert done(path)["code"] == 0
+
+
+@pytest.mark.parametrize("spec, message", [
+    ({"script": "lent.py", "delai": "600"}, "délai"),
+    ({"script": "lent.py", "delai": True}, "délai"),
+    ({"script": "lent.py", "delai": 0}, "délai"),
+    ({"script": "echo.py", "args": "--x"}, "arguments"),
+    ({"script": "echo.py", "args": [1]}, "arguments"),
+    ({"script": "../lent.py"}, "script refusé"),
+])
+def test_a_malformed_job_is_refused_before_anything_runs(relai, monkeypatch, spec, message):
+    def popen(*args, **kwargs):
+        raise AssertionError("lancé")
+
+    monkeypatch.setattr(relai.subprocess, "Popen", popen)
+    with pytest.raises(ValueError, match=message):
+        relai.run(job(relai, "b", **spec))
+
+
+def test_the_relay_refuses_to_run_itself(relai, monkeypatch):
+    (relai.EXPS / "relai.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(relai, "__file__", str(relai.EXPS / "relai.py"))
+    with pytest.raises(ValueError, match="script refusé"):
+        relai.run(job(relai, "c", script="relai.py"))
+
+
+def test_a_job_past_its_delay_is_stopped(relai, tmp_path):
+    path = job(relai, "d", script="lent.py", delai=0.3)
+    relai.run(path)
+    assert done(path)["delai_depasse"] is True
+    assert path.with_suffix(".log").read_text(encoding="utf-8") == "début\n"  # sans tampon
+    time.sleep(1.5)
+    assert not (tmp_path / "fini").exists()  # arrêtée, pas orpheline
+
+
+def test_an_error_of_the_relay_stops_the_job_too(relai, tmp_path, monkeypatch):
+    def heartbeat(doing=""):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(relai, "heartbeat", heartbeat)
+    with pytest.raises(OSError):
+        relai.run(job(relai, "e", script="lent.py"))
+    time.sleep(1.5)
+    assert not (tmp_path / "fini").exists()

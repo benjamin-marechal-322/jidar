@@ -1423,8 +1423,11 @@ cours ; sinon la note, et son appel lèvera `RequestCancelled` dès l'entrée
 (7.2, 7.6). Une demande annulée ne laisse rien : les pensées qu'elle a
 commencées, prolongées ou arrêtées reviennent à leur état du début de
 l'appel, et l'appel lève `RequestCancelled` même si l'annulation est arrivée
-après son dernier appel au service. Un `Cancelled` qui ne vient pas d'une
-annulation remonte tel quel.
+après son dernier appel au service. Une erreur, ou un `Cancelled` qui ne
+vient pas d'une annulation, remonte telle quelle. Une annulation arrivée
+après la fin de l'appel est notée puis oubliée : la réponse est rapportée,
+le moteur l'ignore, et la troncature qui accompagne toute annulation replie
+les pensées. Une demande sans numéro ne peut pas être annulée.
 
 **Journal des décisions** — pour la mise au point, le participant peut
 remettre chaque décision `<agir>` tirée à une fonction (`decision_journal`) :

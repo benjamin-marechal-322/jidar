@@ -549,7 +549,12 @@ def test_a_cancel_after_the_last_service_call_still_cancels(sheet):
     `RequestCancelled`, et la pensée commencée disparaît."""
     service, participant = make(sheet, scorer=choose([("[Silence 0,2 s]", "4")]))
     silence(participant, 20)
-    participant.decision_journal = lambda record: participant.cancel(7)
+
+    def journal(record):
+        if record["action"] == "penser":  # la dernière décision, après le dernier appel
+            participant.cancel(7)
+
+    participant.decision_journal = journal
     with pytest.raises(RequestCancelled):
         participant.ask(0, 1, 3, request_id=7)  # penser à 3 : la fin du lot
     assert participant.thoughts == []
@@ -625,3 +630,32 @@ def test_the_participant_hands_the_declared_end_token_to_the_service(sheet):
     LlmParticipant("zorro", make_participants(), service,
                    dataclasses.replace(sheet, end_token="<|return|>"), "Profil.")
     assert service.skeleton_requests == [({}, "<|return|>")]
+
+
+def test_a_real_error_during_a_cancelled_request_goes_up(sheet):
+    """Le service échoue au moment où la demande est annulée : l'erreur
+    remonte (le pilote la signale) au lieu d'une annulation, et les pensées
+    sont quand même rendues."""
+    service, participant = make(sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
+                                generator=lambda text: (words(20), False))
+    silence(participant, 20)
+    original = service.score
+    calls = []
+
+    def score(*args):
+        calls.append(1)
+        if len(calls) == 2:  # après la pensée commencée
+            participant.cancel(5)
+            raise RuntimeError("défaut du service")
+        return original(*args)
+
+    service.score = score
+    with pytest.raises(RuntimeError):
+        participant.ask(0, 1, 6, request_id=5)
+    assert participant.thoughts == []
+
+
+def test_a_request_without_number_cannot_be_cancelled(sheet):
+    _, participant = make(sheet)
+    with pytest.raises(TypeError):
+        participant.cancel(None)

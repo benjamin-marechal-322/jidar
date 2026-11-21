@@ -11,7 +11,7 @@ import random
 import threading
 from collections.abc import Callable, Sequence
 
-from jidar.inference import CancelToken, InferenceService
+from jidar.inference import Cancelled, CancelToken, InferenceService
 from jidar.protocol import (
     Interruption,
     LlmSegment,
@@ -190,7 +190,10 @@ class LlmParticipant:
         commencée, elle est notée et son appel lèvera `RequestCancelled`
         d'emblée. Une demande annulée ne laisse rien : les pensées reviennent
         à leur état du début de l'appel (`_Call`). Appelable depuis n'importe
-        quel fil."""
+        quel fil. Une demande sans numéro ne peut pas être annulée (conception
+        7.6) : `cancel(None)` lève `TypeError`."""
+        if request_id is None:
+            raise TypeError("annulation sans numéro de demande")
         with self._lock:
             call = self._call
             if call is not None and call.request_id == request_id:
@@ -399,10 +402,12 @@ class _Call:
     l'état des pensées à l'entrée. Une demande annulée avant son début lève
     `RequestCancelled` à l'entrée ; les annulations notées pour des demandes
     plus anciennes sont oubliées (les numéros croissent). Une demande annulée
-    en cours lève `RequestCancelled` à la sortie, même si l'appel a pu finir
-    (l'annulation est arrivée après son dernier appel au service), et remet
-    les pensées dans leur état d'entrée : une demande d'action a pu en
-    commencer, en prolonger ou en arrêter."""
+    en cours remet les pensées dans leur état d'entrée — une demande d'action
+    a pu en commencer, en prolonger ou en arrêter — et lève `RequestCancelled`
+    à la sortie, même si l'appel a pu finir (l'annulation est arrivée après
+    son dernier appel au service). Une autre erreur que `Cancelled` remonte
+    telle quelle, même annulée : un défaut se signale. Une annulation arrivée
+    après la sortie est notée, puis oubliée à la demande suivante."""
 
     def __init__(self, participant: LlmParticipant, request_id: int | None):
         self._participant = participant
@@ -435,4 +440,6 @@ class _Call:
             thought.tokens[:] = tokens
             thought.closed = closed
         participant._thoughts = [thought for thought, _, _ in self._thoughts]
+        if kind is not None and not issubclass(kind, Cancelled):
+            return False
         raise RequestCancelled() from error

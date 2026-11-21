@@ -65,6 +65,10 @@ _CHECK_CONSTRAINT = "[a-z]*"
 #: (SGLang rend alors le plus petit flottant, environ -3,4e38).
 _MASKED_LOGPROB = -1e30
 
+#: Une log-probabilité au-delà de 0 (une probabilité au-delà de 1) n'est admise
+#: que dans cette marge d'arrondi.
+_LOGPROB_SLACK = 1e-4
+
 
 class SGLangError(RuntimeError):
     """Une erreur du serveur : rapportée par lui, réponse inattendue, ou
@@ -104,7 +108,10 @@ def _logprobs(meta: dict, what: str) -> dict[int, float | None]:
     logprobs: dict[int, float | None] = {}
     for item in items:
         logprob, token_id = _field(item, 0, what), _field(item, 1, what)
-        if not (logprob is None or _is_number(logprob)) or not isinstance(token_id, int):
+        valid = logprob is None or (
+            _is_number(logprob) and math.isfinite(logprob) and logprob <= _LOGPROB_SLACK
+        )
+        if not valid or type(token_id) is not int:
             raise _unexpected(what, meta)
         logprobs[token_id] = logprob
     return logprobs
@@ -147,6 +154,7 @@ class SGLangService:
             or parsed.query
             or parsed.fragment
             or "@" in parsed.netloc
+            or any(c in url for c in "?#; ")
             or (port_written and not (port and 0 < port < 65536))
         ):
             raise ValueError(f"URL du serveur : http://hôte[:port] attendu : {url!r}")
@@ -155,8 +163,9 @@ class SGLangService:
         self._timeout = timeout
         self._priority = priority
         self._tokens = TokenCache(self._tokenize_remote)
-        #: les tokens de fin de tour, découverts avec le gabarit (`chat_skeleton`) ;
-        #: remplacé, jamais modifié en place : `generate` le lit depuis d'autres fils
+        #: les tokens de fin de tour, découverts avec le gabarit (`chat_skeleton`),
+        #: un par fiche si plusieurs fiches partagent le service ; remplacé, jamais
+        #: modifié en place : `generate` le lit depuis d'autres fils
         self._end_ids: frozenset[int] = frozenset()
         self._ids = itertools.count()
         self._tag = f"jidar-{os.getpid()}-{int(time.time())}"
@@ -402,8 +411,11 @@ class SGLangService:
                 token.check()
                 raise SGLangError(f"évaluation interrompue par le serveur : {meta}")
             logprobs = _logprobs(meta, "évaluation")
+            if any(c not in logprobs for c in candidates):
+                raise _unexpected("évaluation : candidat absent", meta)
             scores.append({
-                c: 0.0 if logprobs.get(c) is None else math.exp(logprobs[c]) for c in candidates
+                c: 0.0 if logprobs[c] is None else min(math.exp(logprobs[c]), 1.0)
+                for c in candidates
             })
         return scores
 
@@ -448,6 +460,7 @@ class SGLangService:
             or not isinstance(text, str)
             or not isinstance(tokens, list)
             or not all(isinstance(t, int) and not isinstance(t, bool) for t in tokens)
+            or len(tokens) > max_tokens
         ):
             raise _unexpected(what, out)
         # `stop` : le serveur s'est arrêté sur un token de fin du modèle. Une

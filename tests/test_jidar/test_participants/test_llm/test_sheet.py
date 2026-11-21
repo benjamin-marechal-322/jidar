@@ -81,6 +81,11 @@ def sheet_with(tmp_path, old, new):
     ('sections_joueur = ["Tronc commun", "Section joueur"]',
      'sections_joueur = ["Inconnue"]', "sections absentes de v2.md"),
     ('consignes = "consignes/v2.md"', 'consignes = "consignes/absentes.md"', "illisibles"),
+    ('sections_joueur = ["Tronc commun", "Section joueur"]', "sections_joueur = []",
+     "sections de consignes vide"),
+    ('nom = "nvidia/Gemma-4-26B-A4B-NVFP4"', 'nom = ""', "sans nom"),
+    ('penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"',
+     'penser = ""', "libellé d'action vide"),
 ])
 def test_a_wrong_sheet_is_refused_with_its_name(tmp_path, old, new, message):
     path = sheet_with(tmp_path, old, new)

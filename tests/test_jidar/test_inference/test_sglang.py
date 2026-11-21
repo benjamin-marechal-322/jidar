@@ -460,6 +460,9 @@ def test_a_stop_whose_token_is_not_in_the_output_drops_nothing(server):
     {"text": " a", "output_ids": ["10"], "meta_info": {"finish_reason": {"type": "stop"}}},
     {"text": None, "output_ids": [10], "meta_info": {"finish_reason": {"type": "stop"}}},
     {"text": " a", "output_ids": [10], "meta_info": {"finish_reason": 3}},
+    # plus de tokens que demandé (3)
+    {"text": " a b c d", "output_ids": [10, 11, 12, 10],
+     "meta_info": {"finish_reason": {"type": "length"}}},
 ])
 def test_an_incomplete_generation_is_an_sglang_error(server, answer):
     service = ready(server)
@@ -470,7 +473,9 @@ def test_an_incomplete_generation_is_an_sglang_error(server, answer):
 
 @pytest.mark.parametrize("logprobs", [
     [None], [[[None, 7, None], "x"]], [[["0.5", 7, None]]], [[[0.5, "7", None]]],
-    [[[True, 7, None]]],
+    [[[True, 7, None]]], [[[-0.1, True, None]]],
+    [[[0.7, 7, None]]],  # une probabilité au-delà de 1
+    [[[float("inf"), 7, None]]], [[[float("nan"), 7, None]]],
 ])
 def test_malformed_logprobs_are_an_sglang_error(server, logprobs):
     service = SGLangService(server.url)
@@ -481,8 +486,18 @@ def test_malformed_logprobs_are_an_sglang_error(server, logprobs):
 
 def test_the_url_port_is_written_in_full(server):
     for url in ("http://127.0.0.1:", "http://127.0.0.1:0", "http://127.0.0.1:70000",
-                "http://user:pw@127.0.0.1:30000", "http://:pw@127.0.0.1:30000"):
+                "http://user:pw@127.0.0.1:30000", "http://:pw@127.0.0.1:30000",
+                "http://127.0.0.1?", "http://127.0.0.1#", "http://127.0.0.1/;",
+                "http://ho st:30000"):
         with pytest.raises(ValueError):
             SGLangService(url)
     SGLangService("http://[::1]")  # IPv6 sans port : le port 80
     SGLangService("http://[::1]:30000")
+
+
+def test_a_candidate_missing_from_the_scores_is_an_sglang_error(server):
+    service = SGLangService(server.url)
+    server.score = lambda ids, body: {
+        "meta_info": {"output_token_ids_logprobs": [[[-0.1, 7, None]]]}}
+    with pytest.raises(SGLangError, match="candidat absent"):
+        service.score(service.context([1]), [[10]], [7, 8], None, CancelToken())
