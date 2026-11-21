@@ -15,14 +15,21 @@ from .model import (
 from .pacing import SILENCE_TICK_DURATION, silence_ticks
 
 
+def format_seconds(seconds: float) -> str:
+    """Une durée en secondes, au dixième, virgule décimale (convention
+    française) : `2,3`."""
+    return f"{seconds:.1f}".replace(".", ",")
+
+
 @dataclass(frozen=True)
 class TextFormat:
     """Gabarits du format texte par défaut (conception 2.9). La présentation est
-    interchangeable : un autre consommateur fournit son propre format.
+    interchangeable : un autre consommateur fournit son propre format. Dans
+    `silence`, `{seconds}` reçoit la durée déjà écrite (`format_seconds`).
     """
 
     locution: str = "[{name} parle]"
-    silence: str = "[Silence {seconds:.1f} s]"
+    silence: str = "[Silence {seconds} s]"
     hand_raise: str = "[{name} lève la main]"
     hand_lower: str = "[{name} baisse la main]"
     aside_request: str = "[{name} demande un aparté]"
@@ -125,8 +132,8 @@ def render_silence(
     """Rendu d'un silence entre deux de ses frontières, `start` et `stop`
     (tout le silence par défaut ; spec I.5) : une annotation visible coupe
     le silence à sa frontière — le silence écoulé, la balise, puis le
-    silence qui reprend (`[Silence 2.3 s] [Benjamin lève la main]
-    [Silence 1.0 s]`). Seuls les ticks de silence comptent, pas le tick
+    silence qui reprend (`[Silence 2,3 s] [Benjamin lève la main]
+    [Silence 1,0 s]`). Seuls les ticks de silence comptent, pas le tick
     d'ouverture : une portion de 0 s ne rend rien, un silence de 0 s sans
     annotation visible non plus. Une annotation invisible du participant ne
     coupe rien."""
@@ -145,12 +152,12 @@ def render_silence(
             continue
         if silence_ticks(boundary) > elapsed:
             seconds = (silence_ticks(boundary) - elapsed) * SILENCE_TICK_DURATION
-            pieces.append(fmt.silence.format(seconds=seconds))
+            pieces.append(fmt.silence.format(seconds=format_seconds(seconds)))
         pieces.extend(_annotation_text(annotation, source, fmt) for annotation in visible)
         elapsed = silence_ticks(boundary)
     if silence_ticks(stop) > elapsed:
         seconds = (silence_ticks(stop) - elapsed) * SILENCE_TICK_DURATION
-        pieces.append(fmt.silence.format(seconds=seconds))
+        pieces.append(fmt.silence.format(seconds=format_seconds(seconds)))
     return " ".join(pieces)
 
 

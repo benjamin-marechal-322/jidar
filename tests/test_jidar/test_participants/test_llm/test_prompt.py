@@ -27,10 +27,10 @@ def test_speech_prompt_marks_the_reply_and_quotes_the_end_of_the_transcript():
     assert text == (
         head()
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 3.0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
+        + "[Silence 3,0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
         + FAKE_SKELETON.user_to_assistant
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 3.0 s]\n[Zorro parle]"
+        + "[Silence 3,0 s]\n[Zorro parle]"
     )
 
 
@@ -45,7 +45,7 @@ def test_the_quote_keeps_the_header_of_its_first_line():
     assert text.endswith(
         FAKE_SKELETON.user_to_assistant
         + "[MJ Alice parle] un deux trois quatre cinq six sept huit neuf dix\n"
-        "[Silence 0.5 s]\n[Zorro parle]"
+        "[Silence 0,5 s]\n[Zorro parle]"
     )
 
 
@@ -81,7 +81,7 @@ def test_transcript_until_a_marker_cuts_the_event():
     replica = alice_then_silence()
     tokens = builder.transcript(replica, Marker(1, 13))
     assert service.detokenize(tokens) == (
-        "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 1.2 s]"
+        "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 1,2 s]"
     )
     assert service.detokenize(builder.transcript(replica, Marker(1, 0))) == (
         "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?"
@@ -131,7 +131,7 @@ def test_agir_prompt_lists_the_numbered_actions():
     tokens = builder.agir(transcript, "silence depuis 2,3 s", labels)
     assert service.detokenize(tokens) == (
         head()
-        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 2.3 s]"
+        + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 2,3 s]"
         + "\n<agir> Zorro, à cet instant (silence depuis 2,3 s) :\n"
         + "1. Ne rien faire\n2. Prendre la parole\nRéponds par un seul chiffre."
         + FAKE_SKELETON.user_to_assistant
@@ -189,7 +189,7 @@ def test_a_closed_thought_freezes_the_silence_then_it_resumes():
     assert len(done.tokens) == 6
     text = service.detokenize(builder.transcript(replica, None, [done]))
     assert text.endswith(
-        "[Silence 2.3 s]\n[Zorro - pensée] Suis-je sûr qu'il est vide ? [Silence 1.0 s]"
+        "[Silence 2,3 s]\n[Zorro - pensée] Suis-je sûr qu'il est vide ? [Silence 1,0 s]"
     )
 
 
@@ -198,7 +198,7 @@ def test_an_open_thought_shows_its_tokens_up_to_the_marker():
     replica = alice_then_silence()
     going = thought(service, " Suis-je sûr qu'il est vide ?")
     text = service.detokenize(builder.transcript(replica, Marker(1, 26), [going]))
-    assert text.endswith("[Silence 2.3 s]\n[Zorro - pensée] Suis-je sûr")
+    assert text.endswith("[Silence 2,3 s]\n[Zorro - pensée] Suis-je sûr")
 
 
 def test_an_annotation_during_a_thought_is_inserted_in_it():
@@ -210,8 +210,8 @@ def test_an_annotation_during_a_thought_is_inserted_in_it():
     going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
     text = service.detokenize(builder.transcript(replica, None, [going]))
     assert text == (
-        "[Silence 2.3 s]\n[Zorro - pensée] un deux [Benjamin lève la main] trois quatre"
-        " [Silence 0.8 s]"
+        "[Silence 2,3 s]\n[Zorro - pensée] un deux [Benjamin lève la main] trois quatre"
+        " [Silence 0,8 s]"
     )
 
 
@@ -229,8 +229,8 @@ def test_a_thought_holds_only_the_annotations_it_perceives_inside_it():
     going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
     text = service.detokenize(builder.transcript(replica, None, [going]))
     assert text == (
-        "[Silence 2.0 s] [Benjamin lève la main] [Silence 0.3 s]"
-        "\n[Zorro - pensée] un deux trois quatre [Silence 0.3 s]"
+        "[Silence 2,0 s] [Benjamin lève la main] [Silence 0,3 s]"
+        "\n[Zorro - pensée] un deux trois quatre [Silence 0,3 s]"
     )
 
 
@@ -243,7 +243,7 @@ def test_the_quote_skips_the_events_the_participant_does_not_carry():
     replica.add_silence(5)
     text = service.detokenize(builder.speech(replica))
     prefill = text.split(FAKE_SKELETON.user_to_assistant)[1]
-    assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0.5 s]\n[Zorro parle]"
+    assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0,5 s]\n[Zorro parle]"
 
 
 def test_thinking_prompt_prefills_the_thought():
@@ -252,10 +252,10 @@ def test_thinking_prompt_prefills_the_thought():
     going = thought(service, " Suis-je")
     text = service.detokenize(builder.thinking(replica, going, [going]))
     assert text.endswith(
-        "[Silence 2.3 s]\n[Zorro - pensée] Suis-je <ta pensée>\n<penser> Zorro"
+        "[Silence 2,3 s]\n[Zorro - pensée] Suis-je <ta pensée>\n<penser> Zorro"
         + FAKE_SKELETON.user_to_assistant
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 2.3 s]\n[Zorro - pensée] Suis-je"
+        + "[Silence 2,3 s]\n[Zorro - pensée] Suis-je"
     )
 
 
@@ -277,10 +277,10 @@ def test_thinking_prompt_for_a_new_thought_opens_its_line():
     new = Thought(event_index=1, start=24)
     text = service.detokenize(builder.thinking(replica, new, [new]))
     assert text.endswith(
-        "[Silence 2.3 s]\n[Zorro - pensée] <ta pensée>\n<penser> Zorro"
+        "[Silence 2,3 s]\n[Zorro - pensée] <ta pensée>\n<penser> Zorro"
         + FAKE_SKELETON.user_to_assistant
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 2.3 s]\n[Zorro - pensée]"
+        + "[Silence 2,3 s]\n[Zorro - pensée]"
     )
 
 
@@ -293,11 +293,11 @@ def test_a_causal_transcript_leaves_out_the_annotations_of_its_frontier():
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
     seen = service.detokenize(builder.transcript(replica, Marker(0, 26)))
-    assert seen == "[Silence 2.5 s] [Benjamin lève la main]"
+    assert seen == "[Silence 2,5 s] [Benjamin lève la main]"
     causal = service.detokenize(builder.transcript(replica, Marker(0, 26), causal=True))
-    assert causal == "[Silence 2.5 s]"
+    assert causal == "[Silence 2,5 s]"
     after = service.detokenize(builder.transcript(replica, Marker(0, 27), causal=True))
-    assert after == "[Silence 2.5 s] [Benjamin lève la main] [Silence 0.1 s]"
+    assert after == "[Silence 2,5 s] [Benjamin lève la main] [Silence 0,1 s]"
 
 
 def test_two_thoughts_in_one_silence():
@@ -308,8 +308,8 @@ def test_two_thoughts_in_one_silence():
     second = Thought(0, 11, service.tokenize(" trois quatre"), closed=True)
     text = service.detokenize(builder.transcript(replica, None, [first, second]))
     assert text == (
-        "[Silence 0.5 s]\n[Zorro - pensée] un deux [Silence 0.3 s]"
-        "\n[Zorro - pensée] trois quatre [Silence 0.3 s]"
+        "[Silence 0,5 s]\n[Zorro - pensée] un deux [Silence 0,3 s]"
+        "\n[Zorro - pensée] trois quatre [Silence 0,3 s]"
     )
 
 
@@ -327,7 +327,7 @@ def test_the_quote_leaves_out_discrete_actions():
     text = service.detokenize(builder.speech(replica))
     transcript, prefill = text.split(FAKE_SKELETON.user_to_assistant)
     assert "[Benjamin lève la main]" in transcript
-    assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0.8 s]\n[Zorro parle]"
+    assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0,8 s]\n[Zorro parle]"
 
 
 # --- forme `question` ---------------------------------------------------------
@@ -356,7 +356,7 @@ def test_question_form_closes_the_transcript_and_asks_what_happens_now():
     assert service.detokenize(tokens) == (
         QUESTION_HEAD
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 3.0 s] [Benjamin lève la main] [Silence 0.2 s]\n</transcript>\n\n"
+        + "[Silence 3,0 s] [Benjamin lève la main] [Silence 0,2 s]\n</transcript>\n\n"
         + "Instant présent : Silence depuis 3,2 s.\nMain levée : Benjamin.\n\n"
         + "Que fait Zorro à cet instant précis ?\n"
         + "1. Ne rien faire (laisser durer le silence au moins 0,1 s de plus)\n"
@@ -382,10 +382,10 @@ def test_question_form_speech_prompt_closes_the_transcript_before_the_task():
     service, builder = make_builder(form="question")
     text = service.detokenize(builder.speech(alice_then_silence()))
     assert text.endswith(
-        "[Silence 3.0 s]\n[Zorro parle] <ta parole>\n</transcript>\n\n<parler> Zorro"
+        "[Silence 3,0 s]\n[Zorro parle] <ta parole>\n</transcript>\n\n<parler> Zorro"
         + FAKE_SKELETON.user_to_assistant
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
-        + "[Silence 3.0 s]\n[Zorro parle]"
+        + "[Silence 3,0 s]\n[Zorro parle]"
     )
 
 

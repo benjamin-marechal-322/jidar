@@ -403,7 +403,7 @@ Format texte par défaut (`TextFormat`) :
 | Élément | Gabarit |
 | --- | --- |
 | Locution | `[{name} parle]` puis le texte |
-| Silence | `[Silence {seconds:.1f} s]` |
+| Silence | `[Silence {seconds} s]`, au dixième, virgule décimale (`[Silence 2,3 s]`) |
 | Lever / baisser la main | `[{name} lève la main]` / `[{name} baisse la main]` |
 | Demande / annulation d'aparté | `[{name} demande un aparté]` / `[{name} annule sa demande d'aparté]` |
 | Début d'aparté | `[Aparté : {names}]` |
@@ -426,7 +426,7 @@ la ligne (`event_separator`) : une ligne par événement ; dans une locution, le
 insérées à la frontière qu'elles ferment, séparées par une espace ; dans
 un silence, une annotation visible le coupe à sa frontière — le silence
 écoulé, la balise, puis le silence qui reprend
-(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`) ; un ajout à
+(`[Silence 2,3 s] [Benjamin lève la main] [Silence 1,0 s]`) ; un ajout à
 un aparté ou une fin d'aparté portant l'état des mains est précédé des
 changements de main que la copie a manqués — l'écart entre l'état perçu
 avant l'événement et celui porté par l'événement, par ordre d'auteur
@@ -1362,8 +1362,7 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   des actions possibles à cette frontière (spec I.7) et « Réponds par un
   seul chiffre. » (forme `liste_etat` ; d'autres formes selon la fiche).
   L'état dit qui parle, si c'est en plein mot, ou depuis combien de temps
-  dure le silence (« silence depuis 2,3 s » : en français, quand le
-  transcript garde son format, `[Silence 2.3 s]`).
+  dure le silence (« silence depuis 2,3 s »).
 - **Génération** : le transcript finit par la locution (ou la pensée) en
   cours, au moins son en-tête `[{nom} parle]`, suivie du marqueur
   `<ta parole>` (`<ta pensée>`) ; puis la balise `<parler> {nom}` (ou

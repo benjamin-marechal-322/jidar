@@ -37,6 +37,7 @@ from .pacing import (
 from .presentation import (
     TextFormat,
     display_name,
+    format_seconds,
     render_annotation,
     render_event,
     render_silence,
@@ -73,6 +74,7 @@ __all__ = [
     "cut_points",
     "display_name",
     "event_prefix",
+    "format_seconds",
     "is_word_boundary",
     "normalize",
     "normalize_chunk",

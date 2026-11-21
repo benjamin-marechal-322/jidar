@@ -16,6 +16,7 @@ from jidar.transcript import (
     ParticipantRole,
     TranscriptCore,
     display_name,
+    format_seconds,
     is_word_boundary,
     silence_ticks,
 )
@@ -156,12 +157,10 @@ def _question_label(
 def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) -> str:
     """L'état présent dit en clair : qui parle, s'il vient de commencer (trois
     mots au plus) et s'il vient de couper le participant, et si c'est au milieu
-    d'un mot ; ou depuis combien de temps dure le silence — en français,
-    virgule décimale, à dessein : le transcript, lui, garde son format
-    (`[Silence 2.3 s]`)."""
+    d'un mot ; ou depuis combien de temps dure le silence."""
     event = _asked_event(replica, marker)
     if event.type is EventType.SILENCE:
-        seconds = f"{silence_ticks(marker.boundary) * SILENCE_TICK_DURATION:.1f}".replace(".", ",")
+        seconds = format_seconds(silence_ticks(marker.boundary) * SILENCE_TICK_DURATION)
         text = f"silence depuis {seconds} s"
         return text + ", tu réfléchis" if thinking else text
     if event.speaker == me:

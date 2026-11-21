@@ -34,7 +34,7 @@ def test_zorro_answers_alice_after_a_silence(sheet):  # noqa: F811
     def scorer(text, candidates):
         # Zorro prend la parole après une demi-seconde de silence qui suit Alice
         lines = text.split("\n<agir>")[0].split("\n")
-        after_alice = lines[-1] == "[Silence 0.5 s]" and lines[-2].startswith("[MJ Alice")
+        after_alice = lines[-1] == "[Silence 0,5 s]" and lines[-2].startswith("[MJ Alice")
         return {"2": 1.0} if after_alice else {"1": 1.0}
 
     def generator(text):
@@ -68,15 +68,16 @@ def test_zorro_answers_alice_after_a_silence(sheet):  # noqa: F811
     pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative={"zorro": zorro})
     pilot.run(until=8.0)
     view = render_view(alice.replica, "alice")
-    assert "[MJ Alice parle] Que faites-vous ?\n[Silence 0.5 s]\n[Zorro parle] Je frappe à la " \
+    assert "[MJ Alice parle] Que faites-vous ?\n[Silence 0,5 s]\n[Zorro parle] Je frappe à la " \
         "porte." in view
     assert all(c.deadline is not None for c in service.calls)
 
 
 def random_llm(participant_id, rng, sheet):  # noqa: F811
-    """Un vrai participant LLM sur le double : il ne fait presque toujours
-    rien, parfois autre chose (un numéro au hasard, possible ou non), et ses
-    segments ont quelques mots au hasard."""
+    """Le participant LLM (`LlmParticipant`) sur le double déterministe du
+    service, sans serveur : le double ne fait presque toujours rien, parfois
+    autre chose (un numéro au hasard, possible ou non), et ses segments ont
+    quelques mots au hasard."""
 
     def scorer(text, candidates):
         return {"1": 1.0} if rng.random() < 0.85 else {rng.choice("123456789"): 1.0}

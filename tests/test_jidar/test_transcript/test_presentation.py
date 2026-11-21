@@ -80,7 +80,7 @@ def test_player_locution_head():
 def test_silence_marker():
     replica = make_replica()
     replica.add_silence(41)
-    assert render_view(replica, "charlie") == "[Silence 4.1 s]"
+    assert render_view(replica, "charlie") == "[Silence 4,1 s]"
 
 
 def test_silence_marker_grows_with_extension():
@@ -88,9 +88,9 @@ def test_silence_marker_grows_with_extension():
     # accumulée, qui croît par `extend_silence` (conception 2.4, 2.7).
     replica = make_replica()
     replica.add_silence(1)
-    assert render_view(replica, "charlie") == "[Silence 0.1 s]"
+    assert render_view(replica, "charlie") == "[Silence 0,1 s]"
     replica.extend_silence(3)
-    assert render_view(replica, "charlie") == "[Silence 0.4 s]"
+    assert render_view(replica, "charlie") == "[Silence 0,4 s]"
 
 
 def test_silence_annotation_marker():
@@ -99,8 +99,8 @@ def test_silence_annotation_marker():
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "denis", frozenset({"denis", "alice"})
     )  # dernier tick dérivé du silence : 2
-    assert render_view(replica, "denis") == "[Silence 0.3 s] [Denis lève la main]"
-    assert render_view(replica, "charlie") == "[Silence 0.3 s]"
+    assert render_view(replica, "denis") == "[Silence 0,3 s] [Denis lève la main]"
+    assert render_view(replica, "charlie") == "[Silence 0,3 s]"
 
 
 def test_annotation_splits_the_silence():
@@ -117,11 +117,11 @@ def test_annotation_splits_the_silence():
     )
     replica.extend_silence(5)
     assert render_view(replica, "charlie") == (
-        "[Silence 2.3 s] [Benjamin lève la main] [Silence 1.5 s]"
+        "[Silence 2,3 s] [Benjamin lève la main] [Silence 1,5 s]"
     )
     assert render_view(replica, "denis") == (
-        "[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s] "
-        "[Denis demande un aparté] [Silence 0.5 s]"
+        "[Silence 2,3 s] [Benjamin lève la main] [Silence 1,0 s] "
+        "[Denis demande un aparté] [Silence 0,5 s]"
     )
 
 
@@ -269,7 +269,7 @@ def test_annotations_of_a_same_frontier_are_rendered_in_author_order():
     replica.add_annotation(AnnotationType.HAND_LOWER, "benjamin", everyone)
     assert render_view(replica, "alice") == (
         "[MJ Alice parle] Bien [Benjamin lève la main] [Denis lève la main] sûr.\n"
-        "[Silence 0.3 s] [Benjamin baisse la main] [Charlie lève la main]"
+        "[Silence 0,3 s] [Benjamin baisse la main] [Charlie lève la main]"
     )
 
 
@@ -281,10 +281,10 @@ def test_aside_request_and_its_cancellation():
     replica.extend_silence(4)
     replica.add_annotation(AnnotationType.ASIDE_REQUEST_CANCEL, "benjamin", members)
     assert render_view(replica, "alice") == (
-        "[Silence 0.2 s] [Benjamin demande un aparté] "
-        "[Silence 0.4 s] [Benjamin annule sa demande d'aparté]"
+        "[Silence 0,2 s] [Benjamin demande un aparté] "
+        "[Silence 0,4 s] [Benjamin annule sa demande d'aparté]"
     )
-    assert render_view(replica, "charlie") == "[Silence 0.6 s]"
+    assert render_view(replica, "charlie") == "[Silence 0,6 s]"
 
 
 def test_an_event_is_only_rendered_for_a_participant_who_perceives_it():
@@ -329,15 +329,15 @@ def test_document_annotations_rendering():
     assert '[Le document "Lettre du port" est remis à : Charlie, Denis]' in rendered
     # la révocation coupe le silence à sa frontière (spec I.5)
     assert rendered.endswith(
-        '[Silence 0.6 s] [Le document "Lettre du port" est retiré à : Denis] [Silence 0.4 s]'
+        '[Silence 0,6 s] [Le document "Lettre du port" est retiré à : Denis] [Silence 0,4 s]'
     )
 
 
 def test_presentation_is_swappable():
     replica = make_replica()
     replica.add_silence(41)
-    custom = TextFormat(silence="[silence {seconds:.1f} s]")
-    assert render_view(replica, "charlie", custom) == "[silence 4.1 s]"
+    custom = TextFormat(silence="[silence {seconds} s]")
+    assert render_view(replica, "charlie", custom) == "[silence 4,1 s]"
 
 
 def test_truncated_locution_renders_truncated_text():
@@ -389,9 +389,9 @@ def test_event_prefix_of_a_silence_keeps_earlier_annotations():
     replica.extend_silence(10)
     event = replica.event(0)
     # le tick d'ouverture ne dure rien : la frontière b suit b − 1 ticks de silence
-    assert render_event(replica, event_prefix(event, 4), "charlie") == "[Silence 0.3 s]"
+    assert render_event(replica, event_prefix(event, 4), "charlie") == "[Silence 0,3 s]"
     assert render_event(replica, event_prefix(event, 9), "charlie") == (
-        "[Silence 0.5 s] [Benjamin lève la main] [Silence 0.3 s]"
+        "[Silence 0,5 s] [Benjamin lève la main] [Silence 0,3 s]"
     )
 
 

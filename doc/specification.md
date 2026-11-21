@@ -95,7 +95,7 @@ peut être restreint à un sous-ensemble (apartés).
 
 Chaque participant détient sa propre copie du transcript, qui ne contient
 que ce qui lui a été diffusé (I.3) et qui lui est visible. Le rendu de
-cette copie en texte formaté (ex. `[MJ Alice parle]`, `[Silence 4.1 s]`)
+cette copie en texte formaté (ex. `[MJ Alice parle]`, `[Silence 4,1 s]`)
 est sa **vue**. Deux participants n'ont généralement pas la même vue. Le
 rendu est une couche séparée et interchangeable : le format texte par
 défaut est décrit dans la conception ; un autre consommateur (la
@@ -430,7 +430,7 @@ n'a que son tick d'ouverture. Le rendu peut ne pas afficher un silence de
 0 s ; les annotations qu'il porte, elles, restent affichées.
 
 Tant que le silence dure, la vue de chaque participant affiche la durée
-écoulée, sous la forme `[Silence X.X s]`, avec une valeur croissante. Le
+écoulée, sous la forme `[Silence X,X s]`, avec une valeur croissante. Le
 silence se prolonge par blocs d'une durée fixe (paramètre du système, par
 exemple 10 ticks, soit 1 s), tant que personne n'agit.
 
@@ -439,7 +439,7 @@ devient alors définitive. Si l'action ne consiste pas à prendre la parole
 (par exemple lever la main), la balise correspondante est insérée à la
 frontière de l'action et le silence se poursuit : la vue affiche le
 silence écoulé, la balise, puis le silence qui reprend
-(`[Silence 2.3 s] [Benjamin lève la main] [Silence 1.0 s]`).
+(`[Silence 2,3 s] [Benjamin lève la main] [Silence 1,0 s]`).
 
 Celui qui vient de terminer sa locution n'a aucun statut particulier
 pendant le silence qui suit : il est interrogé exactement comme tout autre
@@ -524,7 +524,7 @@ Actions disponibles (avec leur identifiant) :
   n'importe quelle frontière de la famille complète — potentiellement en
   plein milieu d'un mot ; ce qui suit et n'a pas été entendu est jeté. Cela
   permet de marquer une hésitation ou de ménager une ouverture pour un
-  autre participant (ex. « pourriez-vous [silence 1.2 s] oublier tout
+  autre participant (ex. « pourriez-vous [silence 1,2 s] oublier tout
   ça » : le locuteur se coupe après « pourriez-vous », puis reprend la
   parole). Pour un humain, elle prend effet à la fin du texte qu'il a
   transmis, comme terminer sa locution : rien n'est jeté. Son interface
@@ -1132,7 +1132,7 @@ montre la vue de Benjamin ci-dessous. Les effets décrits ci-dessous
 relèvent de la manière dont le participant LLM construit sa propre vue.
 
 Commencer à penser fige, dans la vue du penseur, le compteur
-`[Silence X.X s]`. Le participant peut, à tout moment, décider d'arrêter
+`[Silence X,X s]`. Le participant peut, à tout moment, décider d'arrêter
 de penser (`stop_thinking`) : cela ouvre, dans sa vue, un nouveau silence,
 compté depuis la fin de la pensée. La durée perçue est la somme des
 silences et du temps de la pensée : le temps passé à penser s'y ajoute
@@ -1141,25 +1141,25 @@ réellement, il n'est pas escamoté.
 **Exemple.** Alice (MJ) vient de parler puis de s'arrêter. Vue de
 Benjamin :
 
-`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 0.1 s]`
+`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 0,1 s]`
 
 À 2,3 s, Benjamin commence à réfléchir, puis arrête sa pensée. Vue de
 Benjamin :
 
-`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 2.3 s]`
-`[Benjamin - pensée] Suis-je sûr qu'il est vide ? [Silence 0.1 s]`
+`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 2,3 s]`
+`[Benjamin - pensée] Suis-je sûr qu'il est vide ? [Silence 0,1 s]`
 
 Après 1,0 s de silence supplémentaire, Benjamin prend la parole. Vue de
 Benjamin :
 
-`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 2.3 s]`
-`[Benjamin - pensée] Suis-je sûr qu'il est vide ? [Silence 1.0 s]`
+`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 2,3 s]`
+`[Benjamin - pensée] Suis-je sûr qu'il est vide ? [Silence 1,0 s]`
 `[Benjamin parle] Je m'arrête pour écouter, qu'est-ce que j'entends ?`
 
 Alice, elle, n'a eu aucune pensée pendant ce même silence ; sa vue
 montre :
 
-`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 3.9 s]`
+`[MJ Alice parle] Tu arrives enfin dans l'antre vide du dragon. Que fais-tu ? [Silence 3,9 s]`
 `[Benjamin parle] Je m'arrête pour écouter, qu'est-ce que j'entends ?`
 
 La pensée est diffusée dans la vue de son auteur au rythme d'exactement un

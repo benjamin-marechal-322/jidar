@@ -229,7 +229,11 @@ dit en clair et « Réponds par un seul chiffre. » ; « penser » libellé
 pré-remplissage des douze derniers mots ou balises du transcript, marqueur de
 réponse (13 novembre 2026, T11-T12) ; génération à température 1,0, top-k 64 ;
 contrainte de caractères admettant apostrophes et guillemets typographiques.
-Serveur : commande dans `exps/sglang_lot/README.md`.
+Serveur : commande dans `exps/sglang_lot/README.md`. Ces mesures ont été
+faites avec des durées écrites avec un point (`[Silence 2.3 s]`) ; le
+transcript les écrit depuis le 21 novembre avec une virgule
+(`[Silence 2,3 s]`, comme l'état présent de `<agir>`), changement non
+mesuré.
 
 Conséquences pour la conception : changer de modèle ou de serveur ne doit
 toucher ni au moteur, ni au participant LLM.

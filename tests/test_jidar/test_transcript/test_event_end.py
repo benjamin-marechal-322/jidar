@@ -95,7 +95,7 @@ def test_a_natural_end_and_the_end_of_a_silence_render_nothing():
     replica.end_event(EndCause.STOP_SPEAKING, "charlie")
     replica.add_silence(4)
     replica.end_event(TAKE_FLOOR, "denis")
-    assert render_view(replica, "alice") == "[Charlie parle] Merci.\n[Silence 0.4 s]"
+    assert render_view(replica, "alice") == "[Charlie parle] Merci.\n[Silence 0,4 s]"
 
 
 # --- la cause d'une fin (E1a-4)

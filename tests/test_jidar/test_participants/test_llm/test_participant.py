@@ -127,7 +127,7 @@ def test_a_lot_without_action_is_one_grouped_request(sheet):
     assert call.kind == "score"
     assert call.deadline == (0, 3)
     assert [before_question(t) for t in call.texts] == [
-        "[Silence 0.3 s]", "[Silence 0.4 s]", "[Silence 0.5 s]", "[Silence 0.6 s]",
+        "[Silence 0,3 s]", "[Silence 0,4 s]", "[Silence 0,5 s]", "[Silence 0,6 s]",
     ]
     assert "à cet instant (silence depuis 0,3 s) :\n1. Ne rien faire\n2. Prendre la parole" in (
         call.texts[0]
@@ -135,7 +135,7 @@ def test_a_lot_without_action_is_one_grouped_request(sheet):
 
 
 def test_the_first_action_drawn_ends_the_lot(sheet):
-    service, participant = make(sheet, scorer=choose([("[Silence 0.4 s]", "2")]))
+    service, participant = make(sheet, scorer=choose([("[Silence 0,4 s]", "2")]))
     silence(participant, 10)
     assert participant.ask(0, 1, 9) == [Interruption(5, Action.TAKE_FLOOR)]
 
@@ -155,7 +155,7 @@ def words(n):
 
 def test_thinking_starts_inside_the_lot_and_is_never_sent(sheet):
     service, participant = make(
-        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
@@ -175,7 +175,7 @@ def test_thinking_starts_inside_the_lot_and_is_never_sent(sheet):
 
 def test_a_thought_goes_on_one_token_per_tick_in_the_next_lots(sheet):
     service, participant = make(
-        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
@@ -189,7 +189,7 @@ def test_a_thought_goes_on_one_token_per_tick_in_the_next_lots(sheet):
 
 def test_stopping_a_thought_drops_its_later_tokens(sheet):
     service, participant = make(
-        sheet, scorer=choose([("[Silence 0.2 s]", "4"), ("[Zorro - pensée] m0 m1", "4")]),
+        sheet, scorer=choose([("[Silence 0,2 s]", "4"), ("[Zorro - pensée] m0 m1", "4")]),
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
@@ -197,12 +197,12 @@ def test_stopping_a_thought_drops_its_later_tokens(sheet):
     (thought,) = participant.thoughts
     assert (len(thought.tokens), thought.closed) == (2, True)
     last = service.calls[-1].texts
-    assert before_question(last[0]) == "[Zorro - pensée] m0 m1 [Silence 0.1 s]"
+    assert before_question(last[0]) == "[Zorro - pensée] m0 m1 [Silence 0,1 s]"
 
 
 def test_a_thought_ends_with_the_end_of_turn(sheet):
     service, participant = make(
-        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
         generator=lambda text: (" court", True),
     )
     silence(participant, 20)
@@ -210,13 +210,13 @@ def test_a_thought_ends_with_the_end_of_turn(sheet):
     (thought,) = participant.thoughts
     assert (len(thought.tokens), thought.closed) == (1, True)
     assert before_question(service.calls[-1].texts[-1]) == (
-        "[Zorro - pensée] court [Silence 0.3 s]"
+        "[Zorro - pensée] court [Silence 0,3 s]"
     )
 
 
 def test_truncation_folds_the_thoughts(sheet):
     service, participant = make(
-        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
         generator=lambda text: (words(20), False),
     )
     silence(participant, 20)
@@ -243,8 +243,8 @@ def test_a_final_segment_opens_the_locution(sheet):
     assert (segment.text, segment.final) == ("Bonjour à tous.", True)
     (call,) = service.calls
     assert call.deadline == (0, 11)
-    assert call.texts[0].endswith("[Silence 1.0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
-                                  "\n</utilisateur><reponse>\n[Silence 1.0 s]\n[Zorro parle]")
+    assert call.texts[0].endswith("[Silence 1,0 s]\n[Zorro parle] <ta parole>\n<parler> Zorro"
+                                  "\n</utilisateur><reponse>\n[Silence 1,0 s]\n[Zorro parle]")
 
 
 def test_a_segment_is_cut_at_the_last_word_end(sheet):
@@ -360,7 +360,7 @@ def test_speech_cannot_glue_onto_the_last_word(sheet):
 
 def test_a_thought_may_resume_inside_a_word(sheet):
     service, participant = make(
-        sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
         generator=lambda text: ("ton m1 m2 m3 m4 m5", False),
     )
     silence(participant, 20)
@@ -396,7 +396,7 @@ def test_the_state_says_who_just_started_and_who_cut_me(sheet):
 
 
 def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
-    service, participant = make(sheet, scorer=choose([("[Silence 0.2 s]", "2")]))
+    service, participant = make(sheet, scorer=choose([("[Silence 0,2 s]", "2")]))
     records = []
     participant.decision_journal = records.append
     silence(participant, 3)
@@ -404,7 +404,7 @@ def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
     assert [(r["boundary"], r["action"]) for r in records] == [(2, "rien"), (3, "parole")]
     assert records[1]["raw"]["parole"] == 1.0
     text = service.detokenize(records[1]["prompt"])
-    assert "[Silence 0.2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text
+    assert "[Silence 0,2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text
 
 
 def test_the_first_segment_of_the_opened_locution_has_no_leading_space(sheet):
@@ -474,7 +474,7 @@ def cancel_when_blocked(service, participant, call, request_id):
 
 def thinker(sheet):
     """Zorro se met à penser à 0,2 s de silence."""
-    return make(sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+    return make(sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
                 generator=lambda text: (words(20), False))
 
 
