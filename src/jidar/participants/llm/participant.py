@@ -105,9 +105,6 @@ class LlmParticipant:
         #: point) : un dictionnaire avec le marqueur, les actions proposées, leurs
         #: probabilités brutes et corrigées, l'action tirée et les tokens du prompt.
         self.decision_journal: Callable[[dict], None] | None = None
-        #: Essai : la question d'action dit aussi, dans l'état présent, « ta main
-        #: est levée » quand c'est le cas (en plus de la ligne des mains levées).
-        self.own_hand_in_situation = False
         self._service = service
         self._sheet = sheet
         self._rng = rng or random.Random()
@@ -192,7 +189,9 @@ class LlmParticipant:
     def cancel(self, request_id: int) -> None:
         """Annule la demande : en cours, son jeton est déclenché ; pas encore
         commencée, elle est notée et son appel lèvera `RequestCancelled`
-        d'emblée. Appelable depuis n'importe quel fil."""
+        d'emblée. Une demande annulée ne laisse rien : les pensées reviennent
+        à leur état du début de l'appel (`_Call`). Appelable depuis n'importe
+        quel fil."""
         with self._lock:
             token = self._token if self._current == request_id else None
             if token is None:
@@ -241,8 +240,11 @@ class LlmParticipant:
             scores = self._service.score(
                 context, [p[trunk:] for p in prompts], self._digits, deadline, token
             )
+            self._check_mass(event_index, boundaries, questions, scores)
             restart = None
-            for boundary, (prompt, options), score in zip(boundaries, questions, scores):
+            for boundary, (prompt, options), score in zip(
+                boundaries, questions, scores, strict=True
+            ):
                 action = self._decide(event_index, boundary, options, score, prompt)
                 if action is LlmAction.NOTHING:
                     continue
@@ -276,12 +278,29 @@ class LlmParticipant:
             self._replica, marker, self._thoughts, causal=True
         )
         state = situation(self._replica, me, marker, thinking)
-        if self.own_hand_in_situation and me in self._builder.hands_at(
-            self._replica, marker, causal=True
-        ):
-            state += ", ta main est levée"
         hands = self._builder.raised_hands(self._replica, marker, causal=True)
         return self._builder.agir(transcript, state, labels, hands), options
+
+    def _check_mass(
+        self,
+        event_index: int,
+        boundaries: Sequence[int],
+        questions: Sequence[tuple[list[int], list[LlmAction]]],
+        scores: Sequence[dict[int, float]],
+    ) -> None:
+        """Avertit, une fois par lot, si la masse des numéros possibles tombe
+        sous `_LOW_MASS` à l'une des frontières : la question a été mal
+        comprise."""
+        masses = [
+            (sum(score.get(self._digits[n], 0.0) for n in range(len(options))), boundary)
+            for boundary, (_, options), score in zip(boundaries, questions, scores, strict=True)
+        ]
+        mass, boundary = min(masses)
+        if mass < _LOW_MASS:
+            logger.warning(
+                "%s (%d, %d) : masse des numéros possibles %.3f — la question est mal comprise",
+                self._participant_id, event_index, boundary, mass,
+            )
 
     def _decide(
         self,
@@ -293,11 +312,6 @@ class LlmParticipant:
     ) -> LlmAction:
         raw = {action: score.get(self._digits[n], 0.0) for n, action in enumerate(options)}
         mass = sum(raw.values())
-        if mass < _LOW_MASS:
-            logger.warning(
-                "%s (%d, %d) : masse des numéros possibles %.3f — la question est mal comprise",
-                self._participant_id, event_index, boundary, mass,
-            )
         distribution = corrected(raw, self._sheet.exponent)
         action = draw(distribution, self._rng)
         logger.debug(
@@ -338,14 +352,18 @@ class LlmParticipant:
 
     def _generate(self, token: CancelToken) -> LlmSegment:
         """Le segment suivant (spec III.1) : N tokens demandés, coupés à la
-        dernière fin de mot ; final si le modèle a émis sa fin de tour."""
+        dernière fin de mot ; final si le modèle a émis sa fin de tour. Le
+        premier segment — sa locution, que le moteur a ouverte, n'a pas encore
+        de texte — ne commence pas par une espace, les suivants si."""
         replica = self._replica
         last = len(replica) - 1
         deadline = (last, replica.event(last).duration_ticks) if last >= 0 else (0, 0)
+        current = replica.event(last) if last >= 0 else None
         opening = not (
-            last >= 0
-            and replica.event(last).speaker == self._participant_id
-            and replica.event(last).end is None
+            current is not None
+            and current.speaker == self._participant_id
+            and current.end is None
+            and current.text
         )
         context = self._service.context(self._builder.speech(replica, self._thoughts))
         size = self._sheet.segment_tokens
@@ -378,11 +396,14 @@ class _Call:
     """Le jeton d'annulation d'un appel du moteur, le temps de l'appel. Une
     demande annulée avant son début lève `RequestCancelled` à l'entrée ; les
     annulations notées pour des demandes plus anciennes sont oubliées (les
-    numéros croissent)."""
+    numéros croissent). Une demande annulée en cours remet les pensées dans
+    leur état d'entrée : une demande d'action a pu en commencer, en
+    prolonger ou en arrêter avant d'être annulée."""
 
     def __init__(self, participant: LlmParticipant, request_id: int | None):
         self._participant = participant
         self._request_id = request_id
+        self._thoughts: list[tuple[Thought, list[int], bool]] = []
 
     def __enter__(self) -> CancelToken:
         participant, request_id = self._participant, self._request_id
@@ -395,12 +416,18 @@ class _Call:
             token = CancelToken()
             participant._token = token
             participant._current = request_id
+        self._thoughts = [(t, list(t.tokens), t.closed) for t in participant._thoughts]
         return token
 
     def __exit__(self, kind, error, traceback) -> bool:
-        with self._participant._lock:
-            self._participant._token = None
-            self._participant._current = None
+        participant = self._participant
+        with participant._lock:
+            participant._token = None
+            participant._current = None
         if isinstance(error, Cancelled):
+            for thought, tokens, closed in self._thoughts:
+                thought.tokens[:] = tokens
+                thought.closed = closed
+            participant._thoughts = [thought for thought, _, _ in self._thoughts]
             raise RequestCancelled() from error
         return False

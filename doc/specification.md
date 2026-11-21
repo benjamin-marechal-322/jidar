@@ -1133,10 +1133,10 @@ relèvent de la manière dont le participant LLM construit sa propre vue.
 
 Commencer à penser fige, dans la vue du penseur, le compteur
 `[Silence X.X s]`. Le participant peut, à tout moment, décider d'arrêter
-de penser (`stop_thinking`) : cela ouvre, dans sa vue, un nouveau silence
-dont le compteur reprend à la valeur actuelle du silence partagé — le
-temps passé à penser s'ajoute réellement à la durée perçue, il n'est pas
-escamoté.
+de penser (`stop_thinking`) : cela ouvre, dans sa vue, un nouveau silence,
+compté depuis la fin de la pensée. La durée perçue est la somme des
+silences et du temps de la pensée : le temps passé à penser s'y ajoute
+réellement, il n'est pas escamoté.
 
 **Exemple.** Alice (MJ) vient de parler puis de s'arrêter. Vue de
 Benjamin :

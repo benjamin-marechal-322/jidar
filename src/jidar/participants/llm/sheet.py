@@ -11,13 +11,53 @@ from typing import Any
 
 from jidar.inference import Sampling
 
+from .actions import LlmAction
+from .prompt import FORMS
+
 #: Le dossier des données du dépôt (fiches, consignes, profils).
 DATA_DIR = Path(__file__).resolve().parents[4] / "data"
 
 
+#: Les clés de la fiche, par section, et le type de leur valeur (conception
+#: 7.5) ; toute autre clé est refusée.
+_SHEET_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
+    "modele": {"nom": str, "gabarit": dict, "fin_de_tour": str},
+    "prompts": {"consignes": str, "sections_joueur": list, "sections_mj": list,
+                "forme_agir": str, "unites_prefill": int},
+    "libelles": {action.value: str for action in LlmAction},
+    "tirage": {"temperature": (int, float), "top_k": int, "top_p": (int, float),
+               "contrainte": str},
+    "decision": {"exposant": (int, float)},
+    "generation": {"tokens_par_segment": int},
+}
+_REQUIRED = {"modele": ("nom",), "prompts": ("consignes", "sections_joueur", "sections_mj")}
+
+
+def _check_keys(raw: dict[str, Any]) -> None:
+    """Refuse une section ou une clé inconnue, une clé obligatoire absente, une
+    valeur du mauvais type."""
+    for section, keys in raw.items():
+        if section not in _SHEET_KEYS:
+            raise ValueError(f"section inconnue : [{section}]")
+        if not isinstance(keys, dict):
+            raise ValueError(f"[{section}] doit être une section")
+        for key, value in keys.items():
+            expected = _SHEET_KEYS[section].get(key)
+            if expected is None:
+                raise ValueError(f"clé inconnue : [{section}] {key}")
+            if isinstance(value, bool) or not isinstance(value, expected):
+                raise ValueError(f"[{section}] {key} : valeur invalide {value!r}")
+    for section, keys in _REQUIRED.items():
+        for key in keys:
+            if key not in raw.get(section, {}):
+                raise ValueError(f"clé obligatoire absente : [{section}] {key}")
+
+
 @dataclass(frozen=True)
 class ModelSheet:
-    """Les réglages propres à un modèle (conception 7.5)."""
+    """Les réglages propres à un modèle (conception 7.5). Une valeur hors de
+    ses bornes est refusée à la construction, chargée ou remplacée
+    (`dataclasses.replace`)."""
 
     model: str
     template_options: dict[str, Any]
@@ -35,31 +75,55 @@ class ModelSheet:
     #: token ; conception 7.2).
     end_token: str | None = None
 
+    def __post_init__(self) -> None:
+        sampling = self.sampling
+        problems = [
+            (self.agir_form not in FORMS, f"forme de question inconnue : {self.agir_form}"),
+            (self.prefill_units < 1, f"unités de pré-remplissage < 1 : {self.prefill_units}"),
+            (self.segment_tokens < 1, f"tokens par segment < 1 : {self.segment_tokens}"),
+            (not self.exponent > 0, f"exposant correctif ≤ 0 : {self.exponent}"),
+            (sampling.temperature < 0, f"température < 0 : {sampling.temperature}"),
+            (sampling.top_k is not None and sampling.top_k < 1, f"top-k < 1 : {sampling.top_k}"),
+            (sampling.top_p is not None and not 0 < sampling.top_p <= 1,
+             f"top-p hors de ]0, 1] : {sampling.top_p}"),
+        ]
+        unknown = set(self.labels) - {action.value for action in LlmAction}
+        problems.append((bool(unknown), f"libellés d'actions inconnues : {sorted(unknown)}"))
+        for wrong, message in problems:
+            if wrong:
+                raise ValueError(message)
+
     @classmethod
     def load(cls, path: Path | str, data_dir: Path = DATA_DIR) -> "ModelSheet":
-        """Lit une fiche ; ses chemins sont relatifs à `data_dir`."""
+        """Lit une fiche ; ses chemins sont relatifs à `data_dir`. Une section
+        ou une clé inconnue, une clé obligatoire absente ou une valeur
+        invalide lèvent `ValueError`, qui nomme la fiche."""
         with open(path, "rb") as file:
             raw = tomllib.load(file)
-        model, prompts, drawing = raw["modele"], raw["prompts"], raw.get("tirage", {})
-        return cls(
-            model=model["nom"],
-            template_options=dict(model.get("gabarit", {})),
-            consignes=data_dir / prompts["consignes"],
-            player_sections=tuple(prompts["sections_joueur"]),
-            game_master_sections=tuple(prompts["sections_mj"]),
-            agir_form=prompts.get("forme_agir", "liste_etat"),
-            prefill_units=prompts.get("unites_prefill", 12),
-            labels=dict(raw.get("libelles", {})),
-            sampling=Sampling(
-                temperature=drawing.get("temperature", 1.0),
-                top_k=drawing.get("top_k"),
-                top_p=drawing.get("top_p"),
-            ),
-            constraint=drawing.get("contrainte"),
-            exponent=raw.get("decision", {}).get("exposant", 1.0),
-            segment_tokens=raw.get("generation", {}).get("tokens_par_segment", 16),
-            end_token=model.get("fin_de_tour"),
-        )
+        try:
+            _check_keys(raw)
+            model, prompts, drawing = raw["modele"], raw["prompts"], raw.get("tirage", {})
+            return cls(
+                model=model["nom"],
+                template_options=dict(model.get("gabarit", {})),
+                consignes=data_dir / prompts["consignes"],
+                player_sections=tuple(prompts["sections_joueur"]),
+                game_master_sections=tuple(prompts["sections_mj"]),
+                agir_form=prompts.get("forme_agir", "liste_etat"),
+                prefill_units=prompts.get("unites_prefill", 12),
+                labels=dict(raw.get("libelles", {})),
+                sampling=Sampling(
+                    temperature=drawing.get("temperature", 1.0),
+                    top_k=drawing.get("top_k"),
+                    top_p=drawing.get("top_p"),
+                ),
+                constraint=drawing.get("contrainte"),
+                exponent=raw.get("decision", {}).get("exposant", 1.0),
+                segment_tokens=raw.get("generation", {}).get("tokens_par_segment", 16),
+                end_token=model.get("fin_de_tour"),
+            )
+        except ValueError as error:
+            raise ValueError(f"fiche {path} : {error}") from None
 
     def system_text(self, game_master: bool) -> str:
         """Le message système : les sections des consignes propres au rôle."""

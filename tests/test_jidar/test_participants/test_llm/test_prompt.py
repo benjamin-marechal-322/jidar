@@ -215,6 +215,37 @@ def test_an_annotation_during_a_thought_is_inserted_in_it():
     )
 
 
+def test_a_thought_holds_only_the_annotations_it_perceives_inside_it():
+    """Une demande d'aparté de Benjamin, que Zorro ne voit pas, et une main
+    levée avant la pensée, qui reste dans le silence qui la précède."""
+    service, builder = make_builder()
+    replica = make_replica()
+    replica.add_silence(20)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(5)
+    replica.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin",
+                           frozenset({"alice", "benjamin"}))
+    replica.extend_silence(5)
+    going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
+    text = service.detokenize(builder.transcript(replica, None, [going]))
+    assert text == (
+        "[Silence 2.0 s] [Benjamin lève la main] [Silence 0.3 s]"
+        "\n[Zorro - pensée] un deux trois quatre [Silence 0.3 s]"
+    )
+
+
+def test_the_quote_skips_the_events_the_participant_does_not_carry():
+    service, builder = make_builder()
+    replica = make_replica()
+    say(replica, "alice", "Que faites-vous ?")
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.skip_event()
+    replica.add_silence(5)
+    text = service.detokenize(builder.speech(replica))
+    prefill = text.split(FAKE_SKELETON.user_to_assistant)[1]
+    assert prefill == "[MJ Alice parle] Que faites-vous ?\n[Silence 0.5 s]\n[Zorro parle]"
+
+
 def test_thinking_prompt_prefills_the_thought():
     service, builder = make_builder()
     replica = alice_then_silence()

@@ -1207,10 +1207,9 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
 À résorber ; chaque point disparaît de cette liste quand le code est
 aligné.
 
-- **Participant LLM (section 7).** Codé, avec deux manques : le MJ LLM n'a
-  pas encore de section de consignes (la fiche ne lui donne que le tronc
-  commun), et le pilotage des apartés ne lui est pas proposé (7.4) ; les
-  échéances du travail de fond attendent la phase 4b.
+- **Participant LLM (section 7).** Codé, avec un manque : le pilotage des
+  apartés n'est pas proposé au MJ LLM (7.4) ; les échéances du travail de
+  fond attendent la phase 4b.
 - **Documents.** Le transcript les porte (stockage à part, annotations
   d'octroi et de révocation, état des accès, rendu), mais le protocole ne
   permet pas de les piloter : reporté (spec annexe C). Ce support est
@@ -1363,7 +1362,8 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   des actions possibles à cette frontière (spec I.7) et « Réponds par un
   seul chiffre. » (forme `liste_etat` ; d'autres formes selon la fiche).
   L'état dit qui parle, si c'est en plein mot, ou depuis combien de temps
-  dure le silence.
+  dure le silence (« silence depuis 2,3 s » : en français, quand le
+  transcript garde son format, `[Silence 2.3 s]`).
 - **Génération** : le transcript finit par la locution (ou la pensée) en
   cours, au moins son en-tête `[{nom} parle]`, suivie du marqueur
   `<ta parole>` (`<ta pensée>`) ; puis la balise `<parler> {nom}` (ou
@@ -1421,7 +1421,14 @@ puis renonce (segment vide final). Un segment vide n'est permis que final
 
 **`cancel(request_id)`** — déclenche le jeton de la demande si elle est en
 cours ; sinon la note, et son appel lèvera `RequestCancelled` dès l'entrée
-(7.2, 7.6).
+(7.2, 7.6). Une demande annulée ne laisse rien : les pensées qu'elle a
+commencées, prolongées ou arrêtées reviennent à leur état du début de
+l'appel.
+
+**Journal des décisions** — pour la mise au point, le participant peut
+remettre chaque décision `<agir>` tirée à une fonction (`decision_journal`) :
+frontière, actions proposées, probabilités brutes et corrigées, action tirée,
+tokens du prompt (démo : `--journal-agir`).
 
 **Actions envisageables** (spec I.7, III.4) : « ne rien faire » en tête ;
 prendre la parole (ou commencer un silence, sur sa propre locution) ; aux
@@ -1441,6 +1448,9 @@ frontière ne l'annule pas (spec I.3).
 Un fichier TOML par modèle, en données (`data/modeles/`) ; les textes sont
 des fichiers à part, hors du code : consignes (`data/consignes/`, une
 section par partie, choisies selon le rôle), profils (`data/profils.md`).
+Une section ou une clé inconnue, une clé obligatoire absente, une valeur du
+mauvais type ou hors de ses bornes (exposant ≤ 0, par exemple) sont refusées
+au chargement.
 
 - modèle servi, options du gabarit de chat (raisonnement désactivé), token
   de fin de tour s'il ne se déduit pas du gabarit (7.2) ;

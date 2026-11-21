@@ -3,7 +3,9 @@ du service (conception 7)."""
 
 import random
 
-from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
+import pytest
+
+from jidar.engine import ApplyToSpeculative, Engine, EngineConfig, UniformArbitration, VirtualPilot
 from jidar.inference import FakeInferenceService
 from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant
 from jidar.participants.llm import LlmParticipant
@@ -14,7 +16,9 @@ from jidar.protocol import (
     ParticipantMessageType,
     ReactiveParticipantRelay,
 )
-from jidar.transcript import Marker, render_view
+from jidar.transcript import EventType, Marker, render_view
+from test_jidar.test_engine.helpers import PEOPLE, table
+from test_jidar.test_engine.test_random_games import WORDS, RandomHuman, replica_view
 
 from .helpers import make_participants
 from .test_participant import sheet  # noqa: F401 — fixture
@@ -67,3 +71,60 @@ def test_zorro_answers_alice_after_a_silence(sheet):  # noqa: F811
     assert "[MJ Alice parle] Que faites-vous ?\n[Silence 0.5 s]\n[Zorro parle] Je frappe à la " \
         "porte." in view
     assert all(c.deadline is not None for c in service.calls)
+
+
+def random_llm(participant_id, rng, sheet):  # noqa: F811
+    """Un vrai participant LLM sur le double : il ne fait presque toujours
+    rien, parfois autre chose (un numéro au hasard, possible ou non), et ses
+    segments ont quelques mots au hasard."""
+
+    def scorer(text, candidates):
+        return {"1": 1.0} if rng.random() < 0.85 else {rng.choice("123456789"): 1.0}
+
+    def generator(text):
+        words = "".join(" " + rng.choice(WORDS) for _ in range(rng.randrange(8)))
+        return words, rng.random() < 0.3
+
+    service = FakeInferenceService(scorer=scorer, generator=generator)
+    return LlmParticipant(participant_id, PEOPLE, service, sheet, "Profil.",
+                          rng=random.Random(rng.random()))
+
+
+def check_thoughts(llm):
+    """Les pensées : dans un silence de la copie, dans ses bornes, et deux
+    pensées d'un même silence ne se chevauchent pas."""
+    by_event = {}
+    for thought in llm.thoughts:
+        event = llm.replica.event(thought.event_index)
+        assert event.type is EventType.SILENCE
+        assert 0 < thought.start <= thought.stop <= event.duration_ticks
+        by_event.setdefault(thought.event_index, []).append(thought)
+    for thoughts in by_event.values():
+        thoughts.sort(key=lambda t: t.start)
+        for first, second in zip(thoughts, thoughts[1:]):
+            assert first.closed and first.stop <= second.start
+
+
+# cinquante parties de 20 secondes, en temps virtuel : quelques secondes
+@pytest.mark.parametrize("seed", range(50))
+def test_random_games_with_llm_participants(seed, sheet):  # noqa: F811
+    rng = random.Random(seed)
+    humans = [RandomHuman(pid, random.Random(rng.random()), rate=0.04)
+              for pid in ["alice", "benjamin", "charlie"]]
+    llms = [random_llm(pid, random.Random(rng.random()), sheet) for pid in ["zorro", "yoko"]]
+    latencies = {llm.participant_id: rng.choice([0.0, 0.05, 0.3]) for llm in llms}
+    engine, pilot = table(humans, llms, latencies=latencies, seed=seed)
+    pilot.run(until=20.0)
+    transcript = engine.transcript
+    for llm in llms:
+        for job in pilot.pending(llm.participant_id):
+            if isinstance(job, ApplyToSpeculative):
+                llm.apply(job.operation)
+        expected = [
+            (e.type, e.speaker, e.text, e.duration_ticks, e.end)
+            if transcript.projects_to(e, llm.participant_id)
+            else None
+            for e in transcript.events
+        ]
+        assert replica_view(llm.replica) == expected
+        check_thoughts(llm)

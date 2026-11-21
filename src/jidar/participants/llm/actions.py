@@ -60,13 +60,22 @@ _LABELS = {
 }
 
 
+def _asked_event(replica: TranscriptCore, marker: Marker) -> Event:
+    """L'événement d'une frontière interrogée : une locution ou un silence, les
+    seuls sur lesquels le moteur pose des lots (conception 4.3)."""
+    event = replica.event(marker.event_index)
+    if event.type not in (EventType.LOCUTION, EventType.SILENCE):
+        raise ValueError(f"frontière {marker} sur un événement {event.type.value}")
+    return event
+
+
 def possible_actions(
     replica: TranscriptCore, me: str, marker: Marker, thinking: bool
 ) -> list[LlmAction]:
     """Les actions envisageables par `me` à la frontière (spec I.7, III.4), « ne
     rien faire » en tête. Le pilotage des apartés par le MJ n'est pas encore
     proposé."""
-    event = replica.event(marker.event_index)
+    event = _asked_event(replica, marker)
     state = replica.state_at(marker)
     hand = LlmAction.LOWER_HAND if me in state.hands_raised else LlmAction.RAISE_HAND
     aside = []
@@ -76,8 +85,6 @@ def possible_actions(
     if event.type is EventType.SILENCE:
         think = LlmAction.STOP_THINKING if thinking else LlmAction.THINK
         return [LlmAction.NOTHING, LlmAction.TAKE_FLOOR, hand, think, *aside]
-    if event.type is not EventType.LOCUTION:
-        return [LlmAction.NOTHING]
     if event.speaker == me:
         actions = [LlmAction.NOTHING, LlmAction.START_SILENCE]
     else:
@@ -149,14 +156,14 @@ def _question_label(
 def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) -> str:
     """L'état présent dit en clair : qui parle, s'il vient de commencer (trois
     mots au plus) et s'il vient de couper le participant, et si c'est au milieu
-    d'un mot ; ou depuis combien de temps dure le silence."""
-    event = replica.event(marker.event_index)
+    d'un mot ; ou depuis combien de temps dure le silence — en français,
+    virgule décimale, à dessein : le transcript, lui, garde son format
+    (`[Silence 2.3 s]`)."""
+    event = _asked_event(replica, marker)
     if event.type is EventType.SILENCE:
         seconds = f"{silence_ticks(marker.boundary) * SILENCE_TICK_DURATION:.1f}".replace(".", ",")
         text = f"silence depuis {seconds} s"
         return text + ", tu réfléchis" if thinking else text
-    if event.type is not EventType.LOCUTION:
-        return "aparté"
     if event.speaker == me:
         text = "tu parles"
     else:

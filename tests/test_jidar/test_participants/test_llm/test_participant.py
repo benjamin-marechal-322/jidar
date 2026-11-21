@@ -16,7 +16,7 @@ from jidar.protocol import (
     ReplicaOperationKind,
     RequestCancelled,
 )
-from jidar.transcript import AnnotationType, EndCause, Marker
+from jidar.transcript import EndCause, EventType, Marker
 
 from .helpers import make_participants, say
 
@@ -46,6 +46,13 @@ def make(sheet, scorer=None, generator=None, seed=0):
 
 def feed(participant, kind, *data):
     participant.apply(ReplicaOperation(kind, data))
+
+
+def take_floor(participant, speaker="zorro"):
+    """Ce que le moteur envoie quand un participant prend la parole dans le
+    silence en cours : la fin du silence, puis sa locution, ouverte et vide."""
+    feed(participant, Kind.END_EVENT, EndCause.TAKE_FLOOR, speaker)
+    feed(participant, Kind.ADD_LOCUTION, speaker, frozenset({"alice", "benjamin", "zorro"}))
 
 
 def open_with(participant, speaker, text, cuts):
@@ -400,14 +407,135 @@ def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
     assert "[Silence 0.2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text
 
 
-def test_the_own_hand_can_be_said_in_the_present_state(sheet):
+def test_the_first_segment_of_the_opened_locution_has_no_leading_space(sheet):
+    """Le moteur ouvre la locution (vide) avant de demander le premier
+    segment (conception 7.4)."""
+    service, participant = make(sheet, generator=lambda text: (" Je frappe.", True))
+    silence(participant, 10)
+    take_floor(participant)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("Je frappe.", True)
+    (call,) = service.calls
+    assert call.deadline == (1, 1)
+    assert call.texts[0].count("[Zorro parle]") == 2  # au transcript, et pré-rempli
+
+
+def test_cancel_interrupts_a_generation_in_progress(sheet):
+    service, participant = make(sheet, generator=lambda text: (" Oui.", True))
+    silence(participant, 10)
+    take_floor(participant)
+    service.gate.clear()
+    outcome = []
+
+    def call():
+        try:
+            outcome.append(participant.generate(request_id=3))
+        except RequestCancelled:
+            outcome.append("annulé")
+
+    thread = threading.Thread(target=call)
+    thread.start()
+    assert service.waiting.wait(2)
+    participant.cancel(3)
+    thread.join(2)
+    assert outcome == ["annulé"]
+
+
+def block_after_generate(service):
+    """Le double bloque, après chaque génération, l'appel qui la suit."""
+    original = service.generate
+
+    def generate(*args, **kwargs):
+        out = original(*args, **kwargs)
+        service.gate.clear()
+        return out
+
+    service.generate = generate
+
+
+def cancel_when_blocked(service, participant, call, request_id):
+    """Lance `call` dans un fil, l'annule quand il attend au double ; son issue."""
+    outcome = []
+
+    def run():
+        try:
+            outcome.append(call())
+        except RequestCancelled:
+            outcome.append("annulé")
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert service.waiting.wait(2)
+    participant.cancel(request_id)
+    thread.join(2)
+    service.gate.set()
+    return outcome
+
+
+def thinker(sheet):
+    """Zorro se met à penser à 0,2 s de silence."""
+    return make(sheet, scorer=choose([("[Silence 0.2 s]", "4")]),
+                generator=lambda text: (words(20), False))
+
+
+def test_a_thought_started_by_a_cancelled_request_disappears(sheet):
+    service, participant = thinker(sheet)
+    silence(participant, 20)
+    block_after_generate(service)  # la pensée commencée, l'appel suivant attend
+    outcome = cancel_when_blocked(
+        service, participant, lambda: participant.ask(0, 1, 6, request_id=1), 1)
+    assert outcome == ["annulé"]
+    assert participant.thoughts == []
+
+
+def test_a_thought_extended_by_a_cancelled_request_is_restored(sheet):
+    service, participant = thinker(sheet)
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    (thought,) = participant.thoughts
+    assert (len(thought.tokens), thought.closed) == (3, False)
+    block_after_generate(service)  # la pensée prolongée de 4 tokens, puis l'attente
+    outcome = cancel_when_blocked(
+        service, participant, lambda: participant.ask(0, 6, 10, request_id=2), 2)
+    assert outcome == ["annulé"]
+    assert participant.thoughts == [thought]
+    assert (len(thought.tokens), thought.closed) == (3, False)
+
+
+def test_the_lot_trunk_stops_before_the_word_cut_at_its_start(sheet):
     service, participant = make(sheet)
-    silence(participant, 2)
-    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "zorro",
-         frozenset({"alice", "benjamin", "zorro"}), None, {})
-    feed(participant, Kind.EXTEND_SILENCE, 3)
-    tokens, _ = participant._question(0, 6)
-    assert "ta main est levée" not in service.detokenize(tokens)
-    participant.own_hand_in_situation = True
-    tokens, _ = participant._question(0, 6)
-    assert "(silence depuis 0,5 s, ta main est levée)" in service.detokenize(tokens)
+    open_with(participant, "alice", "Bonjour à tous", (1, 4, 8, 10, 14))
+    contexts = []
+    score = service.score
+
+    def spy(context, *args):
+        contexts.append(context)
+        return score(context, *args)
+
+    service.score = spy
+    participant.ask(0, 2, 4)  # « Bon|jour » : le lot commence en plein mot
+    assert service.detokenize(contexts[0].tokens).endswith("[MJ Alice parle]")
+
+
+def test_a_low_mass_is_reported_once_per_lot(sheet, caplog):
+    service, participant = make(sheet, scorer=lambda text, c: {"9": 0.9, "1": 0.1})
+    silence(participant, 10)
+    participant.ask(0, 1, 6)
+    warnings = [r for r in caplog.records if "mal comprise" in r.getMessage()]
+    assert len(warnings) == 1
+
+
+def test_missing_scores_are_an_error(sheet):
+    service, participant = make(sheet)
+    silence(participant, 10)
+    service.score = lambda context, branches, *args: [{} for _ in branches[1:]]
+    with pytest.raises(ValueError):
+        participant.ask(0, 1, 6)
+
+
+def test_no_lot_on_an_aside_event(sheet):
+    _, participant = make(sheet)
+    feed(participant, Kind.ADD_EVENT, EventType.ASIDE_START,
+         frozenset({"alice", "benjamin", "zorro"}), {"participants": ["alice", "zorro"]})
+    with pytest.raises(ValueError, match="aside"):
+        possible_actions(participant.replica, "zorro", Marker(0, 1), False)

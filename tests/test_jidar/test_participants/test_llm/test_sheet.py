@@ -1,5 +1,9 @@
 """Fiche du modèle et textes des prompts (conception 7.5)."""
 
+import dataclasses
+
+import pytest
+
 from jidar.participants.llm.sheet import (
     DATA_DIR,
     NOTES_TITLE,
@@ -46,3 +50,44 @@ def test_unwrap_keeps_fenced_blocks_as_they_are():
         "Un exemple, commenté :\n\n```\n[Alice parle] Bonjour.\n→ Bien.\n```\n\n"
         "La suite recollée."
     )
+
+
+def sheet_with(tmp_path, old, new):
+    """La fiche du dépôt, une ligne remplacée, écrite à côté."""
+    text = (DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml").read_text(encoding="utf-8")
+    assert old in text
+    path = tmp_path / "fiche.toml"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ("temperature = 1.0", "temperatur = 0.3", "clé inconnue : \\[tirage\\] temperatur"),
+    ("[decision]", "[decisions]", "section inconnue"),
+    ('penser = "', 'pensr = "', "clé inconnue : \\[libelles\\] pensr"),
+    ("top_k = 64", 'top_k = "64"', "valeur invalide"),
+    ('nom = "nvidia', 'name = "nvidia', "clé inconnue"),
+    ("exposant = 1.0", "exposant = -1.0", "exposant"),
+    ("exposant = 1.0", "exposant = 0", "exposant"),
+    ("tokens_par_segment = 16", "tokens_par_segment = 0", "tokens par segment"),
+    ("unites_prefill = 12", "unites_prefill = 0", "pré-remplissage"),
+    ('forme_agir = "liste_etat"', 'forme_agir = "liste"', "forme"),
+    ("temperature = 1.0", "temperature = -0.5", "température"),
+])
+def test_a_wrong_sheet_is_refused_with_its_name(tmp_path, old, new, message):
+    path = sheet_with(tmp_path, old, new)
+    with pytest.raises(ValueError, match=message) as caught:
+        ModelSheet.load(path)
+    assert str(path) in str(caught.value)
+
+
+def test_a_missing_required_key_is_refused(tmp_path):
+    path = sheet_with(tmp_path, 'consignes = "consignes/v2.md"\n', "")
+    with pytest.raises(ValueError, match="obligatoire absente : \\[prompts\\] consignes"):
+        ModelSheet.load(path)
+
+
+def test_a_replaced_value_is_checked_too():
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    with pytest.raises(ValueError, match="exposant"):
+        dataclasses.replace(sheet, exponent=-1.0)
