@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from jidar.inference import FakeInferenceService
+from jidar.inference import Cancelled, FakeInferenceService
 from jidar.participants.llm.actions import LlmAction, possible_actions
 from jidar.participants.llm.participant import LlmParticipant, corrected
 from jidar.participants.llm.sheet import ModelSheet
@@ -329,7 +329,9 @@ def test_blank_generations_are_retried_longer_before_giving_up(sheet):
     silence(participant, 10)
     segment = participant.generate()
     assert (segment.text, segment.final) == ("", True)
-    assert [c.kind for c in service.calls] == ["generate"] * 4
+    assert [(c.kind, c.max_tokens) for c in service.calls] == [
+        ("generate", 4), ("generate", 8), ("generate", 16), ("generate", 32),
+    ]
 
 
 def test_a_replaced_event_is_rendered_anew(sheet):
@@ -539,3 +541,87 @@ def test_no_lot_on_an_aside_event(sheet):
          frozenset({"alice", "benjamin", "zorro"}), {"participants": ["alice", "zorro"]})
     with pytest.raises(ValueError, match="aside"):
         possible_actions(participant.replica, "zorro", Marker(0, 1), False)
+
+
+def test_a_cancel_after_the_last_service_call_still_cancels(sheet):
+    """L'annulation arrive après le dernier appel au service (« penser » tiré à
+    la dernière frontière du lot) : l'appel lève quand même
+    `RequestCancelled`, et la pensée commencée disparaît."""
+    service, participant = make(sheet, scorer=choose([("[Silence 0,2 s]", "4")]))
+    silence(participant, 20)
+    participant.decision_journal = lambda record: participant.cancel(7)
+    with pytest.raises(RequestCancelled):
+        participant.ask(0, 1, 3, request_id=7)  # penser à 3 : la fin du lot
+    assert participant.thoughts == []
+
+
+def test_a_cancelled_error_without_cancel_goes_up_as_it_is(sheet):
+    """Un `Cancelled` que personne n'a demandé n'est pas une annulation : il
+    remonte, et le pilote le signale, au lieu d'une réponse jetée en
+    silence."""
+    service, participant = make(sheet)
+    silence(participant, 10)
+
+    def score(*args):
+        raise Cancelled()
+
+    service.score = score
+    with pytest.raises(Cancelled):
+        participant.ask(0, 1, 6, request_id=1)
+
+
+def test_a_thought_stopped_by_a_cancelled_request_is_restored(sheet):
+    stopping = {"on": False}
+
+    def scorer(text, candidates):
+        if stopping["on"]:
+            return {"4": 1.0}  # arrêter de penser
+        return {"4" if before_question(text) == "[Silence 0,2 s]" else "1": 1.0}
+
+    service, participant = make(sheet, scorer=scorer, generator=lambda text: (words(20), False))
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    (thought,) = participant.thoughts
+    stopping["on"] = True
+    original = service.score
+
+    def score_then_block(*args, **kwargs):
+        out = original(*args, **kwargs)
+        service.gate.clear()  # la pensée arrêtée, l'appel suivant attend
+        return out
+
+    service.score = score_then_block
+    outcome = cancel_when_blocked(
+        service, participant, lambda: participant.ask(0, 6, 10, request_id=2), 2)
+    assert outcome == ["annulé"]
+    assert participant.thoughts == [thought]
+    assert (len(thought.tokens), thought.closed) == (3, False)
+
+
+def test_a_thought_dropped_by_a_cancelled_request_is_restored(sheet):
+    """Une pensée sans token, finie par la fin de tour du modèle, est retirée ;
+    l'appel annulé la rend."""
+    empty = {"on": False}
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
+        generator=lambda text: ("", True) if empty["on"] else (words(20), False),
+    )
+    silence(participant, 20)
+    participant.ask(0, 1, 3)  # pensée commencée en 3, sans token
+    (thought,) = participant.thoughts
+    empty["on"] = True
+    block_after_generate(service)
+    outcome = cancel_when_blocked(
+        service, participant, lambda: participant.ask(0, 3, 6, request_id=2), 2)
+    assert outcome == ["annulé"]
+    assert participant.thoughts == [thought]
+    assert (len(thought.tokens), thought.closed) == (0, False)
+
+
+def test_the_participant_hands_the_declared_end_token_to_the_service(sheet):
+    import dataclasses
+
+    service = FakeInferenceService()
+    LlmParticipant("zorro", make_participants(), service,
+                   dataclasses.replace(sheet, end_token="<|return|>"), "Profil.")
+    assert service.skeleton_requests == [({}, "<|return|>")]

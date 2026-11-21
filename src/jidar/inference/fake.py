@@ -39,12 +39,14 @@ FAKE_SKELETON = ChatSkeleton(
 
 @dataclass(frozen=True)
 class FakeCall:
-    """Trace d'un appel : son espèce (`score` ou `generate`), son échéance et
-    les textes complets envoyés (un par fin, ou un seul)."""
+    """Trace d'un appel : son espèce (`score` ou `generate`), son échéance, les
+    textes complets envoyés (un par fin, ou un seul) et, pour une génération,
+    le nombre de tokens demandés."""
 
     kind: str
     deadline: Deadline
     texts: tuple[str, ...]
+    max_tokens: int | None = None
 
 
 def uniform_scorer(text: str, candidates: list[str]) -> dict[str, float]:
@@ -77,6 +79,8 @@ class FakeInferenceService:
         self.generator = generator
         self.skeleton = skeleton
         self.calls: list[FakeCall] = []
+        #: les demandes de gabarit : options et token de fin de tour déclaré
+        self.skeleton_requests: list[tuple[dict[str, Any], str | None]] = []
         self.released: list[Context] = []
         self.gate = threading.Event()
         self.gate.set()
@@ -115,6 +119,7 @@ class FakeInferenceService:
         self.released.append(context)
 
     def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
+        self.skeleton_requests.append((options, end_token))
         return self.skeleton
 
     # --- opérations -----------------------------------------------------
@@ -161,7 +166,7 @@ class FakeInferenceService:
         token: CancelToken,
     ) -> Generation:
         text = self.detokenize(context.tokens + tuple(suffix))
-        self.calls.append(FakeCall("generate", deadline, (text,)))
+        self.calls.append(FakeCall("generate", deadline, (text,), max_tokens))
         self._pass_gate(token)
         produced, end_of_turn = self.generator(text)
         if constraint is not None and not re.fullmatch(constraint, produced):

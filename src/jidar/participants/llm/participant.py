@@ -11,7 +11,7 @@ import random
 import threading
 from collections.abc import Callable, Sequence
 
-from jidar.inference import Cancelled, CancelToken, InferenceService
+from jidar.inference import CancelToken, InferenceService
 from jidar.protocol import (
     Interruption,
     LlmSegment,
@@ -131,8 +131,7 @@ class LlmParticipant:
         self._speech_constraint = f"( {charset})?"
         self._thoughts: list[Thought] = []
         self._lock = threading.Lock()
-        self._token: CancelToken | None = None  # le jeton de l'appel en cours
-        self._current: int | None = None  # le numéro de la demande en cours
+        self._call: _Call | None = None  # l'appel en cours
         self._cancelled: set[int] = set()  # demandes annulées avant leur début
 
     def _single_token(self, text: str) -> int:
@@ -193,11 +192,14 @@ class LlmParticipant:
         à leur état du début de l'appel (`_Call`). Appelable depuis n'importe
         quel fil."""
         with self._lock:
-            token = self._token if self._current == request_id else None
-            if token is None:
+            call = self._call
+            if call is not None and call.request_id == request_id:
+                call.cancelled = True
+            else:
                 self._cancelled.add(request_id)
-        if token is not None:
-            token.cancel()
+                call = None
+        if call is not None:
+            call.token.cancel()
 
     def ask(
         self, event_index: int, start: int, end: int, request_id: int | None = None
@@ -393,41 +395,44 @@ class LlmParticipant:
 
 
 class _Call:
-    """Le jeton d'annulation d'un appel du moteur, le temps de l'appel. Une
-    demande annulée avant son début lève `RequestCancelled` à l'entrée ; les
-    annulations notées pour des demandes plus anciennes sont oubliées (les
-    numéros croissent). Une demande annulée en cours remet les pensées dans
-    leur état d'entrée : une demande d'action a pu en commencer, en
-    prolonger ou en arrêter avant d'être annulée."""
+    """Un appel du moteur, le temps de l'appel : son jeton d'annulation, et
+    l'état des pensées à l'entrée. Une demande annulée avant son début lève
+    `RequestCancelled` à l'entrée ; les annulations notées pour des demandes
+    plus anciennes sont oubliées (les numéros croissent). Une demande annulée
+    en cours lève `RequestCancelled` à la sortie, même si l'appel a pu finir
+    (l'annulation est arrivée après son dernier appel au service), et remet
+    les pensées dans leur état d'entrée : une demande d'action a pu en
+    commencer, en prolonger ou en arrêter."""
 
     def __init__(self, participant: LlmParticipant, request_id: int | None):
         self._participant = participant
-        self._request_id = request_id
+        self.request_id = request_id
+        self.token = CancelToken()
+        #: annulée par `LlmParticipant.cancel` (sous le verrou du participant)
+        self.cancelled = False
         self._thoughts: list[tuple[Thought, list[int], bool]] = []
 
     def __enter__(self) -> CancelToken:
-        participant, request_id = self._participant, self._request_id
+        participant, request_id = self._participant, self.request_id
         with participant._lock:
             if request_id is not None:
                 cancelled = request_id in participant._cancelled
                 participant._cancelled = {i for i in participant._cancelled if i > request_id}
                 if cancelled:
                     raise RequestCancelled()
-            token = CancelToken()
-            participant._token = token
-            participant._current = request_id
+            participant._call = self
         self._thoughts = [(t, list(t.tokens), t.closed) for t in participant._thoughts]
-        return token
+        return self.token
 
     def __exit__(self, kind, error, traceback) -> bool:
         participant = self._participant
         with participant._lock:
-            participant._token = None
-            participant._current = None
-        if isinstance(error, Cancelled):
-            for thought, tokens, closed in self._thoughts:
-                thought.tokens[:] = tokens
-                thought.closed = closed
-            participant._thoughts = [thought for thought, _, _ in self._thoughts]
-            raise RequestCancelled() from error
-        return False
+            participant._call = None
+            cancelled = self.cancelled
+        if not cancelled:
+            return False  # une erreur, `Cancelled` compris, remonte telle quelle
+        for thought, tokens, closed in self._thoughts:
+            thought.tokens[:] = tokens
+            thought.closed = closed
+        participant._thoughts = [thought for thought, _, _ in self._thoughts]
+        raise RequestCancelled() from error

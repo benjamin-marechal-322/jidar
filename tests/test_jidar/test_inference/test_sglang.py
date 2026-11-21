@@ -31,6 +31,10 @@ def tokenize(text):
     return ids
 
 
+class AbortFailed(Exception):
+    """Une annulation que le faux serveur fait échouer."""
+
+
 class Server:
     def __init__(self):
         self.requests = []
@@ -41,6 +45,8 @@ class Server:
         #: réponses imposées par point d'entrée : (statut, octets), ou None pour
         #: couper la connexion sans répondre
         self.override = {}
+        #: nombre d'annulations à faire échouer (HTTP 500) avant de les accepter
+        self.failing_aborts = 0
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -57,7 +63,10 @@ class Server:
                         return
                     status, data = answer
                 else:
-                    status, data = 200, json.dumps(server.handle(self.path, body)).encode()
+                    try:
+                        status, data = 200, json.dumps(server.handle(self.path, body)).encode()
+                    except AbortFailed:
+                        status, data = 500, b"erreur"
                 try:
                     self.send_response(status)
                     self.send_header("Content-Length", str(len(data)))
@@ -95,6 +104,9 @@ class Server:
                     pieces = [p for p in pieces if p not in SPECIAL]
                 return {"text": "".join(pieces)}
             case "/abort_request":
+                if self.failing_aborts:
+                    self.failing_aborts -= 1
+                    raise AbortFailed()
                 self.aborted.add(body["rid"])
                 return None
             case "/generate" if isinstance(body["input_ids"][0], list):  # des scores
@@ -365,16 +377,19 @@ def test_cancel_during_a_grouped_score_aborts_every_request(server):
     assert wait_for(lambda: rids <= server.aborted)
 
 
-def test_a_failed_abort_does_not_hide_the_cancellation(server):
+def test_a_failed_abort_is_sent_again(server):
+    """Le premier envoi de l'annulation échoue : l'appel revient quand même
+    annulé (la connexion coupée), et un renvoi passe."""
     service = ready(server)
-    server.override["/abort_request"] = (500, b"erreur")
+    server.failing_aborts = 1
     outcome = cancel_while_blocked(server, lambda token: service.generate(
         service.context([1]), [], 5, Sampling(), None, None, token))
     assert outcome == ["annulé"]
-    server.override.clear()
-    server.block.clear()
     rid = generations(server)[0]["rid"]
-    assert wait_for(lambda: rid in server.aborted)  # un renvoi est passé
+    assert wait_for(lambda: rid in server.aborted)
+    sent = [b["rid"] for path, b in server.requests if path == "/abort_request"]
+    assert sent[:2] == [rid, rid]  # le premier a échoué, le renvoi a passé
+    assert server.failing_aborts == 0
 
 
 def test_an_http_error_is_an_sglang_error(server):
@@ -413,3 +428,61 @@ def test_the_url_is_plain_http_without_a_path(server):
         with pytest.raises(ValueError):
             SGLangService(url)
     assert SGLangService(server.url + "/").tokenize(" a") == [10]
+
+
+def test_a_stop_on_another_end_token_of_the_model_drops_it(server):
+    """Le serveur s'arrête sur un autre token de fin du modèle que la fin de
+    tour (`<eos>` chez Gemma, par exemple) : c'est une fin de tour, et le
+    token est retiré."""
+    service = ready(server)
+    other = VOCAB.index("<|r|>")
+    server.generate = lambda body: {"text": " a", "output_ids": [10, other],
+                                    "meta_info": {"finish_reason": {"type": "stop",
+                                                                    "matched": other}}}
+    out = service.generate(service.context([1]), [], 5, Sampling(), None, None, CancelToken())
+    assert (out.tokens, out.end_of_turn) == ((10,), True)
+
+
+def test_a_stop_whose_token_is_not_in_the_output_drops_nothing(server):
+    service = ready(server)
+    server.generate = lambda body: {"text": " a b", "output_ids": [10, 11],
+                                    "meta_info": {"finish_reason": {"type": "stop",
+                                                                    "matched": 99}}}
+    out = service.generate(service.context([1]), [], 5, Sampling(), None, None, CancelToken())
+    assert (out.tokens, out.end_of_turn) == ((10, 11), True)
+
+
+@pytest.mark.parametrize("answer", [
+    {"meta_info": {"finish_reason": {"type": "stop"}}},  # ni texte ni tokens
+    {"text": " a", "meta_info": {"finish_reason": {"type": "stop"}}},
+    {"output_ids": [10], "meta_info": {"finish_reason": {"type": "stop"}}},
+    {"text": " a", "output_ids": [10], "meta_info": {}},  # sans fin rapportée
+    {"text": " a", "output_ids": ["10"], "meta_info": {"finish_reason": {"type": "stop"}}},
+    {"text": None, "output_ids": [10], "meta_info": {"finish_reason": {"type": "stop"}}},
+    {"text": " a", "output_ids": [10], "meta_info": {"finish_reason": 3}},
+])
+def test_an_incomplete_generation_is_an_sglang_error(server, answer):
+    service = ready(server)
+    server.generate = lambda body: answer
+    with pytest.raises(SGLangError, match="réponse inattendue"):
+        service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
+
+
+@pytest.mark.parametrize("logprobs", [
+    [None], [[[None, 7, None], "x"]], [[["0.5", 7, None]]], [[[0.5, "7", None]]],
+    [[[True, 7, None]]],
+])
+def test_malformed_logprobs_are_an_sglang_error(server, logprobs):
+    service = SGLangService(server.url)
+    server.score = lambda ids, body: {"meta_info": {"output_token_ids_logprobs": logprobs}}
+    with pytest.raises(SGLangError, match="réponse inattendue"):
+        service.score(service.context([1]), [[10]], [7], None, CancelToken())
+
+
+def test_the_url_port_is_written_in_full(server):
+    for url in ("http://127.0.0.1:", "http://127.0.0.1:0", "http://127.0.0.1:70000",
+                "http://user:pw@127.0.0.1:30000", "http://:pw@127.0.0.1:30000"):
+        with pytest.raises(ValueError):
+            SGLangService(url)
+    SGLangService("http://[::1]")  # IPv6 sans port : le port 80
+    SGLangService("http://[::1]:30000")

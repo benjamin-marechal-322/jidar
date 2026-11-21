@@ -87,11 +87,42 @@ def _meta(result: Any, what: str) -> dict:
     return meta
 
 
+def _unexpected(what: str, value: Any) -> SGLangError:
+    return SGLangError(f"réponse inattendue du serveur ({what}) : {value!r:.300}")
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _logprobs(meta: dict, what: str) -> dict[int, float | None]:
     """Les log-probabilités des tokens demandés (`token_ids_logprob`) au
-    premier token produit."""
+    premier token produit ; `None` pour un token sans probabilité."""
     items = _field(_field(meta, "output_token_ids_logprobs", what), 0, what)
-    return {_field(item, 1, what): _field(item, 0, what) for item in items}
+    if not isinstance(items, list):
+        raise _unexpected(what, meta)
+    logprobs: dict[int, float | None] = {}
+    for item in items:
+        logprob, token_id = _field(item, 0, what), _field(item, 1, what)
+        if not (logprob is None or _is_number(logprob)) or not isinstance(token_id, int):
+            raise _unexpected(what, meta)
+        logprobs[token_id] = logprob
+    return logprobs
+
+
+def _finish(meta: dict, what: str) -> tuple[str | None, Any]:
+    """La fin rapportée d'un résultat : son espèce (`stop`, `length`, `abort`…)
+    et le token rencontré (`matched`) ; `(None, None)` si le serveur n'en
+    rapporte pas."""
+    match meta.get("finish_reason"):
+        case None:
+            return None, None
+        case str() as kind:
+            return kind, None
+        case {"type": str() as kind, **rest}:
+            return kind, rest.get("matched")
+        case _:
+            raise _unexpected(what, meta)
 
 
 class SGLangService:
@@ -102,6 +133,12 @@ class SGLangService:
     ):
         """`url` : `http://hôte[:port]`, sans chemin ; `ValueError` sinon."""
         parsed = urlparse(url)
+        try:
+            port = parsed.port
+        except ValueError:
+            port = 0  # hors de 0-65535 : refusé ci-dessous
+        address = parsed.netloc.rsplit("@", 1)[-1]
+        port_written = ":" in address and not address.endswith("]")  # « [::1] » : sans port
         if (
             parsed.scheme != "http"
             or not parsed.hostname
@@ -109,16 +146,18 @@ class SGLangService:
             or parsed.params
             or parsed.query
             or parsed.fragment
-            or parsed.username
+            or "@" in parsed.netloc
+            or (port_written and not (port and 0 < port < 65536))
         ):
             raise ValueError(f"URL du serveur : http://hôte[:port] attendu : {url!r}")
         self._host = parsed.hostname
-        self._port = parsed.port or 80
+        self._port = port or 80
         self._timeout = timeout
         self._priority = priority
         self._tokens = TokenCache(self._tokenize_remote)
-        #: les tokens de fin de tour, découverts avec le gabarit (`chat_skeleton`)
-        self._end_ids: set[int] = set()
+        #: les tokens de fin de tour, découverts avec le gabarit (`chat_skeleton`) ;
+        #: remplacé, jamais modifié en place : `generate` le lit depuis d'autres fils
+        self._end_ids: frozenset[int] = frozenset()
         self._ids = itertools.count()
         self._tag = f"jidar-{os.getpid()}-{int(time.time())}"
 
@@ -254,7 +293,7 @@ class SGLangService:
         end_of_turn = answered.split(reply)[1]
         end_id = self._end_token(end_of_turn, end_token)
         self._check_end_token(end_id, options)
-        self._end_ids.add(end_id)
+        self._end_ids = self._end_ids | {end_id}
         return ChatSkeleton(
             before_system=before_system,
             system_to_user=system_to_user,
@@ -359,10 +398,9 @@ class SGLangService:
         scores = []
         for result in results:
             meta = _meta(result, "évaluation")
-            reason = meta.get("finish_reason") or {}
-            if isinstance(reason, dict) and reason.get("type") == "abort":
+            if _finish(meta, "évaluation")[0] == "abort":
                 token.check()
-                raise SGLangError(f"évaluation interrompue par le serveur : {reason}")
+                raise SGLangError(f"évaluation interrompue par le serveur : {meta}")
             logprobs = _logprobs(meta, "évaluation")
             scores.append({
                 c: 0.0 if logprobs.get(c) is None else math.exp(logprobs[c]) for c in candidates
@@ -398,17 +436,25 @@ class SGLangService:
             **self._priority_field(deadline),
         }
         out = self._post_generate(body, [rid], token)
-        reason = _meta(out, "génération").get("finish_reason") or {}
-        kind = reason.get("type") if isinstance(reason, dict) else str(reason)
+        what = "génération"
+        meta = _meta(out, what)
+        kind, matched = _finish(meta, what)
         if kind == "abort":
             token.check()
-            raise SGLangError(f"génération interrompue par le serveur : {reason}")
-        tokens = list(out.get("output_ids") or [])
-        matched = reason.get("matched") if isinstance(reason, dict) else None
+            raise SGLangError(f"génération interrompue par le serveur : {meta}")
+        tokens, text = _field(out, "output_ids", what), _field(out, "text", what)
+        if (
+            kind is None
+            or not isinstance(text, str)
+            or not isinstance(tokens, list)
+            or not all(isinstance(t, int) and not isinstance(t, bool) for t in tokens)
+        ):
+            raise _unexpected(what, out)
         # `stop` : le serveur s'est arrêté sur un token de fin du modèle. Une
         # fin de tour sur le dernier token permis peut aussi être rapportée en
         # fin `length`, selon la version du serveur.
-        end_of_turn = kind == "stop" or bool(tokens and tokens[-1] in self._end_ids)
-        if end_of_turn and tokens and tokens[-1] in (matched, *self._end_ids):
-            tokens.pop()
-        return Generation(out.get("text", ""), tuple(tokens), end_of_turn)
+        end_ids = self._end_ids
+        end_of_turn = kind == "stop" or bool(tokens and tokens[-1] in end_ids)
+        if end_of_turn and tokens and tokens[-1] in (matched, *end_ids):
+            tokens = tokens[:-1]
+        return Generation(text, tuple(tokens), end_of_turn)

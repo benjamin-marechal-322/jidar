@@ -73,6 +73,14 @@ def sheet_with(tmp_path, old, new):
     ("unites_prefill = 12", "unites_prefill = 0", "pré-remplissage"),
     ('forme_agir = "liste_etat"', 'forme_agir = "liste"', "forme"),
     ("temperature = 1.0", "temperature = -0.5", "température"),
+    ("temperature = 1.0", "temperature = nan", "non finie"),
+    ("temperature = 1.0", "temperature = inf", "non finie"),
+    ("exposant = 1.0", "exposant = inf", "non finie"),
+    ('sections_joueur = ["Tronc commun", "Section joueur"]',
+     'sections_joueur = ["Tronc commun", 3]', "des noms attendus"),
+    ('sections_joueur = ["Tronc commun", "Section joueur"]',
+     'sections_joueur = ["Inconnue"]', "sections absentes de v2.md"),
+    ('consignes = "consignes/v2.md"', 'consignes = "consignes/absentes.md"', "illisibles"),
 ])
 def test_a_wrong_sheet_is_refused_with_its_name(tmp_path, old, new, message):
     path = sheet_with(tmp_path, old, new)
@@ -91,3 +99,11 @@ def test_a_replaced_value_is_checked_too():
     sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
     with pytest.raises(ValueError, match="exposant"):
         dataclasses.replace(sheet, exponent=-1.0)
+
+
+def test_an_empty_constraint_or_end_token_is_refused():
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    with pytest.raises(ValueError, match="contrainte"):
+        dataclasses.replace(sheet, constraint="")
+    with pytest.raises(ValueError, match="fin de tour"):
+        dataclasses.replace(sheet, end_token="")

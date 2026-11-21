@@ -1422,7 +1422,9 @@ puis renonce (segment vide final). Un segment vide n'est permis que final
 cours ; sinon la note, et son appel lèvera `RequestCancelled` dès l'entrée
 (7.2, 7.6). Une demande annulée ne laisse rien : les pensées qu'elle a
 commencées, prolongées ou arrêtées reviennent à leur état du début de
-l'appel.
+l'appel, et l'appel lève `RequestCancelled` même si l'annulation est arrivée
+après son dernier appel au service. Un `Cancelled` qui ne vient pas d'une
+annulation remonte tel quel.
 
 **Journal des décisions** — pour la mise au point, le participant peut
 remettre chaque décision `<agir>` tirée à une fonction (`decision_journal`) :
@@ -1448,8 +1450,8 @@ Un fichier TOML par modèle, en données (`data/modeles/`) ; les textes sont
 des fichiers à part, hors du code : consignes (`data/consignes/`, une
 section par partie, choisies selon le rôle), profils (`data/profils.md`).
 Une section ou une clé inconnue, une clé obligatoire absente, une valeur du
-mauvais type ou hors de ses bornes (exposant ≤ 0, par exemple) sont refusées
-au chargement.
+mauvais type, non finie ou hors de ses bornes (exposant ≤ 0, par exemple),
+une section de consignes absente du fichier sont refusées au chargement.
 
 - modèle servi, options du gabarit de chat (raisonnement désactivé), token
   de fin de tour s'il ne se déduit pas du gabarit (7.2) ;

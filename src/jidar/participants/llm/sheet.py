@@ -3,6 +3,7 @@ données hors du code, un fichier TOML par modèle et des fichiers Markdown
 pour les consignes et les profils.
 """
 
+import math
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -77,7 +78,12 @@ class ModelSheet:
 
     def __post_init__(self) -> None:
         sampling = self.sampling
+        finite = (self.exponent, sampling.temperature,
+                  *(() if sampling.top_p is None else (sampling.top_p,)))
         problems = [
+            (not all(math.isfinite(x) for x in finite), "valeur non finie (nan, inf)"),
+            (self.constraint == "", "contrainte de caractères vide"),
+            (self.end_token == "", "fin de tour vide"),
             (self.agir_form not in FORMS, f"forme de question inconnue : {self.agir_form}"),
             (self.prefill_units < 1, f"unités de pré-remplissage < 1 : {self.prefill_units}"),
             (self.segment_tokens < 1, f"tokens par segment < 1 : {self.segment_tokens}"),
@@ -92,6 +98,20 @@ class ModelSheet:
         for wrong, message in problems:
             if wrong:
                 raise ValueError(message)
+        self._check_sections()
+
+    def _check_sections(self) -> None:
+        """Les sections nommées existent dans le fichier de consignes."""
+        names = (*self.player_sections, *self.game_master_sections)
+        if not all(isinstance(name, str) for name in names):
+            raise ValueError(f"sections : des noms attendus : {list(names)}")
+        try:
+            found = sections(self.consignes)
+        except (OSError, IndexError) as error:
+            raise ValueError(f"consignes illisibles ({self.consignes}) : {error}") from None
+        missing = [name for name in names if name not in found]
+        if missing:
+            raise ValueError(f"sections absentes de {self.consignes.name} : {missing}")
 
     @classmethod
     def load(cls, path: Path | str, data_dir: Path = DATA_DIR) -> "ModelSheet":
