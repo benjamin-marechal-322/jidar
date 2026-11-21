@@ -199,8 +199,8 @@ Le **tick** est l'unité de diffusion : une portion atomique d'un
   mots, les syllabes et la ponctuation (I.4) — par exemple « J'aime les
   chatons » donne les 7 ticks `J|'aime| l|es| ch|at|ons`, et la locution
   compte 8 ticks avec son tick d'ouverture ;
-- un silence compte ensuite des ticks de durée égale, paramètre du
-  système (0,1 s par défaut) — un silence de 0,5 s compte 5 ticks de
+- un silence compte ensuite des ticks de durée égale, fixée par le
+  système (0,1 s) — un silence de 0,5 s compte 5 ticks de
   silence, 6 avec son tick d'ouverture ; il peut n'en compter aucun : il
   dure alors 0 s ;
 - un événement d'aparté n'a que son tick d'ouverture.
@@ -221,7 +221,7 @@ quand quelqu'un commence à parler, prendre la parole dès qu'un silence
 commence.
 
 **Durée des ticks.** Un tick d'ouverture ne dure rien. Un tick de silence
-dure le paramètre du système. La
+dure 0,1 s, durée fixée par le système et commune à tous les participants. La
 durée d'un tick de locution est donnée par une **politique de rythme**
 interchangeable, qui peut se fonder sur le contenu du tick et sur sa
 locution (longueur de la syllabe, ponctuation, fin de phrase) — jamais sur
@@ -1163,7 +1163,7 @@ montre :
 `[Benjamin parle] Je m'arrête pour écouter, qu'est-ce que j'entends ?`
 
 La pensée est diffusée dans la vue de son auteur au rythme d'exactement un
-token par tick de silence (0,1 s par défaut) : quand le silence avance
+token par tick de silence (0,1 s) : quand le silence avance
 d'un tick pour les autres participants, la pensée diffuse un token
 supplémentaire pour le penseur. La granularité syllabique n'est pas
 nécessaire ici, puisque personne d'autre ne perçoit la pensée en train de
@@ -1902,6 +1902,22 @@ Q, R, S_max et S_cible (III.9).
   participant).
 - Durée par défaut d'un tick de locution (I.3) : un tick correspondant à
   peu près à une syllabe, 0,1 s est probablement trop court.
+- **Participants qui rejoignent ou quittent la partie** — chantier pour
+  plus tard, quand JIDAR sera pleinement jouable avec des participants
+  LLM et humains. Pistes retenues (Benjamin, 21 novembre 2026) : la liste
+  des participants se construit par des événements « X rejoint la
+  partie » et « X quitte la partie », dont l'auteur est la session (ni un
+  joueur ni le MJ) ; rejoindre est une insertion (on ne coupe pas
+  quelqu'un en entrant) ; un arrivant peut, selon le cas, découvrir la
+  partie depuis son arrivée ou recevoir ce qui précède ; la partie
+  fonctionne avec au plus un MJ (aujourd'hui : exactement un, 0.2) ; un
+  en-tête du transcript porterait ce que tous doivent lire à l'identique
+  (la durée d'un tick de silence, aujourd'hui une constante). Restent
+  ouverts : ce qu'emporte un départ (main levée, demande d'aparté, place
+  dans un aparté en cours, départ du MJ), le retour d'un participant
+  parti. Le pilotage de la session — attendre que tous soient connectés
+  et que le service LLM réponde, pause, arrêt — reste hors du transcript :
+  une pause n'est que le présent qui cesse d'avancer.
 - Accès aux documents pour un participant humain (II.4).
 - **Pilotage des documents par le protocole** (I.9) — reporté à une
   version ultérieure : le modèle du transcript porte les documents, mais

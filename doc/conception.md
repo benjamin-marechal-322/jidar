@@ -1223,9 +1223,6 @@ aligné.
   d'octroi et de révocation, état des accès, rendu), mais le protocole ne
   permet pas de les piloter : reporté (spec annexe C). Ce support est
   provisoire et sera revu avec les décisions.
-- **Durée d'un tick de silence.** La spec (I.3) en fait un paramètre du
-  système ; le code n'a qu'une constante (`pacing.SILENCE_TICK_DURATION`,
-  0,1 s), lue par le moteur, le rendu et le participant LLM.
 - **Conversion des nombres.** La spec (I.4) veut une conversion
   contextuellement correcte ; seul existe le convertisseur factice,
   chiffre à chiffre (2.3). Le convertisseur de production est prévu en
