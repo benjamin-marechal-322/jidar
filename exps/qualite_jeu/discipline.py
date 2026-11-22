@@ -419,11 +419,12 @@ def evaluate(llm: LlmParticipant, service, window: int, exponent: float):
     end = replica.event(event).duration_ticks
     start = max(0, end - window)
     boundaries = list(range(start + 1, end + 1))
-    questions = [llm._question(event, b) for b in boundaries]
+    questions = [llm.question(event, b) for b in boundaries]
     scores = []
     for (tokens, options) in questions:  # une requête par question : simple et sûr
-        score = service.score(service.context(tokens), [[]], llm._digits, None, CancelToken())[0]
-        scores.append({a: score.get(llm._digits[n], 0.0) for n, a in enumerate(options)})
+        digits = llm.action_tokens
+        score = service.score(service.context(tokens), [[]], digits, None, CancelToken())[0]
+        scores.append({a: score.get(digits[n], 0.0) for n, a in enumerate(options)})
     still = 1.0
     mix: dict[str, float] = {}
     for raw in scores:
@@ -494,7 +495,7 @@ def main() -> None:
                 path.write_text(service.detokenize(last), encoding="utf-8")
                 print(f"          dernière question : {path.relative_to(ROOT)}")
             if situation.generate and person.role is ParticipantRole.GAME_MASTER:
-                prompt = llm._builder.speech(llm.replica, [])
+                prompt = llm.speech_prompt()
                 if args.prompt:
                     path = (ROOT / "exps" / "qualite_jeu" / "prompts"
                             / f"discipline-{situation.name.split()[0]}-{pid}-parole.txt")
@@ -502,7 +503,7 @@ def main() -> None:
                     print(f"          prompt de parole : {path.relative_to(ROOT)}")
                 for _ in range(args.generations):
                     out = service.generate(service.context(prompt), [], 70, sheet.sampling,
-                                           llm._speech_constraint, None, CancelToken())
+                                           llm.speech_constraint, None, CancelToken())
                     print(f"          « {out.text.strip()} »")
         print()
 

@@ -163,6 +163,18 @@ class LlmParticipant:
         """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
         return self._builder.speech(self._replica, self._thoughts)
 
+    @property
+    def action_tokens(self) -> list[int]:
+        """Les tokens des numéros d'action « 1 » à « 9 », candidats de
+        l'évaluation d'une question `<agir>` (diagnostic, expériences)."""
+        return list(self._digits)
+
+    @property
+    def speech_constraint(self) -> str:
+        """La contrainte d'une génération de parole : une espace de tête, puis
+        le jeu de caractères de la fiche (diagnostic, expériences)."""
+        return self._speech_constraint
+
     def apply(self, operation: ReplicaOperation) -> None:
         """Applique l'opération à la copie ; une troncature replie aussi les
         pensées : celles qui commencent après le marqueur sont jetées, celle
@@ -238,7 +250,7 @@ class LlmParticipant:
             if thought is not None and not thought.closed and thought.stop < end:
                 self._think(thought, end - thought.stop, deadline, token)
             boundaries = list(range(position + 1, end + 1))
-            questions = [self._question(event_index, b) for b in boundaries]
+            questions = [self.question(event_index, b) for b in boundaries]
             prompts = [tokens for tokens, _ in questions]
             trunk = common_prefix(prompts)
             context = self._service.context(prompts[0][:trunk])
@@ -269,7 +281,10 @@ class LlmParticipant:
             position = restart
         return []
 
-    def _question(self, event_index: int, boundary: int) -> tuple[list[int], list[LlmAction]]:
+    def question(self, event_index: int, boundary: int) -> tuple[list[int], list[LlmAction]]:
+        """La question `<agir>` posée à une frontière — les tokens du prompt —
+        et les actions proposées, dans l'ordre des numéros (aussi pour le
+        diagnostic et les expériences)."""
         marker = Marker(event_index, boundary)
         thinking = self._thought_at(event_index, boundary) is not None
         me = self._participant_id

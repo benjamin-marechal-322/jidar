@@ -98,7 +98,6 @@ class PromptBuilder:
             raise ValueError(f"forme de question inconnue : {form}")
         self._form = form
         self._service = service
-        self._skeleton = skeleton
         self._me = participant_id
         self._name = name
         self._fmt = fmt

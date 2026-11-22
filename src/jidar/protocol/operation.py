@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from jidar.transcript.model import TranscriptCore
+from jidar.transcript import TranscriptCore
 
 
 class ReplicaOperationKind(Enum):

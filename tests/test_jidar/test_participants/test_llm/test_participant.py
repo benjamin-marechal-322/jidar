@@ -659,3 +659,17 @@ def test_a_request_without_number_cannot_be_cancelled(sheet):
     _, participant = make(sheet)
     with pytest.raises(TypeError):
         participant.cancel(None)
+
+
+def test_the_diagnostic_api_gives_what_a_lot_asks(sheet):
+    """La question `<agir>` d'une frontière, les tokens des numéros et la
+    contrainte de la parole : ce que les expériences évaluent elles-mêmes."""
+    service, participant = make(sheet)
+    silence(participant, 10)
+    tokens, options = participant.question(0, 3)
+    assert options[:2] == [LlmAction.NOTHING, LlmAction.TAKE_FLOOR]
+    assert before_question(service.detokenize(tokens)) == "[Silence 0,2 s]"
+    assert [service.detokenize([t]) for t in participant.action_tokens] == [
+        str(n) for n in range(1, 10)
+    ]
+    assert participant.speech_constraint == r"( [^\n]*)?"

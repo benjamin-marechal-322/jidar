@@ -82,7 +82,7 @@ def main() -> None:
         xena.apply(operation)
     event = len(xena.replica) - 1
     boundary = xena.replica.event(event).duration_ticks
-    tokens, options = xena._question(event, boundary)
+    tokens, options = xena.question(event, boundary)
     print(f"Question à Xéna, frontière ({event}, {boundary}) :\n")
     print(service.detokenize(tokens))
     print("\nActions proposées :", [a.value for a in options])
