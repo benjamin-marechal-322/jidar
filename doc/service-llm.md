@@ -232,8 +232,9 @@ contrainte de caractères admettant apostrophes et guillemets typographiques.
 Serveur : commande dans `doc/serveurs.md`. Ces mesures ont été
 faites avec des durées écrites avec un point (`[Silence 2.3 s]`) ; le
 transcript les écrit depuis le 21 novembre avec une virgule
-(`[Silence 2,3 s]`, comme l'état présent de `<agir>`), changement non
-mesuré.
+(`[Silence 2,3 s]`, comme l'état présent de `<agir>`). Mesuré le 23
+novembre (`exps/format_durees/`) : l'effet de ce changement sur les tests
+de discipline ne se distingue pas de celui du seul état du cache (§ 9).
 
 Conséquences pour la conception : changer de modèle ou de serveur ne doit
 toucher ni au moteur, ni au participant LLM.

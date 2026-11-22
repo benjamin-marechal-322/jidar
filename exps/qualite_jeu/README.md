@@ -72,7 +72,7 @@ Toutes les mesures ci-dessous ont été faites avec des durées de silence
 écrites avec un point (`[Silence 2.3 s]`, dans le transcript, `scene.md` et
 les consignes). Le transcript les écrit depuis le 21 novembre avec une
 virgule (`[Silence 2,3 s]`) ; les variantes et les résultats gardés ici
-n'ont pas changé.
+n'ont pas changé. L'effet de ce changement : `exps/format_durees/`.
 
 À chaque point de test, le transcript est coupé au présent et la question est
 posée au participant LLM concerné.
