@@ -78,6 +78,11 @@ options et une recommandation argumentée, puis attendre la décision.
   est mesuré ; leurs résultats bruts ne sont pas commités.
 - **Documents temporaires** (guide de review, notes de travail) : fichiers
   non commités, à supprimer une fois inutiles.
+- **Depuis la machine virtuelle de Claude** (le dépôt Windows monté sous
+  Linux) : ne jamais lancer uv sans `UV_PROJECT_ENVIRONMENT=$HOME/venv-jidar`
+  (sinon il reconstruit `.venv/` pour Linux) ; exporter aussi
+  `PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0` ; lancer
+  `uv run --frozen pytest -p no:cacheprovider` et `ruff check --no-cache`.
 
 ## Références
 
