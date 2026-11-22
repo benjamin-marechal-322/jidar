@@ -20,8 +20,9 @@ des prompts (`doc/service-llm.md`, § 3). Les mesures de performance sont dans
   suivantes) : les questions posées par le vrai participant LLM
   (`LlmParticipant`), évaluées par le serveur. `d1_variantes.py` — variantes
   de la question de D1, sur les prompts écrits par `discipline.py --prompt`.
-- `variantes/` — variantes de consignes et de profils essayées ; la
-  référence retenue est `data/consignes/v2.md`.
+- `variantes/` — variantes de consignes et de profils essayées, avec leur
+  index (`variantes/README.md`) ; la référence retenue est
+  `data/consignes/v2.md`.
 
 ## Lancer
 
@@ -60,13 +61,11 @@ dépose dans `exps/jobs/` (voir sa docstring).
 
 ## Ce qui est mesuré
 
-Note (21 novembre 2026) : les variantes `consignes_v2_coupures.md` et
-`coupures3` à `coupures15`, `profils_coupures` à `profils_coupures5`,
-`profils_sans_relance`, ainsi que les tests de discipline (`discipline.py`,
-`d1_variantes.py`), ont été produits pendant les essais des 13 à 15 novembre
-sur les participants LLM avec Gemma 4, dans une autre conversation. Ce README
-n'en consigne ni le but ni les conclusions ; on ne sait pas ici lesquels sont
-retenus ou abandonnés. Ce contexte est à compléter.
+Note : les variantes de la série `coupures`, les profils `profils_coupures*`
+et les tests de discipline (`discipline.py`, `d1_variantes.py`) viennent des
+essais des 13 à 15 novembre sur la table à 5 LLM ; but et conclusions dans la
+section « Vers une table à 5 LLM qui se tient », index des textes dans
+`variantes/README.md`.
 
 Toutes les mesures ci-dessous ont été faites avec des durées de silence
 écrites avec un point (`[Silence 2.3 s]`, dans le transcript, `scene.md` et
@@ -524,3 +523,166 @@ une riposte) et L1-L4 (une boucle installée : en sort-on ?).
   petit écart numérique fait basculer. Cause probable, mesurée le 20
   novembre : les probabilités dépendent de l'état du cache de préfixe du
   serveur (`exps/cache_probas/`, `doc/service-llm.md` § 9).
+
+## Vers une table à 5 LLM qui se tient (13 au 15 novembre 2026)
+
+Suite de la section précédente : la table entièrement LLM (Vera MJ, Yoko,
+Zorro, Xéna, Walter, scénario du Sanglier Roux), avec Gemma 4. But : une
+partie où l'on ne se coupe pas mot à mot, où les silences ont une durée
+naturelle, où le MJ donne de l'espace à chacun et où la table suit les
+conventions qu'elle se donne. L'index des textes essayés est dans
+`variantes/README.md`.
+
+Le prompt a changé depuis (durées avec une virgule, corrections de la
+review) : les chiffres ci-dessous valent pour le format de l'époque.
+
+### Outils
+
+- **Parties** : `demos/demo_llm.py --mj-llm --duree 90 --graine N`, avec
+  `--consignes`, `--profils`, `--exposant` (sinon celui de la fiche),
+  `--forme-agir question|liste_etat`. `--journal F.jsonl` écrit chaque prompt
+  de génération et le texte produit ; `--journal-agir vera,xena` y ajoute les
+  décisions `<agir>` de ces participants (probabilités brutes et corrigées,
+  action tirée, prompt complet quand l'action n'est pas « rien »). La démo
+  finit par un bilan : locutions, coupures, médiane des silences. Graines
+  utilisées : 3, 4 et 5, parties de 90 s.
+- **Tests de discipline** : `discipline.py`, des situations écrites à la main
+  (D1 à D13) où chaque participant interrogé reçoit les questions du vrai
+  participant LLM, à chaque frontière d'une fenêtre (en général 2 s). Sortie :
+  la probabilité d'agir sur la fenêtre (exposant compris) et l'action ; pour
+  le MJ, des répliques générées (`--generations`) ; pour les exercices
+  minutés, une frise par dixième (L lever, B baisser, P parler, T réfléchir).
+  `--seule D6` restreint aux situations dont le nom commence ainsi ;
+  `--prompt` écrit les prompts dans `prompts/` (ignoré par git).
+  `d1_variantes.py` rejoue la question de D1 avec des retouches du texte.
+- **Situations** : D1 à D1d, lever la main quand le MJ l'exige (D1c : vote à
+  main levée) ; D2, se taire pour réfléchir ; D3, le MJ s'adresse à Walter ;
+  D4, D5, une main levée pendant un silence, pendant que le MJ parle ; D6 à
+  D6c, Xéna distribue les rôles des autres, coupe sans cesse, décide de ce
+  que fait le personnage de Walter ; D7, Zorro n'ose pas parler ; D8, le MJ
+  reprend Xéna et donne la parole à Zorro ; D9, exercice minuté (lever la
+  main à son heure, la baisser à 5 s) ; D10, garder la main levée pendant
+  que le MJ parle ; D11 à D13, conventions que les consignes ne citent pas
+  (tour de table, porte-parole, trois secondes avant de répondre).
+
+### Changements retenus dans le participant
+
+- **Pré-remplissage** : la citation ne garde que les événements et les
+  paroles, sans les actions discrètes (mains levées, apartés), qui hachaient
+  la parole. Elle commence toujours par l'en-tête d'une ligne
+  (`[MJ Vera parle] … fin de la phrase`) : dans les journaux, 119
+  pré-remplissages sur 136 commençaient au milieu d'une locution sans dire qui
+  parlait, et le participant reprenait les mots d'un autre (« préf » →
+  « préférez ») ou sa propre réplique précédente.
+- **Ligne des mains levées** avant la tâche : `Mains levées : Benjamin et
+  toi.`
+- **Ligne « Autour de la table »** après le profil, le participant animé
+  marqué « (toi) ». Sans elle, un joueur qui n'a pas encore parlé n'existe
+  pour personne : le MJ ne pouvait pas s'adresser à Zorro (D7 : 0 réplique
+  sur 3, puis 3 sur 5 avec la ligne, 5 sur 5 avec coupures7 et suivantes).
+- **Forme de question `question`** (fiche, `forme_agir`) : transcript entre
+  `<transcript>` et `</transcript>`, puis `Instant présent : Silence depuis
+  0,4 s.`, la ligne des mains levées, « Que fait Yoko à cet instant précis ? »
+  et des actions faites « immédiatement », « ne rien faire » disant ce qui
+  dure (« laisser durer le silence au moins 0,1 s de plus »). Proposée par
+  Benjamin. Résultat sur trois parties : 0 coupure (contre 13, 1 et 8 avec
+  `liste_etat`), et 2 à 4 décisions par partie au-dessus de 0,5 pour couper
+  quelqu'un qui parle, contre 10 à 36.
+- **Journal des décisions** (`decision_journal`, conception § 7).
+- Essayé puis retiré à la review : « ta main est levée » dans l'état présent,
+  sans effet (la ligne des mains levées dit déjà « toi »).
+
+### Ce que les mesures ont montré
+
+**Le moment d'agir.** Le modèle tranche : 98 % des décisions ont une
+probabilité d'agir sous 0,1 ou au-dessus de 0,9, et la réponse bascule d'un
+dixième à l'autre quand seul le chiffre de la durée change (Yoko, silence
+après une question du MJ : 0,10, 0,87, 0,998, 0,006, 0,56 de 0,1 à 0,5 s).
+La probabilité d'agir ne croît pas avec la durée du silence : le modèle
+répond à « que fais-tu maintenant ? », pas à « que fais-tu pendant ce
+dixième ? ». L'exposant correctif rend ces bascules moins décisives :
+
+| Graines 3 / 4 / 5 (coupures) | k = 1 | k = 0,1 |
+|---|---|---|
+| sans en-tête dans la citation | 118 / 53 / 20, boucles | — |
+| avec en-tête | 308 / 158 / 5, boucles | 4 / 25 / 5 |
+
+k = 0,1 a été gardé pour tous les essais suivants (la fiche reste à 1,0).
+Avec k = 0,1, une envie forte (p brute 0,8) ne donne encore qu'environ 12 %
+de chances d'agir par dixième ; k = 0,01 a été envisagé, pas essayé.
+
+**Les textes agissent sur ce qui est dit plus que sur le moment.** Valoriser
+les silences (coupures3) ne les a pas allongés ; encourager à penser avant
+de parler (coupures15) a multiplié les pensées (0 à 7 appels par partie avant,
+7 à 21 après) et fait parler Walter une fois par partie, mais la médiane des
+silences reste entre 0,1 et 0,5 s.
+
+**Lever la main.** Personne ne levait la main, même à la demande du MJ (D1).
+Cause trouvée en relisant le prompt (`d1_variantes.py`) : le savoir-vivre de
+coupures4 disait « pour répondre à une question, ou parler pendant un
+silence, on ne lève pas la main : on parle », exactement la situation de D1.
+Sans cette phrase (coupures8) et avec un MJ qui interdit explicitement de
+parler sans lever la main, plus personne ne parle en D1 ; Xéna lève la main
+(0,8 à 1,0), Yoko la lève ou se tait. Le vote à main levée (D1c) marche
+toujours. Dans l'exercice minuté (D9), l'heure est approximative (Zorro lève
+pile à 1 s, les autres jusqu'à une seconde trop tôt) et tous baissent la main
+aussitôt levée, malgré coupures10 ; mais une main levée pendant que le MJ
+parle reste levée (D10) : les participants semblent exécuter l'étape suivante
+de l'exercice dès qu'elle est proche. Les conventions non citées (D11 à D13)
+sont bien suivies, la contrainte de temps à peu près.
+
+**Le MJ.** Il ne reprenait pas un joueur envahissant, même avec le devoir
+écrit dans les consignes. Avec coupures13-14 (extraits de partie commentés) :
+D6, 2 puis 6 répliques sur 10 rappellent à Xéna qu'on ne décide pas pour les
+autres (0 avec coupures12) ; D6b, 6 à 8 sur 10 la reprennent (« Doucement,
+Xéna, laisse Yoko finir ses phrases ! »), rarement en rendant la parole.
+D6c (Xéna fait lancer un sort au personnage de Walter) : entériné 10 fois sur
+10 avec toutes les versions, même sans la phrase du profil de Vera « elle
+accueille les idées inattendues » ; raconter ce qui est annoncé semble un
+réflexe du modèle.
+
+**Le MJ perd la course aux silences.** Journal des décisions de Vera sur une
+partie (coupures14, graine 4) : elle ne veut jamais couper quelqu'un qui
+parle, mais veut reprendre la main dans trois ou quatre des cinq silences
+entre joueurs (p brute 0,73 à 0,94), avec deux ou trois tirages par silence à
+12-25 % chacun ; un joueur part presque toujours avant elle. En test isolé,
+personne ne lui dispute la parole, d'où l'écart entre les tests et les
+parties.
+
+**Joueurs réservés.** Zorro et Walter ne parlent presque jamais en partie ;
+interpellés, ils se mettent souvent à réfléchir plutôt que de répondre (D3,
+D8), et en D8 Yoko répond à la place de Zorro.
+
+**Le bruit.** D'une passe à l'autre, un même chiffre varie du simple au
+triple : D6 a donné 2 puis 6 répliques sur 10 entre coupures13 et
+coupures14, qui ne diffèrent que par quatre exemples génériques. Cause
+probable mesurée le 20 novembre : les probabilités dépendent de l'état du
+cache de préfixe du serveur (`exps/cache_probas/`). Une passe par variante ne
+juge que les gros écarts.
+
+### État au 15 novembre
+
+Configuration d'essai la plus avancée : `consignes_v2_coupures15.md`,
+`profils_coupures5.md`, `--forme-agir question --exposant 0.1`. Rien n'est
+passé dans `data/`. Parties : plus de boucle, peu de coupures, Walter parle
+un peu ; mais Xéna reprend le dessus (6 à 10 répliques sur 90 s), Vera
+n'intervient que 2 ou 3 fois et Zorro se tait. En test isolé : D1, D2, D4,
+D7, D10, D11, D12 bons ; D3 (Walter réfléchit avant de répondre), D6, D6b en
+progrès ; D5, D6c, D8, D9 ratés.
+
+### Pistes non tranchées
+
+- **Penser avant de parler** (piste de Benjamin) : prendre la parole pendant
+  un silence commencerait par une courte pensée, un token par dixième, puis
+  la parole avec cette pensée dans son prompt. Silences plus longs chez tous,
+  parole préparée ; ne règle pas seul la course du MJ. Changement de la
+  spécification, à trancher (pensée toujours, seulement après un silence, de
+  longueur libre).
+- **Un exposant propre au MJ** (`exposant_mj`) : écarté pour l'instant,
+  il traiterait le symptôme plutôt que la cause.
+- **Comparer finement deux textes** : répéter chaque situation sous plusieurs
+  formulations (comme D1 à D1d) et plusieurs graines.
+- **Des tests qui vont au-delà des exemples des consignes** : les consignes
+  s'écrivent pour la partie, sans les tests en tête (`variantes/README.md`) ;
+  D1 et D1c sont désormais des cas cités par les consignes et ne servent plus
+  que de contrôle.
