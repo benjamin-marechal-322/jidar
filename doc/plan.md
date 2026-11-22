@@ -74,6 +74,12 @@ Livrables :
   les générations des participants LLM, elles, n'ont pas de chiffres
   (contrainte de caractères). Si la phase 3 passe avant la 4a, un
   convertisseur sans LLM peut tenir lieu d'étape.
+- Deux points encore ouverts de la voie réactive (conception 3.4), à
+  fixer avec le transport et l'interface : le délai d'un message dont le
+  numéro manque, et ce que fait le moteur si l'interface ne renvoie pas ;
+  la reconnexion d'une interface (elle donne le dernier numéro reçu ; le
+  moteur renvoie la suite, ou reconstruit la copie entière à partir du
+  transcript).
 
 Critères d'acceptation :
 - Plusieurs humains jouent une table réelle via l'IHM ; le protocole
