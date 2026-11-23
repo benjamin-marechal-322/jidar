@@ -87,8 +87,8 @@ options et une recommandation argumentée, puis attendre la décision.
 ## Références
 
 - `doc/specification.md` — ce que les participants perçoivent et font.
-- `doc/conception.md` — structures de données, protocole, moteur ; section 6
-  : écarts connus avec le code.
+- `doc/conception.md` — structures de données, protocole, moteur ; section 6 :
+  écarts connus avec le code.
 - `doc/moteur-cas.md` — le comportement du moteur, cas par cas.
 - `doc/plan.md` — le découpage en phases et leur état.
 - `doc/service-llm.md` — attentes envers le service d'inférence, choix arrêtés,
