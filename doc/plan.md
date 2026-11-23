@@ -129,7 +129,8 @@ novembre.
 
 **Priorité de la suite** : la dépendance des probabilités à l'état du
 cache (`doc/service-llm.md`, § 9, « Ce qui reste à faire ») ; diagnostic en
-cours dans `exps/cache_ecarts/` (comportement normal ou bug, et de quoi).
+cours dans `exps/cache_ecarts/` : premier constat, un bruit de calcul normal
+mais fortement amplifié, que le cache ne fait que révéler.
 
 Review complète du code et de la doc, du 16 au 22 novembre 2026, en huit
 étapes : tous les constats sont corrigés ou reportés dans la doc (chantiers

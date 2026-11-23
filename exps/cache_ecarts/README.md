@@ -16,9 +16,24 @@ Questions (Benjamin, 23 novembre 2026) :
 
 Les scripts de ce dossier ne dépendent pas du code de jidar ni d'aucune
 bibliothèque extérieure (bibliothèque standard de Python seulement) : ils
-parlent directement à l'API native de SGLang. Les textes mesurés (`textes/`)
-sont trois prompts réels des tests de discipline, copiés ici
-(`exps/qualite_jeu/prompts/` n'est pas commité).
+parlent directement à l'API native de SGLang.
+
+Textes mesurés (`textes/`) :
+
+- trois prompts réels des tests de discipline, copiés ici
+  (`exps/qualite_jeu/prompts/` n'est pas commité) : `d1-walter`, `d4-vera`,
+  `d6-vera-parole` ; leur fin est une vraie décision de jidar ;
+- les mêmes, suivis de la réponse du modèle, d'une demande de récit et d'un
+  récit d'environ 700 tokens écrit par le modèle (`*-recit.txt`, produits une
+  fois par `generer_textes.py` avec la configuration de référence, puis
+  commités). Les positions mesurées tombent dans ce récit, donc dans un tour
+  du modèle.
+
+Pourquoi les récits : un modèle instruit n'est entraîné qu'à prédire ses
+propres tours. Dans le tour utilisateur d'un prompt, ses prédictions sont hors
+de son domaine (token effectif en tête 33 à 42 % du temps, log-probabilité
+moyenne de -5 à -8, prédictions incongrues), et tout y bouge davantage. Dans
+ses récits : 88 à 97 % et -0,2 à -0,3.
 
 ## Ce qu'on sait déjà (23 novembre 2026)
 
@@ -94,7 +109,7 @@ relais ; les mesures passent par le relais.
 
 | Étape | Serveur | Ce qu'elle dit |
 |---|---|---|
-| A | référence, tel quel | ampleur, signe, localisation, vérification interne |
+| A | référence, tel quel (faite le 23 novembre) | ampleur, signe, localisation, vérification interne |
 | B1 | référence, `--kv-cache-dtype bfloat16` | part du cache en fp8 (H3) |
 | B2 | référence, `--chunked-prefill-size 8192` | à froid sans morceaux : effet du découpage seul (`compare.py`) |
 | B3 | référence, `--attention-backend triton` | autres noyaux d'attention : écart « innocent », et le cache avec ces noyaux |
@@ -105,7 +120,8 @@ relais ; les mesures passent par le relais.
 | D | vLLM, même checkpoint NVFP4 | SGLang ou le modèle ? (client vLLM à écrire) |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-L'ordre et le contenu des étapes C à E dépendront des résultats de A et B.
+Après A, ordre conseillé : B1, B4, C1, C2, puis D. B2, B3 et B5 passent
+après (le backend d'attention est déjà `triton`, choisi par SGLang).
 
 ## Lancer
 
@@ -113,42 +129,102 @@ Serveur lancé, depuis la racine du dépôt (ou par le relais :
 `{"script": "cache_ecarts/mesure.py", "args": ["--etiquette", "ref"]}`) :
 
 ```
-python exps/cache_ecarts/mesure.py --etiquette ref
+python exps/cache_ecarts/mesure.py --etiquette ref          # les six textes
+python exps/cache_ecarts/mesure.py --etiquette ref exps/cache_ecarts/textes/*-recit.txt
 python exps/cache_ecarts/compare.py resultats/A.json resultats/B.json [--a froid] [--b froid]
+python exps/cache_ecarts/lecture.py resultats/A.json --texte d1-walter-recit
+python exps/cache_ecarts/generer_textes.py                 # déjà fait ; récrit les récits
 ```
 
+`lecture.py` affiche, position par position, le token effectif, sa
+probabilité et ce que le modèle attendait (le serveur décode les tokens).
+
 `mesure.py` vide le cache entre les variantes : pas pendant une partie ni une
-autre expérience. Quelques minutes par lancement. Il affiche les réglages du
+autre expérience. Environ cinq minutes pour trois textes. Il affiche les réglages du
 serveur, un tableau par texte, un tableau des textes réunis, et enregistre
 tout dans `resultats/` (non commité) pour `compare.py`.
 
 ## Ce qui est mesuré
 
-Pour chaque texte, la même requête : les log-probabilités des 400 derniers
-tokens du texte (celle du token effectif et les 20 meilleures, à chaque
-position) et la distribution du token qui suivrait (la décision : le texte
-est un prompt `<agir>`). Seul change l'état du cache avant la requête :
+Pour chaque texte, 40 positions réparties dans ses 400 derniers tokens, puis
+le texte entier. À chaque position, une requête : le texte coupé là, et la
+distribution du token suivant (les 20 meilleurs, et la log-probabilité du
+token effectif du texte). C'est ce que lit le participant LLM pour décider.
+Seules changent les requêtes qui précèdent chaque mesure, donc l'état du
+cache :
 
 - `froid`, `froid-bis` : cache vidé (la seconde vérifie la reproductibilité) ;
-- `chaud` : aussitôt après, préfixe en cache jusqu'au début de la région ;
+- `chaud` : le préfixe entier calculé juste avant ;
 - `coupure-k` : cache vidé, puis les k premiers tokens calculés seuls ;
-- `morceaux-256`, `morceaux-40` : cache vidé, puis le texte calculé par
-  morceaux successifs, comme le contexte d'un participant grandit en partie ;
-- `charge-froid`, `charge-chaud` : pendant quatre générations concurrentes.
+- `avant-200`, `avant-40` : cache vidé, puis le texte calculé jusqu'à 200 ou
+  40 tokens avant la position (le cas d'un participant dont le contexte vient
+  de grandir) ;
+- `morceaux-40` : le texte calculé par morceaux de 40 tokens, sans jamais
+  vider le cache, les mesures intercalées dans l'ordre (comme une partie) ;
+- `charge-chaud` : comme `chaud`, pendant quatre générations concurrentes
+  (SGLang refuse de vider le cache pendant qu'elles tournent) ; la ligne
+  `charge-chaud/chaud` compare deux mesures au même état du cache, qui ne
+  diffèrent que par les requêtes voisines ;
+- `entrees` : les mêmes distributions lues dans les log-probabilités d'entrée
+  d'une seule requête à froid sur le texte entier (`logprob_start_len`).
 
-SGLang ne reprend pas le cache au-delà du début de la région mesurée : toutes
-les variantes calculent la région dans la requête elle-même. La colonne
-`cache` donne les tokens repris du cache, et ceux qu'on attendait.
+La colonne `cache` vérifie les tokens repris du cache (la valeur, `conforme`
+si elle suit la position, ou le nombre d'écarts à l'attendu).
 
 Colonnes, par rapport à `froid` : `Δ moyen` (moyenne signée des écarts de
 log-probabilité du token effectif, et son erreur type), `|Δ| moy`, `p95`, `max`
 (leur ampleur), `VT moy`, `VT max` (variation totale entre les distributions
 des 20 meilleurs tokens, par position), `bascules` (positions où le token le
-plus probable change), `VT fin` (variation totale sur la décision). Sous le
-tableau : l'écart moyen selon la distance à la coupure (0-64, 64-512,
-512-1024, au-delà), et la décision à froid face à la variante qui s'en écarte
-le plus.
+plus probable change), `VT fin` (variation totale sur la distribution après le
+texte entier : la décision, pour un prompt). Sous le tableau : l'écart moyen
+selon la distance à la coupure (0-64, 64-512, 512-1024, au-delà), et la
+décision à froid face à la variante qui s'en écarte le plus.
 
 ## Résultats
 
-Aucun pour l'instant.
+### Étape A : configuration de référence (23 novembre 2026)
+
+SGLang 0.5.23, commande de référence de `doc/serveurs.md` ; SGLang a choisi
+seul le backend d'attention `triton`. Jobs 206 (prompts) et 208 (récits).
+
+Récits (tour du modèle), trois textes réunis, 120 positions :
+
+| Variante | Δ moyen | \|Δ\| moyen | p95 | max | VT moyenne | bascules |
+|---|---|---|---|---|---|---|
+| chaud | +0,033 ± 0,019 | 0,095 | 0,48 | 0,97 | 0,058 | 10 |
+| coupure-64 | +0,017 ± 0,022 | 0,110 | 0,61 | 1,46 | 0,073 | 10 |
+| coupure-1024 | +0,021 ± 0,020 | 0,107 | 0,67 | 0,93 | 0,075 | 6 |
+| coupure-2048 | 0 | 0 | 0 | 0 | 0 | 0 |
+| avant-40 | +0,027 ± 0,030 | 0,132 | 0,84 | 1,91 | 0,078 | 11 |
+| morceaux-40 | +0,030 ± 0,023 | 0,115 | 0,72 | 1,24 | 0,074 | 13 |
+| charge-chaud | +0,012 ± 0,022 | 0,116 | 0,66 | 1,17 | 0,077 | 12 |
+| entrees | +0,027 ± 0,017 | 0,082 | 0,48 | 1,12 | 0,057 | 7 |
+
+Et `charge-chaud/chaud` (même état du cache, requêtes voisines seules) :
+\|Δ\| moyen 0,07 à 0,10, VT moyenne 0,05 à 0,07 selon le texte.
+
+Prompts (tour utilisateur) : \|Δ\| moyen de 1,1 à 1,8 et 25 à 40 % de
+bascules pour toutes les variantes, `charge-chaud/chaud` compris : hors du
+domaine du modèle, tout bouge beaucoup plus. Décisions : celle de Vera
+(`d6-vera-parole`, « Très » à 0,70 à froid) tombe à 0,36 avec `avant-200`
+(VT 0,35) et bouge autant sous la seule charge (`charge-chaud/chaud`, VT
+0,30) ; celles de Walter et de Vera en D4, sûres à 1,00, ne bougent pas.
+
+Lecture :
+
+- **Le calcul n'est pas faux.** L'écart moyen est nul aux erreurs près (au
+  plus 1,7 erreur type, et plutôt positif) ; il ne dépend pas de la distance
+  à la coupure ; `coupure-2048` coïncide au bit près avec le calcul à froid,
+  prérempli en deux morceaux de 2 048 : reprendre un préfixe du cache et
+  enchaîner deux morceaux donnent exactement le même calcul. Rien ne désigne
+  la fenêtre glissante ni un défaut du cache (H2 improbable).
+- **Le cache n'a rien de particulier.** Changer seulement les requêtes
+  voisines, à état du cache égal, écarte autant que changer l'état du cache :
+  toute perturbation du calcul donne cette ampleur. Mieux gérer le cache dans
+  jidar n'y changerait rien.
+- **Mais le bruit est très fort.** Environ 0,1 en moyenne, 0,5 à 0,8 au 95e
+  centile, jusqu'à 1,9, et le token préféré change sur 8 % des positions ;
+  avec Gemma 4 12B en bf16, le ticket SGLang voyait 0,001 au premier token.
+  C'est H1 : un bruit d'arrondi normal, amplifié environ cent fois. Reste à
+  savoir par quoi : la quantification NVFP4 des experts, le cache en fp8, les
+  noyaux de SGLang, ou Gemma 4 lui-même (étapes B à D).

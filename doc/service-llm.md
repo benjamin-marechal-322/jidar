@@ -300,6 +300,15 @@ dans ce cas de quoi (SGLang, Gemma 4, ou les deux ensemble). Le diagnostic se
 fait dans `exps/cache_ecarts/`, avec des scripts indépendants du code de jidar
 (hypothèses, critères et étapes dans son README).
 
+Premier constat (étape A, 23 novembre) : le calcul n'est pas faux (écarts sans
+biais, sans lien avec la place de la coupure, et reprendre un préfixe du cache
+donne exactement le calcul des morceaux de préremplissage), et le cache n'a
+rien de particulier : à état du cache égal, les seules requêtes voisines
+écartent autant. C'est un bruit d'arrondi normal, mais amplifié environ cent
+fois (log-probabilités décalées de 0,1 en moyenne, jusqu'à 1,9, dans les tours
+du modèle ; bien plus dans les tours utilisateur, hors de son domaine). Reste
+à trouver l'amplificateur (quantification, cache en fp8, noyaux, modèle).
+
 1. Mesurer finement l'ampleur sur les vraies décisions du participant
    (prompts `<agir>`, distance en variation totale entre états du cache,
    par situation), en configuration de référence. `discipline.py` et le

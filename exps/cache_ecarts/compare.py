@@ -32,8 +32,8 @@ def main() -> None:
         twin = other["textes"].get(name)
         if twin is None:
             print(f"{name:24} absent de l'autre lancement")
-        elif twin["tokens"] != text["tokens"] or twin["debut"] != text["debut"]:
-            print(f"{name:24} tokens ou région différents : pas comparable")
+        elif twin["tokens"] != text["tokens"] or twin["positions"] != text["positions"]:
+            print(f"{name:24} tokens ou positions différents : pas comparable")
         else:
             a, b = text["variantes"][args.a], twin["variantes"][args.b]
             print(row(name, "", compare(a, b)))

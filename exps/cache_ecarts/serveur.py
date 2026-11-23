@@ -71,10 +71,26 @@ class Server:
                 **extra}
         return self.request("POST", "/generate", body)
 
+    def next_token(self, tokens: list[int], follow: int | None, top: int) -> dict:
+        """La distribution du token qui suit `tokens` (les `top` meilleurs), et
+        la log-probabilité du token `follow` (celui du texte), s'il y en a un :
+        ce que lit le participant LLM pour décider."""
+        extra = {"token_ids_logprob": [follow]} if follow is not None else {}
+        out = self.generate(tokens, return_logprob=True, top_logprobs_num=top, **extra)
+        meta = out["meta_info"]
+        actual = None
+        if follow is not None:
+            actual = meta["output_token_ids_logprobs"][0][0][0]
+        return {"cached": meta.get("cached_tokens"), "actual": actual,
+                "top": distribution(meta["output_top_logprobs"][0])}
+
     def score(self, tokens: list[int], start: int, top: int) -> dict:
-        """Les log-probabilités des tokens du texte à partir de `start` (celle
-        du token effectif et les `top` meilleures à chaque position), et la
-        distribution du token qui suivrait le texte.
+        """Les log-probabilités d'entrée : celles des tokens du texte à partir
+        de `start` (celle du token effectif et les `top` meilleures à chaque
+        position), et la distribution du token qui suivrait le texte.
+
+        Elles servent de contrôle : elles doivent valoir les distributions
+        de sortie (`next_token`) aux écarts de calcul près.
 
         SGLang ne réutilise pas le cache au-delà de `start` quand on demande
         les log-probabilités d'entrée : toutes les variantes calculent donc la
@@ -85,8 +101,15 @@ class Server:
         meta = out["meta_info"]
         return {
             "cached": meta.get("cached_tokens"),
-            "actual": [entry[0] for entry in meta["input_token_logprobs"]],
-            "top": [{str(entry[1]): entry[0] for entry in position}
-                    for position in meta["input_top_logprobs"]],
-            "next": {str(entry[1]): entry[0] for entry in meta["output_top_logprobs"][0]},
+            "actual": [entry[0] if entry else None for entry in meta["input_token_logprobs"]],
+            "top": [distribution(position) for position in meta["input_top_logprobs"]],
+            "next": distribution(meta["output_top_logprobs"][0]),
         }
+
+
+def distribution(entries) -> dict[str, float] | None:
+    """Token -> log-probabilité ; `None` quand SGLang n'en donne pas pour une
+    position (la première de la région, notamment)."""
+    if entries is None:
+        return None
+    return {str(entry[1]): entry[0] for entry in entries}

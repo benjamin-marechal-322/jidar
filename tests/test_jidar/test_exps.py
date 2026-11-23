@@ -145,7 +145,8 @@ def test_compare_signs_the_shift_and_counts_flips(ecarts):
 
     def calc(actual, best):
         top = [{best: math.log(0.6), "x": math.log(0.4)} for _ in actual]
-        return {"actual": actual, "top": top, "next": {best: 0.0}}
+        positions = [102, 103, 104, 105]
+        return {"positions": positions, "actual": actual, "top": top, "next": {best: 0.0}}
 
     reference = calc([-1.0, -2.0, -3.0, -4.0], "a")
     worse = calc([-1.5, -2.5, -3.5, -4.5], "b")
@@ -154,5 +155,5 @@ def test_compare_signs_the_shift_and_counts_flips(ecarts):
     assert m["delta_se"] == pytest.approx(0.0)
     assert m["abs_max"] == pytest.approx(0.5)
     assert m["flips"] == 4 and m["next_tv"] == pytest.approx(1.0)
-    bands = ecarts.by_distance(reference, worse, start=100, split=98, bounds=(3,))
+    bands = ecarts.by_distance(reference, worse, split=100, bounds=(3,))
     assert bands == [("0-3", 1, pytest.approx(0.5)), ("3+", 3, pytest.approx(0.5))]

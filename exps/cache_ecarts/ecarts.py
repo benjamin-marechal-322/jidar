@@ -1,8 +1,8 @@
 """Mesure des écarts entre deux calculs des mêmes log-probabilités (fonctions
-pures, sans serveur). Un calcul (`Server.score`, dans `serveur.py`) donne, pour
-chaque position de la région mesurée, la log-probabilité du token effectif
-(`actual`) et les meilleures (`top`, token -> log-probabilité), puis la
-distribution du token qui suit le texte (`next`)."""
+pures, sans serveur). Un calcul (une variante de `mesure.py`) donne, pour
+chaque position mesurée (`positions`), la log-probabilité du token qui suit
+dans le texte (`actual`) et les meilleures (`top`, token -> log-probabilité),
+puis la distribution du token qui suit le texte entier (`next`)."""
 
 import math
 import statistics
@@ -35,10 +35,15 @@ def compare(reference: dict, other: dict) -> dict:
     - `tv_mean`, `tv_max` : variation totale entre distributions, position par
       position ; `flips` : positions où le token le plus probable change.
     - `next_tv` : variation totale sur la distribution finale (la décision,
-      pour un prompt de jidar)."""
-    deltas = [o - r for r, o in zip(reference["actual"], other["actual"])]
-    tvs = [total_variation(r, o) for r, o in zip(reference["top"], other["top"])]
-    flips = sum(argmax(r) != argmax(o) for r, o in zip(reference["top"], other["top"]))
+      pour un prompt de jidar).
+
+    Les positions sans valeur (`None`, d'un côté ou de l'autre) sont
+    ignorées."""
+    deltas = [o - r for r, o in zip(reference["actual"], other["actual"])
+              if r is not None and o is not None]
+    tops = [(r, o) for r, o in zip(reference["top"], other["top"]) if r and o]
+    tvs = [total_variation(r, o) for r, o in tops]
+    flips = sum(argmax(r) != argmax(o) for r, o in tops)
     magnitudes = sorted(abs(d) for d in deltas)
     spread = statistics.stdev(deltas) / math.sqrt(len(deltas)) if len(deltas) > 1 else 0.0
     return {
@@ -55,16 +60,18 @@ def compare(reference: dict, other: dict) -> dict:
     }
 
 
-def by_distance(reference: dict, other: dict, start: int, split: int,
+def by_distance(reference: dict, other: dict, split: int,
                 bounds: tuple[int, ...]) -> list[tuple[str, int, float]]:
-    """Écart absolu moyen selon la distance de la position à la coupure du
-    cache (`split`) : un défaut lié à la fenêtre glissante se verrait tant que
-    la fenêtre recouvre la coupure. Rend (tranche, nombre, écart moyen)."""
+    """Écart absolu moyen selon la distance de la position mesurée
+    (`reference["positions"]`) à la coupure du cache (`split`) : un défaut lié
+    à la fenêtre glissante se verrait tant que la fenêtre recouvre la coupure.
+    Rend (tranche, nombre, écart moyen)."""
     edges = (0, *bounds, math.inf)
-    pairs = list(zip(reference["actual"], other["actual"]))
+    triples = list(zip(reference["positions"], reference["actual"], other["actual"]))
     rows = []
     for low, high in zip(edges, edges[1:]):
-        values = [abs(o - r) for i, (r, o) in enumerate(pairs) if low <= start + i - split < high]
+        values = [abs(o - r) for p, r, o in triples
+                  if r is not None and o is not None and low <= p - split < high]
         if values:
             label = f"{low}-{high}" if high != math.inf else f"{low}+"
             rows.append((label, len(values), statistics.fmean(values)))
