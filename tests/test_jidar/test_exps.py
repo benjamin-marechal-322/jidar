@@ -157,3 +157,14 @@ def test_compare_signs_the_shift_and_counts_flips(ecarts):
     assert m["flips"] == 4 and m["next_tv"] == pytest.approx(1.0)
     bands = ecarts.by_distance(reference, worse, split=100, bounds=(3,))
     assert bands == [("0-3", 1, pytest.approx(0.5)), ("3+", 3, pytest.approx(0.5))]
+
+
+def test_compare_without_comparable_positions_gives_nan(ecarts):
+    import math
+
+    reference = {"actual": [None, -1.0], "top": [None, {"a": 0.0}], "next": {"a": 0.0}}
+    other = {"actual": [-1.0, None], "top": [{"a": 0.0}, None], "next": {"a": 0.0}}
+    m = ecarts.compare(reference, other)
+    assert m["n"] == 0 and math.isnan(m["delta_mean"]) and math.isnan(m["tv_mean"])
+    assert m["flips"] == 0 and m["next_tv"] == 0.0
+

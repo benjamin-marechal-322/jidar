@@ -11,7 +11,7 @@ import math
 import sys
 from pathlib import Path
 
-from serveur import Server
+from serveur import connect
 
 
 def main() -> None:
@@ -24,7 +24,7 @@ def main() -> None:
     parser.add_argument("--nombre", type=int, default=60)
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    server = Server(args.url)
+    server = connect(args.url)
     run = json.loads(args.resultats.read_text(encoding="utf-8"))
     name = args.texte or next(iter(run["textes"]))
     text = run["textes"][name]

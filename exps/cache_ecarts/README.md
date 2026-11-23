@@ -16,7 +16,8 @@ Questions (Benjamin, 23 novembre 2026) :
 
 Les scripts de ce dossier ne dépendent pas du code de jidar ni d'aucune
 bibliothèque extérieure (bibliothèque standard de Python seulement) : ils
-parlent directement à l'API native de SGLang.
+parlent directement à l'API native de SGLang, ou à celle de vLLM
+(`serveur.py` reconnaît le serveur qui répond).
 
 Textes mesurés (`textes/`) :
 
@@ -120,12 +121,13 @@ relais ; les mesures passent par le relais.
 | B5 | référence, `--disable-radix-cache` | sans cache de préfixe, toutes les variantes doivent coïncider |
 | C1 | Qwen3.6-35B-A3B NVFP4 (faite le 23 novembre) | experts en FP4, sans fenêtre glissante |
 | C2 | Gemma 4 12B en bf16 (faite le 23 novembre) | architecture Gemma 4 sans quantification ni experts |
-| B6 | référence, autre `--moe-runner-backend` (`cutlass`, `auto`…) | le noyau des experts en FP4 de SGLang, ou la quantification ? |
-| D | vLLM, même checkpoint NVFP4 | SGLang ou le modèle ? (client vLLM à écrire) |
+| B6 | référence, autre `--moe-runner-backend` | impossible : SGLang n'accepte que `flashinfer_cutlass` pour des experts en NVFP4 (voir le journal) |
+| D | vLLM, même checkpoint NVFP4 | le noyau de SGLang, ou la quantification ? |
+| C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-Après A, B1, C1 et C2, ordre conseillé : B6 (simple redémarrage, s'il
-démarre avec un autre noyau), puis D. B4 (très lent) se fera à la
+Après A, B1, C1 et C2 : D, puis C3 si SGLang (ou vLLM) sert ce checkpoint
+sur la carte. B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
@@ -141,6 +143,13 @@ python exps/cache_ecarts/mesure.py --etiquette ref          # les trois prompts
 python exps/cache_ecarts/compare.py resultats/A.json resultats/B.json [--a froid] [--b froid]
 python exps/cache_ecarts/lecture.py resultats/A.json --texte d1-walter-recit
 ```
+
+Pour vLLM (étape D), le serveur doit être lancé avec `VLLM_SERVER_DEV_MODE=1`
+(pour vider le cache) et `--enable-prompt-tokens-details` (pour connaître les
+tokens repris du cache) ; commande dans « Étape D ». vLLM ne donne la
+log-probabilité du token effectif que s'il est parmi les 20 meilleurs : les
+autres positions sont ignorées (le dénominateur des bascules compte les
+positions comparables).
 
 `lecture.py` affiche, position par position, le token effectif, sa
 probabilité et ce que le modèle attendait (le serveur décode les tokens).
@@ -206,6 +215,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 17:42 | 211 | C1 : Qwen3.6-35B-A3B NVFP4 | récits | `20261123-174627-…-c1.json` | étape C1 ; d6 écarté |
 | 23/11 17:57 | 212 | C2 : Gemma 4 12B bf16 | — | `textes/gemma-4-12B-it/` | récits ; celui de d6 ne fait que 254 tokens |
 | 23/11 17:58 | 213 | C2 : Gemma 4 12B bf16 | récits | `20261123-180930-…-c2.json` | étape C2 ; d6 écarté |
+| 23/11 18:20 | — | B6 | — | — | `--moe-runner-backend cutlass` : « not supported for NVFP4 MoE » ; sans l'option (choix automatique) : `AttributeError: 'FusedMoE' object has no attribute 'g1_scale_c'`. B6 abandonnée |
 
 ## Résultats
 
@@ -379,4 +389,22 @@ NVFP4, pas de SGLang en général, ni de la carte, ni de Gemma 4.
    noyau de SGLang qui la calcule (B6 ; D avec vLLM, le serveur que NVIDIA
    documente pour ce checkpoint), ou le routage des experts en lui-même (un
    modèle à experts non quantifié qui tienne sur la carte : à trouver).
+
+### Étape D : vLLM, même checkpoint (préparée)
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  -e VLLM_SERVER_DEV_MODE=1 `
+  vllm/vllm-openai:latest `
+    --model nvidia/Gemma-4-26B-A4B-NVFP4 `
+    --port 30000 `
+    --max-model-len 16384 `
+    --gpu-memory-utilization 0.88 `
+    --max-num-seqs 32 `
+    --kv-cache-dtype fp8 `
+    --enable-prompt-tokens-details
+```
+
+Mêmes récits que l'étape A (`textes/Gemma-4-26B-A4B-NVFP4/`, même tokeniseur).
 

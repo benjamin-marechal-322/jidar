@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ecarts import HEADER, by_distance, compare, row, top_next
-from serveur import Server
+from serveur import Server, connect
 
 HERE = Path(__file__).resolve().parent
 SPLITS = (64, 512, 1024, 2048)  # coupures fixes du cache (en tokens)
@@ -149,7 +149,7 @@ class Load:
     def loop(self, i: int) -> None:
         piece = self.tokens[300 + 150 * i: 600 + 250 * i]
         while not self.stop.is_set():
-            self.server.generate(piece, max_new_tokens=64, temperature=1.0)
+            self.server.complete(piece, max_new_tokens=64, temperature=1.0)
 
     def __enter__(self) -> "Load":
         for thread in self.threads:
@@ -231,7 +231,7 @@ def main() -> None:
     parser.add_argument("textes", nargs="*", help="fichiers de texte (défaut : textes/*.txt)")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    server = Server(args.url)
+    server = connect(args.url)
     settings = server.settings()
     print("serveur : " + " ; ".join(f"{k}={v}" for k, v in settings.items()))
     if args.recits:

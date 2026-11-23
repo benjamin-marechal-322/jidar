@@ -33,29 +33,33 @@ def compare(reference: dict, other: dict) -> dict:
       le signe d'un calcul faux plutôt que bruité.
     - `abs_mean`, `abs_p95`, `abs_max` : ampleur des écarts.
     - `tv_mean`, `tv_max` : variation totale entre distributions, position par
-      position ; `flips` : positions où le token le plus probable change.
+      position ; `flips` : positions où le token le plus probable change,
+      sur `n_top` positions comparables.
     - `next_tv` : variation totale sur la distribution finale (la décision,
       pour un prompt de jidar).
 
     Les positions sans valeur (`None`, d'un côté ou de l'autre) sont
-    ignorées."""
+    ignorées ; sans aucune position comparable, les écarts valent `nan`."""
     deltas = [o - r for r, o in zip(reference["actual"], other["actual"])
               if r is not None and o is not None]
     tops = [(r, o) for r, o in zip(reference["top"], other["top"]) if r and o]
     tvs = [total_variation(r, o) for r, o in tops]
     flips = sum(argmax(r) != argmax(o) for r, o in tops)
     magnitudes = sorted(abs(d) for d in deltas)
+    nan = math.nan
     spread = statistics.stdev(deltas) / math.sqrt(len(deltas)) if len(deltas) > 1 else 0.0
     return {
         "n": len(deltas),
-        "delta_mean": statistics.fmean(deltas),
+        "delta_mean": statistics.fmean(deltas) if deltas else nan,
         "delta_se": spread,
-        "abs_mean": statistics.fmean(magnitudes),
-        "abs_p95": magnitudes[min(len(magnitudes) - 1, int(0.95 * len(magnitudes)))],
-        "abs_max": magnitudes[-1],
-        "tv_mean": statistics.fmean(tvs),
-        "tv_max": max(tvs),
+        "abs_mean": statistics.fmean(magnitudes) if deltas else nan,
+        "abs_p95": magnitudes[min(len(magnitudes) - 1, int(0.95 * len(magnitudes)))]
+        if deltas else nan,
+        "abs_max": magnitudes[-1] if deltas else nan,
+        "tv_mean": statistics.fmean(tvs) if tvs else nan,
+        "tv_max": max(tvs) if tvs else nan,
         "flips": flips,
+        "n_top": len(tops),
         "next_tv": total_variation(reference["next"], other["next"]),
     }
 
@@ -86,7 +90,7 @@ def row(label: str, cached: str, m: dict) -> str:
     delta = f"{m['delta_mean']:+.4f}±{m['delta_se']:.4f}"
     return (f"{label:24} {cached:>11} {delta:>15} {m['abs_mean']:8.4f} {m['abs_p95']:7.4f} "
             f"{m['abs_max']:7.3f} {m['tv_mean']:7.4f} {m['tv_max']:7.3f} "
-            f"{m['flips']:>4}/{m['n']:<3} {m['next_tv']:7.4f}")
+            f"{m['flips']:>4}/{m['n_top']:<3} {m['next_tv']:7.4f}")
 
 
 def top_next(distribution: dict[str, float], decode, count: int = 5) -> str:

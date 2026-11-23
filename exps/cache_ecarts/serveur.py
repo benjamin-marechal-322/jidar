@@ -1,5 +1,7 @@
-"""Client minimal de l'API native de SGLang, sans dépendance au code de jidar
-ni à une bibliothèque extérieure : l'expérience doit pouvoir tourner seule."""
+"""Clients minimaux de SGLang (API native) et de vLLM (API OpenAI et ses
+extensions), sans dépendance au code de jidar ni à une bibliothèque
+extérieure : l'expérience doit pouvoir tourner seule. Les deux offrent la même
+interface ; `connect` choisit selon le serveur qui répond."""
 
 import http.client
 import json
@@ -40,7 +42,7 @@ class Server:
 
     def settings(self) -> dict:
         info = self.request("GET", "/server_info")
-        return {key: info.get(key) for key in SETTINGS}
+        return {"serveur": "sglang", **{key: info.get(key) for key in SETTINGS}}
 
     def tokenize(self, text: str) -> list[int]:
         """Les tokens du texte tel quel : les balises spéciales qu'il contient
@@ -79,7 +81,14 @@ class Server:
     def prime(self, tokens: list[int]) -> None:
         """Calcule et met en cache le préfixe donné, comme une requête de jeu
         qui l'aurait envoyé."""
-        self.generate(tokens, max_new_tokens=1)
+        self.complete(tokens, max_new_tokens=1)
+
+    def complete(self, tokens: list[int], max_new_tokens: int,
+                 temperature: float = 0.0) -> tuple[str, str]:
+        """La suite générée (texte, sans balises spéciales) et la raison de
+        l'arrêt."""
+        out = self.generate(tokens, max_new_tokens, temperature)
+        return out["text"], str(out["meta_info"].get("finish_reason"))
 
     def generate(self, tokens: list[int], max_new_tokens: int = 1, temperature: float = 0.0,
                  **extra) -> dict:
@@ -131,3 +140,98 @@ def distribution(entries) -> dict[str, float] | None:
     if entries is None:
         return None
     return {str(entry[1]): entry[0] for entry in entries}
+
+
+def connect(url: str) -> Server:
+    """Le client qui convient au serveur : SGLang s'il répond à
+    `/server_info`, vLLM sinon."""
+    server = Server(url)
+    try:
+        server.request("GET", "/server_info")
+        return server
+    except RuntimeError:
+        return Vllm(url)
+
+
+def token_key(key: str) -> str:
+    """L'identifiant d'un token rendu par vLLM (`token_id:123` avec
+    `return_tokens_as_token_ids`, ou `123`)."""
+    return key.removeprefix("token_id:")
+
+
+class Vllm(Server):
+    """vLLM, lancé avec `VLLM_SERVER_DEV_MODE=1` (pour vider le cache) et
+    `--enable-prompt-tokens-details` (pour connaître les tokens repris du
+    cache). La log-probabilité du token effectif n'est connue que s'il est
+    parmi les meilleurs (vLLM ne la donne pas à la demande)."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.name = self.request("GET", "/v1/models")["data"][0]["id"]
+
+    def settings(self) -> dict:
+        version = self.request("GET", "/version")
+        return {"serveur": "vllm", "model_path": self.name,
+                "version": version.get("version") if isinstance(version, dict) else version}
+
+    def model(self) -> str:
+        return self.name.rstrip("/").split("/")[-1]
+
+    def tokenize(self, text: str) -> list[int]:
+        body = {"model": self.name, "prompt": text, "add_special_tokens": False}
+        return self.request("POST", "/tokenize", body)["tokens"]
+
+    def render(self, messages: list[dict]) -> list[int]:
+        body = {"model": self.name, "messages": messages, "add_generation_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": False}}
+        return self.request("POST", "/tokenize", body)["tokens"]
+
+    def detokenize(self, tokens: list[int]) -> str:
+        out = self.request("POST", "/detokenize", {"model": self.name, "tokens": tokens})
+        return out["prompt"]
+
+    def decode(self, token: str | int) -> str:
+        return self.detokenize([int(token)])
+
+    def flush(self) -> None:
+        self.request("POST", "/reset_prefix_cache")
+
+    def completion(self, tokens: list[int], max_new_tokens: int, temperature: float,
+                   **extra) -> dict:
+        body = {"model": self.name, "prompt": tokens, "max_tokens": max_new_tokens,
+                "temperature": temperature, **extra}
+        return self.request("POST", "/v1/completions", body)
+
+    def generate(self, tokens: list[int], max_new_tokens: int = 1, temperature: float = 0.0,
+                 **extra) -> dict:
+        raise NotImplementedError("vLLM : passer par complete, next_token ou score")
+
+    def complete(self, tokens: list[int], max_new_tokens: int,
+                 temperature: float = 0.0) -> tuple[str, str]:
+        choice = self.completion(tokens, max_new_tokens, temperature)["choices"][0]
+        return choice["text"], str(choice.get("finish_reason"))
+
+    def cached(self, out: dict) -> int | None:
+        details = (out.get("usage") or {}).get("prompt_tokens_details") or {}
+        return details.get("cached_tokens")
+
+    def next_token(self, tokens: list[int], follow: int | None, top: int) -> dict:
+        out = self.completion(tokens, 1, 0.0, logprobs=top, return_tokens_as_token_ids=True)
+        best = out["choices"][0]["logprobs"]["top_logprobs"][0]
+        distribution = {token_key(k): lp for k, lp in best.items()}
+        actual = distribution.get(str(follow)) if follow is not None else None
+        return {"cached": self.cached(out), "actual": actual, "top": distribution}
+
+    def score(self, tokens: list[int], start: int, top: int) -> dict:
+        out = self.completion(tokens, 1, 0.0, logprobs=top, prompt_logprobs=top,
+                              return_tokens_as_token_ids=True)
+        choice = out["choices"][0]
+        positions = choice["prompt_logprobs"][start:]
+        tops = [None if p is None else {token_key(k): v["logprob"] for k, v in p.items()}
+                for p in positions]
+        actual = [None if d is None else d.get(str(t))
+                  for d, t in zip(tops, tokens[start:])]
+        best = choice["logprobs"]["top_logprobs"][0]
+        return {"cached": self.cached(out), "actual": actual, "top": tops,
+                "next": {token_key(k): lp for k, lp in best.items()}}
+

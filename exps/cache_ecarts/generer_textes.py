@@ -15,7 +15,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from serveur import Server
+from serveur import connect
 
 HERE = Path(__file__).resolve().parent
 SHORT = 450  # récit trop court pour la région mesurée par défaut (400 tokens)
@@ -39,22 +39,22 @@ def main() -> None:
     parser.add_argument("--longueur", type=int, default=700, help="tokens du récit, au plus")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    server = Server(args.url)
+    server = connect(args.url)
     folder = HERE / "textes" / server.model()
     folder.mkdir(exist_ok=True)
     for path in sorted((HERE / "textes").glob("*.txt")):
         messages = conversation(path.read_text(encoding="utf-8"))
-        answer = server.generate(server.render(messages), max_new_tokens=64)["text"].strip()
+        answer = server.complete(server.render(messages), max_new_tokens=64)[0].strip()
         messages += [{"role": "assistant", "content": answer},
                      {"role": "user", "content": REQUEST}]
         head = server.render(messages)
-        out = server.generate(head, max_new_tokens=args.longueur)
-        text = server.detokenize(head) + out["text"]
+        story, finish = server.complete(head, max_new_tokens=args.longueur)
+        text = server.detokenize(head) + story
         target = folder / f"{path.stem}-recit.txt"
         target.write_text(text, encoding="utf-8", newline="\n")
         size = len(server.tokenize(text)) - len(head)
         print(f"{target.relative_to(HERE)} : réponse {answer[:80]!r}, récit d'environ "
-              f"{size} tokens ({out['meta_info'].get('finish_reason')})")
+              f"{size} tokens ({finish})")
         if size < SHORT:
             print(f"  attention : récit plus court que la région mesurée par défaut ({SHORT}) ;"
                   " les mesures déborderont dans le tour utilisateur")
