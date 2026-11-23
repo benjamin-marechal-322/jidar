@@ -166,6 +166,7 @@ relais ; les mesures passent par le relais.
 | C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
 | E2 | Gemma 4 12B en bf16 sur vLLM (faite le 23 novembre) | le bruit propre de vLLM, pour lire E |
 | G | Gemma 4 12B QAT W4A16 (Google) sur vLLM (faite le 24 novembre) | le même, en taille qui tient la capacité |
+| H | Gemma 4 12B en bf16 sur SGLang, cache en fp8 (faite le 24 novembre) | le 12B tient-il la capacité sur SGLang, et que coûte le cache en fp8 ? |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -279,6 +280,9 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 23:13 | 220 | F : vLLM 0.34.0, `google/gemma-4-31B-it-qat-w4a16-ct` | — | `textes/gemma-4-31B-it-qat-w4a16-ct/` | récits ; d1 : 428 tokens (juste assez), d6 : 198 |
 | 23/11 23:13 | 221 | F : vLLM 0.34.0, Gemma 4 31B QAT W4A16 | récits du 31B | `20261123-233650-…-f-31b-qat-vllm.json` | étape F ; d6 écarté ; 23 minutes |
 | 23/11 23:57 | 222 | G : vLLM 0.34.0, `google/gemma-4-12B-it-qat-w4a16-ct` | récits du 12B en bf16 (d1, d4) | `20261124-000336-…-g-12b-qat-vllm.json` | étape G ; 6 minutes |
+| 24/11 00:12 | — | G sur SGLang 0.5.23, `google/gemma-4-12B-it-qat-w4a16-ct` | — | — | échec au chargement : `Attempted to load weight (torch.Size([3840, 640])) into parameter (torch.Size([3840, 1536]))` ; SGLang ne sert pas ce checkpoint |
+| 24/11 00:20 | 223, 224 | H : SGLang 0.5.23, Gemma 4 12B bf16, cache fp8, `--swa-full-tokens-ratio 0.15` | — | — | `serveur_info.py` : 86 172 tokens globaux, 12 925 de fenêtre, 2,63 Go de cache ; `serveur_info.py` affiche désormais ces réserves |
+| 24/11 00:22 | 225 | H : idem | récits du 12B (d1, d4) | `20261124-002935-…-h-12b-bf16-sglang-fp8.json` | étape H ; 7 minutes |
 
 ## Résultats
 
@@ -613,7 +617,61 @@ tête 85 à 88 % du temps contre 97 à 100 %), mais ces récits ont été écrit
 le bf16, qui reconnaît ses propres choix : la qualité se jugera sur
 `exps/qualite_jeu/`.
 
-## Où en est-on (24 novembre 2026, 0 h 10) : conclusion
+### Étape H : Gemma 4 12B en bf16 sur SGLang, cache en fp8 (24 novembre 2026)
+
+SGLang ne charge pas le checkpoint QAT de l'étape G (journal). Même modèle
+qu'à l'étape C2, mais avec la configuration visée pour jidar : cache en fp8,
+contexte de 65 536, ordonnancement par priorités (jobs 223 à 225) :
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path google/gemma-4-12B-it `
+    --trust-remote-code `
+    --kv-cache-dtype fp8_e4m3 `
+    --swa-full-tokens-ratio 0.15 `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 32 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+**Capacité.** Poids : 23,7 Go ; cache : 2,63 Go, soit 86 172 tokens dans la
+réserve globale et 12 925 dans celle des fenêtres glissantes. Ces deux chiffres
+donnent, à 2,63 Go, environ 8 Kio par token global et 160 Kio par token de
+fenêtre (cache en fp8), ce qui confirme l'estimation tirée de la
+configuration. En baissant `--swa-full-tokens-ratio`, la réserve globale
+grandit au prix des fenêtres : environ 115 000 tokens à 0,10, 157 000 à 0,06,
+172 000 à 0,05 (estimations, à vérifier).
+
+**Bruit**, sur les mêmes récits qu'à l'étape C2 (`d1`, `d4`) :
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (sur 80) |
+|---|---|---|---|---|
+| froid-bis | 0 | 0 | 0 | 0 |
+| chaud | 0,029 | 0,181 | 0,60 | 5 |
+| coupure-1024 | 0,026 | 0,112 | 0,73 | 2 |
+| avant-40 | 0,043 | 0,213 | 0,70 | 4 |
+| morceaux-40 | 0,048 | 0,340 | 0,64 | 5 |
+| charge-chaud | 0,037 | 0,172 | 0,42 | 3 |
+
+`coupure-2048` coïncide au bit près avec le calcul à froid ; décisions : VT
+au plus 0,013.
+
+Lecture : **le cache en fp8 triple le bruit du 12B** (0,03 à 0,05 contre
+0,009 à 0,017 à l'étape C2, cache en bf16), sans biais. Sur les modèles en
+NVFP4, le cache en bf16 n'avait presque rien changé (étape B1) : le bruit de la
+quantification y couvrait celui du cache. Le 12B reste deux à trois fois plus
+calme que les modèles en NVFP4 (0,1), avec 2 à 6 % de bascules.
+
+## Où en est-on (24 novembre 2026, 0 h 40) : conclusion
 
 1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
    combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
@@ -641,15 +699,21 @@ le bf16, qui reconnaît ses propres choix : la qualité se jugera sur
    Gemma 4 en W4A16). Deux amplificateurs se cumulent : l'arrondi des
    activations en FP4, et les experts. Seul un modèle dense sans quantification
    forte (Gemma 4 12B en bf16 : 0,01, sur SGLang comme sur vLLM) est calme.
-7. **Étape F** : Gemma 4 31B QAT W4A16, dense aux poids seuls quantifiés, est
+6. **Étape F** : Gemma 4 31B QAT W4A16, dense aux poids seuls quantifiés, est
    calme aussi (0,003 à 0,013, reproductible à froid sur vLLM). La règle se
    précise : ce sont l'arrondi des activations sur 4 bits et les experts qui
    amplifient, pas les poids en 4 bits.
-8. **Étape G** : Gemma 4 12B QAT W4A16 est calme aussi, et sa capacité
+7. **Étape G** : Gemma 4 12B QAT W4A16 est calme aussi, et sa capacité
    (139 583 tokens annoncés par vLLM en bf16) dépasse le minimum de 3
    participants LLM : c'est le premier candidat qui tient à la fois la
    stabilité et la mémoire.
-6. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
+8. **Étape H** : sur SGLang, le même 12B en bf16 tient 86 000 tokens avec
+   un cache en fp8 (à `--swa-full-tokens-ratio 0.15`), peut-être 157 000 à
+   0,06 ; mais le cache en fp8 triple son bruit (0,03 à 0,05). Deux voies pour
+   le 12B : SGLang, poids d'origine et cache en fp8 (adaptateur existant,
+   plus bruité) ; vLLM, QAT et cache en bf16 (calme, 139 583 tokens, mais un
+   adaptateur à écrire).
+9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.
    La stabilité reste un souhait du cahier des charges, mesuré sans valeur

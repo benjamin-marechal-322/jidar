@@ -23,6 +23,10 @@ def main() -> None:
     with urllib.request.urlopen(args.url + "/server_info", timeout=30) as response:
         info = json.loads(response.read())
     print(json.dumps({k: info.get(k) for k in KEYS}, indent=2))
+    # Les réserves du cache (dont celle des fenêtres glissantes) sont dans l'état interne.
+    for state in info.get("internal_states") or []:
+        if "memory_usage" in state:
+            print(json.dumps(state["memory_usage"], indent=2))
     if args.tout:
         print(json.dumps(info, indent=2, default=str)[:20000])
 
