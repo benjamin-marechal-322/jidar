@@ -120,3 +120,39 @@ def test_an_error_of_the_relay_stops_the_job_too(relai, tmp_path, monkeypatch):
         relai.run(job(relai, "e", script="lent.py"))
     time.sleep(1.5)
     assert not (tmp_path / "fini").exists()
+
+
+@pytest.fixture
+def ecarts(monkeypatch):
+    """Les mesures d'écarts de `exps/cache_ecarts` (fonctions pures)."""
+    monkeypatch.syspath_prepend(str(EXPS / "cache_ecarts"))
+    import ecarts as module
+
+    return module
+
+
+def test_total_variation_counts_missing_tokens_as_zero(ecarts):
+    import math
+
+    a = {"1": math.log(0.75), "2": math.log(0.25)}
+    b = {"1": math.log(0.5), "3": math.log(0.5)}
+    assert ecarts.total_variation(a, b) == pytest.approx(0.5 * (0.25 + 0.25 + 0.5))
+    assert ecarts.total_variation(a, a) == 0.0
+
+
+def test_compare_signs_the_shift_and_counts_flips(ecarts):
+    import math
+
+    def calc(actual, best):
+        top = [{best: math.log(0.6), "x": math.log(0.4)} for _ in actual]
+        return {"actual": actual, "top": top, "next": {best: 0.0}}
+
+    reference = calc([-1.0, -2.0, -3.0, -4.0], "a")
+    worse = calc([-1.5, -2.5, -3.5, -4.5], "b")
+    m = ecarts.compare(reference, worse)
+    assert m["delta_mean"] == pytest.approx(-0.5)
+    assert m["delta_se"] == pytest.approx(0.0)
+    assert m["abs_max"] == pytest.approx(0.5)
+    assert m["flips"] == 4 and m["next_tv"] == pytest.approx(1.0)
+    bands = ecarts.by_distance(reference, worse, start=100, split=98, bounds=(3,))
+    assert bands == [("0-3", 1, pytest.approx(0.5)), ("3+", 3, pytest.approx(0.5))]

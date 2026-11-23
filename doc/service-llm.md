@@ -295,7 +295,10 @@ puis 0,79). À cache vidé, un même passage se reproduit exactement. L'effet
 sur le jeu n'est donc pas négligeable.
 
 Ce qui reste à faire — **la priorité de la suite** (décision de Benjamin,
-23 novembre) :
+23 novembre) : d'abord savoir si c'est un comportement normal ou un bug, et
+dans ce cas de quoi (SGLang, Gemma 4, ou les deux ensemble). Le diagnostic se
+fait dans `exps/cache_ecarts/`, avec des scripts indépendants du code de jidar
+(hypothèses, critères et étapes dans son README).
 
 1. Mesurer finement l'ampleur sur les vraies décisions du participant
    (prompts `<agir>`, distance en variation totale entre états du cache,
