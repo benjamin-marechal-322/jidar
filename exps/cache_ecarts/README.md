@@ -218,6 +218,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 18:20 | — | B6 | — | — | `--moe-runner-backend cutlass` : « not supported for NVFP4 MoE » ; sans l'option (choix automatique) : `AttributeError: 'FusedMoE' object has no attribute 'g1_scale_c'`. B6 abandonnée |
 | 23/11 18:39 | 214 | D : vLLM 0.34.0 | — | — | échec : vLLM, en mode développeur, répond aussi à `/server_info` et a été pris pour SGLang ; détection corrigée |
 | 23/11 18:40 | 215 | D : vLLM 0.34.0 | récits de Gemma 4 26B | `20261123-184445-…-d-vllm.json` | étape D |
+| 23/11 18:54 | — | C3 : vLLM 0.34.0, `Intel/gemma-4-26B-A4B-it-int4-AutoRound` | — | — | échec au chargement des experts : `The size of tensor a (11) must match the size of tensor b (12) at non-singleton dimension 1` (`_load_w2`) ; la fiche ne documente que transformers |
 
 ## Résultats
 
