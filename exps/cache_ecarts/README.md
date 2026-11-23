@@ -124,12 +124,13 @@ relais ; les mesures passent par le relais.
 | B6 | référence, autre `--moe-runner-backend` | impossible : SGLang n'accepte que `flashinfer_cutlass` pour des experts en NVFP4 (voir le journal) |
 | D | vLLM, même checkpoint NVFP4 (faite le 23 novembre) | le noyau de SGLang, ou la quantification ? |
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
-| C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
+| C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
 Après A, B1, C1, C2 et D : C3 n'a pas pu se charger (journal), ni Gemma 4
-31B en NVFP4 (trop gros) ; C4 pose la même question avec un modèle déjà
-téléchargé. B4 (très lent) se fera à la
+31B en NVFP4 (trop gros) ; C4 a posé la même question avec un modèle déjà
+téléchargé. Les étapes sont closes ; B4 (mode déterministe) n'est utile que si
+ce mode est envisagé pour jidar. B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
@@ -222,6 +223,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 18:40 | 215 | D : vLLM 0.34.0 | récits de Gemma 4 26B | `20261123-184445-…-d-vllm.json` | étape D |
 | 23/11 18:54 | — | C3 : vLLM 0.34.0, `Intel/gemma-4-26B-A4B-it-int4-AutoRound` | — | — | échec au chargement des experts : `The size of tensor a (11) must match the size of tensor b (12) at non-singleton dimension 1` (`_load_w2`) ; la fiche ne documente que transformers |
 | 23/11 19:05 | — | C3 bis : SGLang, `nvidia/Gemma-4-31B-IT-NVFP4` (dense, NVFP4) | — | — | échec : les poids prennent 30 Go, plus de place pour le cache |
+| 23/11 19:12 | 216 | C4 : Qwen3.8-27B NVFP4 | — | `textes/Qwen3.8-27B-NVFP4/` | récits ; celui de d4 ne fait que 118 tokens |
+| 23/11 19:12 | 217 | C4 : Qwen3.8-27B NVFP4 | récits | `20261123-192012-…-c4.json` | étape C4 ; d4 écarté |
 
 ## Résultats
 
@@ -428,22 +431,56 @@ Lecture :
   déterministes chez vLLM (sommes dans un ordre variable), sans doute ; non
   vérifié.
 
-## Où en est-on (23 novembre 2026, 19 h)
+### Étape C4 : Qwen3.8-27B NVFP4, dense (23 novembre 2026)
 
-1. **Ce n'est pas un bug, ni de SGLang ni de Gemma 4.** Le calcul est juste
-   (écarts sans biais, sans lien avec la place de la coupure ; SGLang reprend
-   le cache exactement comme il enchaîne ses morceaux de préremplissage) ;
-   vLLM donne les mêmes résultats aux écarts d'arrondi près.
+Commande de `doc/serveurs.md` (« Qwen3.8-27B, précision réduite »), jobs 216
+et 217 : 27 milliards de paramètres sans experts, couches MLP et couche de
+sortie (`lm_head`) en NVFP4, attention en fp8 ; couches à état récurrent mises
+en cache par paliers, comme Qwen3.6. Récits écrits par le modèle ; celui de
+`d4` (118 tokens) déborde dans le tour utilisateur : écarté.
+
+Récits `d1` et `d6`, 40 positions chacun :
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (d1 ; d6) |
+|---|---|---|---|---|
+| chaud | 0,039 ; 0,088 | 0,30 ; 0,41 | 0,32 ; 0,56 | 1 ; 4 |
+| coupure-1024 | 0,063 ; 0,086 | 0,34 ; 0,49 | 0,80 ; 0,51 | 1 ; 1 |
+| avant-40 | 0,059 ; 0,098 | 0,32 ; 0,46 | 0,59 ; 0,74 | 1 ; 3 |
+| morceaux-40 | 0,067 ; 0,094 | 0,39 ; 0,39 | 0,43 ; 0,60 | 1 ; 3 |
+| charge-chaud/chaud | 0,073 ; 0,089 | 0,42 ; 0,35 | 0,64 ; 0,37 | 1 ; 4 |
+
+Écarts signés nuls aux erreurs près ; `froid-bis` et `coupure-2048`
+coïncident au bit près avec le calcul à froid. Décision de fin de `d6`
+(« <|im_end|> » contre « Je ») : 0,56 à froid, 0,77 avec `coupure-512`.
+
+Lecture : **un modèle dense quantifié en FP4 est presque aussi bruité que les
+modèles à experts** (\|Δ\| moyen 0,04 à 0,11 et p95 0,3 à 0,6, contre 0,1 et
+0,3 à 0,9 ; le dense en bf16 : 0,01 et 0,03 à 0,16). Les experts ne sont pas
+nécessaires : c'est la quantification en FP4 qui amplifie. (Ce modèle met
+aussi sa couche de sortie en FP4, Gemma 4 26B A4B seulement ses experts : les
+deux suffisent.)
+
+## Où en est-on (23 novembre 2026, 19 h 30) : conclusion
+
+1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
+   combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
+   place de la coupure ; SGLang reprend le cache exactement comme il enchaîne
+   ses morceaux de préremplissage ; vLLM donne les mêmes résultats aux écarts
+   d'arrondi près.
 2. **Le cache n'a rien de particulier** : toute perturbation du calcul
    (requêtes voisines, autre serveur, cache en bf16 plutôt qu'en fp8) écarte
-   autant que l'état du cache.
-3. **L'ampleur vient des modèles aux experts quantifiés en NVFP4** : environ
-   0,1 en log-probabilité et des décisions qui basculent (Gemma 4 26B A4B,
-   Qwen3.6-35B-A3B ; SGLang comme vLLM), contre 0,01 pour Gemma 4 12B dense
-   en bf16 sur la même machine. C'est le comportement normal de ces modèles
-   quantifiés : aucun serveur ne le corrigera. Un mode déterministe rend le
-   résultat reproductible, mais n'en fait qu'une valeur parmi celles que ce
-   bruit permet.
-4. **Reste une question** : dans ces modèles, est-ce la quantification des
-   activations sur 4 bits, ou le routage des experts ? C3 (poids seuls en
-   4 bits, activations en 16 bits) le dira, si un serveur sert ce checkpoint.
+   autant que l'état du cache. Ce sont les écarts d'arrondi ordinaires d'un
+   serveur qui regroupe et découpe les calculs.
+3. **Leur ampleur vient de la quantification en NVFP4** : environ 0,1 en
+   log-probabilité, et des décisions qui basculent (0,70 contre 0,36 ; 0,56
+   contre 0,77), pour les trois modèles en NVFP4 mesurés (Gemma 4 26B A4B et
+   Qwen3.6-35B-A3B à experts, Qwen3.8-27B dense ; SGLang comme vLLM), contre
+   0,01 pour Gemma 4 12B en bf16 sur la même machine. Arrondir les
+   activations sur 4 bits rend le calcul discontinu : un écart d'arrondi
+   minuscule fait basculer un arrondi en FP4, et l'écart grossit.
+4. **C'est donc le comportement normal de ces modèles quantifiés** : aucun
+   serveur ne le corrigera. Un mode déterministe rend le résultat
+   reproductible, mais n'en fait qu'une valeur parmi celles que ce bruit
+   permet. Les voies pour jidar (accepter ce bruit, un modèle en bf16 ou dans
+   une quantification plus douce, le mode déterministe) sont à décider avec
+   Benjamin.
