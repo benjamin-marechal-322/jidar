@@ -165,6 +165,7 @@ relais ; les mesures passent par le relais.
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
 | E2 | Gemma 4 12B en bf16 sur vLLM (faite le 23 novembre) | le bruit propre de vLLM, pour lire E |
+| G | Gemma 4 12B QAT W4A16 (Google) sur vLLM (faite le 24 novembre) | le même, en taille qui tient la capacité |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -277,6 +278,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 20:32 | 219 | E2 : vLLM 0.34.0, Gemma 4 12B bf16 | récits du 12B | `20261123-204305-…-e2-vllm-bf16.json` | étape E2 ; d6 écarté |
 | 23/11 23:13 | 220 | F : vLLM 0.34.0, `google/gemma-4-31B-it-qat-w4a16-ct` | — | `textes/gemma-4-31B-it-qat-w4a16-ct/` | récits ; d1 : 428 tokens (juste assez), d6 : 198 |
 | 23/11 23:13 | 221 | F : vLLM 0.34.0, Gemma 4 31B QAT W4A16 | récits du 31B | `20261123-233650-…-f-31b-qat-vllm.json` | étape F ; d6 écarté ; 23 minutes |
+| 23/11 23:57 | 222 | G : vLLM 0.34.0, `google/gemma-4-12B-it-qat-w4a16-ct` | récits du 12B en bf16 (d1, d4) | `20261124-000336-…-g-12b-qat-vllm.json` | étape G ; 6 minutes |
 
 ## Résultats
 
@@ -587,7 +589,31 @@ vLLM est reproductible à froid avec lui. Ce candidat tient le critère de
 stabilité ; restent la capacité, la vitesse (le calcul est lent : 23 minutes
 pour cette mesure, contre 5 pour Gemma 4 26B A4B) et la qualité de jeu.
 
-## Où en est-on (23 novembre 2026, 23 h 40) : conclusion
+### Étape G : Gemma 4 12B QAT W4A16, sur vLLM (24 novembre 2026)
+
+`google/gemma-4-12B-it-qat-w4a16-ct`, vLLM 0.34.0, commande de l'étape F
+avec ce modèle ; vLLM annonce 139 583 tokens de cache (bf16,
+`--max-model-len 16384`). Mesuré sur les récits du 12B en bf16 (`d1`, `d4`),
+pour comparer aux étapes C2 et E2 sur les mêmes textes (job 222) :
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (sur 80) |
+|---|---|---|---|---|
+| froid-bis | 0 | 0 | 0 | 0 |
+| chaud | 0,010 | 0,074 | 0,16 | 2 |
+| coupure-1024 | 0,014 | 0,077 | 0,14 | 2 |
+| avant-40 | 0,013 | 0,077 | 0,09 | 1 |
+| morceaux-40 | 0,015 | 0,073 | 0,14 | 1 |
+| charge-chaud | 0,012 | 0,072 | 0,10 | 0 |
+
+Lecture : **calme, comme le 12B en bf16 (E2 : 0,006 à 0,018) et le 31B QAT**,
+reproductible à froid. Le calcul à froid du QAT s'écarte de celui du bf16 de
+0,13 à 0,27 en moyenne (5 à 6 bascules sur 40) : c'est la différence entre
+les deux modèles, pas du bruit ; elle penche contre le QAT (token effectif en
+tête 85 à 88 % du temps contre 97 à 100 %), mais ces récits ont été écrits par
+le bf16, qui reconnaît ses propres choix : la qualité se jugera sur
+`exps/qualite_jeu/`.
+
+## Où en est-on (24 novembre 2026, 0 h 10) : conclusion
 
 1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
    combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
@@ -619,6 +645,10 @@ pour cette mesure, contre 5 pour Gemma 4 26B A4B) et la qualité de jeu.
    calme aussi (0,003 à 0,013, reproductible à froid sur vLLM). La règle se
    précise : ce sont l'arrondi des activations sur 4 bits et les experts qui
    amplifient, pas les poids en 4 bits.
+8. **Étape G** : Gemma 4 12B QAT W4A16 est calme aussi, et sa capacité
+   (139 583 tokens annoncés par vLLM en bf16) dépasse le minimum de 3
+   participants LLM : c'est le premier candidat qui tient à la fois la
+   stabilité et la mémoire.
 6. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.

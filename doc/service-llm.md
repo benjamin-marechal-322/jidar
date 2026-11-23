@@ -320,7 +320,11 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   juste au mieux. 12B, 48 couches dont 8 globales, 8 têtes (256) et 1 (512) :
   environ 320 Kio et 8 à 16 Kio, pour environ 18 Go libres (poids d'environ
   8 Go) : 5 participants LLM tiennent largement, même en bf16. **Gemma 4 12B
-  QAT W4A16 devient le candidat à mesurer.** Gemma 4 31B : 4e des modèles ouverts au classement français
+  QAT W4A16, mesuré le 24 novembre** (`exps/cache_ecarts/`, étape G) : calme
+  (écart moyen de 0,010 à 0,017) et reproductible à froid sur vLLM ; 139 583
+  tokens de cache annoncés par vLLM en bf16, au-dessus du minimum de 3
+  participants LLM (le fp8 doublerait la capacité). Premier candidat à tenir
+  la stabilité et la mémoire ; restent la vitesse et la qualité de jeu. Gemma 4 31B : 4e des modèles ouverts au classement français
   d'EuroEval (septembre 2026), meilleur de sa taille en écriture créative
   (EQ-Bench Creative Writing v3) ; environ 120 000 tokens de contexte en
   4 bits sur la carte (3 participants LLM, tout juste). Gemma 4 12B : calme en
