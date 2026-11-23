@@ -1097,8 +1097,8 @@ par la fin d'aparté, à tous.
   par défaut.
 - `AnticipationPolicy` (`policies.py`) — faut-il produire la suite
   (prolonger le silence, ouvrir un silence, générer le segment suivant) ?
-  Réinterrogée à chaque pas du moteur ; par défaut `LeadAnticipation(2X)`
-  : produire tant que l'anticipation a moins de 2X ticks d'avance sur le
+  Réinterrogée à chaque pas du moteur ; par défaut `LeadAnticipation(2X)` :
+  produire tant que l'anticipation a moins de 2X ticks d'avance sur le
   présent.
 - `ArbitrationPolicy` — départage des actions de coupure de même nature à
   une même frontière ; consultée seulement entre plusieurs candidats ; par

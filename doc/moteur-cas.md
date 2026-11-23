@@ -275,8 +275,8 @@ une demande à la fois.
   (spéculatif, LLM, 0,25 s par réponse).
 - Transcript : vide. Marqueur présent à (-1, 0).
 
-Le déroulement est identique au cas 5 jusqu'au silence 2 ; la différence
-: Zorro répond à la demande sur le lot ]5, 10] du silence par une prise
+Le déroulement est identique au cas 5 jusqu'au silence 2 ; la différence :
+Zorro répond à la demande sur le lot ]5, 10] du silence par une prise
 de parole à la frontière 7. Zorro n'envoie pas de requête `TAKE_FLOOR` :
 son action est une **réponse à la demande**, ancrée sur une frontière du
 lot demandé.
