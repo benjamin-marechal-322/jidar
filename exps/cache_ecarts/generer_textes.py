@@ -18,6 +18,7 @@ from pathlib import Path
 from serveur import Server
 
 HERE = Path(__file__).resolve().parent
+SHORT = 450  # récit trop court pour la région mesurée par défaut (400 tokens)
 REQUEST = ("Avant de continuer, raconte en détail, avec tes mots, tout ce qui s'est passé à "
            "la table depuis le début, puis décris longuement chaque participant tel que tu le "
            "perçois : son caractère, sa manière de jouer, ce qu'il cherche.")
@@ -54,6 +55,9 @@ def main() -> None:
         size = len(server.tokenize(text)) - len(head)
         print(f"{target.relative_to(HERE)} : réponse {answer[:80]!r}, récit d'environ "
               f"{size} tokens ({out['meta_info'].get('finish_reason')})")
+        if size < SHORT:
+            print(f"  attention : récit plus court que la région mesurée par défaut ({SHORT}) ;"
+                  " les mesures déborderont dans le tour utilisateur")
 
 
 if __name__ == "__main__":

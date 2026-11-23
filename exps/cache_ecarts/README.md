@@ -118,12 +118,12 @@ relais ; les mesures passent par le relais.
 | B3 | référence, `--attention-backend triton` | autres noyaux d'attention : écart « innocent », et le cache avec ces noyaux |
 | B4 | référence, `--enable-deterministic-inference` | le calcul invariant : contrôle |
 | B5 | référence, `--disable-radix-cache` | sans cache de préfixe, toutes les variantes doivent coïncider |
-| C1 | Qwen3.6-35B-A3B NVFP4 | experts en FP4, sans fenêtre glissante |
+| C1 | Qwen3.6-35B-A3B NVFP4 (faite le 23 novembre) | experts en FP4, sans fenêtre glissante |
 | C2 | Gemma 4 12B (ou E4B) en bf16 | architecture Gemma 4 sans quantification ni experts |
 | D | vLLM, même checkpoint NVFP4 | SGLang ou le modèle ? (client vLLM à écrire) |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-Après A et B1, ordre conseillé : C1, C2, puis D. B4 (très lent) se fera à la
+Après A, B1 et C1, ordre conseillé : C2, puis D. B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
@@ -200,6 +200,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 17:12 | 207 | référence | — | `textes/*-recit.txt` | `generer_textes.py` : les trois récits |
 | 23/11 17:13 | 208 | référence | récits | `20261123-171847-…-ref-recits.json` | étape A |
 | 23/11 17:27 | 209 | B1 : cache en bf16 | récits | `20261123-173229-…-b1-kv-bf16.json` | étape B1 |
+| 23/11 17:42 | 210 | C1 : Qwen3.6-35B-A3B NVFP4 | — | `textes/Qwen3.6-35B-A3B-NVFP4/` | récits ; celui de d6 ne fait que 113 tokens |
+| 23/11 17:42 | 211 | C1 : Qwen3.6-35B-A3B NVFP4 | récits | `20261123-174627-…-c1.json` | étape C1 ; d6 écarté |
 
 ## Résultats
 
@@ -272,4 +274,48 @@ même qu'en fp8, et l'erreur de quantification du cache elle-même se noie dans
 ce bruit. (Sur la question jouet de `exps/cache_probas/`, le fp8 semblait
 amplifier : une seule question presque à égalité ne suffisait pas à le
 mesurer.)
+
+### Étape C1 : Qwen3.6-35B-A3B NVFP4 (23 novembre 2026)
+
+Commande de `doc/serveurs.md` (job 211) : experts quantifiés en NVFP4 comme
+Gemma 4, même noyau d'experts (`flashinfer_cutlass`), mais une autre
+architecture (couches à état récurrent et couches d'attention complète, pas
+de fenêtre glissante) et un autre backend d'attention (`flashinfer`). Ses
+récits ont été écrits par lui (job 210).
+
+Particularités :
+
+- SGLang ne met en cache les états récurrents de ce modèle qu'à des
+  multiples de 64 tokens (`extra_buffer_lazy`) : les tokens repris du cache
+  ne suivent pas exactement les variantes (colonne `cache` : « écarts »).
+  Les états du cache diffèrent quand même d'une variante à l'autre, ce qui
+  suffit à la mesure.
+- Le récit de `d6` ne fait que 113 tokens (Qwen reste dans son rôle de MJ) :
+  la région mesurée déborde dans le tour utilisateur, il est écarté. Sur ce
+  texte, deux calculs à froid successifs ont donné des décisions différentes
+  (VT 0,04) : premier cas de calcul à froid non reproductible, à surveiller.
+
+Récits `d1` et `d4`, 40 positions chacun :
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (d1 ; d4) |
+|---|---|---|---|---|
+| chaud | 0,106 ; 0,109 | 0,79 ; 0,51 | 0,89 ; 0,76 | 1 ; 4 |
+| coupure-1024 | 0,112 ; 0,142 | 0,51 ; 0,60 | 0,51 ; 1,10 | 4 ; 5 |
+| avant-40 | 0,070 ; 0,123 | 0,31 ; 0,69 | 0,57 ; 0,75 | 2 ; 4 |
+| morceaux-40 | 0,127 ; 0,135 | 0,53 ; 0,68 | 0,54 ; 0,84 | 2 ; 3 |
+| charge-chaud/chaud | 0,107 ; 0,113 | 0,50 ; 0,60 | 1,03 ; 0,64 | 3 ; 5 |
+
+Écarts moyens signés : nuls aux erreurs près (au plus 1,2 erreur type) ;
+`coupure-2048` coïncide encore au bit près avec le calcul à froid. Décisions
+après le texte entier : celle de `d1` (« de » contre « d' ») passe de 0,59 à
+0,90 avec `chaud`, et bouge sous la seule charge (VT 0,23) ; celle de `d4`
+bouge de 0,1 à 0,24 en VT.
+
+Lecture : **le même bruit qu'avec Gemma 4, sur un modèle d'une autre
+architecture.** L'amplificateur n'est pas propre à Gemma 4 (ni à sa fenêtre
+glissante, ni au backend `triton`). Restent en commun : les experts en
+NVFP4 (poids et activations) et leur noyau dans SGLang, et la carte (SM120).
+Il manque surtout une base de comparaison sur la même machine : le chiffre
+de 0,001 vient d'un autre serveur, d'une autre carte et d'une autre mesure.
+C'est l'objet de C2 (Gemma 4 dense en bf16, même serveur, même mesure).
 
