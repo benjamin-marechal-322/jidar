@@ -305,13 +305,46 @@ en entier. Corrigé depuis : la génération prolonge le contexte courant.
   lots à 30 000 tokens, et des points de sauvegarde évincés.
 - Masse des numéros d'action : 0,72 à 0,81, comme Qwen3.8.
 
+## Gemma 4 12B en bf16 (24 novembre 2026)
+
+Dense, sans quantification, même architecture d'attention que le 26B A4B
+(fenêtre glissante de 1 024 tokens sur 5 couches sur 6). Candidat pour la
+stabilité des probabilités (`exps/cache_ecarts/`, étapes C2 et H). Commande
+du 26B A4B ci-dessus, avec `--model-path google/gemma-4-12B-it`, sans
+`--moe-runner-backend`, et `--swa-full-tokens-ratio 0.06` (job 227).
+
+- Poids : 23,75 Go ; il ne reste que 2,62 Go de cache : 156 113 tokens dans
+  les couches complètes, 9 366 dans la fenêtre (à 0,15 : 86 172 et 12 925).
+  Coût : environ 8 Kio par token complet et 160 Kio par token de fenêtre, en
+  fp8.
+
+Résultats, 5 participants, M = 5, contextes de 12 000 tokens (médiane / pire
+cas) :
+
+| Lot `tokens` | Lot `groupe` | Pendant une génération | Pendant une reconstruction | Génération seule |
+|---|---|---|---|---|
+| 15 843 / 27 952 ms | 10 281 / 10 931 ms | 8 551 / 8 765 ms (génération : 2 tok/s) | 11 297 ms | 60 ms puis 57 tok/s |
+
+- **Inutilisable à cinq** : chaque lot recalcule les troncs (10 recalculs
+  par mode, 72 000 à 114 000 tokens calculés par lot au lieu de quelques
+  centaines) ; à la fin, un seul contexte courant sur cinq reste en cache. La
+  réserve de la fenêtre est trop petite. Hypothèse : chaque préfixe réutilisable
+  garde ses 1 024 derniers tokens de fenêtre, et chaque participant en a deux
+  (le tronc nu et le contexte courant), soit environ 10 000 tokens pour cinq,
+  plus les branches en cours ; le 26B A4B en avait 47 747.
+- À 30 000 tokens, troncs froids en 4,8 s (environ 6 200 tokens/s, contre
+  16 000 pour le 26B A4B) ; les lots n'ont pas été mesurés (serveur arrêté).
+- La génération seule plafonne à 57 tok/s : un modèle dense lit tous ses
+  poids (24 Go) à chaque token.
+- Masse des numéros d'action : 0,41 à 0,75.
+
 ## Comparaison à cinq participants (lot `groupe`, médiane)
 
-| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B |
-|---|---|---|---|
-| Cache disponible | 86 000 tokens | 334 000 | 318 000 |
-| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms |
-| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms |
-| Contextes recalculés | oui | oui, à 30 000 | aucun |
-| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s |
-| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 |
+| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 |
+|---|---|---|---|---|
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) |
+| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms |
+| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré |
+| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot |
+| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s |
+| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 |

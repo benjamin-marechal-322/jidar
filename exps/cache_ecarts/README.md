@@ -283,6 +283,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 00:12 | — | G sur SGLang 0.5.23, `google/gemma-4-12B-it-qat-w4a16-ct` | — | — | échec au chargement : `Attempted to load weight (torch.Size([3840, 640])) into parameter (torch.Size([3840, 1536]))` ; SGLang ne sert pas ce checkpoint |
 | 24/11 00:20 | 223, 224 | H : SGLang 0.5.23, Gemma 4 12B bf16, cache fp8, `--swa-full-tokens-ratio 0.15` | — | — | `serveur_info.py` : 86 172 tokens globaux, 12 925 de fenêtre, 2,63 Go de cache ; `serveur_info.py` affiche désormais ces réserves |
 | 24/11 00:22 | 225 | H : idem | récits du 12B (d1, d4) | `20261124-002935-…-h-12b-bf16-sglang-fp8.json` | étape H ; 7 minutes |
+| 24/11 00:36 | 226 | H, `--swa-full-tokens-ratio 0.06` | — | — | `serveur_info.py` : 156 113 tokens globaux, 9 366 de fenêtre |
+| 24/11 00:37 | 227 | H, idem | — | `exps/jobs/227-h-bench.log` (le banc n’écrit ses résultats qu’à la fin) | `sglang_lot/bench.py`, 5 participants : lots de 10 s, troncs recalculés (`exps/sglang_lot/README.md`) ; serveur arrêté pendant la mesure à 30 000 tokens |
 
 ## Résultats
 
@@ -649,7 +651,9 @@ donnent, à 2,63 Go, environ 8 Kio par token global et 160 Kio par token de
 fenêtre (cache en fp8), ce qui confirme l'estimation tirée de la
 configuration. En baissant `--swa-full-tokens-ratio`, la réserve globale
 grandit au prix des fenêtres : environ 115 000 tokens à 0,10, 157 000 à 0,06,
-172 000 à 0,05 (estimations, à vérifier).
+172 000 à 0,05. Vérifié à 0,06 (job 226) : 156 113 tokens globaux, 9 366 de
+fenêtre. Mais à cinq participants, cette fenêtre ne garde pas les contextes :
+chaque lot les recalcule et dure 10 s (`exps/sglang_lot/README.md`).
 
 **Bruit**, sur les mêmes récits qu'à l'étape C2 (`d1`, `d4`) :
 
@@ -707,12 +711,11 @@ calme que les modèles en NVFP4 (0,1), avec 2 à 6 % de bascules.
    (139 583 tokens annoncés par vLLM en bf16) dépasse le minimum de 3
    participants LLM : c'est le premier candidat qui tient à la fois la
    stabilité et la mémoire.
-8. **Étape H** : sur SGLang, le même 12B en bf16 tient 86 000 tokens avec
-   un cache en fp8 (à `--swa-full-tokens-ratio 0.15`), peut-être 157 000 à
-   0,06 ; mais le cache en fp8 triple son bruit (0,03 à 0,05). Deux voies pour
-   le 12B : SGLang, poids d'origine et cache en fp8 (adaptateur existant,
-   plus bruité) ; vLLM, QAT et cache en bf16 (calme, 139 583 tokens, mais un
-   adaptateur à écrire).
+8. **Étape H** : sur SGLang, le 12B en bf16 ne laisse que 2,6 Go de cache.
+   Le cache en fp8 y triple le bruit (0,03 à 0,05), et la mémoire ne suffit
+   pas : à 156 000 tokens globaux, la réserve des fenêtres (9 400) ne garde
+   pas les contextes de cinq participants, et chaque lot dure 10 s. Cette voie
+   est écartée ; reste, pour le 12B, le QAT sur vLLM (étape G).
 9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.

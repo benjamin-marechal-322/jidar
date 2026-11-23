@@ -324,7 +324,13 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   (écart moyen de 0,010 à 0,017) et reproductible à froid sur vLLM ; 139 583
   tokens de cache annoncés par vLLM en bf16, au-dessus du minimum de 3
   participants LLM (le fp8 doublerait la capacité). Premier candidat à tenir
-  la stabilité et la mémoire ; restent la vitesse et la qualité de jeu. Gemma 4 31B : 4e des modèles ouverts au classement français
+  la stabilité et la mémoire ; restent la vitesse et la qualité de jeu.
+  SGLang 0.5.23 ne charge pas ce checkpoint (tailles de poids incompatibles).
+  **Gemma 4 12B en bf16 sur SGLang, mesuré le 24 novembre** (étape H, et
+  `exps/sglang_lot/`) : 2,6 Go de cache seulement ; le cache en fp8 triple le
+  bruit (0,03 à 0,05) ; à `--swa-full-tokens-ratio 0.06`, 156 000 tokens
+  globaux mais 9 400 de fenêtre, trop peu pour garder cinq contextes : chaque
+  lot les recalcule (10 s) ; génération à 57 tok/s. Écarté. Gemma 4 31B : 4e des modèles ouverts au classement français
   d'EuroEval (septembre 2026), meilleur de sa taille en écriture créative
   (EQ-Bench Creative Writing v3) ; environ 120 000 tokens de contexte en
   4 bits sur la carte (3 participants LLM, tout juste). Gemma 4 12B : calme en
@@ -457,8 +463,9 @@ hypothèses, méthode, résultats et sources dans son README) :
 - **Le cache n'a rien de particulier** : toute perturbation du calcul
   (requêtes voisines, autre serveur, cache en bf16 plutôt qu'en fp8) écarte
   autant que l'état du cache. Ce sont les écarts d'arrondi ordinaires d'un
-  serveur qui regroupe et découpe les calculs ; le cache en fp8 n'y ajoute
-  rien de mesurable.
+  serveur qui regroupe et découpe les calculs. Le cache en fp8 n'y ajoute
+  rien de mesurable sur les modèles en NVFP4, dont le bruit le couvre ; sur
+  Gemma 4 12B en bf16, il le triple (0,01 à 0,03-0,05).
 - **Leur ampleur dépend du modèle** : environ 0,01 en log-probabilité pour
   Gemma 4 12B dense en bf16 (sur SGLang comme sur vLLM) ; environ 0,1, avec des
   décisions qui basculent (0,70 contre 0,36), pour les modèles fortement
@@ -482,7 +489,7 @@ stabilité reste un souhait du cahier des charges (§ 4). Conséquences :
   par `exps/sglang_lot/` et `exps/qualite_jeu/` ;
 - pistes, si le défaut devient gênant : un modèle dense peu quantifié (en
   bf16, Gemma 4 12B est calme mais ses poids, 24 Go, ne laissent pas la place
-  des contextes ; en 8 bits, à mesurer) ; le mode déterministe pour des
+  des contextes, vérifié le 24 novembre ; en 4 bits QAT, calme sur vLLM) ; le mode déterministe pour des
   expériences hors temps réel.
 
 Observations annexes, non expliquées :
