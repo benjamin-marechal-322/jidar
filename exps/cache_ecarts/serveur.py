@@ -48,6 +48,24 @@ class Server:
         out = self.request("POST", "/tokenize", {"prompt": text, "add_special_tokens": False})
         return out["tokens"]
 
+    def model(self) -> str:
+        """Le nom court du modèle servi (dernière partie du chemin)."""
+        return str(self.settings().get("model_path")).rstrip("/").split("/")[-1]
+
+    def render(self, messages: list[dict]) -> list[int]:
+        """Les tokens d'une conversation, avec le gabarit de chat du modèle et
+        l'invite de réponse, sans pensée."""
+        body = {"messages": messages, "add_generation_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": False}}
+        return self.request("POST", "/tokenize", body)["tokens"]
+
+    def detokenize(self, tokens: list[int]) -> str:
+        """Le texte des tokens, balises spéciales comprises : le retokeniser
+        redonne les mêmes tokens."""
+        out = self.request("POST", "/detokenize",
+                           {"tokens": tokens, "skip_special_tokens": False})
+        return out["text"] if isinstance(out, dict) else str(out)
+
     def decode(self, token: str | int) -> str:
         out = self.request("POST", "/detokenize",
                            {"tokens": [int(token)], "skip_special_tokens": False})

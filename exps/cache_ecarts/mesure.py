@@ -226,13 +226,20 @@ def main() -> None:
     parser.add_argument("--positions", type=int, default=40, help="positions mesurées par texte")
     parser.add_argument("--top", type=int, default=20, help="log-probabilités gardées par position")
     parser.add_argument("--sans-charge", action="store_true", help="sans la variante sous charge")
+    parser.add_argument("--recits", action="store_true",
+                        help="les récits du modèle servi (textes/<modèle>/*-recit.txt)")
     parser.add_argument("textes", nargs="*", help="fichiers de texte (défaut : textes/*.txt)")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     server = Server(args.url)
     settings = server.settings()
     print("serveur : " + " ; ".join(f"{k}={v}" for k, v in settings.items()))
-    paths = [Path(p) for p in args.textes] or sorted((HERE / "textes").glob("*.txt"))
+    if args.recits:
+        paths = sorted((HERE / "textes" / server.model()).glob("*-recit.txt"))
+        if not paths:
+            sys.exit(f"pas de récits pour {server.model()} : lancer generer_textes.py")
+    else:
+        paths = [Path(p) for p in args.textes] or sorted((HERE / "textes").glob("*.txt"))
     began = time.monotonic()
     texts = {}
     for path in paths:

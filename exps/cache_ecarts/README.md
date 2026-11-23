@@ -23,11 +23,14 @@ Textes mesurés (`textes/`) :
 - trois prompts réels des tests de discipline, copiés ici
   (`exps/qualite_jeu/prompts/` n'est pas commité) : `d1-walter`, `d4-vera`,
   `d6-vera-parole` ; leur fin est une vraie décision de jidar ;
-- les mêmes, suivis de la réponse du modèle, d'une demande de récit et d'un
-  récit d'environ 700 tokens écrit par le modèle (`*-recit.txt`, produits une
-  fois par `generer_textes.py` avec la configuration de référence, puis
-  commités). Les positions mesurées tombent dans ce récit, donc dans un tour
-  du modèle.
+- pour chaque modèle étudié, les mêmes conversations, suivies de sa réponse,
+  d'une demande de récit et d'un récit d'environ 700 tokens qu'il a écrit
+  lui-même (`textes/<modèle>/*-recit.txt`, produits une fois par
+  `generer_textes.py`, puis commités). Les positions mesurées tombent dans ce
+  récit, donc dans un tour du modèle. Les récits de Gemma 4 26B A4B ont été
+  produits avec la configuration de référence, en complétant les prompts
+  bruts ; ceux des autres modèles passent par le gabarit de chat du serveur
+  (consignes et message repris des prompts).
 
 Pourquoi les récits : un modèle instruit n'est entraîné qu'à prédire ses
 propres tours. Dans le tour utilisateur d'un prompt, ses prédictions sont hors
@@ -110,7 +113,7 @@ relais ; les mesures passent par le relais.
 | Étape | Serveur | Ce qu'elle dit |
 |---|---|---|
 | A | référence, tel quel (faite le 23 novembre) | ampleur, signe, localisation, vérification interne |
-| B1 | référence, `--kv-cache-dtype bfloat16` | part du cache en fp8 (H3) |
+| B1 | référence, `--kv-cache-dtype bfloat16` (faite le 23 novembre) | part du cache en fp8 (H3) |
 | B2 | référence, `--chunked-prefill-size 8192` | à froid sans morceaux : effet du découpage seul (`compare.py`) |
 | B3 | référence, `--attention-backend triton` | autres noyaux d'attention : écart « innocent », et le cache avec ces noyaux |
 | B4 | référence, `--enable-deterministic-inference` | le calcul invariant : contrôle |
@@ -120,8 +123,9 @@ relais ; les mesures passent par le relais.
 | D | vLLM, même checkpoint NVFP4 | SGLang ou le modèle ? (client vLLM à écrire) |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-Après A, ordre conseillé : B1, B4, C1, C2, puis D. B2, B3 et B5 passent
-après (le backend d'attention est déjà `triton`, choisi par SGLang).
+Après A et B1, ordre conseillé : C1, C2, puis D. B4 (très lent) se fera à la
+fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
+backend d'attention est déjà `triton`, choisi par SGLang).
 
 ## Lancer
 
@@ -129,11 +133,11 @@ Serveur lancé, depuis la racine du dépôt (ou par le relais :
 `{"script": "cache_ecarts/mesure.py", "args": ["--etiquette", "ref"]}`) :
 
 ```
-python exps/cache_ecarts/mesure.py --etiquette ref          # les six textes
-python exps/cache_ecarts/mesure.py --etiquette ref exps/cache_ecarts/textes/*-recit.txt
+python exps/cache_ecarts/generer_textes.py                 # récits du modèle servi, une fois
+python exps/cache_ecarts/mesure.py --etiquette ref --recits # ses récits
+python exps/cache_ecarts/mesure.py --etiquette ref          # les trois prompts
 python exps/cache_ecarts/compare.py resultats/A.json resultats/B.json [--a froid] [--b froid]
 python exps/cache_ecarts/lecture.py resultats/A.json --texte d1-walter-recit
-python exps/cache_ecarts/generer_textes.py                 # déjà fait ; récrit les récits
 ```
 
 `lecture.py` affiche, position par position, le token effectif, sa
@@ -179,6 +183,23 @@ plus probable change), `VT fin` (variation totale sur la distribution après le
 texte entier : la décision, pour un prompt). Sous le tableau : l'écart moyen
 selon la distance à la coupure (0-64, 64-512, 512-1024, au-delà), et la
 décision à froid face à la variante qui s'en écarte le plus.
+
+## Journal des lancements
+
+Tous les lancements, échecs compris, dans l'ordre. Les résultats bruts sont
+dans `resultats/` (non commités) ; les sorties complètes dans
+`exps/jobs/<job>.log` (non commités non plus).
+
+| Date | Job | Serveur | Textes | Résultats | Remarque |
+|---|---|---|---|---|---|
+| 23/11 16:49 | 202 | référence | prompts | — | échec : SGLang rend `None` pour la première position ; corrigé |
+| 23/11 16:55 | 203 | référence | prompts | perdu | première méthode (log-probabilités d'entrée, tour utilisateur) : abandonnée ; fichier effacé par erreur |
+| 23/11 16:59 | 204 | référence | — | — | `lecture.py` sur 203 : prédictions incongrues dans le tour utilisateur |
+| 23/11 17:05 | 205 | référence | prompts | — | échec : SGLang refuse de vider le cache sous charge ; corrigé |
+| 23/11 17:05 | 206 | référence | prompts | `20261123-171018-…-ref.json` | méthode actuelle ; tour utilisateur |
+| 23/11 17:12 | 207 | référence | — | `textes/*-recit.txt` | `generer_textes.py` : les trois récits |
+| 23/11 17:13 | 208 | référence | récits | `20261123-171847-…-ref-recits.json` | étape A |
+| 23/11 17:27 | 209 | B1 : cache en bf16 | récits | `20261123-173229-…-b1-kv-bf16.json` | étape B1 |
 
 ## Résultats
 
@@ -228,3 +249,27 @@ Lecture :
   C'est H1 : un bruit d'arrondi normal, amplifié environ cent fois. Reste à
   savoir par quoi : la quantification NVFP4 des experts, le cache en fp8, les
   noyaux de SGLang, ou Gemma 4 lui-même (étapes B à D).
+
+### Étape B1 : cache en bf16 (23 novembre 2026)
+
+Même serveur, `--kv-cache-dtype bfloat16` (job 209). Récits, trois textes
+réunis, 120 positions :
+
+| Variante | Δ moyen | \|Δ\| moyen | p95 | max | VT moyenne | bascules |
+|---|---|---|---|---|---|---|
+| chaud | -0,021 ± 0,020 | 0,091 | 0,52 | 1,28 | 0,056 | 10 |
+| coupure-1024 | -0,036 ± 0,026 | 0,119 | 0,71 | 2,04 | 0,071 | 8 |
+| avant-40 | -0,028 ± 0,028 | 0,123 | 0,66 | 2,05 | 0,075 | 7 |
+| morceaux-40 | -0,032 ± 0,026 | 0,127 | 0,95 | 1,12 | 0,079 | 9 |
+| charge-chaud | -0,019 ± 0,025 | 0,126 | 0,59 | 1,59 | 0,083 | 7 |
+
+`charge-chaud/chaud` : \|Δ\| moyen 0,10 à 0,14. Et le calcul à froid en bf16
+contre celui en fp8 (`compare.py`, A contre B1) : \|Δ\| moyen 0,09 à 0,11,
+1 à 6 bascules sur 40.
+
+Lecture : **le cache en fp8 n'est pas l'amplificateur.** Le bruit est le
+même qu'en fp8, et l'erreur de quantification du cache elle-même se noie dans
+ce bruit. (Sur la question jouet de `exps/cache_probas/`, le fp8 semblait
+amplifier : une seule question presque à égalité ne suffisait pas à le
+mesurer.)
+
