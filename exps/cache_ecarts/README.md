@@ -270,6 +270,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 19:12 | 216 | C4 : Qwen3.8-27B NVFP4 | — | `textes/Qwen3.8-27B-NVFP4/` | récits ; celui de d4 ne fait que 118 tokens |
 | 23/11 19:12 | 217 | C4 : Qwen3.8-27B NVFP4 | récits | `20261123-192012-…-c4.json` | étape C4 ; d4 écarté |
 | 23/11 20:08 | 218 | E : vLLM 0.34.0, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` (W4A16) | récits de Gemma 4 26B | `20261123-201349-…-e-w4a16-vllm.json` | étape E |
+| 23/11 20:17 | — | E sur SGLang 0.5.23, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` | — | — | échec au chargement : `gptq_marlin_repack` : « size_n = 8608 is not divisible by tile_n_size = 64 » (2 × 4 304, la largeur de la tour de vision, que ce checkpoint quantifie) ; essayer `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16`, qui la laisse en bf16 |
 
 ## Résultats
 
