@@ -316,7 +316,7 @@ bruit (et n'est même pas reproductible à froid) : ce n'est pas un bug de
 SGLang ni de Gemma 4, mais le comportement de ces modèles quantifiés, qu'aucun
 serveur ne corrigera ; un mode déterministe le rend seulement reproductible.
 Enfin, Qwen3.8-27B, dense mais en NVFP4, est presque aussi bruité : c'est la
-quantification en FP4 qui amplifie, pas les experts (README de
+quantification en FP4 suffit à amplifier, sans experts (README de
 `exps/cache_ecarts/`, « Où en est-on »). Le choix qui en
 découle (accepter ce bruit, un modèle dense, une autre quantification, le
 mode déterministe) revient à Benjamin. Piste essayée le même soir : Gemma 4
