@@ -213,7 +213,7 @@ synthèse dans son README) :
 
 | | Gemma 4 26B A4B | Qwen3.6-35B-A3B | Qwen3.8-27B |
 |---|---|---|---|
-| Moment d'agir | ordre juste ; distributions très tranchées, exposant correctif peu efficace | trop prompt ; répond à la place de celui qu'on interroge | ordre juste ; exposant efficace |
+| Moment d'agir | ordre juste ; distributions très tranchées, exposant correctif peu efficace sur une question isolée (en partie, k = 0,1 éteint la boucle de coupures) | trop prompt ; répond à la place de celui qu'on interroge | ordre juste ; exposant efficace |
 | Locutions | justes, courtes, peu variées | riches, variées | souvent coupées ou vides, en partie à cause de la précision réduite |
 
 ## 8. Choix provisoire et conséquences pour la conception

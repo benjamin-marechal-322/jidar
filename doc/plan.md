@@ -117,9 +117,14 @@ joueurs LLM face à une MJ scriptée, ou une table entièrement LLM
 Sanglier Roux, et quatre joueurs) ; tests de discipline de la table
 (`exps/qualite_jeu/discipline.py`). Reste : une table avec de vrais
 humains (IHM, phase 3) pour les critères ci-dessous, et le pilotage des
-apartés par un MJ LLM (conception 6). Question ouverte : avec Gemma 4 sur
-SGLang, les probabilités dépendent de l'état du cache
-(`doc/service-llm.md`, § 9).
+apartés par un MJ LLM (conception 6). Questions ouvertes : avec Gemma 4
+sur SGLang, les probabilités dépendent de l'état du cache
+(`doc/service-llm.md`, § 9) ; la qualité de la table à 5 LLM — avec les
+textes de `data/`, elle tombe dans une boucle de coupures ; la meilleure
+configuration d'essai (série `coupures`, forme `question`, exposant 0,1)
+n'est pas passée dans `data/`, et la piste « penser avant de parler »
+toucherait la spec (`exps/qualite_jeu/README.md`, « Vers une table à 5 LLM
+qui se tient »).
 
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.
