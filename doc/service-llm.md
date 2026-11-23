@@ -311,9 +311,14 @@ du modèle ; bien plus dans les tours utilisateur, hors de son domaine). Reste
 Étapes suivantes du même jour : le cache en fp8 n'y est pour rien ; Qwen3.6
 (experts en NVFP4 aussi) a le même bruit ; Gemma 4 12B dense en bf16, sur la
 même machine, dix fois moins. L'amplificateur est du côté des modèles aux
-experts quantifiés en NVFP4 ; reste à savoir si c'est la quantification, le
-noyau de SGLang ou le routage (README de `exps/cache_ecarts/`, « Où en
-est-on »).
+experts quantifiés en NVFP4. Enfin, vLLM sur le même checkpoint a le même
+bruit (et n'est même pas reproductible à froid) : ce n'est pas un bug de
+SGLang ni de Gemma 4, mais le comportement de ces modèles quantifiés, qu'aucun
+serveur ne corrigera ; un mode déterministe le rend seulement reproductible.
+Reste à savoir si c'est la quantification des activations ou le routage des
+experts (README de `exps/cache_ecarts/`, « Où en est-on »). Le choix qui en
+découle (accepter ce bruit, un modèle dense, une autre quantification, le
+mode déterministe) revient à Benjamin.
 
 1. Mesurer finement l'ampleur sur les vraies décisions du participant
    (prompts `<agir>`, distance en variation totale entre états du cache,

@@ -129,8 +129,10 @@ novembre.
 
 **Priorité de la suite** : la dépendance des probabilités à l'état du
 cache (`doc/service-llm.md`, § 9, « Ce qui reste à faire ») ; diagnostic en
-cours dans `exps/cache_ecarts/` : premier constat, un bruit de calcul normal
-mais fortement amplifié, que le cache ne fait que révéler.
+cours dans `exps/cache_ecarts/` : ni bug de SGLang ni de Gemma 4, mais un
+bruit de calcul que les modèles aux experts quantifiés en NVFP4 amplifient
+(dix fois plus qu'un modèle dense en bf16), sur SGLang comme sur vLLM ; le
+cache ne fait que le révéler.
 
 Review complète du code et de la doc, du 16 au 22 novembre 2026, en huit
 étapes : tous les constats sont corrigés ou reportés dans la doc (chantiers

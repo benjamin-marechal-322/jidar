@@ -143,14 +143,15 @@ def distribution(entries) -> dict[str, float] | None:
 
 
 def connect(url: str) -> Server:
-    """Le client qui convient au serveur : SGLang s'il répond à
-    `/server_info`, vLLM sinon."""
+    """Le client qui convient au serveur : SGLang si `/server_info` donne
+    `model_path`, vLLM sinon (en mode développeur, vLLM répond aussi à
+    `/server_info`, autrement)."""
     server = Server(url)
     try:
-        server.request("GET", "/server_info")
-        return server
+        info = server.request("GET", "/server_info")
     except RuntimeError:
         return Vllm(url)
+    return server if isinstance(info, dict) and "model_path" in info else Vllm(url)
 
 
 def token_key(key: str) -> str:

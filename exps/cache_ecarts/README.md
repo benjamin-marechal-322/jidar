@@ -122,12 +122,12 @@ relais ; les mesures passent par le relais.
 | C1 | Qwen3.6-35B-A3B NVFP4 (faite le 23 novembre) | experts en FP4, sans fenêtre glissante |
 | C2 | Gemma 4 12B en bf16 (faite le 23 novembre) | architecture Gemma 4 sans quantification ni experts |
 | B6 | référence, autre `--moe-runner-backend` | impossible : SGLang n'accepte que `flashinfer_cutlass` pour des experts en NVFP4 (voir le journal) |
-| D | vLLM, même checkpoint NVFP4 | le noyau de SGLang, ou la quantification ? |
+| D | vLLM, même checkpoint NVFP4 (faite le 23 novembre) | le noyau de SGLang, ou la quantification ? |
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-Après A, B1, C1 et C2 : D, puis C3 si SGLang (ou vLLM) sert ce checkpoint
-sur la carte. B4 (très lent) se fera à la
+Après A, B1, C1, C2 et D : C3, si vLLM (ou SGLang) sert ce checkpoint sur
+la carte (la fiche du modèle ne documente que transformers). B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
@@ -216,6 +216,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 17:57 | 212 | C2 : Gemma 4 12B bf16 | — | `textes/gemma-4-12B-it/` | récits ; celui de d6 ne fait que 254 tokens |
 | 23/11 17:58 | 213 | C2 : Gemma 4 12B bf16 | récits | `20261123-180930-…-c2.json` | étape C2 ; d6 écarté |
 | 23/11 18:20 | — | B6 | — | — | `--moe-runner-backend cutlass` : « not supported for NVFP4 MoE » ; sans l'option (choix automatique) : `AttributeError: 'FusedMoE' object has no attribute 'g1_scale_c'`. B6 abandonnée |
+| 23/11 18:39 | 214 | D : vLLM 0.34.0 | — | — | échec : vLLM, en mode développeur, répond aussi à `/server_info` et a été pris pour SGLang ; détection corrigée |
+| 23/11 18:40 | 215 | D : vLLM 0.34.0 | récits de Gemma 4 26B | `20261123-184445-…-d-vllm.json` | étape D |
 
 ## Résultats
 
@@ -372,25 +374,10 @@ contre 0,1 ; p95 0,03 à 0,16 contre 0,3 à 0,9 ; presque aucune bascule contre
 2 à 15 %). L'amplificateur est du côté des modèles à experts quantifiés en
 NVFP4, pas de SGLang en général, ni de la carte, ni de Gemma 4.
 
-## Où en est-on (23 novembre 2026, au soir)
+### Étape D : vLLM, même checkpoint (23 novembre 2026)
 
-1. **Ce n'est pas un calcul faux** : écarts sans biais, sans lien avec la
-   place de la coupure, et reprendre le cache donne exactement le calcul des
-   morceaux de préremplissage. Rien n'indique un bug du cache de SGLang.
-2. **Le cache n'a rien de particulier** : toute perturbation du calcul (les
-   requêtes voisines, à état du cache égal) écarte autant. Ce sont les écarts
-   d'arrondi ordinaires d'un serveur qui regroupe les calculs.
-3. **Leur ampleur dépend du modèle** : environ 0,01 en log-probabilité pour
-   Gemma 4 12B dense en bf16, environ 0,1 (et des décisions qui basculent)
-   pour Gemma 4 26B A4B et Qwen3.6-35B-A3B, tous deux aux experts quantifiés
-   en NVFP4 (poids et activations). Le cache en fp8 n'y est pour rien (B1).
-4. **Reste à séparer** ce qui amplifie, parmi les modèles à experts : la
-   quantification NVFP4 elle-même (arrondis sur 4 bits des activations), le
-   noyau de SGLang qui la calcule (B6 ; D avec vLLM, le serveur que NVIDIA
-   documente pour ce checkpoint), ou le routage des experts en lui-même (un
-   modèle à experts non quantifié qui tienne sur la carte : à trouver).
-
-### Étape D : vLLM, même checkpoint (préparée)
+vLLM 0.34.0, job 215, mêmes récits que l'étape A
+(`textes/Gemma-4-26B-A4B-NVFP4/`, même tokeniseur) :
 
 ```powershell
 docker run --rm --gpus all --ipc=host -p 30000:30000 `
@@ -406,5 +393,53 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --enable-prompt-tokens-details
 ```
 
-Mêmes récits que l'étape A (`textes/Gemma-4-26B-A4B-NVFP4/`, même tokeniseur).
+Le token effectif était toujours parmi les 20 meilleurs : aucune position
+perdue. vLLM met en cache par blocs : les tokens repris ne suivent pas les
+variantes (colonne `cache`), les états du cache diffèrent quand même.
 
+Trois récits réunis, 120 positions :
+
+| Variante | Δ moyen | \|Δ\| moyen | p95 | max | bascules |
+|---|---|---|---|---|---|
+| froid-bis | +0,032 ± 0,025 | 0,096 | 0,42 | 2,10 | 3 |
+| chaud | +0,007 ± 0,028 | 0,115 | 0,63 | 1,87 | 8 |
+| coupure-1024 | +0,033 ± 0,034 | 0,125 | 0,65 | 3,17 | 11 |
+| avant-40 | +0,006 ± 0,023 | 0,111 | 0,51 | 1,62 | 10 |
+| morceaux-40 | +0,000 ± 0,030 | 0,145 | 0,91 | 1,53 | 7 |
+| charge-chaud | -0,016 ± 0,026 | 0,124 | 0,68 | 1,60 | 5 |
+
+Décision de `d6` (« semble » contre « est ») : 0,90 à froid, 0,73 avec
+`coupure-2048`, et VT 0,11 sous la seule charge. Le calcul à froid de SGLang
+(étape A) contre celui de vLLM (`compare.py`) : \|Δ\| moyen de 0,09 à 0,20,
+2 à 3 bascules sur 40.
+
+Lecture :
+
+- **vLLM a le même bruit que SGLang**, et les deux s'écartent l'un de l'autre
+  de cette même ampleur : le noyau des experts de SGLang n'est pas en cause,
+  c'est le calcul de ce modèle quantifié qui amplifie les écarts.
+- **vLLM n'est même pas reproductible à froid** : deux calculs successifs,
+  cache vidé, seuls sur le serveur, diffèrent (`froid-bis`, \|Δ\| moyen
+  0,10, jusqu'à 2,1). SGLang, lui, l'était au bit près. Des noyaux non
+  déterministes chez vLLM (sommes dans un ordre variable), sans doute ; non
+  vérifié.
+
+## Où en est-on (23 novembre 2026, 19 h)
+
+1. **Ce n'est pas un bug, ni de SGLang ni de Gemma 4.** Le calcul est juste
+   (écarts sans biais, sans lien avec la place de la coupure ; SGLang reprend
+   le cache exactement comme il enchaîne ses morceaux de préremplissage) ;
+   vLLM donne les mêmes résultats aux écarts d'arrondi près.
+2. **Le cache n'a rien de particulier** : toute perturbation du calcul
+   (requêtes voisines, autre serveur, cache en bf16 plutôt qu'en fp8) écarte
+   autant que l'état du cache.
+3. **L'ampleur vient des modèles aux experts quantifiés en NVFP4** : environ
+   0,1 en log-probabilité et des décisions qui basculent (Gemma 4 26B A4B,
+   Qwen3.6-35B-A3B ; SGLang comme vLLM), contre 0,01 pour Gemma 4 12B dense
+   en bf16 sur la même machine. C'est le comportement normal de ces modèles
+   quantifiés : aucun serveur ne le corrigera. Un mode déterministe rend le
+   résultat reproductible, mais n'en fait qu'une valeur parmi celles que ce
+   bruit permet.
+4. **Reste une question** : dans ces modèles, est-ce la quantification des
+   activations sur 4 bits, ou le routage des experts ? C3 (poids seuls en
+   4 bits, activations en 16 bits) le dira, si un serveur sert ce checkpoint.
