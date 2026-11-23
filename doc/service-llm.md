@@ -307,7 +307,10 @@ poids seuls ; plus lents, contexte plus coûteux par token)
 - **Gemma 4 31B et 12B, versions QAT de Google** (entraînées pour la
   quantification, juin 2026) : W4A16 au format compressed-tensors pour vLLM
   (31B, 12B, E4B, E2B ; 17 à 19 Go pour le 31B), Q4_0 en GGUF pour toute la
-  famille. Gemma 4 31B : 4e des modèles ouverts au classement français
+  famille. **Mesuré (23 novembre, `exps/cache_ecarts/`, étape F)** : Gemma 4
+  31B QAT W4A16 sur vLLM est calme (écart moyen de 0,003 à 0,013, comme un
+  dense en bf16) et reproductible à froid ; capacité, vitesse et qualité de jeu
+  restent à mesurer. Gemma 4 31B : 4e des modèles ouverts au classement français
   d'EuroEval (septembre 2026), meilleur de sa taille en écriture créative
   (EQ-Bench Creative Writing v3) ; environ 120 000 tokens de contexte en
   4 bits sur la carte (3 participants LLM, tout juste). Gemma 4 12B : calme en
@@ -448,7 +451,8 @@ hypothèses, méthode, résultats et sources dans son README) :
   quantifiés : Gemma 4 26B A4B et Qwen3.6-35B-A3B (experts en NVFP4),
   Qwen3.8-27B (dense, NVFP4). Deux amplificateurs se cumulent : l'arrondi des
   activations sur 4 bits, et les experts (Gemma 4 26B A4B en W4A16, poids
-  seuls sur 4 bits, reste à 0,07).
+  seuls sur 4 bits, reste à 0,07). Les poids en 4 bits seuls n'amplifient
+  pas : Gemma 4 31B QAT W4A16, dense, est aussi calme qu'un dense en bf16.
 - **Aucun serveur ne le corrigera.** Le mode déterministe de SGLang rend le
   résultat reproductible quel que soit l'état du cache, sans réduire le bruit
   (il en fixe une valeur), et coûte sept fois la durée d'un lot.

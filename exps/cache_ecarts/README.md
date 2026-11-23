@@ -165,6 +165,7 @@ relais ; les mesures passent par le relais.
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
 | E2 | Gemma 4 12B en bf16 sur vLLM (faite le 23 novembre) | le bruit propre de vLLM, pour lire E |
+| F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
@@ -274,6 +275,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 20:17 | — | E sur SGLang 0.5.23, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` | — | — | échec au chargement : `gptq_marlin_repack` : « size_n = 8608 is not divisible by tile_n_size = 64 » (2 × 4 304, la largeur de la tour de vision, que ce checkpoint quantifie) ; essayer `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16`, qui la laisse en bf16 |
 | 23/11 20:27 | — | E sur SGLang 0.5.23, `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | — | — | échec à la capture des graphes CUDA : le noyau des experts W4A16 de SGLang (`compressed_tensors_wNa16_moe`) n'accepte que l'activation SiLU (« Only SiLU activation is supported »), Gemma 4 utilise une GELU. SGLang ne sert pas Gemma 4 26B A4B en W4A16 |
 | 23/11 20:32 | 219 | E2 : vLLM 0.34.0, Gemma 4 12B bf16 | récits du 12B | `20261123-204305-…-e2-vllm-bf16.json` | étape E2 ; d6 écarté |
+| 23/11 23:13 | 220 | F : vLLM 0.34.0, `google/gemma-4-31B-it-qat-w4a16-ct` | — | `textes/gemma-4-31B-it-qat-w4a16-ct/` | récits ; d1 : 428 tokens (juste assez), d6 : 198 |
+| 23/11 23:13 | 221 | F : vLLM 0.34.0, Gemma 4 31B QAT W4A16 | récits du 31B | `20261123-233650-…-f-31b-qat-vllm.json` | étape F ; d6 écarté ; 23 minutes |
 
 ## Résultats
 
@@ -559,7 +562,32 @@ aussi, par leur routage (choisir 8 experts sur 128 est discontinu) ou par
 leur noyau quantifié ; l'arrondi des activations en FP4 n'est pas le seul
 amplificateur.
 
-## Où en est-on (23 novembre 2026, 20 h 45) : conclusion
+### Étape F : Gemma 4 31B QAT W4A16, sur vLLM (23 novembre 2026)
+
+`google/gemma-4-31B-it-qat-w4a16-ct` : checkpoint officiel de Google, entraîné
+pour la quantification, poids en 4 bits, activations en 16 bits, dense. vLLM
+0.34.0, commande de l'étape E2 avec ce modèle (cache en bf16). Jobs 220
+(récits écrits par le modèle) et 221. Récits `d1` et `d4` (`d6`, 198 tokens,
+écarté) :
+
+| Variante | \|Δ\| moyen (d1 ; d4) | p95 | bascules |
+|---|---|---|---|
+| froid-bis | 0 ; 0 | 0 ; 0 | 0 ; 0 |
+| chaud | 0,006 ; 0,003 | 0,049 ; 0,008 | 1 ; 0 |
+| coupure-1024 | 0,009 ; 0,013 | 0,054 ; 0,088 | 1 ; 0 |
+| avant-40 | 0,003 ; 0,005 | 0,028 ; 0,050 | 0 ; 0 |
+| morceaux-40 | 0,005 ; 0,009 | 0,040 ; 0,054 | 0 ; 0 |
+| charge-chaud/chaud | 0,009 ; 0,005 | 0,032 ; 0,034 | 1 ; 0 |
+
+Décisions : VT au plus 0,03. Écarts signés nuls aux erreurs près.
+
+Lecture : **un modèle dense dont seuls les poids sont en 4 bits est aussi
+calme qu'un modèle dense en bf16** (0,003 à 0,013, presque aucune bascule), et
+vLLM est reproductible à froid avec lui. Ce candidat tient le critère de
+stabilité ; restent la capacité, la vitesse (le calcul est lent : 23 minutes
+pour cette mesure, contre 5 pour Gemma 4 26B A4B) et la qualité de jeu.
+
+## Où en est-on (23 novembre 2026, 23 h 40) : conclusion
 
 1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
    combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
@@ -587,6 +615,10 @@ amplificateur.
    Gemma 4 en W4A16). Deux amplificateurs se cumulent : l'arrondi des
    activations en FP4, et les experts. Seul un modèle dense sans quantification
    forte (Gemma 4 12B en bf16 : 0,01, sur SGLang comme sur vLLM) est calme.
+7. **Étape F** : Gemma 4 31B QAT W4A16, dense aux poids seuls quantifiés, est
+   calme aussi (0,003 à 0,013, reproductible à froid sur vLLM). La règle se
+   précise : ce sont l'arrondi des activations sur 4 bits et les experts qui
+   amplifient, pas les poids en 4 bits.
 6. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.
