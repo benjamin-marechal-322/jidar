@@ -590,5 +590,6 @@ amplificateur.
 6. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.
-   La stabilité reste un souhait du cahier des charges (`doc/service-llm.md`,
-   § 4) ; tout nouveau candidat passe par cette expérience (§ 9).
+   La stabilité reste un souhait du cahier des charges, mesuré sans valeur
+   cible (`doc/service-llm.md`, § 4) ; tout nouveau candidat passe par cette
+   expérience (§ 9).

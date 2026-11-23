@@ -110,22 +110,23 @@ SGLang).
 **Capacité**
 
 - **Contexte** : 30 000 tokens par participant LLM, plus une réserve de
-  20 000 pour une reconstruction (une à la fois, § 5) ; soit 110 000 tokens
-  pour 3 participants LLM (minimum) et 170 000 pour 5 (cible). Même taille
-  pour le MJ. Mesure : `exps/sglang_lot/` (cache disponible, contextes
+  20 000 pour une reconstruction (une à la fois, § 5), MJ compris. La table
+  sans humain (ci-dessous) fixe le nombre : 110 000 tokens pour 3
+  participants LLM (minimum), 170 000 pour 5 (cible). Mesure : `exps/sglang_lot/` (cache disponible, contextes
   recalculés). Configuration provisoire : 318 000 tokens, aucun recalcul.
 
 **Vitesse**
 
 - **Temps réel, dès qu'un humain est à la table** : au moins 2 participants
   LLM (pour que la partie ne soit pas un face-à-face entre un joueur et un
-  MJ), quels que soient leurs rôles ; si possible 4. Chaque lot de M ticks est
-  réglé en moins de M ticks (0,5 s pour M = 5), et la génération va plus vite
-  que la diffusion (§ 6). Mesure : `exps/sglang_lot/`. Configuration
+  MJ), quels que soient leurs rôles ; si possible 4. Les réponses aux
+  questions d'un lot arrivent avant la fin de la diffusion du lot précédent,
+  qui dure M ticks (0,5 s pour M = 5), et la génération va plus vite que la
+  diffusion (§ 6). Mesure : `exps/sglang_lot/`. Configuration
   provisoire : lots de 209 ms à 5 × 30 000 tokens, génération à 125 tokens/s ;
   le budget est dépassé pendant une reconstruction.
-- **Sans humain** : 5 participants LLM en temps virtuel, durée totale
-  raisonnable, sans recalcul de contexte.
+- **Sans humain** : au moins 3 participants LLM en temps virtuel, 5 en cible ;
+  durée totale raisonnable, sans recalcul de contexte.
 
 **Interface du serveur** (toutes tenues par SGLang)
 
@@ -153,13 +154,14 @@ SGLang).
   (variantes `froid` et `froid-bis`). Configuration provisoire : tenue. vLLM
   ne la tient pas avec des modèles quantifiés.
 - **Stabilité** (souhait) : les écarts dus à l'état du cache et aux requêtes
-  voisines restent petits devant ceux qui changent une décision ; ordre de
-  grandeur, un écart moyen d'au plus 0,02 en log-probabilité sur les récits de
-  `exps/cache_ecarts/`. Un bruit sans biais ne fausse pas le modèle (la
+  voisines restent petits devant ceux qui changent une décision. Pas de
+  valeur cible pour l'instant : on mesure l'écart moyen en log-probabilité sur
+  les récits de `exps/cache_ecarts/` (environ 0,01 pour un modèle dense en
+  bf16, 0,1 pour les modèles fortement quantifiés mesurés). Un bruit sans biais ne fausse pas le modèle (la
   moyenne des probabilités reste pertinente), mais il rend une réponse isolée
   moins pertinente et oblige à beaucoup plus de répétitions pour mesurer :
   les expériences sont plus longues. Configuration provisoire : non tenue
-  (environ 0,1, sans biais, § 9) ; défaut accepté pour l'instant.
+  (environ 0,1, sans biais, § 9) : défaut accepté pour l'instant.
 
 **Qualité du modèle** (mesures : `exps/qualite_jeu/`, `discipline.py`)
 
