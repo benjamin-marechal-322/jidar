@@ -269,6 +269,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 19:05 | — | C3 bis : SGLang, `nvidia/Gemma-4-31B-IT-NVFP4` (dense, NVFP4) | — | — | échec : les poids prennent 30 Go, plus de place pour le cache |
 | 23/11 19:12 | 216 | C4 : Qwen3.8-27B NVFP4 | — | `textes/Qwen3.8-27B-NVFP4/` | récits ; celui de d4 ne fait que 118 tokens |
 | 23/11 19:12 | 217 | C4 : Qwen3.8-27B NVFP4 | récits | `20261123-192012-…-c4.json` | étape C4 ; d4 écarté |
+| 23/11 20:08 | 218 | E : vLLM 0.34.0, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` (W4A16) | récits de Gemma 4 26B | `20261123-201349-…-e-w4a16-vllm.json` | étape E |
 
 ## Résultats
 
@@ -503,6 +504,31 @@ modèles à experts** (\|Δ\| moyen 0,04 à 0,11 et p95 0,3 à 0,6, contre 0,1 e
 nécessaires : c'est la quantification en FP4 qui amplifie. (Ce modèle met
 aussi sa couche de sortie en FP4, Gemma 4 26B A4B seulement ses experts : les
 deux suffisent.)
+
+### Étape E : Gemma 4 26B A4B en W4A16, sur vLLM (23 novembre 2026)
+
+`cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` (compressed-tensors, poids en 4 bits,
+activations en 16 bits), vLLM 0.34.0, mêmes options qu'à l'étape D, mêmes
+récits (job 218). Trois récits réunis, 120 positions, face à D (même serveur,
+NVFP4) :
+
+| Variante | \|Δ\| moyen E (D) | p95 E (D) | bascules E (D) |
+|---|---|---|---|
+| froid-bis | 0,080 (0,096) | 0,47 (0,42) | 6 (3) |
+| chaud | 0,067 (0,115) | 0,45 (0,63) | 6 (8) |
+| coupure-1024 | 0,089 (0,125) | 0,48 (0,65) | 6 (11) |
+| avant-40 | 0,075 (0,111) | 0,42 (0,51) | 6 (10) |
+| morceaux-40 | 0,064 (0,145) | 0,34 (0,91) | 6 (7) |
+| charge-chaud | 0,067 (0,124) | 0,35 (0,68) | 7 (5) |
+
+Décisions : VT au plus 0,013 en moyenne sur les textes (D : jusqu'à 0,06).
+
+Lecture : **sur vLLM, le W4A16 réduit le bruit d'environ un tiers, pas d'un
+facteur dix.** Mais vLLM n'est pas reproductible à froid (`froid-bis` : 0,08,
+autant que les variantes de cache) : une partie du bruit, peut-être la plus
+grande, vient de vLLM lui-même, et aucun modèle en bf16 n'y a été mesuré pour
+le savoir. La même mesure sur SGLang (reproductible, et serveur de jidar)
+tranchera.
 
 ## Où en est-on (23 novembre 2026, 19 h 30) : conclusion
 
