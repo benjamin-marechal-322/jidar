@@ -164,12 +164,17 @@ relais ; les mesures passent par le relais.
 | D | vLLM, même checkpoint NVFP4 (faite le 23 novembre) | le noyau de SGLang, ou la quantification ? |
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
+| E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
 Après A, B1, C1, C2 et D : C3 n'a pas pu se charger (journal), ni Gemma 4
 31B en NVFP4 (trop gros) ; C4 a posé la même question avec un modèle déjà
-téléchargé. Les étapes sont closes ; B4 (mode déterministe) n'est utile que si
-ce mode est envisagé pour jidar. B4 (très lent) se fera à la
+téléchargé. Le diagnostic est clos ; B4 (mode déterministe) n'est utile que si
+ce mode est envisagé pour jidar. L'étape E essaie une piste de solution : la
+quantification des poids seuls (W4A16). Mesurée sur les récits de Gemma 4 26B
+(même modèle de base, même tokeniseur), elle se compare directement à A (SGLang,
+NVFP4) et à D (vLLM, NVFP4). Ne pas activer `VLLM_MARLIN_USE_ATOMIC_ADD`
+(additions atomiques : sommes dans un ordre variable). B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
