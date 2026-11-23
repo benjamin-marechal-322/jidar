@@ -124,10 +124,12 @@ relais ; les mesures passent par le relais.
 | B6 | référence, autre `--moe-runner-backend` | impossible : SGLang n'accepte que `flashinfer_cutlass` pour des experts en NVFP4 (voir le journal) |
 | D | vLLM, même checkpoint NVFP4 (faite le 23 novembre) | le noyau de SGLang, ou la quantification ? |
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
+| C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-Après A, B1, C1, C2 et D : C3, si vLLM (ou SGLang) sert ce checkpoint sur
-la carte (la fiche du modèle ne documente que transformers). B4 (très lent) se fera à la
+Après A, B1, C1, C2 et D : C3 n'a pas pu se charger (journal), ni Gemma 4
+31B en NVFP4 (trop gros) ; C4 pose la même question avec un modèle déjà
+téléchargé. B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
@@ -219,6 +221,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 18:39 | 214 | D : vLLM 0.34.0 | — | — | échec : vLLM, en mode développeur, répond aussi à `/server_info` et a été pris pour SGLang ; détection corrigée |
 | 23/11 18:40 | 215 | D : vLLM 0.34.0 | récits de Gemma 4 26B | `20261123-184445-…-d-vllm.json` | étape D |
 | 23/11 18:54 | — | C3 : vLLM 0.34.0, `Intel/gemma-4-26B-A4B-it-int4-AutoRound` | — | — | échec au chargement des experts : `The size of tensor a (11) must match the size of tensor b (12) at non-singleton dimension 1` (`_load_w2`) ; la fiche ne documente que transformers |
+| 23/11 19:05 | — | C3 bis : SGLang, `nvidia/Gemma-4-31B-IT-NVFP4` (dense, NVFP4) | — | — | échec : les poids prennent 30 Go, plus de place pour le cache |
 
 ## Résultats
 
