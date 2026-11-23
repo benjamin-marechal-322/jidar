@@ -100,31 +100,88 @@ Conséquences :
   reconstruction, elle doit survivre par les souvenirs, ou par une fiche de
   personnage remise comme document.
 
-## 4. Attentes envers le service
+## 4. Attentes envers le service : cahier des charges
 
-Exigences :
+La grille pour juger tout couple modèle et serveur (établie avec Benjamin le
+23 novembre 2026). Pour chaque attente : le critère, ce qui le mesure, et
+l'état de la configuration provisoire (§ 8 : Gemma 4 26B A4B en NVFP4 sur
+SGLang).
+
+**Capacité**
+
+- **Contexte** : 30 000 tokens par participant LLM, plus une réserve de
+  20 000 pour une reconstruction (une à la fois, § 5) ; soit 110 000 tokens
+  pour 3 participants LLM (minimum) et 170 000 pour 5 (cible). Même taille
+  pour le MJ. Mesure : `exps/sglang_lot/` (cache disponible, contextes
+  recalculés). Configuration provisoire : 318 000 tokens, aucun recalcul.
+
+**Vitesse**
+
+- **Temps réel, dès qu'un humain est à la table** : au moins 2 participants
+  LLM (pour que la partie ne soit pas un face-à-face entre un joueur et un
+  MJ), quels que soient leurs rôles ; si possible 4. Chaque lot de M ticks est
+  réglé en moins de M ticks (0,5 s pour M = 5), et la génération va plus vite
+  que la diffusion (§ 6). Mesure : `exps/sglang_lot/`. Configuration
+  provisoire : lots de 209 ms à 5 × 30 000 tokens, génération à 125 tokens/s ;
+  le budget est dépassé pendant une reconstruction.
+- **Sans humain** : 5 participants LLM en temps virtuel, durée totale
+  raisonnable, sans recalcul de contexte.
+
+**Interface du serveur** (toutes tenues par SGLang)
 
 - probabilités de tokens choisis (les numéros d'action) au premier token de
-  réponse — indispensables au calibrage ;
+  réponse ;
 - prompt sous forme de numéros de tokens, sans gabarit ni raisonnement ajouté
   par le serveur ;
 - réutilisation d'un préfixe quelconque, y compris pour des requêtes arrivant
   ensemble ;
 - traitement simultané des n × M requêtes courtes d'un lot (n participants
-  LLM, lots de M ticks) et d'une génération en cours ;
-- assez de mémoire pour garder résidents les contextes des n participants,
-  plus une réserve de reconstruction (§ 5) ;
+  LLM, lots de M ticks) et d'une génération en cours, avec des priorités sans
+  préemption ;
 - arrêt sur le token de fin de tour, annulation d'une génération (avec
   SGLang, le token de fin de tour doit faire partie des tokens de fin du
   modèle servi : conception 7.2) ;
 - génération contrainte à un jeu de caractères (expression régulière) ;
-- frais fixes par requête faibles (§ 6).
+- frais fixes par requête faibles (§ 6) ;
+- souhait : sessions côté serveur permettant de revenir à une position de
+  token et d'y brancher plusieurs suites (évite de renvoyer le contexte).
 
-Souhait : sessions côté serveur permettant de revenir à une position de token
-et d'y brancher plusieurs suites (évite de renvoyer le contexte).
+**Probabilités**
 
-Contraintes de la machine de Benjamin : RTX 5090 (32 Go, architecture
-SM120), 64 Go de RAM, Windows ; serveur sous Docker (WSL2).
+- **Reproductibilité** : à état du cache égal, le même résultat, au bit près
+  (tests, débogage, rejouer une situation). Mesure : `exps/cache_ecarts/`
+  (variantes `froid` et `froid-bis`). Configuration provisoire : tenue. vLLM
+  ne la tient pas avec des modèles quantifiés.
+- **Stabilité** (souhait) : les écarts dus à l'état du cache et aux requêtes
+  voisines restent petits devant ceux qui changent une décision ; ordre de
+  grandeur, un écart moyen d'au plus 0,02 en log-probabilité sur les récits de
+  `exps/cache_ecarts/`. Un bruit sans biais ne fausse pas le modèle (la
+  moyenne des probabilités reste pertinente), mais il rend une réponse isolée
+  moins pertinente et oblige à beaucoup plus de répétitions pour mesurer :
+  les expériences sont plus longues. Configuration provisoire : non tenue
+  (environ 0,1, sans biais, § 9) ; défaut accepté pour l'instant.
+
+**Qualité du modèle** (mesures : `exps/qualite_jeu/`, `discipline.py`)
+
+- **Répondre par des numéros** : des distributions exploitables, dans le bon
+  ordre, ni trop tranchées ni à côté de la question. Configuration
+  provisoire : ordre juste, distributions très tranchées (exposant correctif
+  peu efficace sur une question isolée).
+- **Comportement humain** : français oral naturel, paroles variées, discipline
+  de table (main levée, pas de boucle de coupures), rôle tenu (joueur ou MJ),
+  conduite conforme au profil, IA qui s'assume. Configuration provisoire :
+  paroles justes mais courtes et peu variées ; boucle de coupures dans une
+  table à 5 LLM.
+
+**Matériel** : inférence locale sur la machine de Benjamin : RTX 5090 (32 Go,
+architecture SM120), 64 Go de RAM, Windows ; serveur sous Docker (WSL2). Cette
+contrainte écarte beaucoup de modèles et de quantifications (le noyau d'une
+quantification peut manquer pour SM120, ou pour l'architecture du modèle).
+
+**Usages à venir**, sur le même GPU : le convertisseur de nombres du texte des
+humains (phase 3), les processus de la mémoire et les reconstructions
+(phase 4b, débit de préremplissage), l'écriture et la révision de scénarios
+(phase 5, longues générations).
 
 ## 5. Taille des contextes
 
@@ -263,85 +320,55 @@ profils sont dans `data/`. Démo : `demos/demo_llm.py` (lançable par le relais 
 
 ## 9. Questions ouvertes
 
-### Probabilités dépendantes de l'état du cache (20 novembre 2026)
+### Probabilités dépendantes de l'état du cache (diagnostic clos le 23 novembre 2026)
 
-Constaté avec Gemma 4 26B A4B sur SGLang (`exps/cache_probas/`, chiffres et
-commandes dans son README). Les probabilités rendues pour un même prompt
-dépendent de la manière dont son préfixe a été calculé : d'un coup, en
-plusieurs fois (les coupures du cache), et un peu des requêtes qui tournent en
-même temps. À historique du cache égal, le résultat est exactement
-reproductible.
+Le phénomène : avec Gemma 4 26B A4B en NVFP4 sur SGLang, les probabilités
+rendues pour un même prompt dépendent de la manière dont son préfixe a été
+calculé (d'un coup, en plusieurs fois, en partie repris du cache) et des
+requêtes qui tournent en même temps. Exemples : sur une question presque à
+égalité, 0,90 à froid et 0,25 avec une partie du préfixe en cache
+(`exps/cache_probas/`) ; dans les tests de discipline rejoués à l'identique,
+Walter lève la main avec 0,11 puis 0,99 (`exps/format_durees/`) ; dans
+`exps/qualite_jeu`, une même question `<agir>` a donné 0,31 puis 0,93 d'un
+lancement à l'autre. À état du cache égal, SGLang reproduit le résultat au bit
+près.
 
-- Ampleur, sur une question à deux réponses presque à égalité : p = 0,90 à
-  froid, 0,78 avec le préfixe en cache, 0,25 quand une partie seulement du
-  préfixe était en cache. Or le cache partiel est notre cas normal : le
-  contexte d'un participant grandit par morceaux.
-- Le cache en fp8 amplifie les écarts sans en être la seule cause : en bf16,
-  ils restent nets (0,90 à 0,58). Avec ce modèle, `--kv-cache-dtype auto`
-  reprend le fp8 déclaré par l'export NVIDIA : il faut `bfloat16`.
-- `--enable-deterministic-inference` les supprime tous, mais un lot devient
-  sept fois plus lent (1 090 ms contre 149 à 12 000 tokens) et la génération
-  2,5 fois plus lente : hors du budget du temps réel. SGLang n'offre ce mode
-  que pour tout le serveur.
-- Le cache en bf16 seul divise la capacité par deux (159 000 tokens) : la
-  cible de cinq contextes de 30 000 tokens ne tient plus.
+Le diagnostic (`exps/cache_ecarts/`, scripts indépendants du code de jidar ;
+hypothèses, méthode, résultats et sources dans son README) :
 
-Première mesure sur les vraies décisions (23 novembre,
-`exps/format_durees/`, passage témoin) : les tests de discipline, rejoués à
-l'identique, cache vidé puis cache rempli par un passage précédent,
-diffèrent sur 59 lignes de résultat sur 184, avec des bascules franches
-(Walter lève la main en D1b avec 0,11 puis 0,99 ; Zorro en D1d avec 1,00
-puis 0,79). À cache vidé, un même passage se reproduit exactement. L'effet
-sur le jeu n'est donc pas négligeable.
+- **Ce n'est pas un bug**, ni de SGLang, ni de Gemma 4 : le calcul est juste
+  (écarts sans biais, sans lien avec la place de la coupure ; SGLang reprend
+  le cache exactement comme il enchaîne ses morceaux de préremplissage), et
+  vLLM donne les mêmes résultats aux écarts d'arrondi près.
+- **Le cache n'a rien de particulier** : toute perturbation du calcul
+  (requêtes voisines, autre serveur, cache en bf16 plutôt qu'en fp8) écarte
+  autant que l'état du cache. Ce sont les écarts d'arrondi ordinaires d'un
+  serveur qui regroupe et découpe les calculs ; le cache en fp8 n'y ajoute
+  rien de mesurable.
+- **Leur ampleur dépend du modèle** : environ 0,01 en log-probabilité pour
+  Gemma 4 12B dense en bf16 (sur SGLang comme sur vLLM) ; environ 0,1, avec des
+  décisions qui basculent (0,70 contre 0,36), pour les modèles fortement
+  quantifiés : Gemma 4 26B A4B et Qwen3.6-35B-A3B (experts en NVFP4),
+  Qwen3.8-27B (dense, NVFP4). Deux amplificateurs se cumulent : l'arrondi des
+  activations sur 4 bits, et les experts (Gemma 4 26B A4B en W4A16, poids
+  seuls sur 4 bits, reste à 0,07).
+- **Aucun serveur ne le corrigera.** Le mode déterministe de SGLang rend le
+  résultat reproductible quel que soit l'état du cache, sans réduire le bruit
+  (il en fixe une valeur), et coûte sept fois la durée d'un lot.
 
-Ce qui reste à faire — **la priorité de la suite** (décision de Benjamin,
-23 novembre) : d'abord savoir si c'est un comportement normal ou un bug, et
-dans ce cas de quoi (SGLang, Gemma 4, ou les deux ensemble). Le diagnostic se
-fait dans `exps/cache_ecarts/`, avec des scripts indépendants du code de jidar
-(hypothèses, critères et étapes dans son README).
+Décision (Benjamin, 23 novembre) : défaut accepté pour l'instant ; la
+stabilité reste un souhait du cahier des charges (§ 4). Conséquences :
 
-Premier constat (étape A, 23 novembre) : le calcul n'est pas faux (écarts sans
-biais, sans lien avec la place de la coupure, et reprendre un préfixe du cache
-donne exactement le calcul des morceaux de préremplissage), et le cache n'a
-rien de particulier : à état du cache égal, les seules requêtes voisines
-écartent autant. C'est un bruit d'arrondi normal, mais amplifié environ cent
-fois (log-probabilités décalées de 0,1 en moyenne, jusqu'à 1,9, dans les tours
-du modèle ; bien plus dans les tours utilisateur, hors de son domaine). Reste
-à trouver l'amplificateur (quantification, cache en fp8, noyaux, modèle).
-Étapes suivantes du même jour : le cache en fp8 n'y est pour rien ; Qwen3.6
-(experts en NVFP4 aussi) a le même bruit ; Gemma 4 12B dense en bf16, sur la
-même machine, dix fois moins. L'amplificateur est du côté des modèles aux
-experts quantifiés en NVFP4. Enfin, vLLM sur le même checkpoint a le même
-bruit (et n'est même pas reproductible à froid) : ce n'est pas un bug de
-SGLang ni de Gemma 4, mais le comportement de ces modèles quantifiés, qu'aucun
-serveur ne corrigera ; un mode déterministe le rend seulement reproductible.
-Enfin, Qwen3.8-27B, dense mais en NVFP4, est presque aussi bruité : c'est la
-quantification en FP4 suffit à amplifier, sans experts (README de
-`exps/cache_ecarts/`, « Où en est-on »). Le choix qui en
-découle (accepter ce bruit, un modèle dense, une autre quantification, le
-mode déterministe) revient à Benjamin. Piste essayée le même soir : Gemma 4
-26B A4B en W4A16 (poids seuls en 4 bits) ne réduit le bruit que d'un tiers,
-n'est pas reproductible à froid et ne tourne que sur vLLM ; les experts
-amplifient aussi. Seul un modèle dense en bf16 est calme (Gemma 4 12B : 0,01,
-sur SGLang comme sur vLLM).
-
-1. Mesurer finement l'ampleur sur les vraies décisions du participant
-   (prompts `<agir>`, distance en variation totale entre états du cache,
-   par situation), en configuration de référence. `discipline.py` et le
-   passage témoin de `exps/format_durees/compare.py` s'y prêtent ; un état
-   du cache qui ressemble à celui d'une partie (contexte calculé par
-   morceaux) est le cas qui compte.
-2. Selon le résultat, chercher des solutions : une autre quantification du
-   modèle (le MoE en NVFP4 rend peut-être le calcul sensible), un autre
-   modèle ou un autre serveur, le mode déterministe restreint à certaines
-   requêtes ou plus rapide dans une version future de SGLang, des facteurs
-   d'échelle pour le cache en fp8 (l'export n'en a pas).
-3. Tester tout nouveau candidat (modèle, serveur, quantification) avec
-   `exps/cache_probas/mesure.py`, comme pour la performance et la qualité.
-
-Le même effet a sans doute déjà été vu en jeu : dans `exps/qualite_jeu`,
-une même question `<agir>` a donné 0,31 puis 0,93 d'un lancement à l'autre,
-avec les mêmes textes (13 novembre).
+- une expérience qui compare des probabilités avec un vrai LLM répète ses
+  mesures (plusieurs états du cache, plusieurs passages) et compare des
+  moyennes : un seul passage ne dit rien à 0,1 près ;
+- tout nouveau candidat (modèle, quantification, serveur) passe par
+  `exps/cache_ecarts/` (`generer_textes.py`, puis `mesure.py --recits`), comme
+  par `exps/sglang_lot/` et `exps/qualite_jeu/` ;
+- pistes, si le défaut devient gênant : un modèle dense peu quantifié (en
+  bf16, Gemma 4 12B est calme mais ses poids, 24 Go, ne laissent pas la place
+  des contextes ; en 8 bits, à mesurer) ; le mode déterministe pour des
+  expériences hors temps réel.
 
 Observations annexes, non expliquées :
 

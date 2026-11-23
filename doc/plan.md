@@ -117,9 +117,8 @@ joueurs LLM face à une MJ scriptée, ou une table entièrement LLM
 Sanglier Roux, et quatre joueurs) ; tests de discipline de la table
 (`exps/qualite_jeu/discipline.py`). Reste : une table avec de vrais
 humains (IHM, phase 3) pour les critères ci-dessous, et le pilotage des
-apartés par un MJ LLM (conception 6). Questions ouvertes : avec Gemma 4
-sur SGLang, les probabilités dépendent de l'état du cache
-(`doc/service-llm.md`, § 9) ; la qualité de la table à 5 LLM — avec les
+apartés par un MJ LLM (conception 6). Question ouverte : la qualité de la
+table à 5 LLM — avec les
 textes de `data/`, elle tombe dans une boucle de coupures ; la meilleure
 configuration d'essai (série `coupures`, forme `question`, exposant 0,1)
 n'est pas passée dans `data/`, et la piste « penser avant de parler »
@@ -127,13 +126,12 @@ toucherait la spec (`exps/qualite_jeu/README.md`, « Vers une table à 5 LLM
 qui se tient ») ; ces deux points attendent, décision de Benjamin du 23
 novembre.
 
-**Priorité de la suite** : la dépendance des probabilités à l'état du
-cache (`doc/service-llm.md`, § 9, « Ce qui reste à faire ») ; diagnostic en
-fait dans `exps/cache_ecarts/` : ni bug de SGLang ni de Gemma 4, mais un
-bruit de calcul que la quantification en NVFP4 amplifie (dix fois plus qu'un
-modèle en bf16), avec ou sans experts, sur SGLang comme sur vLLM ; le cache ne
-fait que le révéler. Reste la décision : accepter ce bruit, un autre modèle ou
-une autre quantification, ou le mode déterministe.
+**Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
+novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang
+ni de Gemma 4, mais le bruit de calcul des modèles fortement quantifiés ;
+défaut accepté pour l'instant (il allonge les expériences, qui doivent répéter
+leurs mesures). Le cahier des charges du service LLM est au § 4 de
+`doc/service-llm.md`.
 
 Review complète du code et de la doc, du 16 au 22 novembre 2026, en huit
 étapes : tous les constats sont corrigés ou reportés dans la doc (chantiers

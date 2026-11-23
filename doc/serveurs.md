@@ -195,7 +195,7 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
 | `--gpus all --ipc=host` | accès à la carte graphique, mémoire partagée pour SGLang |
 | `-p 30000:30000` | le serveur répond sur `http://localhost:30000` |
 | `-v hf-cache:/root/.cache/huggingface` | volume où sont gardés les modèles téléchargés |
-| `--kv-cache-dtype fp8_e4m3` | cache des contextes en 8 bits : deux fois plus de tokens en mémoire. Avec l'export NVFP4 de Gemma, `auto` reprend déjà ce fp8 ; `bfloat16` force la pleine précision. Le fp8 amplifie la dépendance des probabilités à l'état du cache (`doc/service-llm.md`, § 9) |
+| `--kv-cache-dtype fp8_e4m3` | cache des contextes en 8 bits : deux fois plus de tokens en mémoire. Avec l'export NVFP4 de Gemma, `auto` reprend déjà ce fp8 ; `bfloat16` force la pleine précision, sans changer le bruit des probabilités dû à l'état du cache (`doc/service-llm.md`, § 9) |
 | `--mamba-ssm-dtype` | précision de l'état récurrent des modèles hybrides (Qwen) |
 | `--swa-full-tokens-ratio 0.15` | part de la mémoire pour les couches d'attention complète de Gemma (les autres ont une fenêtre glissante) |
 | `--radix-eviction-policy slru` | garde en cache les débuts de prompt les plus réutilisés (les troncs communs) |

@@ -580,12 +580,15 @@ amplificateur.
 4. **C'est donc le comportement normal de ces modèles quantifiés** : aucun
    serveur ne le corrigera. Un mode déterministe rend le résultat
    reproductible, mais n'en fait qu'une valeur parmi celles que ce bruit
-   permet. Les voies pour jidar (accepter ce bruit, un modèle en bf16 ou dans
-   une quantification plus douce, le mode déterministe) sont à décider avec
-   Benjamin.
+   permet.
 5. **Piste W4A16 (étapes E et E2)** : Gemma 4 26B A4B en poids seuls sur
    4 bits ne réduit le bruit que d'un tiers (0,07 contre 0,1), reste non
    reproductible à froid, et ne tourne que sur vLLM (SGLang 0.5.23 ne sert pas
    Gemma 4 en W4A16). Deux amplificateurs se cumulent : l'arrondi des
    activations en FP4, et les experts. Seul un modèle dense sans quantification
    forte (Gemma 4 12B en bf16 : 0,01, sur SGLang comme sur vLLM) est calme.
+6. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
+   bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
+   pertinente et allonge les expériences, qui doivent répéter leurs mesures.
+   La stabilité reste un souhait du cahier des charges (`doc/service-llm.md`,
+   § 4) ; tout nouveau candidat passe par cette expérience (§ 9).
