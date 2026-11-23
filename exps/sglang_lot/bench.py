@@ -26,8 +26,9 @@ dernier doit être lancé avec `VLLM_SERVER_DEV_MODE=1` (pour vider le cache) et
 `--enable-prompt-tokens-details` (pour connaître les tokens repris du cache). Écarts dus
 à vLLM :
 
-- il ne donne la probabilité d'un token que s'il est parmi les 20 meilleurs : la masse
-  des numéros d'action ne compte que ceux-là ;
+- il ne donne la probabilité d'un token que s'il est parmi les meilleurs (`--top`, 20 par
+  défaut ; au-delà, lancer vLLM avec `--max-logprobs` au moins égal) : la masse des
+  numéros d'action ne compte que ceux-là ;
 - il ne rend les tokens repris du cache que pour la requête entière : en mode `groupe`,
   ce sont les totaux des M branches, ce qui suffit aux mesures ;
 - une requête calcule au moins un token : la mise en cache d'un tronc en génère un.
@@ -194,12 +195,12 @@ class Vllm:
     """L'API compatible OpenAI de vLLM (`/v1/completions`)."""
 
     label = "vllm"
-    TOP = 20  # le plus grand nombre de log-probabilités que vLLM accepte de rendre
 
-    def __init__(self, client: Client, info: dict) -> None:
+    def __init__(self, client: Client, info: dict, top: int = 20) -> None:
         self.client = client
         self.info = info
         self.name = info["model_path"]
+        self.top = top  # au plus `--max-logprobs` du serveur (20 par défaut)
 
     def tokenize(self, text: str) -> list[int]:
         body = {"model": self.name, "prompt": text, "add_special_tokens": False}
@@ -217,7 +218,7 @@ class Vllm:
         return vllm_cached(self.completion(ids, 1))
 
     def score(self, prompts, action_ids: list[int]) -> list[dict]:
-        out = self.completion(prompts, 1, logprobs=self.TOP, return_tokens_as_token_ids=True)
+        out = self.completion(prompts, 1, logprobs=self.top, return_tokens_as_token_ids=True)
         choices = sorted(out["choices"], key=lambda c: c["index"])
         masses = [vllm_mass(c["logprobs"]["top_logprobs"][0], action_ids) for c in choices]
         # Totaux de la requête, portés par sa première branche.
@@ -253,7 +254,7 @@ def vllm_mass(top: dict | None, action_ids: list[int]) -> float | None:
                if key.removeprefix("token_id:") in wanted)
 
 
-def connect(client: Client):
+def connect(client: Client, top: int = 20):
     """SGLang si `/server_info` donne `model_path` (vLLM, en mode développeur, y répond
     aussi, mais autrement), sinon vLLM."""
     try:
@@ -263,7 +264,7 @@ def connect(client: Client):
     if isinstance(info, dict) and "model_path" in info:
         return Sglang(client, client.request("GET", "/model_info"))
     model = client.request("GET", "/v1/models")["data"][0]["id"]
-    return Vllm(client, {"model_path": model})
+    return Vllm(client, {"model_path": model}, top)
 
 
 # ---------------------------------------------------------------------------
@@ -596,10 +597,12 @@ def main() -> None:
     parser.add_argument("--modes", default="tokens,groupe",
                         help="parmi texte, tokens, groupe")
     parser.add_argument("--timeout", type=float, default=600)
+    parser.add_argument("--top", type=int, default=20,
+                        help="vLLM : log-probabilités demandées (au plus --max-logprobs)")
     parser.add_argument("--out", default=str(Path(__file__).parent / "results"))
     args = parser.parse_args()
 
-    api = connect(Client(args.url, args.timeout))
+    api = connect(Client(args.url, args.timeout), args.top)
     info = {"serveur": api.label, **api.info}
     print(f"Serveur : {api.label} ; modèle : {info.get('model_path')}")
     bench = Bench(api, args.m, args.participants)

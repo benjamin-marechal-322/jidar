@@ -116,7 +116,8 @@ Le banc reconnaît seul SGLang ou vLLM (depuis le 24 novembre 2026). vLLM se lan
 `VLLM_SERVER_DEV_MODE=1` (pour vider le cache entre deux tailles) et
 `--enable-prompt-tokens-details` (pour compter les tokens repris du cache). Trois
 écarts, décrits en tête du script : la masse des numéros ne compte que ceux qui sont
-parmi les 20 meilleurs tokens ; les tokens repris du cache ne sont connus que par
+parmi les meilleurs tokens (`--top`, 20 par défaut, au plus le `--max-logprobs` du
+serveur) ; les tokens repris du cache ne sont connus que par
 requête (en mode `groupe`, pour les M branches ensemble) ; mettre un tronc en cache
 génère un token.
 
