@@ -164,6 +164,7 @@ relais ; les mesures passent par le relais.
 | D | vLLM, même checkpoint NVFP4 (faite le 23 novembre) | le noyau de SGLang, ou la quantification ? |
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
+| E2 | Gemma 4 12B en bf16 sur vLLM | le bruit propre de vLLM, pour lire E |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
@@ -271,6 +272,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 19:12 | 217 | C4 : Qwen3.8-27B NVFP4 | récits | `20261123-192012-…-c4.json` | étape C4 ; d4 écarté |
 | 23/11 20:08 | 218 | E : vLLM 0.34.0, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` (W4A16) | récits de Gemma 4 26B | `20261123-201349-…-e-w4a16-vllm.json` | étape E |
 | 23/11 20:17 | — | E sur SGLang 0.5.23, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` | — | — | échec au chargement : `gptq_marlin_repack` : « size_n = 8608 is not divisible by tile_n_size = 64 » (2 × 4 304, la largeur de la tour de vision, que ce checkpoint quantifie) ; essayer `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16`, qui la laisse en bf16 |
+| 23/11 20:27 | — | E sur SGLang 0.5.23, `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | — | — | échec à la capture des graphes CUDA : le noyau des experts W4A16 de SGLang (`compressed_tensors_wNa16_moe`) n'accepte que l'activation SiLU (« Only SiLU activation is supported »), Gemma 4 utilise une GELU. SGLang ne sert pas Gemma 4 26B A4B en W4A16 |
 
 ## Résultats
 
@@ -529,7 +531,8 @@ facteur dix.** Mais vLLM n'est pas reproductible à froid (`froid-bis` : 0,08,
 autant que les variantes de cache) : une partie du bruit, peut-être la plus
 grande, vient de vLLM lui-même, et aucun modèle en bf16 n'y a été mesuré pour
 le savoir. La même mesure sur SGLang (reproductible, et serveur de jidar)
-tranchera.
+aurait tranché, mais SGLang 0.5.23 ne sert pas ce modèle en W4A16 (journal) :
+reste à mesurer le bruit propre de vLLM avec Gemma 4 12B en bf16 (étape E2).
 
 ## Où en est-on (23 novembre 2026, 19 h 30) : conclusion
 
