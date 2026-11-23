@@ -1,4 +1,4 @@
-"""Mesure de la tenue d'un serveur SGLang face aux requêtes d'un lot (spec III.2).
+"""Mesure de la tenue d'un serveur SGLang ou vLLM face aux requêtes d'un lot (spec III.2).
 
 Le scénario reproduit la charge de la phase 4a : P participants LLM, chacun avec son propre
 contexte (le tronc) ; à chaque lot, chaque participant envoie M requêtes qui ne diffèrent que
@@ -21,7 +21,18 @@ Mesures, pour chaque taille de tronc :
 - présence des troncs en cache à la fin (les P contextes tiennent-ils en mémoire ?).
 
 Le script n'utilise que la bibliothèque standard ; il tokenise par l'endpoint `/tokenize`
-du serveur. Usage : `python exps/sglang_lot/bench.py --url http://localhost:30000`.
+du serveur. Il reconnaît seul SGLang (`/server_info` donne `model_path`) ou vLLM ; ce
+dernier doit être lancé avec `VLLM_SERVER_DEV_MODE=1` (pour vider le cache) et
+`--enable-prompt-tokens-details` (pour connaître les tokens repris du cache). Écarts dus
+à vLLM :
+
+- il ne donne la probabilité d'un token que s'il est parmi les 20 meilleurs : la masse
+  des numéros d'action ne compte que ceux-là ;
+- il ne rend les tokens repris du cache que pour la requête entière : en mode `groupe`,
+  ce sont les totaux des M branches, ce qui suffit aux mesures ;
+- une requête calcule au moins un token : la mise en cache d'un tronc en génère un.
+
+Usage : `python exps/sglang_lot/bench.py --url http://localhost:30000`.
 """
 
 from __future__ import annotations
@@ -116,6 +127,146 @@ class Client:
 
 
 # ---------------------------------------------------------------------------
+# Les deux serveurs
+# ---------------------------------------------------------------------------
+
+
+class Sglang:
+    """L'API native de SGLang (`/generate`)."""
+
+    label = "sglang"
+
+    def __init__(self, client: Client, info: dict) -> None:
+        self.client = client
+        self.info = info
+
+    def tokenize(self, text: str) -> list[int]:
+        body = {"prompt": text, "add_special_tokens": False}
+        return self.client.request("POST", "/tokenize", body)["tokens"]
+
+    def flush(self) -> None:
+        self.client.request("POST", "/flush_cache")
+
+    def prefill(self, ids: list[int]) -> int | None:
+        """Met `ids` en cache ; rend le nombre de tokens qui y étaient déjà."""
+        out = self.client.request(
+            "POST", "/generate", {"input_ids": ids, "sampling_params": {"max_new_tokens": 0}},
+        )
+        return out["meta_info"].get("cached_tokens")
+
+    def score(self, prompts, action_ids: list[int]) -> list[dict]:
+        """Une requête : un prompt (texte ou tokens) ou une liste de prompts en tokens ;
+        pour chacun, tokens du prompt, tokens repris du cache et masse des numéros."""
+        batch = isinstance(prompts, list) and bool(prompts) and isinstance(prompts[0], list)
+        body = {
+            "text" if isinstance(prompts, str) else "input_ids": prompts,
+            "sampling_params": {"max_new_tokens": 1, "temperature": 0},
+            "return_logprob": True,
+            "token_ids_logprob": [action_ids] * len(prompts) if batch else action_ids,
+        }
+        out = self.client.request("POST", "/generate", body)
+        return [
+            {
+                "prompt_tokens": r["meta_info"].get("prompt_tokens", 0),
+                "cached_tokens": r["meta_info"].get("cached_tokens", 0),
+                "mass": candidate_mass(r["meta_info"]),
+            }
+            for r in (out if isinstance(out, list) else [out])
+        ]
+
+    def stream(self, ids: list[int], max_new_tokens: int):
+        """Génère en flux ; rend, à chaque morceau, (tokens générés, tokens repris du cache)."""
+        body = {
+            "input_ids": ids,
+            "sampling_params": {
+                "max_new_tokens": max_new_tokens, "temperature": 0.8, "ignore_eos": True,
+            },
+            "stream": True,
+        }
+        tokens = 0
+        for chunk in self.client.stream("/generate", body):
+            meta = chunk.get("meta_info", {})
+            tokens = meta.get("completion_tokens", tokens)
+            yield tokens, meta.get("cached_tokens")
+
+
+class Vllm:
+    """L'API compatible OpenAI de vLLM (`/v1/completions`)."""
+
+    label = "vllm"
+    TOP = 20  # le plus grand nombre de log-probabilités que vLLM accepte de rendre
+
+    def __init__(self, client: Client, info: dict) -> None:
+        self.client = client
+        self.info = info
+        self.name = info["model_path"]
+
+    def tokenize(self, text: str) -> list[int]:
+        body = {"model": self.name, "prompt": text, "add_special_tokens": False}
+        return self.client.request("POST", "/tokenize", body)["tokens"]
+
+    def flush(self) -> None:
+        self.client.request("POST", "/reset_prefix_cache")
+
+    def completion(self, prompt, max_tokens: int, **extra) -> dict:
+        body = {"model": self.name, "prompt": prompt, "max_tokens": max_tokens,
+                "temperature": 0, **extra}
+        return self.client.request("POST", "/v1/completions", body)
+
+    def prefill(self, ids: list[int]) -> int | None:
+        return vllm_cached(self.completion(ids, 1))
+
+    def score(self, prompts, action_ids: list[int]) -> list[dict]:
+        out = self.completion(prompts, 1, logprobs=self.TOP, return_tokens_as_token_ids=True)
+        choices = sorted(out["choices"], key=lambda c: c["index"])
+        masses = [vllm_mass(c["logprobs"]["top_logprobs"][0], action_ids) for c in choices]
+        # Totaux de la requête, portés par sa première branche.
+        usage = out.get("usage") or {}
+        totals = {"prompt_tokens": usage.get("prompt_tokens", 0),
+                  "cached_tokens": vllm_cached(out) or 0}
+        return [{**(totals if i == 0 else {"prompt_tokens": 0, "cached_tokens": 0}),
+                 "mass": mass} for i, mass in enumerate(masses)]
+
+    def stream(self, ids: list[int], max_new_tokens: int):
+        body = {"model": self.name, "prompt": ids, "max_tokens": max_new_tokens,
+                "temperature": 0.8, "ignore_eos": True, "stream": True,
+                "stream_options": {"include_usage": True}}
+        tokens = 0
+        for chunk in self.client.stream("/v1/completions", body):
+            if chunk.get("choices"):
+                tokens += 1  # un morceau par token généré
+            yield tokens, vllm_cached(chunk)
+
+
+def vllm_cached(out: dict) -> int | None:
+    details = (out.get("usage") or {}).get("prompt_tokens_details") or {}
+    return details.get("cached_tokens")
+
+
+def vllm_mass(top: dict | None, action_ids: list[int]) -> float | None:
+    """Masse des numéros d'action parmi les meilleurs tokens rendus par vLLM (clés
+    `token_id:<n>`) ; un numéro absent compte pour zéro."""
+    if not top:
+        return None
+    wanted = {str(i) for i in action_ids}
+    return sum(math.exp(lp) for key, lp in top.items()
+               if key.removeprefix("token_id:") in wanted)
+
+
+def connect(client: Client):
+    """SGLang si `/server_info` donne `model_path` (vLLM, en mode développeur, y répond
+    aussi, mais autrement), sinon vLLM."""
+    try:
+        info = client.request("GET", "/server_info")
+    except RuntimeError:
+        info = None
+    if isinstance(info, dict) and "model_path" in info:
+        return Sglang(client, client.request("GET", "/model_info"))
+    model = client.request("GET", "/v1/models")["data"][0]["id"]
+    return Vllm(client, {"model_path": model})
+
+
+# ---------------------------------------------------------------------------
 # Contenu synthétique
 # ---------------------------------------------------------------------------
 
@@ -188,16 +339,13 @@ ACTIONS = ["1", "2", "3"]
 
 @dataclass
 class Bench:
-    client: Client
+    api: Sglang | Vllm
     m: int
     participants: int
     log: list = field(default_factory=list)
 
     def tokenize(self, text: str) -> list[int]:
-        out = self.client.request(
-            "POST", "/tokenize", {"prompt": text, "add_special_tokens": False}
-        )
-        return out["tokens"]
+        return self.api.tokenize(text)
 
     def build_participant(self, index: int, size: int) -> Participant:
         name = LLMS[index % len(LLMS)]
@@ -229,22 +377,8 @@ class Bench:
 
     # -- requêtes élémentaires -------------------------------------------------
 
-    def prefill(self, ids: list[int]) -> dict:
-        out = self.client.request(
-            "POST", "/generate",
-            {"input_ids": ids, "sampling_params": {"max_new_tokens": 0}},
-        )
-        return out["meta_info"]
-
-    def score_body(self, prompts, action_ids, *, as_text: bool) -> dict:
-        batch = isinstance(prompts, list) and prompts and isinstance(prompts[0], list)
-        body = {
-            "text" if as_text else "input_ids": prompts,
-            "sampling_params": {"max_new_tokens": 1, "temperature": 0},
-            "return_logprob": True,
-            "token_ids_logprob": [action_ids] * len(prompts) if batch else action_ids,
-        }
-        return body
+    def prefill(self, ids: list[int]) -> int | None:
+        return self.api.prefill(ids)
 
     # -- un lot ------------------------------------------------------------------
 
@@ -269,24 +403,18 @@ class Bench:
         for branches in prepared:
             match mode:
                 case "texte":
-                    for text, _ in branches:
-                        body = self.score_body(text, action_ids, as_text=True)
-                        futures.append(pool.submit(self.client.request, "POST", "/generate", body))
+                    prompts = [text for text, _ in branches]
                 case "tokens":
-                    for _, ids in branches:
-                        body = self.score_body(ids, action_ids, as_text=False)
-                        futures.append(pool.submit(self.client.request, "POST", "/generate", body))
+                    prompts = [ids for _, ids in branches]
                 case "groupe":
-                    body = self.score_body([ids for _, ids in branches], action_ids, as_text=False)
-                    futures.append(pool.submit(self.client.request, "POST", "/generate", body))
-        results = []
-        for future in futures:
-            out = future.result()
-            results.extend(out if isinstance(out, list) else [out])
+                    prompts = [[ids for _, ids in branches]]
+            for prompt in prompts:
+                futures.append(pool.submit(self.api.score, prompt, action_ids))
+        results = [r for future in futures for r in future.result()]
         elapsed = time.perf_counter() - start
-        prompt = sum(r["meta_info"].get("prompt_tokens", 0) for r in results)
-        cached = sum(r["meta_info"].get("cached_tokens", 0) for r in results)
-        mass = [candidate_mass(r["meta_info"]) for r in results]
+        prompt = sum(r["prompt_tokens"] for r in results)
+        cached = sum(r["cached_tokens"] for r in results)
+        mass = [r["mass"] for r in results]
         return {
             "seconds": elapsed,
             "requests": len(results),
@@ -303,27 +431,19 @@ class Bench:
         end = ticks(LOCUTION * 20)[lot_index * self.m]
         suffix = f"[Zorro parle] {(LOCUTION * 20)[:end]}\n<generate>\n"
         prompt = participant.trunk_ids + self.tokenize(suffix)
-        body = {
-            "input_ids": prompt,
-            "sampling_params": {
-                "max_new_tokens": max_new_tokens, "temperature": 0.8, "ignore_eos": True,
-            },
-            "stream": True,
-        }
         start = time.perf_counter()
         first = None
         tokens = 0
-        meta = {}
-        for chunk in self.client.stream("/generate", body):
-            meta = chunk.get("meta_info", meta)
-            tokens = meta.get("completion_tokens", tokens)
+        cached = None
+        for tokens, now_cached in self.api.stream(prompt, max_new_tokens):
+            cached = now_cached if now_cached is not None else cached
             if first is None and tokens >= 1:
                 first = time.perf_counter() - start
         total = time.perf_counter() - start
         decode = (tokens - 1) / (total - first) if first is not None and tokens > 1 else None
         return {
             "ttft": first, "seconds": total, "tokens": tokens,
-            "decode_tok_s": decode, "cached_tokens": meta.get("cached_tokens"),
+            "decode_tok_s": decode, "cached_tokens": cached,
         }
 
 
@@ -354,9 +474,8 @@ def summary(values: list[float]) -> str:
 
 
 def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -> dict:
-    client = bench.client
     print(f"\n=== Tronc de {size} tokens, {bench.participants} participants, M = {bench.m} ===")
-    client.request("POST", "/flush_cache")
+    bench.api.flush()
     people = [bench.build_participant(i, size) for i in range(bench.participants)]
     action_ids = bench.action_ids()
     report: dict = {"size": size, "trunk_tokens": [len(p.trunk_ids) for p in people]}
@@ -364,8 +483,8 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
     cold = []
     for person in people:
         start = time.perf_counter()
-        meta = bench.prefill(person.trunk_ids)
-        cold.append({"seconds": time.perf_counter() - start, "cached": meta.get("cached_tokens")})
+        cached = bench.prefill(person.trunk_ids)
+        cold.append({"seconds": time.perf_counter() - start, "cached": cached})
     report["cold_prefill"] = cold
     for person, entry in zip(people, cold):
         print(f"  tronc froid {person.name:<8} {entry['seconds'] * 1000:8.1f} ms"
@@ -449,8 +568,8 @@ def residency(bench: Bench, people: list[Participant], when: str, lot_index: int
         bare = bench.prefill(person.trunk_ids)
         entries.append({
             "name": person.name,
-            "current_cached": current.get("cached_tokens"), "current_tokens": len(ids),
-            "trunk_cached": bare.get("cached_tokens"), "trunk_tokens": len(person.trunk_ids),
+            "current_cached": current, "current_tokens": len(ids),
+            "trunk_cached": bare, "trunk_tokens": len(person.trunk_ids),
         })
     text = ", ".join(
         f"{e['name']} contexte {e['current_cached']} / {e['current_tokens']}"
@@ -480,10 +599,10 @@ def main() -> None:
     parser.add_argument("--out", default=str(Path(__file__).parent / "results"))
     args = parser.parse_args()
 
-    client = Client(args.url, args.timeout)
-    info = client.request("GET", "/model_info")
-    print(f"Modèle : {info.get('model_path')}")
-    bench = Bench(client, args.m, args.participants)
+    api = connect(Client(args.url, args.timeout))
+    info = {"serveur": api.label, **api.info}
+    print(f"Serveur : {api.label} ; modèle : {info.get('model_path')}")
+    bench = Bench(api, args.m, args.participants)
     modes = args.modes.split(",")
     sizes = [int(s) for s in args.sizes.split(",")]
     workers = args.participants * args.m + 4

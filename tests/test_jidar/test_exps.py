@@ -168,3 +168,54 @@ def test_compare_without_comparable_positions_gives_nan(ecarts):
     assert m["n"] == 0 and math.isnan(m["delta_mean"]) and math.isnan(m["tv_mean"])
     assert m["flips"] == 0 and m["next_tv"] == 0.0
 
+
+
+@pytest.fixture
+def bench(monkeypatch):
+    monkeypatch.syspath_prepend(str(EXPS / "sglang_lot"))
+    import bench
+
+    return bench
+
+
+class FakeClient:
+    """Rend les réponses prévues, dans l'ordre, et garde les requêtes reçues."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.sent = []
+
+    def request(self, method, path, body=None):
+        self.sent.append((method, path, body))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_vllm_mass_counts_only_the_action_numbers_it_was_given(bench):
+    top = {"token_id:7": -0.1, "token_id:8": -3.0, "token_id:70": -2.0}
+    assert bench.vllm_mass(top, [7, 8, 9]) == pytest.approx(0.9048 + 0.0498, abs=1e-4)
+    assert bench.vllm_mass(None, [7]) is None
+
+
+def test_vllm_group_carries_request_totals_on_its_first_branch(bench):
+    choice = {"logprobs": {"top_logprobs": [{"token_id:7": 0.0}]}}
+    client = FakeClient({
+        "choices": [{**choice, "index": 1}, {**choice, "index": 0}],
+        "usage": {"prompt_tokens": 200, "prompt_tokens_details": {"cached_tokens": 190}},
+    })
+    api = bench.Vllm(client, {"model_path": "m"})
+    results = api.score([[1, 2], [1, 3]], [7])
+    assert [r["prompt_tokens"] for r in results] == [200, 0]
+    assert [r["cached_tokens"] for r in results] == [190, 0]
+    assert [r["mass"] for r in results] == [1.0, 1.0]
+    assert client.sent[0][2]["prompt"] == [[1, 2], [1, 3]]
+
+
+def test_bench_recognizes_sglang_then_falls_back_to_vllm(bench):
+    sglang = FakeClient({"model_path": "g"}, {"model_path": "g"})
+    assert isinstance(bench.connect(sglang), bench.Sglang)
+    vllm = FakeClient(RuntimeError("404"), {"data": [{"id": "v"}]})
+    api = bench.connect(vllm)
+    assert isinstance(api, bench.Vllm) and api.name == "v"

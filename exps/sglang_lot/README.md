@@ -112,6 +112,14 @@ Options utiles : `--sizes 2000,10000,30000,50000` (taille des troncs en tokens),
 que la bibliothèque standard. Les résultats détaillés sont écrits dans `results/` (non
 commité).
 
+Le banc reconnaît seul SGLang ou vLLM (depuis le 24 novembre 2026). vLLM se lance avec
+`VLLM_SERVER_DEV_MODE=1` (pour vider le cache entre deux tailles) et
+`--enable-prompt-tokens-details` (pour compter les tokens repris du cache). Trois
+écarts, décrits en tête du script : la masse des numéros ne compte que ceux qui sont
+parmi les 20 meilleurs tokens ; les tokens repris du cache ne sont connus que par
+requête (en mode `groupe`, pour les M branches ensemble) ; mettre un tronc en cache
+génère un token.
+
 ## Ce qui est mesuré
 
 Pour chaque taille de tronc, avec n participants aux contextes distincts (n,
