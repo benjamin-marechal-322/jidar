@@ -275,6 +275,101 @@ synthèse dans son README) :
 | Moment d'agir | ordre juste ; distributions très tranchées, exposant correctif peu efficace sur une question isolée (en partie, k = 0,1 éteint la boucle de coupures) | trop prompt ; répond à la place de celui qu'on interroge | ordre juste ; exposant efficace |
 | Locutions | justes, courtes, peu variées | riches, variées | souvent coupées ou vides, en partie à cause de la précision réduite |
 
+### Candidats à étudier (recherche du 23 novembre 2026)
+
+Repérés sur le web pour la grille du § 4 ; rien n'est mesuré ici, sauf
+mention. Deux leçons du § 9 orientent le tri : l'arrondi des activations sur
+4 bits et les experts amplifient le bruit des probabilités ; un modèle dense
+en bf16 est calme. Un modèle dense dont seuls les poids sont quantifiés
+(W4A16), ou quantifié en 8 bits, devrait donc l'être aussi : c'est à
+vérifier. Pour chaque candidat, la mémoire de contexte par token se calcule
+d'après sa configuration (couches, têtes, fenêtre glissante) avant tout essai.
+
+**Serveurs**
+
+| Serveur | Ce qui nous intéresse | À vérifier, limites |
+|---|---|---|
+| SGLang 0.5.23 (référence) | toute l'interface du § 4 ; reproductible à état du cache égal ; optimisations dédiées aux cartes SM120 (Muse Glimmer) | un seul noyau d'experts NVFP4 sur SM120 ; pas de Gemma 4 26B A4B en W4A16 (experts GELU refusés) |
+| vLLM 0.34 | sert les checkpoints que SGLang refuse (W4A16 de Gemma) ; mode invariant au lot (`VLLM_BATCH_INVARIANT`, cartes de capacité 8.0 et plus) ; calcul interne de probabilités de tokens choisis (API de scoring) | l'API d'une requête ne rend que les meilleurs tokens ; pas reproductible à froid avec des noyaux quantifiés ; cache hybride grossier (Qwen3.8 : blocs de 784 tokens) |
+| TensorRT-LLM | rétention du cache par plages de tokens, avec priorités (garder les consignes) ; tourne sur RTX 5090 | plus lent que vLLM sur un banc d'octobre 2026 (Qwen3.8 NVFP4, 32 requêtes) ; probabilités de tokens choisis et prompt en tokens à vérifier |
+| llama.cpp (`llama-server`) | cache unique partagé entre requêtes (`--kv-unified`), cache de prompts en mémoire centrale ; redémarrages reproductibles au bit près ; toute la gamme GGUF (Q8_0, Q6_K, Q4_0 des QAT de Gemma) ; grammaires | débit avec beaucoup de requêtes courtes simultanées ; `n_probs` ne rend que les meilleurs tokens |
+| ExLlamaV3 + TabbyAPI | batching continu, attention paginée ; quantification EXL3 de 2 à 8 bits, cache quantifié | probabilités, prompt en tokens, cache partagé entre requêtes : à vérifier ; projet en publication continue |
+| LMDeploy (TurboMind) | cartes RTX 50 prises en charge ; AWQ et cache de préfixe ensemble | TurboMind ne gère pas l'attention à fenêtre glissante (exclut Gemma 4, gpt-oss, Muse Glimmer ; reste le moteur PyTorch) |
+| TokenSpeed (LightSeek, MIT) | conçu pour les charges agentiques, cache de préfixe hybride | pensé pour les grands déploiements ; carte grand public à vérifier |
+| imp | moteur écrit pour la seule RTX 5090, NVFP4 natif, mode déterministe | expérimental, un seul auteur ; point de comparaison seulement |
+
+Ollama (bâti sur llama.cpp) est écarté : il tient mal les requêtes
+concurrentes.
+
+**Modèles denses** (bruit attendu faible avec une quantification douce ou des
+poids seuls ; plus lents, contexte plus coûteux par token)
+
+- **Gemma 4 31B et 12B, versions QAT de Google** (entraînées pour la
+  quantification, juin 2026) : W4A16 au format compressed-tensors pour vLLM
+  (31B, 12B, E4B, E2B ; 17 à 19 Go pour le 31B), Q4_0 en GGUF pour toute la
+  famille. Gemma 4 31B : 4e des modèles ouverts au classement français
+  d'EuroEval (septembre 2026), meilleur de sa taille en écriture créative
+  (EQ-Bench Creative Writing v3) ; environ 120 000 tokens de contexte en
+  4 bits sur la carte (3 participants LLM, tout juste). Gemma 4 12B : calme en
+  bf16 (§ 9), bien placé en écriture créative, contexte large en 4 bits.
+- **Ministral 3 14B** (Mistral, décembre 2025, Apache 2.0) : français, poids
+  en FP8 (tient sur 24 Go) ; variante de raisonnement en tête du classement
+  européen de BenchLM (août 2026). La variante sans raisonnement est celle qui
+  nous concerne.
+- **Mistral Small 3.2 24B, Magistral Small 24B** : références locales pour le
+  français (Small 3.2 : 7e sur EuroEval) ; en 4 bits pour tenir.
+- **Muse Glimmer 30B** (Meta, août 2026, Apache 2.0) : dense, trois couches à
+  fenêtre glissante pour une globale, plus de 100 langues ; en tête des
+  modèles de taille « bureau » en écriture créative avec Qwen3.8-27B ; SGLang
+  le sert avec des optimisations pour SM120 (NVFP4, GGUF, bf16 fournis).
+- **Qwen3.8-27B** (mesuré : capacité insuffisante sur SGLang, bruit d'environ
+  0,07 en NVFP4) : 5e sur EuroEval en français.
+
+**Modèles à experts** (rapides, contexte léger ; bruit attendu fort une fois
+quantifiés)
+
+- **Gemma 4 26B A4B** (configuration provisoire) : une version QAT en Q4_0
+  existe (GGUF, llama.cpp) ; son bruit reste à mesurer.
+- **Qwen3.6-35B-A3B** (mesuré).
+- **Nemotron 3.5 Lightning 30B-A3B** (NVIDIA, août 2026) : hybride à couches
+  Mamba, environ 6 Kio de cache par token (la capacité ne poserait aucun
+  problème) ; versions bf16, NVFP4, W4A16 ; français inconnu.
+- **gpt-oss-20b** (OpenAI) : 21 milliards de paramètres, 3,6 actifs, experts
+  en MXFP4, fenêtre glissante de 128 tokens une couche sur deux (cinq
+  contextes de 128 000 tokens tiennent sur la carte) ; modèle à raisonnement,
+  format de chat propre.
+- **GLM-4.7-Flash** (Z.ai, janvier 2026, MIT) : 30 milliards, 3 actifs ;
+  fiche en anglais et chinois.
+- **LFM2-24B-A2B** (Liquid AI) : hybride, 2 milliards actifs, français
+  annoncé. Son successeur LFM2.5-24B-A2B raisonne toujours avant de répondre :
+  écarté.
+
+**Spécialisés**
+
+- **Hy-Memory-30B-A3B** (Tencent, octobre 2026) : entraîné pour écrire la
+  mémoire à long terme d'applications ; à regarder pour la phase 4b.
+- Réglages fins communautaires pour le jeu de rôle (dérivés de Mistral Small
+  24B, notamment) ; Hemmingway-1 (27B, licence non commerciale, anglais
+  d'abord) : qualité en français inconnue.
+
+**Écartés** : Kolibri-1 (78 milliards de paramètres, allemand et anglais
+seulement), Mistral Small 4 (119 milliards), GLM-5.3-Flash (320 milliards),
+Qwen3.8-Flash-Next (125 milliards) ; Qwen 4 de 27 milliards, annoncé mais
+pas publié.
+
+**Repères pour le français** : le classement français d'EuroEval, l'arène
+compar:IA de l'État (votes en aveugle, données publiées), le classement
+européen de BenchLM.
+
+**Ordre d'essai proposé** : d'abord les modèles denses aux poids seuls
+quantifiés, qui pourraient tenir à la fois la stabilité et la mémoire
+(Gemma 4 31B et 12B QAT W4A16, sur vLLM ; Ministral 3 14B en FP8) ; puis les
+modèles à experts au contexte le plus léger (Nemotron 3.5 Lightning,
+gpt-oss-20b) ; puis Muse Glimmer 30B. Chacun passe par `exps/cache_ecarts/`
+(bruit), `exps/sglang_lot/` (performance, écrit pour SGLang) et
+`exps/qualite_jeu/` (qualité, par le participant et son adaptateur SGLang) :
+un serveur autre que SGLang demande d'abord un adaptateur.
+
 ## 8. Choix provisoire et conséquences pour la conception
 
 **Choix provisoire (12 novembre 2026) : Gemma 4 26B A4B sur SGLang**, pour la
