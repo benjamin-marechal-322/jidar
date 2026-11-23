@@ -169,7 +169,12 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
   `--prompt` le prompt de Yoko.
 - **Relais** : `python exps/relai.py` exécute les expériences que Claude dépose
   dans `exps/jobs/` (voir sa docstring) ; la démo y est lançable par
-  `exps/participant_llm/demo.py`.
+  `exps/participant_llm/demo.py`. Les travaux sont nommés `<n>-<nom>.json`,
+  n croissant (le suivant du plus grand déjà dans `exps/jobs/`), et écrits
+  d'abord en `.tmp` puis renommés. Le relais lance les scripts avec son
+  propre Python, sans uv : un script qui importe `jidar` et passe par le
+  relais ajoute lui-même `src/` à son chemin d'import (comme
+  `exps/qualite_jeu/discipline.py`).
 - **Expériences** (voir leurs README) :
   - performance : `python exps/sglang_lot/bench.py` ;
   - qualité de jeu : `python exps/qualite_jeu/qualite.py` ;

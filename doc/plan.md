@@ -109,7 +109,7 @@ Livrables :
   participant passe par une interface indépendante du serveur et une fiche
   par modèle (`doc/service-llm.md`, § 8).
 
-État (21 novembre 2026) : participant, service et adaptateur SGLang codés
+État (23 novembre 2026) : participant, service et adaptateur SGLang codés
 (conception 7) ; fiche du modèle validée au chargement, token de fin de
 tour vérifié au démarrage sur le serveur. Démo `demos/demo_llm.py` : deux
 joueurs LLM face à une MJ scriptée, ou une table entièrement LLM
@@ -124,7 +124,17 @@ textes de `data/`, elle tombe dans une boucle de coupures ; la meilleure
 configuration d'essai (série `coupures`, forme `question`, exposant 0,1)
 n'est pas passée dans `data/`, et la piste « penser avant de parler »
 toucherait la spec (`exps/qualite_jeu/README.md`, « Vers une table à 5 LLM
-qui se tient »).
+qui se tient ») ; ces deux points attendent, décision de Benjamin du 23
+novembre.
+
+**Priorité de la suite** : la dépendance des probabilités à l'état du
+cache (`doc/service-llm.md`, § 9, « Ce qui reste à faire »).
+
+Review complète du code et de la doc, du 16 au 22 novembre 2026, en huit
+étapes : tous les constats sont corrigés ou reportés dans la doc (chantiers
+de la spec, annexe C ; points ouverts de la phase 3 ci-dessus ; § 9 de
+`doc/service-llm.md`) ; ses documents de travail, temporaires, sont
+supprimés. La suite se fait sur la branche `phase4a-llm`.
 
 Critères d'acceptation :
 - Cas d'usage 1 : un MJ humain teste un one-shot avec des joueurs LLM.

@@ -286,12 +286,23 @@ reproductible.
 - Le cache en bf16 seul divise la capacité par deux (159 000 tokens) : la
   cible de cinq contextes de 30 000 tokens ne tient plus.
 
-Ce qui reste à faire :
+Première mesure sur les vraies décisions (23 novembre,
+`exps/format_durees/`, passage témoin) : les tests de discipline, rejoués à
+l'identique, cache vidé puis cache rempli par un passage précédent,
+diffèrent sur 59 lignes de résultat sur 184, avec des bascules franches
+(Walter lève la main en D1b avec 0,11 puis 0,99 ; Zorro en D1d avec 1,00
+puis 0,79). À cache vidé, un même passage se reproduit exactement. L'effet
+sur le jeu n'est donc pas négligeable.
 
-1. Mesurer l'ampleur sur les vraies décisions du participant (prompts
-   `<agir>`, distance en variation totale entre états du cache), en
-   configuration de référence. La question des chiffres est un cas fragile ;
-   l'effet sur le jeu peut être bien moindre, ou pas.
+Ce qui reste à faire — **la priorité de la suite** (décision de Benjamin,
+23 novembre) :
+
+1. Mesurer finement l'ampleur sur les vraies décisions du participant
+   (prompts `<agir>`, distance en variation totale entre états du cache,
+   par situation), en configuration de référence. `discipline.py` et le
+   passage témoin de `exps/format_durees/compare.py` s'y prêtent ; un état
+   du cache qui ressemble à celui d'une partie (contexte calculé par
+   morceaux) est le cas qui compte.
 2. Selon le résultat, chercher des solutions : une autre quantification du
    modèle (le MoE en NVFP4 rend peut-être le calcul sensible), un autre
    modèle ou un autre serveur, le mode déterministe restreint à certaines

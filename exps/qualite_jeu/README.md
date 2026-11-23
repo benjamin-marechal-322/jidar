@@ -686,3 +686,17 @@ progrès ; D5, D6c, D8, D9 ratés.
   s'écrivent pour la partie, sans les tests en tête (`variantes/README.md`) ;
   D1 et D1c sont désormais des cas cités par les consignes et ne servent plus
   que de contrôle.
+
+### Observations du 23 novembre, après la review
+
+- Démo `--mj-llm --duree 60 --graine 2` avec les textes de `data/` (v2,
+  forme `liste_etat`, exposant 1) : partie normale pendant 20 s, puis
+  boucle de coupures Vera-Xéna dès 30 s (378 coupures sur 401 locutions) —
+  la boucle connue, pas une régression. Le contrôle utile serait de rejouer
+  les parties `coupures15` (graines 3 à 5 ; bilans du 15 novembre : 1, 1 et
+  5 coupures) ; laissé de côté pour l'instant.
+- Une fois, Xéna a répété sa phrase mot pour mot dans la même locution
+  (« Attends, attends ! Sélène, c'est qui ? » deux fois) ; jamais vu dans
+  les journaux précédents, pas reproduit (cache). Sans doute le modèle (voir
+  le symptôme corrigé par l'en-tête dans la citation) ; si cela revient, une
+  partie avec `--journal` dira si un segment a été émis deux fois.
