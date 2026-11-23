@@ -164,7 +164,7 @@ relais ; les mesures passent par le relais.
 | D | vLLM, même checkpoint NVFP4 (faite le 23 novembre) | le noyau de SGLang, ou la quantification ? |
 | C3 | Gemma 4 26B A4B, poids seuls en 4 bits (`Intel/gemma-4-26B-A4B-it-int4-AutoRound`) | les activations en FP4, ou le routage des experts ? |
 | C4 | Qwen3.8-27B NVFP4 : dense, MLP et `lm_head` en NVFP4, attention en FP8 (faite le 23 novembre) | un modèle sans experts mais quantifié en FP4 : bruité (la quantification) ou calme (le routage) ? |
-| E2 | Gemma 4 12B en bf16 sur vLLM | le bruit propre de vLLM, pour lire E |
+| E2 | Gemma 4 12B en bf16 sur vLLM (faite le 23 novembre) | le bruit propre de vLLM, pour lire E |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
@@ -273,6 +273,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 20:08 | 218 | E : vLLM 0.34.0, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` (W4A16) | récits de Gemma 4 26B | `20261123-201349-…-e-w4a16-vllm.json` | étape E |
 | 23/11 20:17 | — | E sur SGLang 0.5.23, `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` | — | — | échec au chargement : `gptq_marlin_repack` : « size_n = 8608 is not divisible by tile_n_size = 64 » (2 × 4 304, la largeur de la tour de vision, que ce checkpoint quantifie) ; essayer `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16`, qui la laisse en bf16 |
 | 23/11 20:27 | — | E sur SGLang 0.5.23, `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | — | — | échec à la capture des graphes CUDA : le noyau des experts W4A16 de SGLang (`compressed_tensors_wNa16_moe`) n'accepte que l'activation SiLU (« Only SiLU activation is supported »), Gemma 4 utilise une GELU. SGLang ne sert pas Gemma 4 26B A4B en W4A16 |
+| 23/11 20:32 | 219 | E2 : vLLM 0.34.0, Gemma 4 12B bf16 | récits du 12B | `20261123-204305-…-e2-vllm-bf16.json` | étape E2 ; d6 écarté |
 
 ## Résultats
 
@@ -534,7 +535,31 @@ le savoir. La même mesure sur SGLang (reproductible, et serveur de jidar)
 aurait tranché, mais SGLang 0.5.23 ne sert pas ce modèle en W4A16 (journal) :
 reste à mesurer le bruit propre de vLLM avec Gemma 4 12B en bf16 (étape E2).
 
-## Où en est-on (23 novembre 2026, 19 h 30) : conclusion
+### Étape E2 : Gemma 4 12B en bf16, sur vLLM (23 novembre 2026)
+
+Commande de l'étape D avec `--model google/gemma-4-12B-it`, sans
+`--kv-cache-dtype` (cache en bf16) ; récits du 12B, ceux de C2 (job 219).
+Récits `d1` et `d4` (`d6`, trop court, écarté) :
+
+| Variante | \|Δ\| moyen (d1 ; d4) | p95 | bascules |
+|---|---|---|---|
+| froid-bis | 0 ; 0 | 0 ; 0 | 0 ; 0 |
+| chaud | 0,007 ; 0,009 | 0,055 ; 0,073 | 0 ; 0 |
+| coupure-1024 | 0,006 ; 0,009 | 0,049 ; 0,075 | 0 ; 0 |
+| avant-40 | 0,010 ; 0,018 | 0,049 ; 0,104 | 0 ; 2 |
+| morceaux-40 | 0,008 ; 0,015 | 0,051 ; 0,072 | 0 ; 1 |
+| charge-chaud/chaud | 0,005 ; 0,018 | 0,035 ; 0,072 | 0 ; 1 |
+
+Lecture : **sans quantification, vLLM est aussi calme que SGLang** (C2 :
+0,01), **et reproductible à froid**. Son défaut de reproductibilité vient des
+noyaux des modèles quantifiés (NVFP4, W4A16), pas de vLLM en général. Donc les
+0,07 du W4A16 (étape E) viennent bien du modèle : Gemma 4 26B A4B reste
+bruité même avec des activations en 16 bits. Les experts amplifient donc
+aussi, par leur routage (choisir 8 experts sur 128 est discontinu) ou par
+leur noyau quantifié ; l'arrondi des activations en FP4 n'est pas le seul
+amplificateur.
+
+## Où en est-on (23 novembre 2026, 20 h 45) : conclusion
 
 1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
    combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
@@ -558,3 +583,9 @@ reste à mesurer le bruit propre de vLLM avec Gemma 4 12B en bf16 (étape E2).
    permet. Les voies pour jidar (accepter ce bruit, un modèle en bf16 ou dans
    une quantification plus douce, le mode déterministe) sont à décider avec
    Benjamin.
+5. **Piste W4A16 (étapes E et E2)** : Gemma 4 26B A4B en poids seuls sur
+   4 bits ne réduit le bruit que d'un tiers (0,07 contre 0,1), reste non
+   reproductible à froid, et ne tourne que sur vLLM (SGLang 0.5.23 ne sert pas
+   Gemma 4 en W4A16). Deux amplificateurs se cumulent : l'arrondi des
+   activations en FP4, et les experts. Seul un modèle dense sans quantification
+   forte (Gemma 4 12B en bf16 : 0,01, sur SGLang comme sur vLLM) est calme.

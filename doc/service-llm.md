@@ -319,7 +319,11 @@ Enfin, Qwen3.8-27B, dense mais en NVFP4, est presque aussi bruité : c'est la
 quantification en FP4 qui amplifie, pas les experts (README de
 `exps/cache_ecarts/`, « Où en est-on »). Le choix qui en
 découle (accepter ce bruit, un modèle dense, une autre quantification, le
-mode déterministe) revient à Benjamin.
+mode déterministe) revient à Benjamin. Piste essayée le même soir : Gemma 4
+26B A4B en W4A16 (poids seuls en 4 bits) ne réduit le bruit que d'un tiers,
+n'est pas reproductible à froid et ne tourne que sur vLLM ; les experts
+amplifient aussi. Seul un modèle dense en bf16 est calme (Gemma 4 12B : 0,01,
+sur SGLang comme sur vLLM).
 
 1. Mesurer finement l'ampleur sur les vraies décisions du participant
    (prompts `<agir>`, distance en variation totale entre états du cache,
