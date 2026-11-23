@@ -67,6 +67,45 @@ ses récits : 88 à 97 % et -0,2 à -0,3.
 - NVIDIA ne documente ce checkpoint qu'avec vLLM (fiche du modèle sur Hugging
   Face) ; SGLang le sert, sans validation annoncée.
 
+## Sources (recherche du 23 novembre 2026, au soir)
+
+Ce que la littérature dit du phénomène, à mettre en regard de nos mesures :
+
+- **Pourquoi un serveur n'est pas reproductible** : Thinking Machines,
+  « Defeating Nondeterminism in LLM Inference » (septembre 2025,
+  https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/) :
+  la cause principale n'est pas le parallélisme mais l'absence d'invariance
+  au lot (le calcul dépend de la taille du lot, donc de la charge). SGLang en
+  a tiré son mode déterministe, compatible avec le cache de préfixe
+  (https://www.lmsys.org/blog/2025-09-22-sglang-deterministic).
+- **La précision compte** : Yuan et al., « Understanding and Mitigating
+  Numerical Sources of Nondeterminism in LLM Inference » (NeurIPS 2025,
+  arXiv 2506.09501) : moins de bits de mantisse, plus de variabilité ; calculer
+  en FP32 la réduit.
+- **Le cache de préfixe change les résultats, et la quantification amplifie
+  cet effet** : « Same Request, Different Answer: Quantization Amplifies
+  Cache-Induced Divergence in LLM Serving » (arXiv 2609.04748, prépublication) :
+  sur llama.cpp, la part des épisodes qui divergent entre cache et sans cache
+  passe de 37 % en F16 à 82 % en 4 bits ; le chemin de calcul quantifié, plus
+  que les poids arrondis, en serait la cause. Formats GGUF, pas NVFP4.
+- **Le même effet dans SGLang avec Gemma 4** : sgl-project/sglang#34683
+  (Gemma 4 12B en bf16 : écarts d'environ 0,001 à 0,1, que le mode
+  déterministe supprime).
+- **NVFP4 et bruit des serveurs** : « The Noise Floor of a Quantization
+  Comparison » (arXiv 2611.15671, prépublication) : sur vLLM, un simple
+  redémarrage change 0 décision en bf16 mais 20 à 22 en NVFP4 ; un
+  changement de moteur ou de taille de lot en change de 6 à 16 ;
+  kekzl/imp#2168 : Gemma 4 26B A4B NVFP4, deux distributions selon le
+  processus (choix d'algorithme de multiplication de matrices).
+- **Les modèles quantifiés « basculent »** : Dutta et al., « Accuracy is Not
+  All You Need » (NeurIPS 2024, arXiv 2407.09141) : à exactitude égale, beaucoup
+  de réponses changent ; seul le W8A16 (activations en 16 bits) y échappe.
+- **Fragilité du NVFP4 sur SM120** : flashinfer-ai/flashinfer#2723 (noyaux
+  d'experts en NVFP4 qui produisaient des sorties fausses sur SM120 ; pas notre
+  cas, nos sorties sont justes) ; la fiche d'un Qwen3.8-27B NVFP4 W4A4
+  (friendli.ai) conseille de couper le cache de préfixe pour des évaluations
+  reproductibles, le mode invariant au lot de vLLM refusant ce modèle.
+
 ## Hypothèses
 
 - **H1 — bruit normal, amplifié par le modèle.** Le calcul est juste ; ses
