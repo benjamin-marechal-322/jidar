@@ -308,6 +308,12 @@ rien de particulier : à état du cache égal, les seules requêtes voisines
 fois (log-probabilités décalées de 0,1 en moyenne, jusqu'à 1,9, dans les tours
 du modèle ; bien plus dans les tours utilisateur, hors de son domaine). Reste
 à trouver l'amplificateur (quantification, cache en fp8, noyaux, modèle).
+Étapes suivantes du même jour : le cache en fp8 n'y est pour rien ; Qwen3.6
+(experts en NVFP4 aussi) a le même bruit ; Gemma 4 12B dense en bf16, sur la
+même machine, dix fois moins. L'amplificateur est du côté des modèles aux
+experts quantifiés en NVFP4 ; reste à savoir si c'est la quantification, le
+noyau de SGLang ou le routage (README de `exps/cache_ecarts/`, « Où en
+est-on »).
 
 1. Mesurer finement l'ampleur sur les vraies décisions du participant
    (prompts `<agir>`, distance en variation totale entre états du cache,

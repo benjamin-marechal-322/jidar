@@ -119,11 +119,13 @@ relais ; les mesures passent par le relais.
 | B4 | référence, `--enable-deterministic-inference` | le calcul invariant : contrôle |
 | B5 | référence, `--disable-radix-cache` | sans cache de préfixe, toutes les variantes doivent coïncider |
 | C1 | Qwen3.6-35B-A3B NVFP4 (faite le 23 novembre) | experts en FP4, sans fenêtre glissante |
-| C2 | Gemma 4 12B (ou E4B) en bf16 | architecture Gemma 4 sans quantification ni experts |
+| C2 | Gemma 4 12B en bf16 (faite le 23 novembre) | architecture Gemma 4 sans quantification ni experts |
+| B6 | référence, autre `--moe-runner-backend` (`cutlass`, `auto`…) | le noyau des experts en FP4 de SGLang, ou la quantification ? |
 | D | vLLM, même checkpoint NVFP4 | SGLang ou le modèle ? (client vLLM à écrire) |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
 
-Après A, B1 et C1, ordre conseillé : C2, puis D. B4 (très lent) se fera à la
+Après A, B1, C1 et C2, ordre conseillé : B6 (simple redémarrage, s'il
+démarre avec un autre noyau), puis D. B4 (très lent) se fera à la
 fin, réduit ; B2, B3 et B5 seulement si les étapes C ou D le demandent (le
 backend d'attention est déjà `triton`, choisi par SGLang).
 
@@ -202,6 +204,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 23/11 17:27 | 209 | B1 : cache en bf16 | récits | `20261123-173229-…-b1-kv-bf16.json` | étape B1 |
 | 23/11 17:42 | 210 | C1 : Qwen3.6-35B-A3B NVFP4 | — | `textes/Qwen3.6-35B-A3B-NVFP4/` | récits ; celui de d6 ne fait que 113 tokens |
 | 23/11 17:42 | 211 | C1 : Qwen3.6-35B-A3B NVFP4 | récits | `20261123-174627-…-c1.json` | étape C1 ; d6 écarté |
+| 23/11 17:57 | 212 | C2 : Gemma 4 12B bf16 | — | `textes/gemma-4-12B-it/` | récits ; celui de d6 ne fait que 254 tokens |
+| 23/11 17:58 | 213 | C2 : Gemma 4 12B bf16 | récits | `20261123-180930-…-c2.json` | étape C2 ; d6 écarté |
 
 ## Résultats
 
@@ -318,4 +322,61 @@ NVFP4 (poids et activations) et leur noyau dans SGLang, et la carte (SM120).
 Il manque surtout une base de comparaison sur la même machine : le chiffre
 de 0,001 vient d'un autre serveur, d'une autre carte et d'une autre mesure.
 C'est l'objet de C2 (Gemma 4 dense en bf16, même serveur, même mesure).
+
+### Étape C2 : Gemma 4 12B dense en bf16 (23 novembre 2026)
+
+`google/gemma-4-12B-it`, ni quantification ni experts, cache en bf16 ;
+même serveur (SGLang 0.5.23, backend `triton` choisi seul), même carte, même
+mesure (jobs 212 et 213) :
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path google/gemma-4-12B-it `
+    --trust-remote-code `
+    --context-length 16384 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+Récits `d1` et `d4` (celui de `d6`, 254 tokens, déborde dans le tour
+utilisateur : écarté), 40 positions chacun :
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (d1 ; d4) |
+|---|---|---|---|---|
+| chaud | 0,009 ; 0,009 | 0,066 ; 0,054 | 0,08 ; 0,07 | 0 ; 0 |
+| coupure-1024 | 0,010 ; 0,013 | 0,071 ; 0,071 | 0,07 ; 0,15 | 0 ; 0 |
+| avant-40 | 0,010 ; 0,010 | 0,065 ; 0,034 | 0,11 ; 0,07 | 0 ; 0 |
+| morceaux-40 | 0,012 ; 0,017 | 0,070 ; 0,157 | 0,13 ; 0,19 | 0 ; 0 |
+| charge-chaud/chaud | 0,008 ; 0,017 | 0,078 ; 0,146 | 0,08 ; 0,15 | 1 ; 1 |
+
+Décisions : VT au plus 0,002. Écarts signés nuls aux erreurs près ;
+`coupure-2048` coïncide au bit près avec le calcul à froid.
+
+Lecture : **sur la même machine, le modèle dense en bf16 a un bruit dix fois
+plus faible** que les deux modèles aux experts en NVFP4 (\|Δ\| moyen 0,01
+contre 0,1 ; p95 0,03 à 0,16 contre 0,3 à 0,9 ; presque aucune bascule contre
+2 à 15 %). L'amplificateur est du côté des modèles à experts quantifiés en
+NVFP4, pas de SGLang en général, ni de la carte, ni de Gemma 4.
+
+## Où en est-on (23 novembre 2026, au soir)
+
+1. **Ce n'est pas un calcul faux** : écarts sans biais, sans lien avec la
+   place de la coupure, et reprendre le cache donne exactement le calcul des
+   morceaux de préremplissage. Rien n'indique un bug du cache de SGLang.
+2. **Le cache n'a rien de particulier** : toute perturbation du calcul (les
+   requêtes voisines, à état du cache égal) écarte autant. Ce sont les écarts
+   d'arrondi ordinaires d'un serveur qui regroupe les calculs.
+3. **Leur ampleur dépend du modèle** : environ 0,01 en log-probabilité pour
+   Gemma 4 12B dense en bf16, environ 0,1 (et des décisions qui basculent)
+   pour Gemma 4 26B A4B et Qwen3.6-35B-A3B, tous deux aux experts quantifiés
+   en NVFP4 (poids et activations). Le cache en fp8 n'y est pour rien (B1).
+4. **Reste à séparer** ce qui amplifie, parmi les modèles à experts : la
+   quantification NVFP4 elle-même (arrondis sur 4 bits des activations), le
+   noyau de SGLang qui la calcule (B6 ; D avec vLLM, le serveur que NVIDIA
+   documente pour ce checkpoint), ou le routage des experts en lui-même (un
+   modèle à experts non quantifié qui tienne sur la carte : à trouver).
 
