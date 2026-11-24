@@ -112,3 +112,11 @@ seul token (`.\n\n`) quand le serveur tokenise le tout ; par morceaux, ce sont
 deux tokens. Sans point final (`--systeme Consignes`), l'assemblage est
 identique. Écart sans conséquence connue, à surveiller (Gemma 4 n'est pas
 concerné : la suite de son en-tête commence par un token spécial).
+
+Gemma 4 26B A4B après l'ajout de la suite d'ouverture (24 novembre 2026, jobs
+258 à 260, fiche sans `suite_ouverture`) : suite vide, ouverture
+`<turn|>\n<|turn>model\n<|channel>thought\n<channel|>` (la même que dans un
+prompt de parole enregistré le 14 novembre, avant le changement), fin de tour
+`<turn|>` (106), assemblage identique au rendu du serveur, avec ou sans point
+final au message système ; `exps/qualite_jeu/discipline.py --seule D6` tourne
+normalement.
