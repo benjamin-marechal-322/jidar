@@ -291,6 +291,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 01:29 | 235 | I : SGLang 0.5.23, Gemma 4 12B, `--quantization fp8`, cache en bf16 | — | — | `serveur_info.py` : poids 13,7 Go, cache 12,7 Go ; 207 765 tokens globaux, 31 164 de fenêtre |
 | 24/11 01:30 | 236 | I : idem | récits du 12B (d1, d4) | `20261124-013447-…-i-12b-fp8-sglang.json` | étape I |
 | 24/11 01:35 | 237 à 239 | I : idem | — | `exps/sglang_lot/results/20261124-014302.json` à `…-014608.json` | `sglang_lot/bench.py`, 5, 2 et 4 participants (`exps/sglang_lot/README.md`) |
+| 24/11 01:50 | — | SGLang 0.5.23, Gemma 4 12B, `--torchao-config int8wo` (poids seuls en 8 bits) | — | — | échec : option inconnue de cette version (elle figure encore dans l'ancienne documentation) |
+| 24/11 01:57 | — | SGLang 0.5.23, Gemma 4 12B, `--load-format bitsandbytes` (poids seuls en NF4) | — | — | échec : bitsandbytes absent de l'image ; installé au lancement (`pip install "bitsandbytes>=0.45"`), le chargeur de Gemma 4 ne trouve pas `model.language_model.layers.0.mlp.down_proj.qweight` |
 
 ## Résultats
 
@@ -756,6 +758,10 @@ s'accordent à 0,014 près.
    NVFP4 (0,06 à 0,09), génère lentement (35 à 40 tok/s) et perd des contextes
    à 5 participants. Règle complétée : ce sont les activations quantifiées, en
    8 comme en 4 bits, et les experts qui amplifient le bruit.
+   Aucune quantification des poids seuls du 12B ne se charge dans SGLang
+   0.5.23 : ni le QAT de Google (tailles de poids), ni torchao (option
+   retirée), ni bitsandbytes (chargeur de Gemma 4) ; un AWQ communautaire
+   (`mattbucci/gemma-4-12B-AWQ`) demande des correctifs du chargeur.
 9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.

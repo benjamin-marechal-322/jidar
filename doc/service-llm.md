@@ -338,7 +338,10 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   rapides (218 ms à 2 × 30 000, 313 ms à 4), mais bruit presque égal à celui
   du NVFP4 (0,06 à 0,09), génération à 35-40 tok/s et contextes évincés dès 4
   participants à 30 000 tokens. Écarté : les activations en 8 bits amplifient
-  aussi.
+  aussi. Les quantifications des poids seuls ne se chargent pas dans SGLang
+  0.5.23 pour ce modèle : QAT de Google (tailles de poids), torchao (option
+  retirée de cette version), bitsandbytes (chargeur de Gemma 4) ; l'AWQ
+  `mattbucci/gemma-4-12B-AWQ` annonce des correctifs du chargeur nécessaires.
   **Gemma 4 12B en bf16 sur SGLang, mesuré le 24 novembre** (étape H, et
   `exps/sglang_lot/`) : 2,6 Go de cache seulement ; le cache en fp8 triple le
   bruit (0,03 à 0,05) ; à `--swa-full-tokens-ratio 0.06`, 156 000 tokens
