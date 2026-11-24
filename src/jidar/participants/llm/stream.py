@@ -12,10 +12,13 @@ annotation, une troncature le rendent caduc, et la génération repart d'un
 nouveau prompt, construit sur la version reprise (normalisée) du texte.
 """
 
+import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from jidar.inference import CancelToken, InferenceService, Sampling
+
+logger = logging.getLogger(__name__)
 
 #: Ce qui sépare les mots ; les espaces insécables n'en sont pas (spec I.4).
 SEPARATORS = " \n"
@@ -30,12 +33,15 @@ _MAX_BYTES = 4
 class Stream:
     """Un flux de génération : le prompt de départ, les tokens bruts générés
     depuis, et combien en sont déjà repris. `final` quand le modèle a fini
-    (fin de tour, génération écourtée) : la suite ne sera plus demandée."""
+    (fin de tour, génération écourtée) : la suite ne sera plus demandée.
+    `horizon` : pour une pensée, la frontière d'une annotation que le prompt
+    de départ ne contient pas encore — le flux ne vaut que jusque-là."""
 
     prompt: tuple[int, ...]
     raw: list[int] = field(default_factory=list)
     taken: int = 0
     final: bool = False
+    horizon: int | None = None
 
     @property
     def pending(self) -> int:
@@ -43,7 +49,7 @@ class Stream:
         return len(self.raw) - self.taken
 
     def copy(self) -> "Stream":
-        return Stream(self.prompt, list(self.raw), self.taken, self.final)
+        return replace(self, raw=list(self.raw))
 
 
 class TokenTexts:
@@ -100,16 +106,22 @@ def extend(
     """Prolonge le flux de `size` tokens. Au début du flux, la génération
     commence par une espace (contrainte `( {charset})?`) : elle ne peut pas
     prolonger le dernier mot du prompt ; une continuation ne prend que le jeu
-    de caractères. Une génération plus courte que demandée finit le flux. Des
-    octets d'un caractère inachevé au bout sont retirés : une génération
-    nouvelle repart d'un caractère entier (sa contrainte le veut), et les
-    régénère."""
+    de caractères — la grammaire repart de zéro à chaque génération : la
+    continuation équivaut à une génération d'un seul tenant parce que le jeu
+    est une étoile sur une classe de caractères. Une génération plus courte
+    que demandée finit le flux. Des octets d'un caractère inachevé au bout sont
+    retirés : une génération nouvelle repart d'un caractère entier (sa
+    contrainte le veut), et les régénère ; `size` ≥ 4 (fiche) garantit qu'il
+    en reste."""
     constraint = charset if stream.raw else f"( {charset})?"
     generation = service.generate(
         service.context(stream.prompt), stream.raw, size, sampling, constraint, deadline, token
     )
     stream.raw += generation.tokens
     stream.final = generation.end_of_turn or len(generation.tokens) < size
+    if stream.final and not generation.end_of_turn:
+        logger.warning("génération écourtée sans fin de tour (%d tokens sur %d) : fin du flux",
+                       len(generation.tokens), size)
     if not stream.final:
         for _ in range(_MAX_BYTES - 1):
             if len(stream.raw) <= stream.taken or not texts.incomplete(stream.raw):

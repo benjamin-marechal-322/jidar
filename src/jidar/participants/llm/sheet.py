@@ -107,9 +107,11 @@ class ModelSheet:
             (self.prefill_units < 1, f"unités de pré-remplissage < 1 : {self.prefill_units}"),
             (self.newline not in NEWLINE_MODES,
              f"saut de ligne inconnu : {self.newline!r}, attendu parmi {NEWLINE_MODES}"),
-            (self.segment_tokens < 1, f"tokens par segment < 1 : {self.segment_tokens}"),
-            (self.thought_tokens is not None and self.thought_tokens < 1,
-             f"tokens par pensée < 1 : {self.thought_tokens}"),
+            # au moins 4 : un caractère tient en 4 tokens d'octets au plus, et une
+            # génération doit pouvoir en écrire un entier (stream.extend)
+            (self.segment_tokens < 4, f"tokens par segment < 4 : {self.segment_tokens}"),
+            (self.thought_tokens is not None and self.thought_tokens < 4,
+             f"tokens par pensée < 4 : {self.thought_tokens}"),
             (self.reserve_factor < 1, f"facteur de réserve < 1 : {self.reserve_factor}"),
             (not self.exponent > 0, f"exposant correctif ≤ 0 : {self.exponent}"),
             (sampling.temperature < 0, f"température < 0 : {sampling.temperature}"),

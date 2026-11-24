@@ -86,6 +86,7 @@ le relais : `{"script": "tokenisation/regle.py", "args": ["--tous-les", "15",
 | 282 | Muse Glimmer, `saut_de_ligne = "fin"` | 32 sur 32 | 0 | aucun |
 | 284 | idem, après les corrections de la relecture | 32 sur 32 | 0 | aucun (et plus d'avertissement du diagnostic du gabarit) |
 | 285 | Gemma 4 26B A4B (NVFP4), `saut_de_ligne = "debut"` | 35 sur 35 | 0 | aucun |
+| 300 | idem, génération continue (parole et pensée, d6618fe) | 55 sur 55 | 0 | aucun |
 
 ## Ce que la règle suppose du tokeniseur (`octets.py`)
 

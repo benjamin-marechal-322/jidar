@@ -1484,13 +1484,18 @@ du serveur sert à plein. On reprend jusqu'à la dernière frontière entre mots
 (un blanc finit un token ou commence le suivant) ; le mot qui suit attend en
 réserve, et la génération suivante le prolonge — un mot long n'est jamais
 régénéré. Sans fin de mot, on prolonge encore, jusqu'à R × N tokens en
-réserve (`facteur_reserve`), puis la locution ou la pensée s'arrête.
+réserve (`facteur_reserve`) — ou autant de blancs repris dans un même appel
+—, puis la locution ou la pensée s'arrête.
 Une génération nouvelle (P0 seul) commence par une espace (contrainte
 `( {jeu})?`) : elle ne peut pas prolonger le dernier mot du prompt ; une
 continuation ne prend que le jeu de caractères. Une génération plus courte
 que demandée finit le flux. Des octets d'un caractère inachevé au bout d'une
 génération sont retirés et régénérés : une génération repart d'un caractère
-entier, la contrainte le veut. Les tokens bruts sont la seule exception à la
+entier, la contrainte le veut (d'où N, P ≥ 4 : un caractère tient en quatre
+octets au plus, il en reste toujours). La grammaire repartant de zéro à
+chaque génération, la continuation n'équivaut à une génération d'un seul
+tenant que parce que la contrainte est une étoile sur une classe de
+caractères. Les tokens bruts sont la seule exception à la
 règle de tokenisation (7.3) : ils sont la réponse même du modèle ; P0, et
 tout ce qui est repris puis inscrit, la suivent.
 
@@ -1498,7 +1503,10 @@ Un flux ne vaut que tant que le contexte n'a pas changé. Celui de la
 locution suppose que la copie montre exactement ce qu'il a produit (texte,
 annotations, fin du dernier événement) ; celui d'une pensée est jeté quand
 une annotation perçue est ajoutée ou retirée pendant elle, à une troncature,
-à la fin du silence. La génération repart alors d'un P0 nouveau, sur le
+à la fin du silence — et ne vaut que jusqu'à la première annotation perçue
+plus loin dans le silence que son prompt de départ (`Stream.horizon`) :
+arrivée là, la pensée est coupée à la fin du mot et repart, l'annotation au
+prompt. La génération repart alors d'un P0 nouveau, sur le
 texte tel qu'inscrit.
 
 **`generate()`** — prolonge le flux de la locution jusqu'à une fin de mot
@@ -1539,9 +1547,11 @@ tombe le marqueur, et une pensée qui commence au marqueur même de la
 troncature reste, vide : l'action d'un autre à cette frontière ne l'annule
 pas (spec I.3). Une annotation perçue, ajoutée ou retirée pendant une pensée,
 s'y place à la fin du mot où elle tombe (`PromptBuilder.word_end`) : avant la
-fin du mot, le penseur ne la voit pas ; la pensée est coupée là, et sa suite
-régénérée. La fin du silence (une coupure) arrête la pensée à cette fin : ce
-qui en était généré au-delà n'a pas lieu.
+fin du mot, le penseur ne la voit pas, ni dans la pensée ni dans la ligne des
+mains levées ; la pensée est coupée là, et sa suite régénérée — sauf si elle
+finit déjà là sur son saut de ligne : elle reste finie. La fin du silence
+(une coupure) arrête la pensée à cette fin, finie : ce qui en était généré
+au-delà n'a pas lieu.
 
 ## 7.5 Fiche du modèle
 
@@ -1561,7 +1571,8 @@ une section de consignes absente du fichier sont refusées au chargement.
 - `saut_de_ligne` (section `[prompts]`) : `debut` (défaut) ou `fin`, le
   morceau auquel va le saut de ligne en tokenisant mot par mot (7.3) ;
 - section `[generation]` : N (`tokens_par_segment`), P (`tokens_par_pensee`,
-  N par défaut), R (`facteur_reserve`, 8 par défaut ; 7.4) ;
+  N par défaut), tous deux au moins 4, R (`facteur_reserve`, 8 par défaut ;
+  7.4) ;
 - exposant correctif k (spec III.2, 7.4).
 
 ## 7.6 Changement du protocole moteur ↔ participant

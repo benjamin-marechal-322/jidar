@@ -599,3 +599,21 @@ def test_an_annotation_inside_a_word_of_a_thought_waits_for_the_end_of_the_word(
     early = seen(service, builder.transcript(replica, Marker(0, 26), [told]))
     assert early.endswith("[Zorro - pensée] Il fai")
     assert builder.word_end(told, 2) == 3 and builder.word_end(told, 3) == 3
+
+
+def test_a_hand_raised_inside_a_word_of_a_thought_is_not_yet_in_the_hands_line():
+    """La ligne des mains levées suit la pensée : avant la fin du mot où
+    Benjamin a levé la main, elle ne le dit pas encore."""
+    service, builder = make_builder()
+    replica = make_replica()
+    replica.add_silence(25)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(10)
+    ticks = [(service._id(piece),) for piece in (" Il", " fai", "t", "s", " là")]
+    going = Thought(0, 24, ticks)
+    labels = ["Ne rien faire"]
+    early = service.detokenize(builder.agir(replica, Marker(0, 27), [going], "pensée", labels))
+    assert "Main levée" not in early and "lève la main" not in early
+    later = service.detokenize(builder.agir(replica, Marker(0, 29), [going], "pensée", labels))
+    assert "Main levée : Benjamin." in later
+    assert "[Zorro - pensée] Il faits [Benjamin lève la main] là" in later

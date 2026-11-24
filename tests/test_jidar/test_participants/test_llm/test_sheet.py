@@ -91,6 +91,7 @@ def sheet_with(tmp_path, old, new):
     ("exposant = 1.0", "exposant = -1.0", "exposant"),
     ("exposant = 1.0", "exposant = 0", "exposant"),
     ("tokens_par_segment = 16", "tokens_par_segment = 0", "tokens par segment"),
+    ("tokens_par_segment = 16", "tokens_par_segment = 3", "tokens par segment < 4"),
     ("tokens_par_segment = 16", "tokens_par_segment = 16\ntokens_par_pensee = 0",
      "tokens par pensée"),
     ("tokens_par_segment = 16", "tokens_par_segment = 16\nfacteur_reserve = 0",

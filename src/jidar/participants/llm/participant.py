@@ -185,6 +185,8 @@ class LlmParticipant:
         fin. Les flux de génération des pensées touchées sont jetés
         (`stream.py`)."""
         Kind = ReplicaOperationKind
+        removed_seen = (operation.kind is Kind.REMOVE_ANNOTATION
+                        and self._removed_is_seen(*operation.data))
         apply_to_core(self._replica, operation)
         match operation.kind, operation.data:
             case Kind.TRUNCATE, (marker,):
@@ -205,19 +207,34 @@ class LlmParticipant:
                     self._annotation_changed()
             case Kind.REMOVE_ANNOTATION, _:
                 self._builder.invalidate_from(len(self._replica) - 1)
-                self._annotation_changed()
+                if removed_seen:
+                    self._annotation_changed()
             case Kind.END_EVENT, _:
                 # une coupure finit le silence : la pensée en cours s'arrête là,
                 # ce qui en était déjà généré au-delà n'aura pas lieu (spec III.4)
                 last = len(self._replica) - 1
                 self._builder.invalidate_from(last)
                 end = self._replica.event(last).duration_ticks
-                for thought in self._thoughts:
+                for thought in list(self._thoughts):
                     if thought.event_index == last:
                         del thought.ticks[max(end - thought.start, 0) :]
+                        thought.closed = True
                         thought.stream = None
+                        self._drop_if_empty(thought)
             case _:
                 self._builder.invalidate_from(len(self._replica) - 1)
+
+    def _removed_is_seen(self, annotation_type, author) -> bool:
+        """L'annotation que le retrait va ôter (à la dernière frontière) est-elle
+        perçue ?"""
+        last = len(self._replica) - 1
+        if last < 0:
+            return False
+        event = self._replica.event(last)
+        for annotation in event.annotations.get(event.duration_ticks - 1, ()):
+            if annotation.type is annotation_type and annotation.author == author:
+                return self._participant_id in annotation.visibility
+        return False
 
     def _annotation_changed(self) -> None:
         """Une annotation perçue vient d'être ajoutée ou retirée à la dernière
@@ -236,9 +253,11 @@ class LlmParticipant:
 
     def _fold(self, thought: Thought, boundary: int) -> None:
         """Coupe la pensée à la fin du mot où tombe la frontière, la remet en
-        cours, et jette son flux."""
+        cours — sauf si elle s'arrête déjà là, sur son saut de ligne —, et
+        jette son flux."""
         del thought.ticks[self._builder.word_end(thought, boundary - thought.start) :]
-        thought.closed = False
+        thought.closed = bool(thought.ticks) and "\n" in self._service.detokenize(
+            thought.ticks[-1])
         thought.stream = None
 
     def cancel(self, request_id: int) -> None:
@@ -407,6 +426,7 @@ class LlmParticipant:
             if stream is None:
                 prompt = self._builder.thinking(self._replica, thought, self._thoughts)
                 stream = thought.stream = Stream(tuple(prompt))
+                stream.horizon = self._next_seen_annotation(thought)
             if not stream.final:
                 extend(self._service, self._texts, stream, size, self._sheet.sampling,
                        self._charset, deadline, token)
@@ -419,7 +439,21 @@ class LlmParticipant:
             if finished:
                 thought.closed = True
                 thought.stream = None
+            if stream.horizon is not None and thought.stop >= stream.horizon:
+                # la pensée atteint une annotation que sa génération n'a pas vue :
+                # coupée à la fin du mot, elle repart, l'annotation dans le prompt
+                self._fold(thought, stream.horizon)
         self._drop_if_empty(thought)
+
+    def _next_seen_annotation(self, thought: Thought) -> int | None:
+        """La frontière de la première annotation perçue au-delà de la pensée,
+        dans son silence : son flux, généré sans elle, ne vaut que jusque-là."""
+        event = self._replica.event(thought.event_index)
+        for position, annotations in event.annotations.items():
+            if position + 1 > thought.stop and any(
+                    self._participant_id in a.visibility for a in annotations):
+                return position + 1
+        return None
 
     def _drop_if_empty(self, thought: Thought) -> None:
         """Retire une pensée finie sans texte (fin de tour ou saut de ligne
@@ -436,7 +470,9 @@ class LlmParticipant:
         if last < 0:
             return (last,)
         event = self._replica.event(last)
-        annotations = tuple((k, tuple(v)) for k, v in event.annotations.items())
+        me = self._participant_id
+        annotations = tuple((k, tuple(a for a in v if me in a.visibility))
+                            for k, v in event.annotations.items())
         return (last, event.text or "", annotations, event.end)
 
     def _generate(self, token: CancelToken) -> LlmSegment:
@@ -462,22 +498,30 @@ class LlmParticipant:
             and current.text
         )
         stream = None
-        if self._speech is not None and self._speech[1] == self._locution_state():
-            stream = self._speech[0]
+        if self._speech is not None:
+            if self._speech[1] == self._locution_state():
+                stream = self._speech[0]
+            else:
+                logger.debug("%s : la copie a changé, la génération repart du texte inscrit",
+                             self._participant_id)
         self._speech = None
         if stream is None:
             stream = Stream(tuple(self._builder.speech(replica, self._thoughts)))
         size = self._sheet.segment_tokens
         limit = self._sheet.reserve_factor * size
+        start = len(stream.raw)
+        text = ""
         while True:
             if not stream.final:
                 extend(self._service, self._texts, stream, size, self._sheet.sampling,
                        self._charset, deadline, token)
             tokens, final = take(self._texts, stream)
-            text = self._service.detokenize(tokens).split("\n", 1)[0] if tokens else ""
+            # des blancs repris d'abord (après une fin de mot) restent devant
+            text += self._service.detokenize(tokens).split("\n", 1)[0] if tokens else ""
             if final or text.strip(SEPARATORS):
                 break
-            if stream.pending >= limit:
+            # sans mot : la réserve, ou les blancs repris, ne grossissent pas sans fin
+            if stream.pending >= limit or len(stream.raw) - start >= limit:
                 logger.warning("%s : pas de fin de mot dans la réserve, fin de locution",
                                self._participant_id)
                 final, text = True, ""

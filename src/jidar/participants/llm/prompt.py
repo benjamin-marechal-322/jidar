@@ -180,6 +180,8 @@ class PromptBuilder:
         self._pieces: dict[int, tuple[tuple, list[Piece]]] = {}
         # tokens du début d'une pensée -> son texte (les pensées sont retokenisées)
         self._thought_texts: dict[tuple[int, ...], str] = {}
+        # tokens d'un tick -> son texte
+        self._tick_texts: dict[tuple[int, ...], str] = {}
 
     def invalidate_from(self, event_index: int) -> None:
         """Oublie les tokens gardés des événements à partir de cet index : une
@@ -229,17 +231,45 @@ class PromptBuilder:
         une pensée commence souvent par un blanc."""
         return self._thought_raw(thought, count).rstrip(" ")
 
+    def _tick_text(self, tick: tuple[int, ...]) -> str:
+        if tick not in self._tick_texts:
+            self._tick_texts[tick] = self._service.detokenize(tick)
+        return self._tick_texts[tick]
+
     def word_end(self, thought: Thought, count: int) -> int:
         """Le premier nombre de ticks, au moins `count`, où la pensée est entre
-        deux mots (ou à sa fin connue) : une annotation ne s'insère pas au
-        milieu d'un mot (spec III.4)."""
+        deux mots, ou finie par son saut de ligne, ou au bout de ses ticks :
+        une annotation ne s'insère pas au milieu d'un mot (spec III.4)."""
         ticks = thought.ticks
         for j in range(max(count, 0), len(ticks)):
             if j == 0 or self._thought_raw(thought, j).endswith((" ", "\n")):
                 return j
-            if self._service.detokenize(ticks[j]).startswith((" ", "\n")):
+            if "\n" in self._tick_text(ticks[j - 1]):  # la pensée finit là
+                return j
+            if self._tick_text(ticks[j]).startswith((" ", "\n")):
                 return j
         return len(ticks)
+
+    def unseen_from(
+        self, replica: TranscriptCore, marker: Marker, thoughts: Sequence[Thought]
+    ) -> int | None:
+        """La frontière de la première annotation perçue que le penseur ne voit
+        pas encore au marqueur — tombée dans le mot en cours de sa pensée
+        (`_thought_pieces`) —, ou rien."""
+        event = replica.event(marker.event_index)
+        for thought in thoughts:
+            if thought.event_index != marker.event_index or thought.start >= marker.boundary:
+                continue
+            upto = min(thought.stop, marker.boundary)
+            for position, annotations in event.annotations.items():
+                boundary = position + 1
+                if not thought.start < boundary <= upto:
+                    continue
+                if not any(self._me in a.visibility for a in annotations):
+                    continue
+                if thought.start + self.word_end(thought, boundary - thought.start) > upto:
+                    return boundary
+        return None
 
     # --- transcript -------------------------------------------------------
 
@@ -413,7 +443,10 @@ class PromptBuilder:
         la question. Le prompt construit son transcript lui-même : en `fin`, le
         saut de ligne qui commence la question y finit le dernier événement."""
         name = self._name
-        hands = self.raised_hands(replica, marker, causal=True)
+        # une main levée dans le mot en cours d'une pensée n'est pas encore vue
+        unseen = self.unseen_from(replica, marker, thoughts)
+        seen_until = marker if unseen is None else Marker(marker.event_index, unseen)
+        hands = self.raised_hands(replica, seen_until, causal=True)
         lines = "\n".join(f"{n}. {text}" for n, text in enumerate(labels, start=1))
         if self._form == "question":
             present = situation[:1].upper() + situation[1:]

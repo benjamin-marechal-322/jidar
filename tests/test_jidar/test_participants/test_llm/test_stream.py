@@ -39,6 +39,21 @@ class SyllableService(FakeInferenceService):
         return _SYLLABLE.findall(produced)
 
 
+class BlankService(FakeInferenceService):
+    """Le double, dont les générations rendent un token par caractère."""
+
+    def split(self, produced):
+        return list(produced)
+
+
+class WeldingService(FakeInferenceService):
+    """Le double, dont les générations soudent le saut de ligne à la
+    ponctuation qui le précède (« .\\n »), comme Muse Glimmer."""
+
+    def split(self, produced):
+        return re.findall(r" ?\w+|[^\w ]+\n*", produced)
+
+
 class ByteService(FakeInferenceService):
     """Le double, dont les générations écrivent l'espace fine (U+202F) en trois
     tokens d'octets, comme Gemma ; un octet seul se détokenise en U+FFFD."""
@@ -154,6 +169,17 @@ def test_a_reserve_without_word_end_ends_the_locution(sheet, caplog):  # noqa: F
     assert "pas de fin de mot" in caplog.text
 
 
+def test_blanks_alone_end_the_locution(sheet):  # noqa: F811
+    """Des blancs seuls sont repris à mesure (ce sont des fins de mot) : la
+    réserve reste vide, mais l'appel ne génère pas plus de `facteur_reserve`
+    fois N tokens sans mot."""
+    service, participant = speaker(sheet, " " * 500, BlankService)
+    service.generator = lambda text: (" " * 500, False)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("", True)
+    assert len(generations(service)) == 8
+
+
 def test_a_continuation_is_not_forced_to_start_with_a_space(sheet):  # noqa: F811
     """La contrainte d'une génération nouvelle impose l'espace de tête ; une
     continuation reprend en plein mot (le double vérifie la contrainte)."""
@@ -245,10 +271,61 @@ def test_an_annotation_cuts_the_thought_at_the_end_of_its_word(sheet):  # noqa: 
 
 
 def test_an_unseen_annotation_leaves_the_thought_as_it_is(sheet):  # noqa: F811
+    """Une demande d'aparté de Benjamin à Alice, puis son retrait : Zorro ne
+    perçoit ni l'une ni l'autre."""
     service, participant, thought = ahead(sheet)
     feed(participant, Kind.ADD_ANNOTATION, AnnotationType.ASIDE_REQUEST, "benjamin",
          frozenset({"alice", "benjamin"}), None, None)
+    feed(participant, Kind.REMOVE_ANNOTATION, AnnotationType.ASIDE_REQUEST, "benjamin")
     assert len(thought.ticks) == 7 and thought.stream is not None
+
+
+def test_a_seen_annotation_removed_cuts_the_thought(sheet):  # noqa: F811
+    service, participant, thought = ahead(sheet)
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin", ALL,
+         None, None)
+    thought.ticks += [(service._id(" x"),)] * 4  # comme si la pensée avait repris
+    feed(participant, Kind.REMOVE_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin")
+    assert texts(service, thought) == [" Il", " fai", "t"]
+
+
+def test_a_thought_ended_on_its_welded_line_break_stays_ended(sheet):  # noqa: F811
+    """« Bon.\\n » : la pensée finit sur le token « .\\n ». Une troncature à
+    sa frontière la laisse finie, sans la rouvrir derrière son saut de ligne."""
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
+    service, participant = thinker(sheet, " Bon.\n Suite", WeldingService)
+    silence(participant, 20)
+    participant.ask(0, 1, 9)
+    (thought,) = participant.thoughts
+    assert (texts(service, thought), thought.closed) == ([" Bon", ".\n"], True)
+    feed(participant, Kind.TRUNCATE, Marker(0, 4))
+    assert (texts(service, thought), thought.closed) == ([" Bon", ".\n"], True)
+
+
+def test_an_annotation_ahead_of_the_thought_stops_its_stream_there(sheet):  # noqa: F811
+    """Benjamin lève la main à la frontière 8, plus loin dans le silence que la
+    pensée (6) : la génération, partie de 6, ne la voit pas ; arrivée à 8, la
+    pensée s'arrête à la fin de son mot et repart, la main levée au prompt."""
+    def generator(text):
+        if "lève la main" in text:
+            return " Ah, Benjamin.", True
+        if text.endswith("Il fait"):
+            return " beau ici et là, oui.", False
+        return " Il fait beau ici et là, oui.", False
+
+    service, participant = thinker(sheet, "")
+    service.generator = generator
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    (thought,) = participant.thoughts
+    feed(participant, Kind.TRUNCATE, Marker(0, 8))
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin", ALL,
+         None, None)
+    feed(participant, Kind.EXTEND_SILENCE, 12)
+    participant.ask(0, 6, 12)
+    assert any("[Zorro - pensée] Il fait beau [Benjamin lève la main]" in text
+               for text in generations(service))
+    assert participant.thought_text(thought) == " Il fait beau Ah, Benjamin."
 
 
 def test_the_end_of_the_silence_ends_the_thought_there(sheet):  # noqa: F811
@@ -257,7 +334,7 @@ def test_the_end_of_the_silence_ends_the_thought_there(sheet):  # noqa: F811
     service, participant, thought = ahead(sheet)
     take_floor(participant, "benjamin")
     assert texts(service, thought) == [" Il", " fai"]
-    assert thought.stream is None
+    assert (thought.closed, thought.stream) == (True, None)
 
 
 def test_a_thought_without_word_end_in_its_reserve_ends(sheet, caplog):  # noqa: F811
