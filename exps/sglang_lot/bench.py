@@ -29,8 +29,9 @@ dernier doit être lancé avec `VLLM_SERVER_DEV_MODE=1` (pour vider le cache) et
 - il ne donne la probabilité d'un token que s'il est parmi les meilleurs (`--top`, 20 par
   défaut ; au-delà, lancer vLLM avec `--max-logprobs` au moins égal) : la masse des
   numéros d'action ne compte que ceux-là ;
-- il ne rend les tokens repris du cache que pour la requête entière : en mode `groupe`,
-  ce sont les totaux des M branches, ce qui suffit aux mesures ;
+- pour une requête qui porte plusieurs prompts (mode `groupe`), les tokens repris du
+  cache qu'il annonce sont faux (bien moins que ce que montrent les durées) : ils ne sont
+  pas comptés, et les tokens calculés de ce mode restent inconnus ;
 - une requête calcule au moins un token : la mise en cache d'un tronc en génère un.
 
 Usage : `python exps/sglang_lot/bench.py --url http://localhost:30000`.
@@ -221,12 +222,11 @@ class Vllm:
         out = self.completion(prompts, 1, logprobs=self.top, return_tokens_as_token_ids=True)
         choices = sorted(out["choices"], key=lambda c: c["index"])
         masses = [vllm_mass(c["logprobs"]["top_logprobs"][0], action_ids) for c in choices]
-        # Totaux de la requête, portés par sa première branche.
+        if len(choices) > 1:  # tokens repris du cache faux pour plusieurs prompts
+            return [{"prompt_tokens": None, "cached_tokens": None, "mass": m} for m in masses]
         usage = out.get("usage") or {}
-        totals = {"prompt_tokens": usage.get("prompt_tokens", 0),
-                  "cached_tokens": vllm_cached(out) or 0}
-        return [{**(totals if i == 0 else {"prompt_tokens": 0, "cached_tokens": 0}),
-                 "mass": mass} for i, mass in enumerate(masses)]
+        return [{"prompt_tokens": usage.get("prompt_tokens", 0),
+                 "cached_tokens": vllm_cached(out) or 0, "mass": masses[0]}]
 
     def stream(self, ids: list[int], max_new_tokens: int):
         body = {"model": self.name, "prompt": ids, "max_tokens": max_new_tokens,
@@ -413,15 +413,16 @@ class Bench:
                 futures.append(pool.submit(self.api.score, prompt, action_ids))
         results = [r for future in futures for r in future.result()]
         elapsed = time.perf_counter() - start
-        prompt = sum(r["prompt_tokens"] for r in results)
-        cached = sum(r["cached_tokens"] for r in results)
+        known = all(r["cached_tokens"] is not None for r in results)
+        prompt = sum(r["prompt_tokens"] for r in results) if known else None
+        cached = sum(r["cached_tokens"] for r in results) if known else None
         mass = [r["mass"] for r in results]
         return {
             "seconds": elapsed,
             "requests": len(results),
             "prompt_tokens": prompt,
             "cached_tokens": cached,
-            "computed_tokens": prompt - cached,
+            "computed_tokens": prompt - cached if known else None,
             "action_mass": [m for m in mass if m is not None],
         }
 
@@ -464,6 +465,8 @@ def candidate_mass(meta: dict) -> float | None:
 
 def recomputed(runs: list[dict], size: int) -> str:
     """Lots qui ont recalculé au moins un demi-tronc : signe qu'un tronc a été évincé."""
+    if any(r["computed_tokens"] is None for r in runs):
+        return "  (tokens calculés inconnus)"
     count = sum(1 for r in runs if r["computed_tokens"] > size // 2)
     return f"  troncs recalculés : {count}" if count else ""
 
@@ -500,11 +503,12 @@ def run_size(bench: Bench, size: int, reps: int, gen_tokens: int, modes, pool) -
             runs.append(bench.lot(people, lot_index, mode, action_ids, pool))
             lot_index += 1
         report["lots"][mode] = runs
-        computed = statistics.median(r["computed_tokens"] for r in runs)
+        counts = [r["computed_tokens"] for r in runs if r["computed_tokens"] is not None]
+        computed = f"{statistics.median(counts):.0f}" if counts else "?"
         masses = [m for r in runs for m in r["action_mass"]]
         mass = f"  masse des numéros méd {statistics.median(masses):.2f}" if masses else ""
         print(f"  lot {mode:<7} {summary([r['seconds'] for r in runs])}"
-              f"  tokens calculés méd {computed:.0f}{mass}{recomputed(runs, size)}")
+              f"  tokens calculés méd {computed}{mass}{recomputed(runs, size)}")
 
     report["residency_after_lots"] = residency(bench, people, "après les lots", lot_index)
     lot_index += 1  # le lot vérifié est désormais en cache : ne pas le mesurer

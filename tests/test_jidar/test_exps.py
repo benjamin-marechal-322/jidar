@@ -199,18 +199,30 @@ def test_vllm_mass_counts_only_the_action_numbers_it_was_given(bench):
     assert bench.vllm_mass(None, [7]) is None
 
 
-def test_vllm_group_carries_request_totals_on_its_first_branch(bench):
+def test_vllm_group_leaves_cached_tokens_unknown(bench):
+    """vLLM annonce des tokens repris du cache faux pour une requête à plusieurs
+    prompts : le banc ne les compte pas."""
     choice = {"logprobs": {"top_logprobs": [{"token_id:7": 0.0}]}}
     client = FakeClient({
         "choices": [{**choice, "index": 1}, {**choice, "index": 0}],
-        "usage": {"prompt_tokens": 200, "prompt_tokens_details": {"cached_tokens": 190}},
+        "usage": {"prompt_tokens": 200, "prompt_tokens_details": {"cached_tokens": 90}},
     })
     api = bench.Vllm(client, {"model_path": "m"})
     results = api.score([[1, 2], [1, 3]], [7])
-    assert [r["prompt_tokens"] for r in results] == [200, 0]
-    assert [r["cached_tokens"] for r in results] == [190, 0]
+    assert [r["cached_tokens"] for r in results] == [None, None]
     assert [r["mass"] for r in results] == [1.0, 1.0]
     assert client.sent[0][2]["prompt"] == [[1, 2], [1, 3]]
+    assert bench.recomputed([{"computed_tokens": None}], 100) == "  (tokens calculés inconnus)"
+
+
+def test_vllm_single_prompt_reports_its_cache(bench):
+    client = FakeClient({
+        "choices": [{"index": 0, "logprobs": {"top_logprobs": [{"token_id:8": -0.5}]}}],
+        "usage": {"prompt_tokens": 200, "prompt_tokens_details": {"cached_tokens": 190}},
+    })
+    (result,) = bench.Vllm(client, {"model_path": "m"}).score([1, 2], [7, 8])
+    assert (result["prompt_tokens"], result["cached_tokens"]) == (200, 190)
+    assert result["mass"] == pytest.approx(0.6065, abs=1e-4)
 
 
 def test_bench_recognizes_sglang_then_falls_back_to_vllm(bench):

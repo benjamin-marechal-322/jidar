@@ -324,8 +324,13 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   (écart moyen de 0,010 à 0,017) et reproductible à froid sur vLLM ; 139 583
   tokens de cache annoncés par vLLM en bf16, au-dessus du minimum de 3
   participants LLM (le fp8 doublerait la capacité). Premier candidat à tenir
-  la stabilité et la mémoire ; restent la vitesse et la qualité de jeu.
-  SGLang 0.5.23 ne charge pas ce checkpoint (tailles de poids incompatibles).
+  la stabilité et la mémoire. SGLang 0.5.23 ne charge pas ce checkpoint
+  (tailles de poids incompatibles). **Vitesse sur vLLM, mesurée le 24
+  novembre** (`exps/sglang_lot/`) : aucun contexte recalculé, génération à
+  120-130 tok/s, mais des lots trop lents pour le temps réel à 30 000 tokens
+  (436 ms à 2 participants pour un budget de 0,5 s, 760 ms à 4, 951 ms à 5 ;
+  387 ms à 5 × 12 000) : il conviendrait à la table sans humain, pas encore
+  à la table avec humains.
   **Gemma 4 12B en bf16 sur SGLang, mesuré le 24 novembre** (étape H, et
   `exps/sglang_lot/`) : 2,6 Go de cache seulement ; le cache en fp8 triple le
   bruit (0,03 à 0,05) ; à `--swa-full-tokens-ratio 0.06`, 156 000 tokens

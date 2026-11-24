@@ -117,8 +117,8 @@ Le banc reconnaît seul SGLang ou vLLM (depuis le 24 novembre 2026). vLLM se lan
 `--enable-prompt-tokens-details` (pour compter les tokens repris du cache). Trois
 écarts, décrits en tête du script : la masse des numéros ne compte que ceux qui sont
 parmi les meilleurs tokens (`--top`, 20 par défaut, au plus le `--max-logprobs` du
-serveur) ; les tokens repris du cache ne sont connus que par
-requête (en mode `groupe`, pour les M branches ensemble) ; mettre un tronc en cache
+serveur) ; en mode `groupe` (plusieurs prompts par
+requête), les tokens repris du cache que vLLM annonce sont faux, et ne sont pas comptés ; mettre un tronc en cache
 génère un token.
 
 ## Ce qui est mesuré
@@ -347,13 +347,66 @@ cas) :
   poids (24 Go) à chaque token.
 - Masse des numéros d'action : 0,41 à 0,75.
 
+## Gemma 4 12B QAT W4A16, sur vLLM (24 novembre 2026)
+
+`google/gemma-4-12B-it-qat-w4a16-ct` (poids en 4 bits, activations en 16 bits,
+dense), vLLM 0.34.0, cache en bf16 ; candidat calme et de capacité suffisante
+(`exps/cache_ecarts/`, étape G). Jobs 228 à 231 :
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  -e VLLM_SERVER_DEV_MODE=1 `
+  vllm/vllm-openai:latest `
+    --model google/gemma-4-12B-it-qat-w4a16-ct `
+    --port 30000 `
+    --max-model-len 32768 `
+    --gpu-memory-utilization 0.88 `
+    --max-num-seqs 32 `
+    --max-logprobs 100 `
+    --enable-prompt-tokens-details
+```
+
+Résultats, M = 5, mode `tokens` (médiane / pire cas ; `groupe` est un peu plus
+lent ici, de 10 à 20 %) :
+
+| Participants × contexte | Lot | Pendant une génération ¹ | Pendant une reconstruction | Génération seule |
+|---|---|---|---|---|
+| 5 × 12 000 | 387 / 529 ms | 543 / 594 ms (52 tok/s) | 1 311 ms (8 000 tokens en 1,5 s) | 51 ms puis 132 tok/s |
+| 2 × 30 000 | 436 / 463 ms | 538 / 612 ms (50 tok/s) | 3 262 ms (20 000 tokens en 3,5 s) | 92 ms puis 123 tok/s |
+| 4 × 30 000 | 760 / 792 ms | 972 / 1 044 ms (41 tok/s) | 3 588 ms | 89 ms puis 123 tok/s |
+| 5 × 30 000 | 951 / 1 005 ms | 1 206 / 1 217 ms (35 tok/s) | 3 826 ms (20 000 tokens en 4,1 s) | 94 ms puis 119 tok/s |
+
+¹ Lots en mode `groupe`.
+
+- Aucun contexte recalculé : à la fin, tous les contextes courants et les
+  troncs nus sont en cache. vLLM ne reprend le cache que par tranches de 256
+  tokens (contexte de 30 155 tokens, 29 952 repris) : chaque branche recalcule
+  jusqu'à 256 tokens du tronc, d'où 1 454 tokens calculés par lot à 12 000 et
+  3 142 à 30 000.
+- **Le temps réel ne tient pas à 30 000 tokens** : le budget (0,5 s pour M = 5)
+  n'est tenu que de justesse à 2 participants, sans génération en cours ; à 4,
+  un lot prend 760 ms. Le lot coûte environ 190 ms par participant à 30 000
+  tokens et 75 ms à 12 000 : le temps grandit avec la longueur du contexte.
+- Tronc froid : environ 6 300 tokens/s (12 000 tokens en 1,6 s, 30 000 en
+  4,8 s), comme le 12B en bf16 sur SGLang : un modèle dense de 12 milliards de
+  paramètres calcule chaque token trois fois plus que le 26B A4B (4 milliards
+  actifs).
+- Génération seule : 119 à 132 tok/s, comme le 26B A4B (poids de 8 Go
+  seulement) ; mais elle tombe à 35 à 54 tok/s pendant les lots.
+- `--top 100` (job 229) ne coûte rien de mesurable par rapport à `--top 20`
+  (job 228).
+- Masse des numéros : 0,58 à 0,91.
+
 ## Comparaison à cinq participants (lot `groupe`, médiane)
 
-| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 |
-|---|---|---|---|---|
-| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) |
-| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms |
-| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré |
-| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot |
-| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s |
-| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 |
+| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) |
+|---|---|---|---|---|---|
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 139 583 ¹ |
+| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms | 471 ms |
+| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré | 1 074 ms |
+| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot | aucun |
+| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s | 119 à 132 tok/s |
+| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 | 0,70 à 0,89 |
+
+¹ Annoncé par vLLM au lancement de l'étape G (`--max-model-len 16384`), cache en bf16.

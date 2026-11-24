@@ -285,6 +285,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 00:22 | 225 | H : idem | récits du 12B (d1, d4) | `20261124-002935-…-h-12b-bf16-sglang-fp8.json` | étape H ; 7 minutes |
 | 24/11 00:36 | 226 | H, `--swa-full-tokens-ratio 0.06` | — | — | `serveur_info.py` : 156 113 tokens globaux, 9 366 de fenêtre |
 | 24/11 00:37 | 227 | H, idem | — | `exps/jobs/227-h-bench.log` (le banc n’écrit ses résultats qu’à la fin) | `sglang_lot/bench.py`, 5 participants : lots de 10 s, troncs recalculés (`exps/sglang_lot/README.md`) ; serveur arrêté pendant la mesure à 30 000 tokens |
+| 24/11 01:00 | 228 à 231 | G : vLLM 0.34.0, 12B QAT, `--max-model-len 32768 --max-logprobs 100` | — | `exps/sglang_lot/results/20261124-010251.json` à `…-010657.json` | `sglang_lot/bench.py` : 5 participants (`--top 20` puis `100`), puis 2 et 4 à 30 000 tokens ; aucun recalcul, mais lots de 760 ms à 4 × 30 000 (`exps/sglang_lot/README.md`) |
 
 ## Résultats
 
@@ -716,6 +717,9 @@ calme que les modèles en NVFP4 (0,1), avec 2 à 6 % de bascules.
    pas : à 156 000 tokens globaux, la réserve des fenêtres (9 400) ne garde
    pas les contextes de cinq participants, et chaque lot dure 10 s. Cette voie
    est écartée ; reste, pour le 12B, le QAT sur vLLM (étape G).
+   Celui-ci garde tous les contextes, mais ne tient pas le temps réel à 30 000
+   tokens : 436 ms par lot à 2 participants (budget : 0,5 s), 760 ms à 4
+   (`exps/sglang_lot/README.md`).
 9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.
