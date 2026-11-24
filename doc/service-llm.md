@@ -326,7 +326,8 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   participants LLM (le fp8 doublerait la capacité). Premier candidat à tenir
   la stabilité et la mémoire. SGLang 0.5.23 ne charge pas ce checkpoint
   (tailles de poids incompatibles). **Vitesse sur vLLM, mesurée le 24
-  novembre** (`exps/sglang_lot/`) : aucun contexte recalculé, génération à
+  novembre** (`exps/sglang_lot/`) : 249 536 tokens de cache en bf16 avec
+  `--max-model-len 32768` (au-dessus de la cible de 170 000) ; aucun contexte recalculé, génération à
   120-130 tok/s, mais des lots trop lents pour le temps réel à 30 000 tokens
   (436 ms à 2 participants pour un budget de 0,5 s, 760 ms à 4, 951 ms à 5 ;
   387 ms à 5 × 12 000) : il conviendrait à la table sans humain, pas encore

@@ -379,6 +379,13 @@ lent ici, de 10 à 20 %) :
 
 ¹ Lots en mode `groupe`.
 
+- Journal de démarrage : backend d'attention `TRITON_ATTN`, imposé par vLLM
+  (« têtes de tailles différentes, 256 et 512 : FA4 indisponible ») ;
+  `max_num_batched_tokens` à 2 496 (préremplissage par morceaux) ; tranches de
+  cache de 256 tokens (« kv lcm block sizes 256 ») ; 249 536 tokens de cache en
+  bf16 (17,9 Gio). vLLM prend aussi, par défaut, `temperature`, `top_k` et
+  `top_p` du `generation_config.json` du modèle (1,0, 64, 0,95), à défaut de
+  `--generation-config vllm`.
 - Aucun contexte recalculé : à la fin, tous les contextes courants et les
   troncs nus sont en cache. vLLM ne reprend le cache que par tranches de 256
   tokens (contexte de 30 155 tokens, 29 952 repris) : chaque branche recalcule
@@ -402,11 +409,9 @@ lent ici, de 10 à 20 %) :
 
 | | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) |
 |---|---|---|---|---|---|
-| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 139 583 ¹ |
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 249 536 |
 | Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms | 471 ms |
 | Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré | 1 074 ms |
 | Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot | aucun |
 | Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s | 119 à 132 tok/s |
 | Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 | 0,70 à 0,89 |
-
-¹ Annoncé par vLLM au lancement de l'étape G (`--max-model-len 16384`), cache en bf16.
