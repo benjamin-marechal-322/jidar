@@ -1,9 +1,10 @@
 """Découvre le gabarit et le token de fin de tour d'une fiche sur le serveur,
 comme le participant LLM au démarrage, et vérifie que l'assemblage par
 morceaux redonne le rendu du serveur. Usage :
-`python exps/sglang_verifs/fin_de_tour.py [--fiche …] [--fin-de-tour <|turn>] [--url …]`
-(`--fin-de-tour` remplace le token de la fiche : un token qui n'est pas un
-token de fin du modèle doit être refusé)."""
+`python exps/sglang_verifs/fin_de_tour.py [--fiche …] [--fin-de-tour <|turn>] [--systeme …]
+[--url …]` (`--fin-de-tour` remplace le token de la fiche : un token qui n'est pas un
+token de fin du modèle doit être refusé ; `--systeme` remplace le message système de
+la vérification par morceaux). En cas d'écart, affiche le premier."""
 
 import argparse
 import dataclasses
@@ -21,18 +22,29 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:30000")
     parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
     parser.add_argument("--fin-de-tour", default=None)
+    parser.add_argument("--systeme", default="Consignes.",
+                        help="message système de la vérification par morceaux")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     sheet = ModelSheet.load(args.fiche)
     if args.fin_de_tour is not None:
         sheet = dataclasses.replace(sheet, end_token=args.fin_de_tour)
     service = SGLangService(args.url)
-    skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token)
+    skeleton, extension = service._discover(sheet.template_options, sheet.end_token)
     print(f"gabarit : {skeleton}")
+    print(f"prolongement du prompt de génération jusqu'au début de la réponse : "
+          f"{[service.detokenize([t]) for t in extension]}")
     print(f"token de fin de tour : {sorted(service._end_ids)} "
           f"{[service.detokenize([t]) for t in sorted(service._end_ids)]}")
-    server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token)
+    server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token,
+                                            system=args.systeme)
     print(f"assemblage par morceaux identique au rendu du serveur : {server == pieces}")
+    if server != pieces:  # le premier écart, et les tokens qui suivent de part et d'autre
+        at = next((i for i, (a, b) in enumerate(zip(server, pieces)) if a != b),
+                  min(len(server), len(pieces)))
+        for name, tokens in (("serveur", server), ("morceaux", pieces)):
+            print(f"  {name} : {len(tokens)} tokens, depuis {at} : "
+                  f"{[service.detokenize([t]) for t in tokens[at:at + 8]]}")
 
 
 if __name__ == "__main__":

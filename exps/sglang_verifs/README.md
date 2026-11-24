@@ -19,8 +19,11 @@ python exps/sglang_verifs/temperatures.py
 
 `fin_de_tour.py` fait ce que fait le participant LLM au démarrage : découvrir
 le gabarit et le token de fin de tour d'une fiche, et vérifier ce token
-(conception 7.2). Avec `--fin-de-tour <texte>`, il remplace le token de la
-fiche : un token qui n'est pas un token de fin du modèle doit être refusé.
+(conception 7.2). Avec `--fiche`, une autre fiche que celle de Gemma. Avec
+`--fin-de-tour <texte>`, il remplace le token de la fiche : un token qui n'est
+pas un token de fin du modèle doit être refusé. Il vérifie aussi que
+l'assemblage par morceaux redonne le rendu du serveur, et affiche sinon le
+premier écart ; `--systeme` change le message système de cette vérification.
 
 Bibliothèque standard seulement ; la contrainte de caractères est lue dans
 la fiche `data/modeles/gemma-4-26b-a4b.toml`.
@@ -96,3 +99,14 @@ Vérification de la fin de tour par l'adaptateur (21 novembre 2026, cache en
 bf16, mode déterministe) : `<turn|>` (106) est trouvé seul token spécial de la
 fin de tour du gabarit et accepté ; `--fin-de-tour "<|turn>"` (105) est
 refusé avec le message prévu.
+
+Muse Glimmer 30B INT4 (24 novembre 2026, jobs 250 à 252,
+`--fiche data/modeles/muse-glimmer-30b.toml`) : ouverture de la réponse
+`<|eot|><|start|>assistant to=user<|message|>`, fin de tour `<|eot|>`
+(200008), acceptée. L'assemblage par morceaux diffère du rendu du serveur à
+un endroit : le gabarit écrit `\n\nReasoning strength: high.` juste après le
+message système, et un point final du message se soude alors à `\n\n` en un
+seul token (`.\n\n`) quand le serveur tokenise le tout ; par morceaux, ce sont
+deux tokens. Sans point final (`--systeme Consignes`), l'assemblage est
+identique. Écart sans conséquence connue, à surveiller (Gemma 4 n'est pas
+concerné : la suite de son en-tête commence par un token spécial).

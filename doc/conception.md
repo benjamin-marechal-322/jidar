@@ -1319,7 +1319,8 @@ identifiant qui n'est pas exact quand il n'a qu'un fil de tokenisation, et
 une annulation arrivée avant sa requête ; l'adaptateur coupe donc aussi la
 connexion (l'appel revient aussitôt) et renvoie l'annulation quelques fois.
 `/tokenize` pour les morceaux et pour découvrir le gabarit (`check_skeleton`
-vérifie que l'assemblage par morceaux redonne le rendu du serveur).
+vérifie que l'assemblage par morceaux redonne le rendu du serveur, prolongé
+du début de réponse qu'ajoute le gabarit, s'il y en a un, 7.3).
 
 Fin de tour : le token de fin de tour est le seul token spécial du texte qui
 suit une réponse dans le gabarit (`/detokenize` sans les tokens spéciaux
@@ -1350,7 +1351,14 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   conversation factice contenant des marqueurs (gabarit du modèle, options de
   la fiche : raisonnement désactivé) et la découpe autour d'eux : textes
   avant le système, entre système et utilisateur, entre utilisateur et
-  assistant (ouverture de la réponse).
+  assistant (ouverture de la réponse). L'ouverture est celle du prompt de
+  génération, sauf si le gabarit écrit davantage devant une réponse qui le
+  prolonge : elle est alors ce texte plus long. Muse Glimmer n'a pas d'option
+  pour désactiver le raisonnement ; son prompt de génération s'arrête sur
+  `<|start|>assistant`, et c'est devant une réponse écrite que le gabarit
+  ajoute le destinataire ` to=user<|message|>`, qui fait répondre
+  directement. Gemma 4 n'est pas concerné (son ouverture reste celle du
+  prompt de génération).
 - **Tokenisation par morceaux** : les textes du gabarit, les consignes et le
   profil sont tokenisés d'un bloc ; le transcript et les balises, **mot par
   mot** (un mot avec les blancs qui le précèdent) ; puis les listes sont

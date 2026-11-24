@@ -13,9 +13,9 @@ from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLan
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
          "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour.", "Bonjour",
-         "<|r|>"]
+         "<|r|>", "<m>"]
 #: Les tokens spéciaux : `/detokenize` les efface quand on le lui demande.
-SPECIAL = {"<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "<|r|>"}
+SPECIAL = {"<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "<|r|>", "<m>"}
 #: Le token de fin de tour du gabarit par défaut, token de fin du modèle.
 END = VOCAB.index("</r>")
 #: Le plus petit flottant : la log-probabilité d'un token interdit par la contrainte.
@@ -41,6 +41,8 @@ class Server:
         self.aborted = set()
         self.block = threading.Event()  # ouverte : les requêtes bloquent jusqu'à leur annulation
         self.end_text = "</r>"  # ce que le gabarit met après une réponse
+        self.generation_prompt = "<r>"  # ce que le gabarit met pour faire répondre
+        self.reply_open = "<r>"  # ce que le gabarit met devant une réponse écrite
         self.ends = {END}  # les tokens de fin du modèle
         #: réponses imposées par point d'entrée : (statut, octets), ou None pour
         #: couper la connexion sans répondre
@@ -88,8 +90,8 @@ class Server:
                 case "user":
                     text += f"<u>{message['content']}</u>"
                 case "assistant":
-                    text += f"<r>{message['content']}{self.end_text}"
-        return text + ("<r>" if add_generation_prompt else "")
+                    text += f"{self.reply_open}{message['content']}{self.end_text}"
+        return text + (self.generation_prompt if add_generation_prompt else "")
 
     def handle(self, path, body):
         match path:
@@ -188,6 +190,35 @@ def test_chat_skeleton_is_discovered_around_sentinels(server):
     assert rendering["chat_template_kwargs"] == {"enable_thinking": False}
     tokens_server, tokens_pieces = service.check_skeleton({})
     assert tokens_server == tokens_pieces
+
+
+def test_the_reply_opening_written_before_a_reply_extends_the_generation_prompt(server):
+    """Comme Muse Glimmer : le prompt de génération s'arrête sur `<r>`, et le
+    gabarit écrit `<r><m>` devant une réponse (`<m>` : ` to=user<|message|>`).
+    Le début de réponse est le plus long, y compris pour vérifier la fin de
+    tour et pour le diagnostic."""
+    server.reply_open = "<r><m>"
+    service = SGLangService(server.url)
+    skeleton = service.chat_skeleton({})
+    assert skeleton.user_to_assistant == "</u><r><m>"
+    (check,) = [b for path, b in server.requests if path == "/generate"]
+    assert check["input_ids"][-2:] == [VOCAB.index("<m>"), VOCAB.index("Bonjour")]
+    tokens_server, tokens_pieces = service.check_skeleton({})
+    assert tokens_server == tokens_pieces
+    assert tokens_server[-1] == VOCAB.index("<m>")
+
+
+def test_the_generation_prompt_stays_when_a_written_reply_does_not_extend_it(server):
+    """Un gabarit qui met davantage dans le prompt de génération que devant une
+    réponse écrite (un bloc de pensée vide, par exemple), ou autre chose : le
+    prompt de génération reste le début de réponse, tel quel."""
+    for generation_prompt, reply_open in (("<r> a", "<r>"), ("<r>", "<u>")):
+        server.generation_prompt, server.reply_open = generation_prompt, reply_open
+        service = SGLangService(server.url)
+        skeleton = service.chat_skeleton({})
+        assert skeleton.user_to_assistant == f"</u>{generation_prompt}"
+        tokens_server, tokens_pieces = service.check_skeleton({})
+        assert tokens_server == tokens_pieces
 
 
 def test_a_misplaced_sentinel_fails(server):
