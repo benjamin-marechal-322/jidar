@@ -19,6 +19,11 @@ TEXTS = [
     "dans le noir, si ?\n[Silence 5.0 s]\n[Yoko parle]",
     "[Yoko parle] Je pense que <ta parole>",
     "Bonjour !",
+    # fins de phrase et retours à la ligne (jonctions du gabarit et du transcript)
+    "Consignes.\n\nSuite",
+    "fin de phrase.\n[Silence 1,0 s]",
+    "\n[Yoko parle] Je",
+    "Bonjour.\n\n",
 ]
 
 

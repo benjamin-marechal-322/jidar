@@ -4,12 +4,17 @@ But : savoir si le tokenizer du modèle servi attache l'espace au début du
 token qui suit (« ▁mot », « Ġmot ») ou à la fin du précédent, pour choisir où
 couper le pré-remplissage et les morceaux tokenisés à part (conception 7.3).
 
+`jonction.py` mesure l'effet, sur ce que répond le modèle, des coupures de
+tokens du participant LLM : la jonction entre les consignes et la suite du
+gabarit, et la tokenisation par morceaux en général (docstring du script).
+
 ## Lancer
 
 Serveur lancé (`doc/serveurs.md`), depuis la racine du dépôt :
 
 ```
 python exps/tokenisation/espaces.py [--url http://localhost:30000]
+python exps/tokenisation/jonction.py --fiche data/modeles/muse-glimmer-30b.toml [--consignes …] [--profils …] [--forme-agir question] [--seule D6]
 ```
 
 ## Ce qui est mesuré
@@ -25,3 +30,44 @@ texte qui finit par une espace se termine par un token espace isolé. Le
 pré-remplissage finit donc à la fin d'un mot, sans espace, et le transcript
 est tokenisé mot par mot, chaque mot avec les blancs qui le précèdent
 (détail : `exps/qualite_jeu/README.md`, « Espaces »).
+
+## Muse Glimmer 30B INT4 (24 novembre 2026)
+
+**Espaces** (job 277) : comme Gemma, l'espace est au début du token
+(`'Je' | ' pense' | ' que'`). Mais le retour à la ligne se soude à la
+ponctuation qui le précède : `' ?\n'`, `']\n'`, `'.\n'`, `'.\n\n'` ; seul
+en début de texte, il reste à part (`'\n' | '[Y' | 'oko'`). Le participant
+rattache les blancs au mot qui suit (`\n[Silence`) : à chaque fin de ligne du
+transcript, il envoie `' ?'`, `'\n'`, `'['` là où le serveur, et
+l'entraînement, ont `' ?\n'`, `'['`. La jonction des consignes (`.` puis
+`\n\n` au lieu de `.\n\n`) n'est qu'un cas de ce découpage.
+
+**Effet sur les réponses** (`jonction.py`, jobs 278 à 280 ; situations de
+`discipline.py`, question `<agir>` à la dernière frontière, prompt de parole du
+MJ). A' : les mêmes tokens renvoyés, le bruit du serveur ; J : l'en-tête
+tokenisé d'un bloc, ce qui ne change qu'un token (`.\n\n`) ; C : tout le
+prompt tokenisé d'un bloc.
+
+| Textes | Version | Actions : VT moyenne (max) | Actions : écart de log-prob. max, moyen | Parole : VT moyenne (max) | Tokens différents |
+|---|---|---|---|---|---|
+| `data/` (v2, `liste_etat`) | A' | 0,011 (0,028) | 0,06 | 0,015 (0,020) | 0 |
+| | J | 0,023 (0,051) | 0,17 | 0,050 (0,098) | 1 |
+| | C | 0,058 (0,189) | 0,30 | 0,160 (0,292) | 8 (actions), 17 (parole) |
+| `coupures15`, `question` | A' | 0,005 (0,016) | 0,06 | 0,012 (0,018) | 0 |
+| | J | 0,013 (0,035) | 0,12 | 0,041 (0,049) | 1 |
+| | C | 0,051 (0,226) | 0,44 | 0,226 (0,347) | 11 (actions), 18 (parole) |
+
+VT : variation totale entre les distributions (actions renormalisées sur les
+actions proposées ; parole : les 20 meilleurs premiers tokens).
+
+- **Le token `.\n\n` seul** : un effet petit mais réel, deux fois le bruit sur
+  les actions, trois à quatre fois sur le premier token de parole.
+- **Les fins de ligne du transcript** pèsent bien plus, alors que les
+  transcripts de ces situations sont courts (8 à 18 tokens différents) ; ils
+  s'allongent en partie.
+- **Début de parole** (job 280, D6 à D6c) : la fin de tour au premier token,
+  qui fait les débuts de parole vides (`exps/qualite_jeu/`, Muse Glimmer),
+  vaut 0,05 à 0,09 avec les tokens du participant, 0,03 à 0,08 avec J, 0,02 au
+  plus avec C ; le premier mot change aussi (`' Par'` 0,51 au lieu de `' D'`
+  0,28).
+
