@@ -286,6 +286,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 00:36 | 226 | H, `--swa-full-tokens-ratio 0.06` | — | — | `serveur_info.py` : 156 113 tokens globaux, 9 366 de fenêtre |
 | 24/11 00:37 | 227 | H, idem | — | `exps/jobs/227-h-bench.log` (le banc n’écrit ses résultats qu’à la fin) | `sglang_lot/bench.py`, 5 participants : lots de 10 s, troncs recalculés (`exps/sglang_lot/README.md`) ; serveur arrêté pendant la mesure à 30 000 tokens |
 | 24/11 01:00 | 228 à 231 | G : vLLM 0.34.0, 12B QAT, `--max-model-len 32768 --max-logprobs 100` | — | `exps/sglang_lot/results/20261124-010251.json` à `…-010657.json` | `sglang_lot/bench.py` : 5 participants (`--top 20` puis `100`), puis 2 et 4 à 30 000 tokens ; aucun recalcul, mais lots de 760 ms à 4 × 30 000 (`exps/sglang_lot/README.md`) |
+| 24/11 01:19 | 232 à 234 | G, avec `--max-num-batched-tokens 8192 --generation-config vllm` | — | `exps/sglang_lot/results/20261124-012024.json` à `…-012300.json` | `sglang_lot/bench.py`, 2, 4 et 5 participants : rien ne change |
 
 ## Résultats
 

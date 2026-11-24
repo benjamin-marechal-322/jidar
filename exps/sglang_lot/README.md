@@ -403,6 +403,14 @@ lent ici, de 10 à 20 %) :
   seulement) ; mais elle tombe à 35 à 54 tok/s pendant les lots.
 - `--top 100` (job 229) ne coûte rien de mesurable par rapport à `--top 20`
   (job 228).
+- `--max-num-batched-tokens 8192` et `--generation-config vllm` (jobs 232 à
+  234), pour qu'un lot tienne en une passe : rien ne change (432 ms à 2 × 30 000,
+  770 ms à 4, 1 021 ms à 5). La limite est le calcul de l'attention sur le
+  contexte, refait pour chaque branche par le noyau `TRITON_ATTN` de vLLM :
+  environ 40 ms par branche à 30 000 tokens, contre environ 8 ms pour le 26B A4B
+  sur SGLang, triton aussi. Estimation : un tronc froid de 30 000 tokens et un lot
+  de 2 × 30 000 demandent le même temps par paire (requête, clé) des couches
+  globales.
 - Masse des numéros : 0,58 à 0,91.
 
 ## Comparaison à cinq participants (lot `groupe`, médiane)
