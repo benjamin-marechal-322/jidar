@@ -30,14 +30,15 @@ def main() -> None:
     if args.fin_de_tour is not None:
         sheet = dataclasses.replace(sheet, end_token=args.fin_de_tour)
     service = SGLangService(args.url)
-    skeleton, extension = service._discover(sheet.template_options, sheet.end_token)
+    skeleton, extension = service._discover(sheet.template_options, sheet.end_token,
+                                            sheet.reply_suffix)
     print(f"gabarit : {skeleton}")
-    print(f"prolongement du prompt de génération jusqu'au début de la réponse : "
+    print(f"suite d'ouverture (fiche) : "
           f"{[service.detokenize([t]) for t in extension]}")
     print(f"token de fin de tour : {sorted(service._end_ids)} "
           f"{[service.detokenize([t]) for t in sorted(service._end_ids)]}")
     server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token,
-                                            system=args.systeme)
+                                            sheet.reply_suffix, system=args.systeme)
     print(f"assemblage par morceaux identique au rendu du serveur : {server == pieces}")
     if server != pieces:  # le premier écart, et les tokens qui suivent de part et d'autre
         at = next((i for i, (a, b) in enumerate(zip(server, pieces)) if a != b),

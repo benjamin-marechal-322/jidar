@@ -192,33 +192,52 @@ def test_chat_skeleton_is_discovered_around_sentinels(server):
     assert tokens_server == tokens_pieces
 
 
-def test_the_reply_opening_written_before_a_reply_extends_the_generation_prompt(server):
+def test_a_declared_reply_suffix_extends_the_opening(server):
     """Comme Muse Glimmer : le prompt de génération s'arrête sur `<r>`, et le
     gabarit écrit `<r><m>` devant une réponse (`<m>` : ` to=user<|message|>`).
-    Le début de réponse est le plus long, y compris pour vérifier la fin de
-    tour et pour le diagnostic."""
+    La fiche déclare la suite `<m>` : elle prolonge l'ouverture, y compris pour
+    vérifier la fin de tour et pour le diagnostic."""
     server.reply_open = "<r><m>"
     service = SGLangService(server.url)
-    skeleton = service.chat_skeleton({})
+    skeleton = service.chat_skeleton({}, reply_suffix="<m>")
     assert skeleton.user_to_assistant == "</u><r><m>"
     (check,) = [b for path, b in server.requests if path == "/generate"]
     assert check["input_ids"][-2:] == [VOCAB.index("<m>"), VOCAB.index("Bonjour")]
-    tokens_server, tokens_pieces = service.check_skeleton({})
+    tokens_server, tokens_pieces = service.check_skeleton({}, reply_suffix="<m>")
     assert tokens_server == tokens_pieces
     assert tokens_server[-1] == VOCAB.index("<m>")
 
 
-def test_the_generation_prompt_stays_when_a_written_reply_does_not_extend_it(server):
-    """Un gabarit qui met davantage dans le prompt de génération que devant une
-    réponse écrite (un bloc de pensée vide, par exemple), ou autre chose : le
-    prompt de génération reste le début de réponse, tel quel."""
-    for generation_prompt, reply_open in (("<r> a", "<r>"), ("<r>", "<u>")):
-        server.generation_prompt, server.reply_open = generation_prompt, reply_open
+def test_without_a_reply_suffix_the_opening_is_the_generation_prompt(server):
+    """Sans suite déclarée (Gemma 4), l'ouverture reste le prompt de
+    génération, quoi que le gabarit écrive devant une réponse : un
+    destinataire, un bloc de pensée vide, ou moins que le prompt."""
+    for reply_open in ("<r><m>", "<r> a", "<u>"):
+        server.reply_open = reply_open
         service = SGLangService(server.url)
-        skeleton = service.chat_skeleton({})
-        assert skeleton.user_to_assistant == f"</u>{generation_prompt}"
+        assert service.chat_skeleton({}).user_to_assistant == "</u><r>"
+        (check,) = [b for path, b in server.requests if path == "/generate"][-1:]
+        assert check["input_ids"][-2:] == [VOCAB.index("<r>"), VOCAB.index("Bonjour")]
         tokens_server, tokens_pieces = service.check_skeleton({})
         assert tokens_server == tokens_pieces
+
+
+def test_a_reply_suffix_the_template_does_not_write_is_rejected(server):
+    """La suite déclarée doit être exactement ce que le gabarit écrit devant une
+    réponse au-delà du prompt de génération : ni absente, ni incomplète."""
+    for reply_open in ("<r>", "<r><m> a", "<u><m>"):
+        server.reply_open = reply_open
+        with pytest.raises(SGLangError, match="suite_ouverture"):
+            SGLangService(server.url).chat_skeleton({}, reply_suffix="<m>")
+
+
+def test_a_reply_suffix_needs_each_sentinel_once_in_the_written_reply(server):
+    """Le gabarit répète le message de l'utilisateur après la réponse : la suite
+    ne peut pas être vérifiée."""
+    server.reply_open = "<r><m>"
+    server.end_text = "§UTILISATEUR§</r>"
+    with pytest.raises(SGLangError, match="marqueur"):
+        SGLangService(server.url).chat_skeleton({}, reply_suffix="<m>")
 
 
 def test_a_misplaced_sentinel_fails(server):

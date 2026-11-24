@@ -120,9 +120,10 @@ def check_server(service: SGLangService, sheet: ModelSheet) -> None:
     missing = [flag for flag in PRIORITY_FLAGS if not info.get(flag)]
     if missing:
         print(f"  attention : options absentes ({', '.join(missing)}) : priorités inopérantes")
-    skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token)
+    skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
     print(f"Gabarit découvert : {skeleton}")
-    server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token)
+    server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token,
+                                            sheet.reply_suffix)
     if server != pieces:
         print("  attention : l'assemblage par morceaux diffère du rendu du serveur :")
         print(f"    serveur  {server}\n    morceaux {pieces}")

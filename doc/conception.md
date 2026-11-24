@@ -1275,10 +1275,11 @@ déclenche (une demande peut en enchaîner plusieurs, 7.4).
 - `tokenize(text) -> list[int]` — un morceau de texte, avec cache : un même
   texte n'est en principe tokenisé qu'une fois (deux appels simultanés
   peuvent le faire tokeniser chacun) ; `detokenize(tokens)`, pour les traces.
-- `chat_skeleton(options, end_token) -> ChatSkeleton` — les textes du gabarit
-  de chat du modèle autour des messages (7.3). Établit aussi le token de fin
-  de tour, d'après le gabarit ou le token que déclare la fiche (7.5) ; à
-  appeler avant `generate`.
+- `chat_skeleton(options, end_token, reply_suffix) -> ChatSkeleton` — les
+  textes du gabarit de chat du modèle autour des messages, l'ouverture de la
+  réponse prolongée de la suite que déclare la fiche, s'il y en a une (7.3).
+  Établit aussi le token de fin de tour, d'après le gabarit ou le token que
+  déclare la fiche (7.5) ; à appeler avant `generate`.
 - `score(context, branches, candidates, deadline, token) -> list[dict]` —
   pour chaque fin (tokens ajoutés au contexte), la probabilité de chaque
   token candidat au premier token de réponse. Une seule requête au serveur
@@ -1320,7 +1321,7 @@ une annulation arrivée avant sa requête ; l'adaptateur coupe donc aussi la
 connexion (l'appel revient aussitôt) et renvoie l'annulation quelques fois.
 `/tokenize` pour les morceaux et pour découvrir le gabarit (`check_skeleton`
 vérifie que l'assemblage par morceaux redonne le rendu du serveur, prolongé
-du début de réponse qu'ajoute le gabarit, s'il y en a un, 7.3).
+de la suite d'ouverture s'il y en a une, 7.3).
 
 Fin de tour : le token de fin de tour est le seul token spécial du texte qui
 suit une réponse dans le gabarit (`/detokenize` sans les tokens spéciaux
@@ -1351,14 +1352,17 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   conversation factice contenant des marqueurs (gabarit du modèle, options de
   la fiche : raisonnement désactivé) et la découpe autour d'eux : textes
   avant le système, entre système et utilisateur, entre utilisateur et
-  assistant (ouverture de la réponse). L'ouverture est celle du prompt de
-  génération, sauf si le gabarit écrit davantage devant une réponse qui le
-  prolonge : elle est alors ce texte plus long. Muse Glimmer n'a pas d'option
-  pour désactiver le raisonnement ; son prompt de génération s'arrête sur
-  `<|start|>assistant`, et c'est devant une réponse écrite que le gabarit
-  ajoute le destinataire ` to=user<|message|>`, qui fait répondre
-  directement. Gemma 4 n'est pas concerné (son ouverture reste celle du
-  prompt de génération).
+  assistant (ouverture de la réponse). L'ouverture est le prompt de
+  génération, prolongé de la **suite d'ouverture** si la fiche en déclare une
+  (7.5). Muse Glimmer n'a pas d'option pour désactiver le raisonnement : son
+  prompt de génération s'arrête sur `<|start|>assistant`, et c'est devant une
+  réponse écrite que le gabarit ajoute le destinataire ` to=user<|message|>`,
+  qui fait répondre directement ; sa fiche déclare cette suite. Le service
+  vérifie qu'elle est exactement ce que le gabarit écrit devant une réponse
+  au-delà du prompt de génération, sinon il lève une erreur. Sans suite
+  (Gemma 4), l'ouverture est le prompt de génération, tel quel : la suite
+  n'est pas déduite du gabarit, qui pourrait aussi bien ajouter devant une
+  réponse écrite un bloc de pensée vide.
 - **Tokenisation par morceaux** : les textes du gabarit, les consignes et le
   profil sont tokenisés d'un bloc ; le transcript et les balises, **mot par
   mot** (un mot avec les blancs qui le précèdent) ; puis les listes sont
@@ -1478,7 +1482,8 @@ mauvais type, non finie ou hors de ses bornes (exposant ≤ 0, par exemple),
 une section de consignes absente du fichier sont refusées au chargement.
 
 - modèle servi, options du gabarit de chat (raisonnement désactivé), token
-  de fin de tour s'il ne se déduit pas du gabarit (7.2) ;
+  de fin de tour s'il ne se déduit pas du gabarit (7.2), suite d'ouverture
+  si le prompt de génération du gabarit ne suffit pas (7.3, Muse Glimmer) ;
 - fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
   en réflexion longue pour Gemma) ;
 - réglages de tirage (température, top-k, top-p), contrainte de caractères ;

@@ -629,7 +629,16 @@ def test_the_participant_hands_the_declared_end_token_to_the_service(sheet):
     service = FakeInferenceService()
     LlmParticipant("zorro", make_participants(), service,
                    dataclasses.replace(sheet, end_token="<|return|>"), "Profil.")
-    assert service.skeleton_requests == [({}, "<|return|>")]
+    assert service.skeleton_requests == [({}, "<|return|>", None)]
+
+
+def test_the_participant_hands_the_declared_reply_suffix_to_the_service(sheet):
+    import dataclasses
+
+    service = FakeInferenceService()
+    LlmParticipant("zorro", make_participants(), service,
+                   dataclasses.replace(sheet, reply_suffix=" to=user"), "Profil.")
+    assert service.skeleton_requests == [({}, None, " to=user")]
 
 
 def test_a_real_error_during_a_cancelled_request_goes_up(sheet):

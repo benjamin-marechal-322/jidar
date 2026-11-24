@@ -6,10 +6,13 @@
 [modele]
 nom = "RedHatAI/Muse-Glimmer-30B-INT4"
 # Options du gabarit de chat : aucune. Le gabarit n'a pas d'option pour éviter
-# le raisonnement ; l'adaptateur commence la réponse par ce que le gabarit
-# écrit devant une réponse (« <|start|>assistant to=user<|message|> »), ce qui
-# fait répondre directement (conception 7.2).
+# le raisonnement : son prompt de génération s'arrête sur « <|start|>assistant »,
+# et le modèle choisit alors de raisonner (« to=self »).
 gabarit = {}
+# Suite du prompt de génération jusqu'au début de la réponse : le destinataire
+# que le gabarit écrit devant une réponse, qui fait répondre directement ;
+# l'adaptateur vérifie que le gabarit l'écrit bien ainsi (conception 7.3).
+suite_ouverture = " to=user<|message|>"
 # Le token de fin de tour se déduit du gabarit (son seul token spécial après
 # une réponse).
 

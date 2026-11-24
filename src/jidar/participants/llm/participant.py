@@ -111,7 +111,7 @@ class LlmParticipant:
         game_master = self._replica.participant(participant_id).role is ParticipantRole.GAME_MASTER
         self._builder = PromptBuilder(
             service,
-            service.chat_skeleton(sheet.template_options, sheet.end_token),
+            service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix),
             sheet.system_text(game_master),
             profile_text,
             participant_id,

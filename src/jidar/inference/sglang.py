@@ -14,9 +14,10 @@ chaque requête ; le serveur retrouve le préfixe dans son cache.
   `--enable-priority-scheduling --disable-priority-preemption
   --schedule-low-priority-values-first`) ;
 - `/tokenize` pour les morceaux et pour découvrir le gabarit de chat ; le
-  début d'une réponse est celui que le gabarit écrit devant une réponse, s'il
-  prolonge celui du prompt de génération (Muse Glimmer : sans ` to=user`, le
-  modèle choisit de raisonner d'abord) ;
+  début d'une réponse est le prompt de génération, prolongé de la suite que
+  déclare la fiche s'il y en a une (Muse Glimmer : ` to=user<|message|>`, sans
+  quoi le modèle choisit de raisonner d'abord), après vérification que le
+  gabarit l'écrit ainsi devant une réponse ;
 - la fin de tour : le token spécial du texte qui suit une réponse dans le
   gabarit (ou celui que déclare la fiche), dont on vérifie qu'il termine une
   génération contrainte — SGLang ne s'arrête que sur les tokens de fin du
@@ -73,17 +74,15 @@ _MASKED_LOGPROB = -1e30
 _LOGPROB_SLACK = 1e-4
 
 
-def _reply_opening(opening: str, answered: str, user: str, reply: str) -> str:
-    """Le texte entre le message de l'utilisateur et la réponse : celui que le
-    gabarit écrit devant une réponse (`answered`) s'il prolonge le prompt de
-    génération (`opening`) en tout point — même début, puis davantage —,
-    sinon celui du prompt de génération."""
-    generated = opening.split(user)[1]
-    head, _, rest = answered.partition(user)
-    written = rest.split(reply)[0]
-    if head == opening.split(user)[0] and written.startswith(generated):
-        return written
-    return generated
+def _written_opening(answered: str, sentinels: tuple[str, str, str]) -> str:
+    """Ce que le gabarit écrit entre le message de l'utilisateur et une réponse
+    écrite ; `SGLangError` si un marqueur n'y apparaît pas une fois et une
+    seule."""
+    for mark in sentinels:
+        if answered.count(mark) != 1:
+            raise SGLangError(f"gabarit de chat : marqueur {mark} mal placé : {answered!r}")
+    _, user, reply = sentinels
+    return answered.split(user)[1].split(reply)[0]
 
 
 class SGLangError(RuntimeError):
@@ -291,31 +290,36 @@ class SGLangService:
         body = {"messages": messages, "chat_template_kwargs": options, **flags}
         return list(_field(self.request("POST", "/tokenize", body), "tokens", "/tokenize"))
 
-    def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
+    def chat_skeleton(
+        self,
+        options: dict[str, Any],
+        end_token: str | None = None,
+        reply_suffix: str | None = None,
+    ) -> ChatSkeleton:
         """Le gabarit de chat découvert, et le token de fin de tour établi
         (`_discover`)."""
-        return self._discover(options, end_token)[0]
+        return self._discover(options, end_token, reply_suffix)[0]
 
     def _discover(
-        self, options: dict[str, Any], end_token: str | None
+        self, options: dict[str, Any], end_token: str | None, reply_suffix: str | None
     ) -> tuple[ChatSkeleton, list[int]]:
         """Découvre le gabarit de chat : rend une conversation factice dont les
         messages sont des marqueurs, puis la découpe autour d'eux.
 
-        Le début de la réponse est celui que le gabarit écrit devant une
-        réponse quand il prolonge le prompt de génération (`_reply_opening`) :
-        Muse Glimmer ne met dans ce prompt que `<|start|>assistant`, et le
-        destinataire de la réponse (` to=user<|message|>`) n'apparaît que
-        devant une réponse écrite. Sinon (Gemma 4), c'est le prompt de
-        génération, tel quel.
+        Le début de la réponse est le prompt de génération, prolongé de
+        `reply_suffix` s'il est donné (fiche) : Muse Glimmer ne met dans ce
+        prompt que `<|start|>assistant`, et le destinataire de la réponse
+        (` to=user<|message|>`) n'apparaît que devant une réponse écrite. La
+        suite doit être exactement ce que le gabarit écrit devant une réponse
+        au-delà du prompt de génération, sinon `SGLangError`. Sans suite
+        (Gemma 4), le prompt de génération, tel quel.
 
         Établit aussi le token de fin de tour : `end_token` s'il est donné
         (fiche), sinon le seul token spécial du texte qui suit une réponse ;
         puis vérifie qu'une génération contrainte peut finir sur lui
         (`_check_end_token`).
 
-        Rend aussi les tokens qui prolongent le prompt de génération du
-        serveur jusqu'au début de la réponse (aucun pour Gemma 4)."""
+        Rend aussi les tokens de la suite (aucun sans suite)."""
         system, user, reply = _SENTINELS
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         opening = self.detokenize(self._render(messages, options, add_generation_prompt=True))
@@ -331,10 +335,18 @@ class SGLangService:
                 if text.count(mark) != 1:
                     raise SGLangError(f"gabarit de chat : marqueur {mark} mal placé : {text!r}")
         before_system, rest = opening.split(system)
-        system_to_user, generation_prompt = rest.split(user)
-        user_to_assistant = _reply_opening(opening, answered, user, reply)
-        extension = user_to_assistant.removeprefix(generation_prompt)
-        extension_tokens = self.tokenize(extension) if extension else []
+        system_to_user, user_to_assistant = rest.split(user)
+        extension_tokens: list[int] = []
+        if reply_suffix is not None:
+            written = _written_opening(answered, _SENTINELS)
+            if written != user_to_assistant + reply_suffix:
+                raise SGLangError(
+                    f"suite d'ouverture {reply_suffix!r} (fiche, `suite_ouverture`) : devant "
+                    f"une réponse, le gabarit écrit {written!r} et non le prompt de "
+                    f"génération suivi de la suite ({user_to_assistant + reply_suffix!r})"
+                )
+            user_to_assistant += reply_suffix
+            extension_tokens = self.tokenize(reply_suffix)
         end_of_turn = answered.split(reply)[1]
         end_id = self._end_token(end_of_turn, end_token)
         self._check_end_token(end_id, options, extension_tokens)
@@ -373,7 +385,7 @@ class SGLangService:
         probabilité ne doit pas être nulle. SGLang ne s'arrête que sur les
         tokens de fin du modèle, et la contrainte interdit tout autre token
         spécial, même ajouté comme arrêt à la requête. `extension` : les tokens
-        qui prolongent le prompt de génération jusqu'au début de la réponse."""
+        de la suite d'ouverture (aucun sans suite)."""
         prompt = self._render(_CHECK_MESSAGES, options, add_generation_prompt=True)
         body = {
             "input_ids": [*prompt, *extension, *self.tokenize(_CHECK_ANSWER)],
@@ -398,15 +410,15 @@ class SGLangService:
         self,
         options: dict[str, Any],
         end_token: str | None = None,
+        reply_suffix: str | None = None,
         system: str = "Consignes.",
         user: str = "Bonjour.",
     ) -> tuple[list[int], list[int]]:
         """Diagnostic : les tokens d'une conversation rendue par le serveur
-        (prompt de génération, prolongé du début de réponse que le gabarit
-        écrit devant une réponse, s'il y en a un), et les mêmes assemblés
-        morceau par morceau d'après le gabarit découvert ; ils doivent être
-        égaux."""
-        skeleton, extension = self._discover(options, end_token)
+        (prompt de génération, suivi de la suite d'ouverture s'il y en a une),
+        et les mêmes assemblés morceau par morceau d'après le gabarit
+        découvert ; ils doivent être égaux."""
+        skeleton, extension = self._discover(options, end_token, reply_suffix)
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         server = [*self._render(messages, options, add_generation_prompt=True), *extension]
         pieces = [skeleton.before_system, system, skeleton.system_to_user, user,

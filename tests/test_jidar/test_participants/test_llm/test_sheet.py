@@ -22,6 +22,15 @@ def test_the_repository_sheet_and_texts_load():
     assert "Ton participant est un joueur." not in game_master
     assert {"Yoko", "Zorro", "Vera", "Xéna", "Walter"} <= set(sections(DATA_DIR / "profils.md"))
     assert sheet.end_token is None  # déduit du gabarit
+    assert sheet.reply_suffix is None  # le prompt de génération, tel quel
+
+
+def test_the_muse_glimmer_sheet_declares_the_reply_suffix():
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "muse-glimmer-30b.toml")
+    assert sheet.reply_suffix == " to=user<|message|>"
+    assert sheet.template_options == {}
+    gemma = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    assert sheet.constraint == gemma.constraint
 
 
 def test_the_sheet_may_declare_the_end_token(tmp_path):
@@ -112,3 +121,5 @@ def test_an_empty_constraint_or_end_token_is_refused():
         dataclasses.replace(sheet, constraint="")
     with pytest.raises(ValueError, match="fin de tour"):
         dataclasses.replace(sheet, end_token="")
+    with pytest.raises(ValueError, match="suite d'ouverture"):
+        dataclasses.replace(sheet, reply_suffix="")

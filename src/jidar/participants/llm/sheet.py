@@ -22,7 +22,7 @@ DATA_DIR = Path(__file__).resolve().parents[4] / "data"
 #: Les clés de la fiche, par section, et le type de leur valeur (conception
 #: 7.5) ; toute autre clé est refusée.
 _SHEET_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
-    "modele": {"nom": str, "gabarit": dict, "fin_de_tour": str},
+    "modele": {"nom": str, "gabarit": dict, "fin_de_tour": str, "suite_ouverture": str},
     "prompts": {"consignes": str, "sections_joueur": list, "sections_mj": list,
                 "forme_agir": str, "unites_prefill": int},
     "libelles": {action.value: str for action in LlmAction},
@@ -75,6 +75,10 @@ class ModelSheet:
     #: Le token de fin de tour, s'il ne se déduit pas du gabarit (le texte du
     #: token ; conception 7.2).
     end_token: str | None = None
+    #: La suite qui prolonge le prompt de génération du gabarit jusqu'au début
+    #: de la réponse (Muse Glimmer : ` to=user<|message|>`) ; aucune par défaut
+    #: (conception 7.3).
+    reply_suffix: str | None = None
 
     def __post_init__(self) -> None:
         sampling = self.sampling
@@ -84,6 +88,7 @@ class ModelSheet:
             (not all(math.isfinite(x) for x in finite), "valeur non finie (nan, inf)"),
             (self.constraint == "", "contrainte de caractères vide"),
             (self.end_token == "", "fin de tour vide"),
+            (self.reply_suffix == "", "suite d'ouverture vide"),
             (not self.model, "modèle sans nom"),
             (not self.player_sections or not self.game_master_sections,
              "liste de sections de consignes vide"),
@@ -145,6 +150,7 @@ class ModelSheet:
                 exponent=raw.get("decision", {}).get("exposant", 1.0),
                 segment_tokens=raw.get("generation", {}).get("tokens_par_segment", 16),
                 end_token=model.get("fin_de_tour"),
+                reply_suffix=model.get("suite_ouverture"),
             )
         except ValueError as error:
             raise ValueError(f"fiche {path} : {error}") from None

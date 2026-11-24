@@ -175,9 +175,16 @@ class InferenceService(Protocol):
         """Le texte de tokens, tokens spéciaux compris (traces, diagnostics)."""
         ...
 
-    def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
+    def chat_skeleton(
+        self,
+        options: dict[str, Any],
+        end_token: str | None = None,
+        reply_suffix: str | None = None,
+    ) -> ChatSkeleton:
         """Les textes du gabarit de chat ; `options` : celles du gabarit
-        (raisonnement désactivé, par exemple). Établit aussi le token de fin de
+        (raisonnement désactivé, par exemple) ; `reply_suffix` : la suite qui
+        prolonge le prompt de génération jusqu'au début de la réponse, si la
+        fiche en déclare une (conception 7.3). Établit aussi le token de fin de
         tour, d'après le gabarit ou `end_token` (le texte du token, déclaré par
         la fiche) ; à appeler avant `generate`."""
         ...

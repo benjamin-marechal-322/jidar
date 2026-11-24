@@ -80,7 +80,7 @@ class FakeInferenceService:
         self.skeleton = skeleton
         self.calls: list[FakeCall] = []
         #: les demandes de gabarit : options et token de fin de tour déclaré
-        self.skeleton_requests: list[tuple[dict[str, Any], str | None]] = []
+        self.skeleton_requests: list[tuple[dict[str, Any], str | None, str | None]] = []
         self.released: list[Context] = []
         self.gate = threading.Event()
         self.gate.set()
@@ -118,8 +118,13 @@ class FakeInferenceService:
     def release(self, context: Context) -> None:
         self.released.append(context)
 
-    def chat_skeleton(self, options: dict[str, Any], end_token: str | None = None) -> ChatSkeleton:
-        self.skeleton_requests.append((options, end_token))
+    def chat_skeleton(
+        self,
+        options: dict[str, Any],
+        end_token: str | None = None,
+        reply_suffix: str | None = None,
+    ) -> ChatSkeleton:
+        self.skeleton_requests.append((options, end_token, reply_suffix))
         return self.skeleton
 
     # --- opérations -----------------------------------------------------
