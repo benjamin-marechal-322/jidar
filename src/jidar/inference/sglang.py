@@ -429,14 +429,15 @@ class SGLangService:
     ) -> tuple[list[int], list[int]]:
         """Diagnostic : les tokens d'une conversation rendue par le serveur
         (prompt de génération, suivi de la suite d'ouverture s'il y en a une),
-        et les mêmes assemblés morceau par morceau d'après le gabarit
-        découvert ; ils doivent être égaux."""
+        et les mêmes assemblés d'après le gabarit découvert comme le participant
+        assemble les siens (conception 7.3) : l'en-tête — jusqu'à la fin du
+        message utilisateur — d'un bloc, puis l'ouverture de la réponse ; ils
+        doivent être égaux."""
         skeleton, extension = self._discover(options, end_token, reply_suffix)
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         server = [*self._render(messages, options, add_generation_prompt=True), *extension]
-        pieces = [skeleton.before_system, system, skeleton.system_to_user, user,
-                  skeleton.user_to_assistant]
-        return server, [t for piece in pieces for t in self.tokenize(piece)]
+        head = skeleton.before_system + system + skeleton.system_to_user + user
+        return server, [*self.tokenize(head), *self.tokenize(skeleton.user_to_assistant)]
 
     # --- contextes ----------------------------------------------------------
 

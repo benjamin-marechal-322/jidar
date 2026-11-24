@@ -13,7 +13,7 @@ from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLan
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
          "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour.", "Bonjour",
-         "<|r|>", "<m>", "<r> b"]
+         "<|r|>", "<m>", "<r> b", "Consignes.</s>"]
 #: Les tokens spéciaux : `/detokenize` les efface quand on le lui demande.
 SPECIAL = {"<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "<|r|>", "<m>"}
 #: Le token de fin de tour du gabarit par défaut, token de fin du modèle.
@@ -189,6 +189,17 @@ def test_chat_skeleton_is_discovered_around_sentinels(server):
     rendering = next(body for path, body in server.requests if "messages" in body)
     assert rendering["chat_template_kwargs"] == {"enable_thinking": False}
     tokens_server, tokens_pieces = service.check_skeleton({})
+    assert tokens_server == tokens_pieces
+
+
+def test_the_diagnostic_tokenizes_the_head_in_one_block(server):
+    """Le tokeniseur soude ici la fin des consignes au texte du gabarit qui
+    suit (`Consignes.</s>`, comme le `.\n\n` de Muse Glimmer) : le diagnostic
+    tokenise l'en-tête d'un bloc, comme le participant (conception 7.3), et
+    retrouve le rendu du serveur."""
+    service = SGLangService(server.url)
+    tokens_server, tokens_pieces = service.check_skeleton({})
+    assert VOCAB.index("Consignes.</s>") in tokens_server
     assert tokens_server == tokens_pieces
 
 
