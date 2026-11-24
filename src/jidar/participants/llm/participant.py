@@ -30,7 +30,7 @@ from jidar.transcript import (
 )
 
 from .actions import CATALOG, LlmAction, label, possible_actions, situation
-from .prompt import PromptBuilder, Thought, table_line
+from .prompt import AGIR_LEAD, PromptBuilder, Thought, table_line
 from .sheet import ModelSheet
 
 logger = logging.getLogger(__name__)
@@ -120,6 +120,7 @@ class LlmParticipant:
             sheet.prefill_units,
             sheet.agir_form,
             table_line(self._replica, participant_id),
+            sheet.newline,
         )
         self._digits = [self._single_token(str(n)) for n in range(1, 10)]
         # Une parole commence par une espace : le pré-remplissage finit à la fin
@@ -295,7 +296,7 @@ class LlmParticipant:
             for a in options
         ]
         transcript = self._builder.transcript(
-            self._replica, marker, self._thoughts, causal=True
+            self._replica, marker, self._thoughts, causal=True, follow=AGIR_LEAD
         )
         state = situation(self._replica, me, marker, thinking)
         hands = self._builder.raised_hands(self._replica, marker, causal=True)
@@ -353,16 +354,32 @@ class LlmParticipant:
 
     def _think(self, thought: Thought, count: int, deadline, token: CancelToken) -> None:
         """Génère les `count` tokens de pensée suivants (un par tick, spec
-        III.4) ; la pensée finit si le modèle émet sa fin de tour."""
+        III.4) ; la pensée finit si le modèle émet sa fin de tour ou un saut de
+        ligne (ce qui le suit est ignoré)."""
         prompt = self._builder.thinking(self._replica, thought, self._thoughts)
         generation = self._service.generate(
             self._service.context(prompt), [], count, self._sheet.sampling,
             self._sheet.constraint, deadline, token,
         )
-        thought.tokens += generation.tokens
-        if generation.end_of_turn or len(generation.tokens) < count:
+        newline = "\n" in generation.text
+        thought.tokens += (self._before_newline(generation.tokens) if newline
+                           else generation.tokens)
+        if generation.end_of_turn or newline or len(generation.tokens) < count:
             thought.closed = True
             self._drop_if_empty(thought)
+
+    def _before_newline(self, tokens: Sequence[int]) -> list[int]:
+        """Les tokens avant le premier saut de ligne ; le texte que le token du
+        saut de ligne porte avant lui (le point d'un point soudé au saut de
+        ligne) est retokenisé."""
+        kept: list[int] = []
+        for token in tokens:
+            text = self._service.detokenize([token])
+            if "\n" in text:
+                head = text.split("\n", 1)[0]
+                return kept + (self._service.tokenize(head) if head else [])
+            kept.append(token)
+        return kept
 
     def _drop_if_empty(self, thought: Thought) -> None:
         if thought.closed and not thought.tokens:
@@ -372,7 +389,8 @@ class LlmParticipant:
 
     def _generate(self, token: CancelToken) -> LlmSegment:
         """Le segment suivant (spec III.1) : N tokens demandés, coupés à la
-        dernière fin de mot ; final si le modèle a émis sa fin de tour. Le
+        dernière fin de mot ; final si le modèle a émis sa fin de tour ou un
+        saut de ligne (ce qui le suit est ignoré). Le
         premier segment — sa locution, que le moteur a ouverte, n'a pas encore
         de texte — ne commence pas par une espace, les suivants si."""
         replica = self._replica
@@ -393,6 +411,8 @@ class LlmParticipant:
                 context, [], size, self._sheet.sampling, self._speech_constraint, deadline, token
             )
             text, final = generation.text, generation.end_of_turn
+            if "\n" in text:  # un saut de ligne finit la locution ; la suite est ignorée
+                text, final = text.split("\n", 1)[0], True
             if final or text.endswith(tuple(_SEPARATORS)):  # fin de tour, ou mot achevé
                 text = text.rstrip(_SEPARATORS)
             else:  # le dernier mot est peut-être coupé : il sera régénéré

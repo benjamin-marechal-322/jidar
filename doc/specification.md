@@ -967,7 +967,8 @@ paramètre, III.9) :
   rend la parole sans rien dire : la locution s'achève sans texte ;
 - chaque segment se termine entre deux mots, et indique s'il est le
   dernier de la locution (`final` — signifié par le token de fin de tour
-  du modèle) ;
+  du modèle, ou par un saut de ligne : une locution tient sur une ligne,
+  et ce que le modèle écrit après le saut de ligne est écarté) ;
 - si le segment n'est pas le dernier, le segment suivant est généré dans
   la continuité, par anticipation (III.3) ;
 - si une action de coupure survient avant la fin du segment courant, tout
@@ -1132,7 +1133,9 @@ montre la vue de Benjamin ci-dessous. Les effets décrits ci-dessous
 relèvent de la manière dont le participant LLM construit sa propre vue.
 
 Commencer à penser fige, dans la vue du penseur, le compteur
-`[Silence X,X s]`. Le participant peut, à tout moment, décider d'arrêter
+`[Silence X,X s]`. Comme une locution, une pensée tient sur une ligne :
+elle s'arrête d'elle-même quand le modèle finit son tour ou passe à la
+ligne. Le participant peut aussi, à tout moment, décider d'arrêter
 de penser (`stop_thinking`) : cela ouvre, dans sa vue, un nouveau silence,
 compté depuis la fin de la pensée. La durée perçue est la somme des
 silences et du temps de la pensée : le temps passé à penser s'y ajoute

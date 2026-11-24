@@ -1366,20 +1366,40 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   (Gemma 4), l'ouverture est le prompt de génération, tel quel : la suite
   n'est pas déduite du gabarit, qui pourrait aussi bien ajouter devant une
   réponse écrite un bloc de pensée vide.
-- **Tokenisation par morceaux** : les textes du gabarit, les consignes et le
-  profil sont tokenisés d'un bloc ; le transcript et les balises, **mot par
-  mot** (un mot avec les blancs qui le précèdent) ; puis les listes sont
-  mises bout à bout. Le découpage d'un événement ne change pas quand il
-  s'allonge : le début du prompt est stable par construction, et seuls les
-  mots nouveaux sont tokenisés. Seuls l'espace et le retour à la ligne
-  séparent les mots (pas les espaces insécables, spec I.4). Les tokens de
-  chaque événement rendu sont gardés tant que l'événement ne change pas : le
-  participant les oublie pour les événements que ses opérations de copie
-  touchent.
+- **Tokenisation par morceaux.** Règle : la tokenisation par morceaux
+  reproduit celle que le tokeniseur aurait faite du texte en une fois. L'en-tête
+  (textes du gabarit, consignes, profil, ligne d'introduction) et l'ouverture
+  de la réponse sont tokenisés d'un bloc ; le transcript et les balises, **mot
+  par mot** ; puis les listes sont mises bout à bout. Le découpage d'un
+  événement ne change pas quand il s'allonge : le début du prompt est stable
+  par construction, et seuls les mots nouveaux sont tokenisés. Seuls l'espace
+  et le saut de ligne séparent les mots (pas les espaces insécables, spec I.4).
+  Les tokens de chaque événement rendu sont gardés tant que l'événement ne
+  change pas : le participant les oublie pour les événements que ses
+  opérations de copie touchent.
+
+  Où va le saut de ligne dépend du tokeniseur, d'où le réglage `saut_de_ligne`
+  de la fiche (7.5) :
+  - `debut` (Gemma 4) : un mot porte les blancs qui le **précèdent**, sauts de
+    ligne compris. Les sauts de ligne qui finissent l'en-tête sont donc
+    tokenisés avec le premier mot du transcript (le transcript rendu commence
+    par eux), et ceux qui finissent l'ouverture de la réponse, avec le premier
+    mot du pré-remplissage.
+  - `fin` (Muse Glimmer) : un mot porte les espaces qui le précèdent et les
+    sauts de ligne qui le **suivent** ; le tokeniseur soude en effet le saut de
+    ligne à la ponctuation qui précède (`' ?\n'`, `']\n'`, `'.\n\n'`,
+    `exps/tokenisation/`). Le dernier mot d'un événement porte donc le
+    séparateur qui le suit, et les sauts de ligne qui ouvrent la balise de
+    tâche ou l'ouverture de la réponse vont au mot qui précède. Prix : quand
+    une ligne s'ouvre après lui, le dernier mot du transcript est retokenisé.
+
+  Les pensées sont rendues d'après leur texte (les tokens générés,
+  détokenisés), retokenisé mot par mot comme le reste : les tokens générés ne
+  sont pas repris tels quels, pour que la règle reste vraie.
 - **Transcript** : rendu de la copie (2.9) jusqu'à un marqueur, plus les
   pensées du participant à leur place (spec III.4) : le silence est figé à
-  son début, la ligne `[Yoko - pensée]` porte les tokens de la pensée tels
-  que générés (un par tick), les annotations perçues s'y insèrent à leur
+  son début, la ligne `[Yoko - pensée]` porte le texte de la pensée (un token
+  généré par tick, retokenisé avec le reste), les annotations perçues s'y insèrent à leur
   frontière, et le silence reprend après une pensée finie.
 - **Lot** : chaque fin est construite en entier ; le tronc est leur plus
   long préfixe commun, qui s'arrête donc à la **dernière frontière entre
@@ -1433,7 +1453,8 @@ répondre :
 
    Pendant une pensée, chaque lot commence par générer les tokens de pensée
    de ses ticks, pour que chaque fin les contienne jusqu'à sa frontière ; la
-   pensée s'arrête aussi d'elle-même quand le modèle émet sa fin de tour.
+   pensée s'arrête aussi d'elle-même quand le modèle émet sa fin de tour ou un
+  saut de ligne (ce que porte le token avant le saut de ligne est gardé).
 
    Penser et arrêter de penser n'existent que pour lui : le moteur ne les
    voit jamais (spec III.4). Il ne répond au moteur qu'une fois le lot
@@ -1441,7 +1462,9 @@ répondre :
    lot.
 
 **`generate()`** — demande N tokens (fiche), coupe à la dernière frontière
-entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde.
+entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde,
+ou un saut de ligne : le segment s'arrête au saut de ligne, la suite est
+ignorée (si la contrainte de la fiche le permet ; celle de Gemma l'interdit).
 Sans mot entier, il redemande avec deux fois plus de tokens, jusqu'à 8 N,
 puis renonce (segment vide final). Un segment vide n'est permis que final
 (3.5). Le premier segment ne commence pas par une espace, les suivants si.
@@ -1490,6 +1513,8 @@ une section de consignes absente du fichier sont refusées au chargement.
 - fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
   en réflexion longue pour Gemma) ;
 - réglages de tirage (température, top-k, top-p), contrainte de caractères ;
+- `saut_de_ligne` (section `[prompts]`) : `debut` (défaut) ou `fin`, le
+  morceau auquel va le saut de ligne en tokenisant mot par mot (7.3) ;
 - exposant correctif k (spec III.2, 7.4) ; N, la taille d'un segment.
 
 ## 7.6 Changement du protocole moteur ↔ participant

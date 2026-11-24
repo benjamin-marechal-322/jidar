@@ -24,6 +24,10 @@ sections_mj = ["Tronc commun", "Section MJ"]
 forme_agir = "liste_etat"
 # Mots (ou balises) du transcript repris dans le pré-remplissage.
 unites_prefill = 12
+# Le tokeniseur soude un saut de ligne à la ponctuation qui le précède
+# (« ?\n », « ]\n ») : en tokenisant mot par mot, le saut de ligne finit le
+# mot qui précède (conception 7.3 ; exps/tokenisation/).
+saut_de_ligne = "fin"
 
 [libelles]
 # Libellés d'actions remplacés (les autres : valeurs par défaut du participant).
@@ -34,8 +38,9 @@ penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secon
 temperature = 1.0
 top_k = 64
 # Jeu de caractères autorisé en génération : ni crochets, ni chevrons, ni
-# symboles, ni chiffres ; apostrophes et guillemets typographiques permis.
-contrainte = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ’‘“”]*"
+# symboles, ni chiffres ; apostrophes et guillemets typographiques permis ; le
+# saut de ligne aussi, qui finit la locution ou la pensée (la suite est ignorée).
+contrainte = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ’‘“”\\n]*"
 
 [decision]
 # Exposant correctif k (spec III.2) : p'(ne rien faire) = p(ne rien faire)^k.

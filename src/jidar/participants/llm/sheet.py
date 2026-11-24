@@ -13,7 +13,7 @@ from typing import Any
 from jidar.inference import Sampling
 
 from .actions import LlmAction
-from .prompt import FORMS
+from .prompt import FORMS, NEWLINE_MODES
 
 #: Le dossier des données du dépôt (fiches, consignes, profils).
 DATA_DIR = Path(__file__).resolve().parents[4] / "data"
@@ -24,7 +24,7 @@ DATA_DIR = Path(__file__).resolve().parents[4] / "data"
 _SHEET_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
     "modele": {"nom": str, "gabarit": dict, "fin_de_tour": str, "suite_ouverture": str},
     "prompts": {"consignes": str, "sections_joueur": list, "sections_mj": list,
-                "forme_agir": str, "unites_prefill": int},
+                "forme_agir": str, "unites_prefill": int, "saut_de_ligne": str},
     "libelles": {action.value: str for action in LlmAction},
     "tirage": {"temperature": (int, float), "top_k": int, "top_p": (int, float),
                "contrainte": str},
@@ -67,6 +67,10 @@ class ModelSheet:
     game_master_sections: tuple[str, ...]
     agir_form: str = "liste_etat"
     prefill_units: int = 12
+    #: Où vont les sauts de ligne en tokenisant mot par mot : au début du mot
+    #: qui suit (`debut`) ou à la fin du mot qui précède (`fin`) ; la règle de
+    #: tokenisation (conception 7.3) choisit selon le tokeniseur du modèle.
+    newline: str = "debut"
     labels: dict[str, str] = field(default_factory=dict)
     sampling: Sampling = Sampling()
     constraint: str | None = None
@@ -95,6 +99,8 @@ class ModelSheet:
             (not all(self.labels.values()), "libellé d'action vide"),
             (self.agir_form not in FORMS, f"forme de question inconnue : {self.agir_form}"),
             (self.prefill_units < 1, f"unités de pré-remplissage < 1 : {self.prefill_units}"),
+            (self.newline not in NEWLINE_MODES,
+             f"saut de ligne inconnu : {self.newline!r}, attendu parmi {NEWLINE_MODES}"),
             (self.segment_tokens < 1, f"tokens par segment < 1 : {self.segment_tokens}"),
             (not self.exponent > 0, f"exposant correctif ≤ 0 : {self.exponent}"),
             (sampling.temperature < 0, f"température < 0 : {sampling.temperature}"),
@@ -140,6 +146,7 @@ class ModelSheet:
                 game_master_sections=tuple(prompts["sections_mj"]),
                 agir_form=prompts.get("forme_agir", "liste_etat"),
                 prefill_units=prompts.get("unites_prefill", 12),
+                newline=prompts.get("saut_de_ligne", "debut"),
                 labels=dict(raw.get("libelles", {})),
                 sampling=Sampling(
                     temperature=drawing.get("temperature", 1.0),

@@ -1,11 +1,13 @@
 """Le participant LLM sur le double déterministe du service (conception 7.4)."""
 
+import dataclasses
 import random
+import re
 import threading
 
 import pytest
 
-from jidar.inference import Cancelled, FakeInferenceService
+from jidar.inference import Cancelled, FakeInferenceService, Generation
 from jidar.participants.llm.actions import LlmAction, possible_actions
 from jidar.participants.llm.participant import LlmParticipant, corrected
 from jidar.participants.llm.sheet import ModelSheet
@@ -214,6 +216,41 @@ def test_a_thought_ends_with_the_end_of_turn(sheet):
     )
 
 
+def test_a_thought_ends_with_a_line_break(sheet):
+    """Le saut de ligne finit la pensée ; ce qui le suit est ignoré."""
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
+        generator=lambda text: (" court\n plus long", False),
+    )
+    silence(participant, 20)
+    assert participant.ask(0, 1, 7) == []
+    (thought,) = participant.thoughts
+    assert (service.detokenize(thought.tokens), thought.closed) == (" court", True)
+
+
+class WeldedLineBreaks(FakeInferenceService):
+    """Un double dont la génération soude le saut de ligne à la ponctuation qui
+    le précède (« .\\n »), comme le tokeniseur de Muse Glimmer."""
+
+    def generate(self, context, suffix, max_tokens, *rest):
+        produced, end = self.generator(self.detokenize(context.tokens + tuple(suffix)))
+        pieces = re.findall(r" ?\w+|[^\w ]+\n*", produced)[:max_tokens]
+        return Generation("".join(pieces), tuple(self._id(p) for p in pieces), end)
+
+
+def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
+    """Le token « .\\n » porte un point avant le saut de ligne : le point reste
+    dans la pensée, retokenisé."""
+    service = WeldedLineBreaks(scorer=choose([("[Silence 0,2 s]", "4")]),
+                               generator=lambda text: (" Bon.\n Suite", False))
+    participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                                 rng=random.Random(0))
+    silence(participant, 20)
+    participant.ask(0, 1, 9)
+    (thought,) = participant.thoughts
+    assert (service.detokenize(thought.tokens), thought.closed) == (" Bon.", True)
+
+
 def test_truncation_folds_the_thoughts(sheet):
     service, participant = make(
         sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
@@ -264,6 +301,35 @@ def test_a_continuation_starts_with_a_space(sheet):
 
 def test_an_empty_answer_ends_the_locution(sheet):
     service, participant = make(sheet, generator=lambda text: ("", True))
+    silence(participant, 3)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("", True)
+
+
+#: Une contrainte qui admet le saut de ligne (sans crochets).
+WITH_NEWLINE = r"[^\[\]]*"
+
+
+def test_a_line_break_ends_the_locution_and_what_follows_is_ignored(sheet):
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
+    service, participant = make(
+        sheet, generator=lambda text: (" Bonjour à tous.\nMoi aussi", False))
+    silence(participant, 10)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("Bonjour à tous.", True)
+
+
+def test_a_line_break_ends_a_continuation(sheet):
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
+    service, participant = make(sheet, generator=lambda text: (" et voilà\nAutre chose", False))
+    open_with(participant, "zorro", "Bonjour", (3, 7))
+    segment = participant.generate()
+    assert (segment.text, segment.final) == (" et voilà", True)
+
+
+def test_a_line_break_right_away_ends_the_locution_empty(sheet):
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
+    service, participant = make(sheet, generator=lambda text: (" \nAutre chose", False))
     silence(participant, 3)
     segment = participant.generate()
     assert (segment.text, segment.final) == ("", True)

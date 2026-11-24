@@ -2,12 +2,19 @@
 modèle est découvert par le service, et le prompt est assemblé en tokens,
 morceau par morceau.
 
-Chaque morceau — texte du gabarit, consignes, profil, chaque mot du
-transcript, balise — est tokenisé à part (le service garde un cache), puis
-les listes sont mises bout à bout : le début du prompt est stable par
-construction, et seuls les morceaux nouveaux sont tokenisés. Le transcript
-est découpé mot par mot (un mot avec les blancs qui le précèdent) : le
-découpage d'un événement ne change pas quand il s'allonge.
+L'en-tête (gabarit, consignes, profil) est tokenisé d'un bloc ; le reste —
+transcript, pensées, balises, pré-remplissage — mot par mot (le service garde
+un cache), puis les listes sont mises bout à bout : le début du prompt est
+stable par construction, et seuls les mots nouveaux sont tokenisés.
+
+Règle : les tokens assemblés sont ceux que le tokeniseur donnerait pour le
+texte entier. Un mot porte les espaces qui le précèdent, et les sauts de ligne
+qui l'entourent selon le tokeniseur (`saut_de_ligne` de la fiche) : au début
+du mot qui suit (`debut`) ou à la fin du mot qui précède (`fin`, Muse Glimmer,
+dont le tokeniseur soude un saut de ligne à la ponctuation qui le précède).
+Les pensées sont retokenisées d'après leur texte, comme le reste. En `fin`, le
+dernier mot d'un événement change quand une ligne le suit : un token de plus
+à recalculer par ligne nouvelle.
 """
 
 import re
@@ -28,9 +35,15 @@ from jidar.transcript import (
     render_silence,
 )
 
-#: Un mot avec les espaces et retours à la ligne qui le précèdent, ou ceux de
-#: la fin du texte. Les espaces insécables ne séparent pas les mots (spec I.4).
+#: Un mot avec les espaces et sauts de ligne qui le précèdent, ou ceux de la
+#: fin du texte (`saut_de_ligne = "debut"`). Les espaces insécables ne séparent
+#: pas les mots (spec I.4).
 _WORD = re.compile(r"[ \n]*[^ \n]+|[ \n]+")
+#: Un mot avec les espaces qui le précèdent et les sauts de ligne qui le
+#: suivent, ou des blancs seuls (`saut_de_ligne = "fin"`).
+_WORD_END = re.compile(r" *[^ \n]+\n*|\n+| +")
+#: Les valeurs du réglage `saut_de_ligne` (conception 7.3).
+NEWLINE_MODES = ("debut", "fin")
 
 #: Les unités du pré-remplissage : une balise entière, ou un mot.
 _UNIT = re.compile(r"\[[^\]]*\]|[^ \n]+")
@@ -49,18 +62,22 @@ THOUGHT_HEADER = "[{name} - pensée]"
 SPEECH_MARK = "<ta parole>"
 THOUGHT_MARK = "<ta pensée>"
 AGIR_REMINDER = "Réponds par un seul chiffre."
+#: Ce qui commence la question d'action, après le transcript : en `fin`, le
+#: transcript de la question se construit avec `follow=AGIR_LEAD`.
+AGIR_LEAD = "\n"
 
-#: Un morceau de prompt : du texte à tokeniser, ou des tokens tels quels (une
-#: pensée générée).
-Piece = str | tuple[int, ...]
+#: Un morceau de prompt : du texte, tokenisé mot par mot à l'assemblage.
+Piece = str
 
 
 @dataclass
 class Thought:
     """Une pensée du participant (spec III.4), ancrée dans un silence de sa
     copie : elle commence à la frontière `start` de l'événement et compte un
-    token par tick ; `closed` quand elle est finie (arrêtée, ou fin de tour du
-    modèle). Ses tokens sont gardés tels que générés."""
+    token par tick ; `closed` quand elle est finie (arrêtée, fin de tour du
+    modèle, ou saut de ligne). Ses tokens sont gardés tels que générés, pour
+    le rythme ; dans les prompts, son texte est retokenisé (règle de
+    tokenisation)."""
 
     event_index: int
     start: int
@@ -88,56 +105,101 @@ class PromptBuilder:
         prefill_units: int = 12,
         form: str = "liste_etat",
         table: str = "",
+        newline: str = "debut",
     ):
         """`name` : le nom du participant tel qu'au transcript (`display_name`).
         `form` : `liste_etat` (balise `<agir>`, état entre parenthèses) ou
         `question` (transcript entre balises, instant présent, puis « Que fait
         … à cet instant précis ? »). `table` : la ligne qui dit qui est autour
-        de la table (`table_line`), après le profil."""
+        de la table (`table_line`), après le profil. `newline` : où vont les
+        sauts de ligne en tokenisant mot par mot (`NEWLINE_MODES`)."""
         if form not in FORMS:
             raise ValueError(f"forme de question inconnue : {form}")
+        if newline not in NEWLINE_MODES:
+            raise ValueError(f"saut de ligne : {newline!r}, attendu parmi {NEWLINE_MODES}")
         self._form = form
+        self._newline_ends = newline == "fin"
+        self._word = _WORD_END if self._newline_ends else _WORD
         self._service = service
         self._me = participant_id
         self._name = name
         self._fmt = fmt
         self._prefill_units = prefill_units
-        self._head = [
-            *service.tokenize(skeleton.before_system),
-            *service.tokenize(system_text),
-            *service.tokenize(skeleton.system_to_user),
-            *service.tokenize(
-                profile_text
-                + (f"\n\n{table}" if table else "")
-                + (QUESTION_INTRO if form == "question" else TRANSCRIPT_INTRO)
-            ),
-        ]
-        self._reply = service.tokenize(skeleton.user_to_assistant)
+        # l'en-tête et l'ouverture de la réponse ne changent pas pendant la
+        # partie : tokenisés d'un bloc, ils suivent la règle sans rien coûter
+        # (chez Muse Glimmer, le point final des consignes et le saut de ligne du
+        # gabarit forment un seul token). Les sauts de ligne de leurs bords vont
+        # au texte voisin, selon le réglage : en `debut`, ceux qui les finissent
+        # commencent le mot qui suit ; en `fin`, ceux qui commencent l'ouverture
+        # finissent le mot qui précède.
+        self._head_text = (
+            skeleton.before_system
+            + system_text
+            + skeleton.system_to_user
+            + profile_text
+            + (f"\n\n{table}" if table else "")
+            + (QUESTION_INTRO if form == "question" else TRANSCRIPT_INTRO)
+        )
+        reply = skeleton.user_to_assistant
+        if self._newline_ends:
+            self._head_trail = self._reply_trail = ""
+            self._reply_lead = reply[: len(reply) - len(reply.lstrip("\n"))]
+            reply = reply[len(self._reply_lead):]
+            head = self._head_text
+        else:
+            self._reply_lead = ""
+            head = self._head_text.rstrip("\n")
+            self._head_trail = self._head_text[len(head):]
+            self._reply_trail = reply[len(reply.rstrip("\n")):]
+            reply = reply.rstrip("\n")
+        self._head = service.tokenize(head)
+        self._reply = service.tokenize(reply)
         # index d'événement -> (signature, tokens) : un événement inchangé n'est
         # ni rendu ni assemblé de nouveau ; le participant invalide les entrées
         # des événements que ses opérations touchent (`invalidate_from`)
         self._events: dict[int, tuple[tuple, list[int]]] = {}
+        # index d'événement -> (signature, morceaux) : le rendu en texte, gardé
+        # tant que l'événement ne change pas
+        self._pieces: dict[int, tuple[tuple, list[Piece]]] = {}
+        # tokens d'une portion de pensée -> son texte (les pensées sont retokenisées)
+        self._thought_texts: dict[tuple[int, ...], str] = {}
 
     def invalidate_from(self, event_index: int) -> None:
         """Oublie les tokens gardés des événements à partir de cet index : une
         opération de copie les a modifiés (ou remplacés)."""
         for index in [i for i in self._events if i >= event_index]:
             del self._events[index]
+        for index in [i for i in self._pieces if i >= event_index]:
+            del self._pieces[index]
 
     # --- morceaux ---------------------------------------------------------
 
     def words(self, text: str) -> list[int]:
-        """Les tokens d'un texte, mot par mot."""
+        """Les tokens d'un texte, mot par mot (les sauts de ligne selon le
+        réglage)."""
         tokens: list[int] = []
-        for word in _WORD.findall(text):
+        for word in self._word.findall(text):
             tokens += self._service.tokenize(word)
         return tokens
 
     def _assemble(self, pieces: Sequence[Piece]) -> list[int]:
-        tokens: list[int] = []
-        for piece in pieces:
-            tokens += self.words(piece) if isinstance(piece, str) else piece
-        return tokens
+        """Les tokens des morceaux mis bout à bout, découpés mot par mot comme
+        un seul texte."""
+        return self.words("".join(pieces))
+
+    def _lead(self, text: str) -> tuple[str, str]:
+        """En `fin`, les sauts de ligne qui commencent `text` — ils vont à la
+        fin de ce qui précède — et le reste ; en `debut`, rien et `text`."""
+        if not self._newline_ends:
+            return "", text
+        rest = text.lstrip("\n")
+        return text[: len(text) - len(rest)], rest
+
+    def _thought_text(self, tokens: Sequence[int]) -> str:
+        key = tuple(tokens)
+        if key not in self._thought_texts:
+            self._thought_texts[key] = self._service.detokenize(key) if key else ""
+        return self._thought_texts[key]
 
     # --- transcript -------------------------------------------------------
 
@@ -147,14 +209,18 @@ class PromptBuilder:
         until: Marker | None = None,
         thoughts: Sequence[Thought] = (),
         causal: bool = False,
+        follow: str = "",
     ) -> list[int]:
         """Les tokens du transcript du participant jusqu'au marqueur (tout, sans
         marqueur), ses pensées à leur place (spec III.4). `causal` : pour une
         décision au marqueur, les annotations de sa frontière en sont exclues
-        — elles relèvent des actions de cette frontière (spec III.2, I.3)."""
+        — elles relèvent des actions de cette frontière (spec III.2, I.3).
+        `follow` : les sauts de ligne qui commencent le texte d'après, que le
+        réglage `fin` met à la fin du dernier événement (`_lead`). En `debut`,
+        le transcript commence par les sauts de ligne qui finissent l'en-tête :
+        il ne se lit qu'après lui."""
         count = len(replica) if until is None else until.event_index + 1
-        tokens: list[int] = []
-        first = True
+        shown: list[tuple[int, tuple, list[Piece]]] = []
         for index in range(count):
             event = replica.event(index)
             boundary = event.duration_ticks
@@ -166,20 +232,31 @@ class PromptBuilder:
             own = [t for t in thoughts if t.event_index == index and t.start < boundary]
             drop = cut and causal
             signature = (
-                boundary, event.duration_ticks, event.end, first, drop,
+                boundary, event.duration_ticks, event.end, drop,
                 tuple((t.start, tuple(t.tokens), t.closed) for t in own),
             )
+            known = self._pieces.get(index)
+            if known is None or known[0] != signature:
+                known = (signature, self._event_pieces(replica, event, boundary, own, drop))
+                self._pieces[index] = known
+            if known[1]:
+                shown.append((index, signature, known[1]))
+        separator = self._fmt.event_separator
+        tokens: list[int] = []
+        for position, (index, signature, pieces) in enumerate(shown):
+            # le séparateur de lignes commence l'événement qui suit (`debut`) ou
+            # finit celui qui précède (`fin`)
+            last = position == len(shown) - 1
+            if self._newline_ends:
+                lead, trail = "", follow if last else separator
+            else:  # le premier porte les sauts de ligne qui finissent l'en-tête
+                lead, trail = (self._head_trail if position == 0 else separator), ""
+            key = (signature, lead, trail)
             cached = self._events.get(index)
-            if cached is None or cached[0] != signature:
-                pieces = self._event_pieces(replica, event, boundary, own, drop)
-                if not pieces:
-                    continue
-                if not first:
-                    pieces = [self._fmt.event_separator, *pieces]
-                cached = (signature, self._assemble(pieces))
+            if cached is None or cached[0] != key:
+                cached = (key, self._assemble([lead, *pieces, trail]))
                 self._events[index] = cached
             tokens += cached[1]
-            first = False
         return tokens
 
     def _event_pieces(
@@ -237,12 +314,12 @@ class PromptBuilder:
             )
             if not visible:
                 continue
-            pieces.append(tuple(thought.tokens[done : boundary - thought.start]))
+            pieces.append(self._thought_text(thought.tokens[done : boundary - thought.start]))
             done = boundary - thought.start
             texts = (render_annotation(replica, a, self._fmt) for a in visible)
             pieces.append(" " + " ".join(texts))
-        pieces.append(tuple(thought.tokens[done : upto - thought.start]))
-        return pieces
+        pieces.append(self._thought_text(thought.tokens[done : upto - thought.start]))
+        return [piece for piece in pieces if piece]
 
     # --- prompts ----------------------------------------------------------
 
@@ -279,7 +356,9 @@ class PromptBuilder:
         """La question d'action après le transcript donné, avec la ligne des
         mains levées s'il y en a. Forme `liste_etat` : la balise `<agir>` et
         l'état entre parenthèses ; forme `question` : la fin du transcript,
-        l'instant présent dit en clair, puis la question."""
+        l'instant présent dit en clair, puis la question. Le transcript est
+        construit avec `follow=AGIR_LEAD` : en `fin`, le saut de ligne qui
+        commence la question y finit le dernier événement."""
         name = self._name
         lines = "\n".join(f"{n}. {text}" for n, text in enumerate(labels, start=1))
         if self._form == "question":
@@ -291,7 +370,8 @@ class PromptBuilder:
             tail = f"\n<agir> {name}, à cet instant ({situation}) :\n{lines}\n{AGIR_REMINDER}"
             if hands:
                 tail = f"\n{hands}" + tail
-        return [*self._head, *transcript, *self.words(tail), *self._reply]
+        assert tail.startswith(AGIR_LEAD)
+        return self._prompt(transcript, tail)
 
     def speech(self, replica: TranscriptCore, thoughts: Sequence[Thought] = ()) -> list[int]:
         """Le prompt `<parler>` : tout le transcript, la locution en cours du
@@ -299,16 +379,18 @@ class PromptBuilder:
         balise, puis la réponse pré-remplie des derniers mots ou balises du
         transcript, à travers les lignes."""
         name = self._name
-        tokens = self.transcript(replica, None, thoughts)
-        groups = self._last_groups(replica, None, thoughts)
         last = replica.event(len(replica) - 1) if len(replica) else None
-        if last is None or not _is_open_locution(last, self._me):
-            line = self._fmt.locution.format(name=name)
-            tokens += self._assemble([self._fmt.event_separator, line] if tokens else [line])
+        opens = last is None or not _is_open_locution(last, self._me)
+        line = self._fmt.locution.format(name=name) if opens else ""
+        task = self._task_tail(SPEECH_MARK, self.raised_hands(replica), f"<parler> {name}")
+        after = (self._fmt.event_separator + line if opens else "") + task
+        tokens = self.transcript(replica, None, thoughts, follow=self._lead(after)[0])
+        if not tokens:
+            after = line + task
+        groups = self._last_groups(replica, None, thoughts)
+        if opens:
             groups.append([line])
-        hands = self.raised_hands(replica)
-        tokens += self.words(self._task_tail(SPEECH_MARK, hands, f"<parler> {name}"))
-        return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
+        return self._prompt(tokens, after, self._quote(groups))
 
     def thinking(
         self, replica: TranscriptCore, thought: Thought, thoughts: Sequence[Thought]
@@ -318,16 +400,40 @@ class PromptBuilder:
         réponse pré-remplie des derniers mots ou balises du transcript."""
         name = self._name
         until = Marker(thought.event_index, thought.stop)
-        tokens = self.transcript(replica, until, thoughts)
-        groups = self._last_groups(replica, until, thoughts)
-        if not thought.tokens:
+        pieces: list[Piece] = []
+        if not thought.tokens:  # la pensée commence : son en-tête, sur sa ligne
             event = replica.event(thought.event_index)
             pieces = self._thought_pieces(replica, event, thought, thought.stop)
-            tokens += self._assemble([self._fmt.event_separator, *pieces])
+        task = self._task_tail(THOUGHT_MARK, self.raised_hands(replica, until),
+                               f"<penser> {name}")
+        line = "".join(pieces)
+        after = (self._fmt.event_separator + line if pieces else "") + task
+        tokens = self.transcript(replica, until, thoughts, follow=self._lead(after)[0])
+        if not tokens:
+            after = line + task
+        groups = self._last_groups(replica, until, thoughts)
+        if pieces:
             groups.append(pieces)
-        hands = self.raised_hands(replica, until)
-        tokens += self.words(self._task_tail(THOUGHT_MARK, hands, f"<penser> {name}"))
-        return [*self._head, *tokens, *self._reply, *self._assemble(self._quote(groups))]
+        return self._prompt(tokens, after, self._quote(groups))
+
+    def _prompt(
+        self, transcript: Sequence[int], after: str, prefill: Sequence[Piece] | None = None
+    ) -> list[int]:
+        """Le prompt entier : l'en-tête, le transcript (construit avec
+        `follow` : les sauts de ligne qui commencent `after`), `after` — le
+        texte jusqu'à la tâche —, l'ouverture de la réponse, puis le
+        pré-remplissage (aucun pour une question d'action). Les sauts de ligne
+        des jonctions vont où le réglage le dit."""
+        lead, rest = self._lead(after)
+        head = self._head
+        if self._newline_ends:
+            if not transcript and lead:  # rien entre l'en-tête et `after`
+                head = self._service.tokenize(self._head_text + lead)
+            text = rest + self._reply_lead
+        else:
+            text = after if transcript else self._head_trail + after
+        end = self._reply_trail + "".join(prefill or ())
+        return [*head, *transcript, *self.words(text), *self._reply, *self.words(end)]
 
     def _task_tail(self, mark: str, hands: str, task: str) -> str:
         """Après le transcript d'une génération : le marqueur de la réponse, la
@@ -370,9 +476,9 @@ class PromptBuilder:
 
     def _quote(self, groups: list[list[Piece]]) -> list[Piece]:
         """Les derniers mots ou balises des groupes (au plus `prefill_units`),
-        retours à la ligne gardés ; un token de pensée compte pour un mot. La
-        citation finit à la fin du transcript et commence toujours au début
-        d'une ligne : coupée au milieu d'une ligne, elle en garde l'en-tête
+        retours à la ligne gardés. La citation finit à la fin du transcript et
+        commence toujours au début d'une ligne : coupée au milieu d'une ligne,
+        elle en garde l'en-tête
         (`[MJ Alice parle]`, `[Zorro - pensée]`) suivi de « … », pour que
         chaque fragment cité reste attribué."""
         pieces: list[Piece] = []
@@ -388,10 +494,7 @@ class PromptBuilder:
             units = _units(piece)
             offset = 0
             if units > remaining:
-                if isinstance(piece, str):
-                    offset = [m.start() for m in _UNIT.finditer(piece)][-remaining]
-                else:
-                    offset = len(piece) - remaining
+                offset = [m.start() for m in _UNIT.finditer(piece)][-remaining]
                 piece = piece[offset:]
                 units = remaining
             quoted.insert(0, piece)
@@ -400,9 +503,9 @@ class PromptBuilder:
                 cut = (index, offset)
                 break
         line = "" if cut is None else _line_before(pieces, *cut)
-        while quoted and isinstance(quoted[0], str) and not quoted[0].strip():
+        while quoted and not quoted[0].strip():
             line += quoted.pop(0)
-        if quoted and isinstance(quoted[0], str):
+        if quoted:
             stripped = quoted[0].lstrip(" \n")
             line += quoted[0][: len(quoted[0]) - len(stripped)]
             quoted[0] = stripped
@@ -412,11 +515,8 @@ class PromptBuilder:
         if header is None or not quoted:
             return quoted
         if not line[header.end():].strip():
-            return [header.group() + " ", *quoted] if isinstance(quoted[0], str) else [
-                header.group(), *quoted]
-        if isinstance(quoted[0], str):
-            return [header.group() + " … ", *quoted]
-        return [header.group() + " …", *quoted]
+            return [header.group() + " ", *quoted]
+        return [header.group() + " … ", *quoted]
 
 
 def table_line(replica: TranscriptCore, me: str) -> str:
@@ -432,21 +532,17 @@ def table_line(replica: TranscriptCore, me: str) -> str:
 
 
 def _units(piece: Piece) -> int:
-    """Les mots ou balises d'un morceau ; un token de pensée compte pour un mot."""
-    return len(_UNIT.findall(piece)) if isinstance(piece, str) else len(piece)
+    """Les mots ou balises d'un morceau."""
+    return len(_UNIT.findall(piece))
 
 
 def _line_before(pieces: Sequence[Piece], index: int, offset: int) -> str:
-    """Le texte de la ligne avant la coupure (`index`, `offset`) ; un morceau de
-    tokens y compte pour un caractère quelconque, non blanc."""
+    """Le texte de la ligne avant la coupure (`index`, `offset`)."""
     text = ""
     for position in range(index, -1, -1):
         piece = pieces[position]
         if position == index:
             piece = piece[:offset]
-        if not isinstance(piece, str):
-            text = ("x" if piece else "") + text
-            continue
         newline = piece.rfind("\n")
         if newline >= 0:
             return piece[newline + 1 :] + text

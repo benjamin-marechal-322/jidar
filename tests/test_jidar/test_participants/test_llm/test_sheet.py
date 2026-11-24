@@ -1,6 +1,7 @@
 """Fiche du modèle et textes des prompts (conception 7.5)."""
 
 import dataclasses
+import re
 
 import pytest
 
@@ -29,8 +30,19 @@ def test_the_muse_glimmer_sheet_declares_the_reply_suffix():
     sheet = ModelSheet.load(DATA_DIR / "modeles" / "muse-glimmer-30b.toml")
     assert sheet.reply_suffix == " to=user<|message|>"
     assert sheet.template_options == {}
+    assert sheet.newline == "fin"
     gemma = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
-    assert sheet.constraint == gemma.constraint
+    assert gemma.newline == "debut"
+    # la même contrainte, le saut de ligne en plus
+    assert sheet.constraint == gemma.constraint.replace("]*", "\\n]*")
+    assert re.fullmatch(sheet.constraint, "Bon.\nSuite")
+    assert not re.fullmatch(gemma.constraint, "Bon.\nSuite")
+
+
+def test_an_unknown_newline_setting_is_refused():
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    with pytest.raises(ValueError, match="saut de ligne"):
+        dataclasses.replace(sheet, newline="milieu")
 
 
 def test_the_sheet_may_declare_the_end_token(tmp_path):

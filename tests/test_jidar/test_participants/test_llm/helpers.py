@@ -19,10 +19,10 @@ def make_replica():
     return TranscriptCore(make_participants())
 
 
-def make_builder(service=None, form="liste_etat"):
+def make_builder(service=None, form="liste_etat", newline="debut"):
     service = service or FakeInferenceService()
     builder = PromptBuilder(
-        service, FAKE_SKELETON, SYSTEM, PROFILE, "zorro", "Zorro", form=form
+        service, FAKE_SKELETON, SYSTEM, PROFILE, "zorro", "Zorro", form=form, newline=newline
     )
     return service, builder
 
@@ -40,3 +40,12 @@ def say(replica, speaker, text):
 
 def say_more(replica, text, context):
     replica.extend_locution(*extension_content(text, context))
+
+
+def seen(service, transcript):
+    """Le texte d'un transcript, sans les sauts de ligne qui finissent l'en-tête
+    et que le transcript porte en réglage `debut` (conception 7.3)."""
+    text = service.detokenize(transcript)
+    assert not transcript or text.startswith("\n\n"), text
+    return text.removeprefix("\n\n")
+

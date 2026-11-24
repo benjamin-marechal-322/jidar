@@ -1,11 +1,15 @@
 """Construction des prompts, forme A (conception 7.3)."""
 
+import re
+
+import pytest
+
 from jidar.inference import FAKE_SKELETON, FakeInferenceService
 from jidar.participants.llm.actions import label, possible_actions
-from jidar.participants.llm.prompt import PromptBuilder, Thought, table_line
+from jidar.participants.llm.prompt import AGIR_LEAD, PromptBuilder, Thought, table_line
 from jidar.transcript import AnnotationType, EndCause, Marker
 
-from .helpers import head, make_builder, make_replica, say
+from .helpers import head, make_builder, make_replica, say, seen
 
 ALL = frozenset({"alice", "benjamin", "zorro"})
 
@@ -80,10 +84,10 @@ def test_transcript_until_a_marker_cuts_the_event():
     service, builder = make_builder()
     replica = alice_then_silence()
     tokens = builder.transcript(replica, Marker(1, 13))
-    assert service.detokenize(tokens) == (
+    assert seen(service, tokens) == (
         "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 1,2 s]"
     )
-    assert service.detokenize(builder.transcript(replica, Marker(1, 0))) == (
+    assert seen(service, builder.transcript(replica, Marker(1, 0))) == (
         "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?"
     )
 
@@ -94,7 +98,7 @@ def test_transcript_mid_word_is_tokenized_with_the_partial_word():
     say(replica, "alice", "Bonjour")
     event = replica.event(0)
     assert event.duration_ticks >= 2
-    text = service.detokenize(builder.transcript(replica, Marker(0, 2)))
+    text = seen(service, builder.transcript(replica, Marker(0, 2)))
     assert text == "[MJ Alice parle] " + event.text[: event.cuts[1]]
 
 
@@ -187,7 +191,7 @@ def test_a_closed_thought_freezes_the_silence_then_it_resumes():
     replica.extend_silence(9)
     done = thought(service, " Suis-je sûr qu'il est vide ?", closed=True)
     assert len(done.tokens) == 6
-    text = service.detokenize(builder.transcript(replica, None, [done]))
+    text = seen(service, builder.transcript(replica, None, [done]))
     assert text.endswith(
         "[Silence 2,3 s]\n[Zorro - pensée] Suis-je sûr qu'il est vide ? [Silence 1,0 s]"
     )
@@ -197,7 +201,7 @@ def test_an_open_thought_shows_its_tokens_up_to_the_marker():
     service, builder = make_builder()
     replica = alice_then_silence()
     going = thought(service, " Suis-je sûr qu'il est vide ?")
-    text = service.detokenize(builder.transcript(replica, Marker(1, 26), [going]))
+    text = seen(service, builder.transcript(replica, Marker(1, 26), [going]))
     assert text.endswith("[Silence 2,3 s]\n[Zorro - pensée] Suis-je sûr")
 
 
@@ -208,7 +212,7 @@ def test_an_annotation_during_a_thought_is_inserted_in_it():
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
     going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
-    text = service.detokenize(builder.transcript(replica, None, [going]))
+    text = seen(service, builder.transcript(replica, None, [going]))
     assert text == (
         "[Silence 2,3 s]\n[Zorro - pensée] un deux [Benjamin lève la main] trois quatre"
         " [Silence 0,8 s]"
@@ -227,7 +231,7 @@ def test_a_thought_holds_only_the_annotations_it_perceives_inside_it():
                            frozenset({"alice", "benjamin"}))
     replica.extend_silence(5)
     going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
-    text = service.detokenize(builder.transcript(replica, None, [going]))
+    text = seen(service, builder.transcript(replica, None, [going]))
     assert text == (
         "[Silence 2,0 s] [Benjamin lève la main] [Silence 0,3 s]"
         "\n[Zorro - pensée] un deux trois quatre [Silence 0,3 s]"
@@ -292,11 +296,11 @@ def test_a_causal_transcript_leaves_out_the_annotations_of_its_frontier():
     replica.add_silence(25)
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
-    seen = service.detokenize(builder.transcript(replica, Marker(0, 26)))
-    assert seen == "[Silence 2,5 s] [Benjamin lève la main]"
-    causal = service.detokenize(builder.transcript(replica, Marker(0, 26), causal=True))
+    shown = seen(service, builder.transcript(replica, Marker(0, 26)))
+    assert shown == "[Silence 2,5 s] [Benjamin lève la main]"
+    causal = seen(service, builder.transcript(replica, Marker(0, 26), causal=True))
     assert causal == "[Silence 2,5 s]"
-    after = service.detokenize(builder.transcript(replica, Marker(0, 27), causal=True))
+    after = seen(service, builder.transcript(replica, Marker(0, 27), causal=True))
     assert after == "[Silence 2,5 s] [Benjamin lève la main] [Silence 0,1 s]"
 
 
@@ -306,7 +310,7 @@ def test_two_thoughts_in_one_silence():
     replica.add_silence(15)
     first = Thought(0, 6, service.tokenize(" un deux"), closed=True)
     second = Thought(0, 11, service.tokenize(" trois quatre"), closed=True)
-    text = service.detokenize(builder.transcript(replica, None, [first, second]))
+    text = seen(service, builder.transcript(replica, None, [first, second]))
     assert text == (
         "[Silence 0,5 s]\n[Zorro - pensée] un deux [Silence 0,3 s]"
         "\n[Zorro - pensée] trois quatre [Silence 0,3 s]"
@@ -402,3 +406,110 @@ def test_the_table_line_follows_the_profile():
     text = service.detokenize(builder.speech(alice_then_silence()))
     assert ("Profil de Zorro.\n\nAutour de la table : MJ Alice, Benjamin et Zorro (toi).\n\n"
             "Transcript de la partie") in text
+
+
+# --- règle de tokenisation (conception 7.3) -----------------------------------
+
+#: Un tokeniseur à la manière de Muse Glimmer : une ponctuation garde l'espace
+#: qui la précède et les sauts de ligne qui la suivent (« ?\\n », « ]\\n »).
+_WELDING = re.compile(r" ?[^\s\w]+\n*| ?\w+|\n+| +")
+
+
+class WeldingService(FakeInferenceService):
+    """Le double, avec un tokeniseur qui soude un saut de ligne à la
+    ponctuation qui le précède."""
+
+    def tokenize(self, text):
+        self.tokenized.append(text)
+        return [self._id(piece) for piece in _WELDING.findall(text)]
+
+
+def busy_table():
+    """Plusieurs lignes, ponctuation en fin de ligne, une main levée dans un
+    silence, une pensée en cours."""
+    replica = make_replica()
+    say(replica, "alice", "Vous arrivez devant la porte. Que faites-vous ?")
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.add_silence(20)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(9)
+    return replica
+
+
+def prompts(service, builder, replica, going):
+    labels = ["Ne rien faire", "Prendre la parole"]
+    marker = Marker(1, 29)
+    transcript = builder.transcript(replica, marker, [going], causal=True, follow=AGIR_LEAD)
+    return {
+        "agir": builder.agir(transcript, "silence", labels, "Main levée : Benjamin."),
+        "parler": builder.speech(replica, [going]),
+        "penser": builder.thinking(replica, going, [going]),
+    }
+
+
+@pytest.mark.parametrize("service, newline", [
+    (FakeInferenceService(), "debut"), (WeldingService(), "fin")])
+def test_assembled_tokens_are_those_of_the_whole_text(service, newline):
+    """La règle : avec le réglage qui convient au tokeniseur, les tokens
+    assemblés sont ceux du texte entier, pour chaque prompt. La pensée a été
+    générée en tokens que le tokeniseur ne produirait pas pour son texte
+    (« deu » puis « x ») : elle est retokenisée."""
+    service, builder = make_builder(service, newline=newline)
+    replica = busy_table()
+    pieces = [*service.tokenize(" Il"), *service.tokenize(" deu"), *service.tokenize("x."),
+              *service.tokenize(" Bon")]
+    going = Thought(1, 24, pieces)
+    for kind, tokens in prompts(service, builder, replica, going).items():
+        assert tokens == service.tokenize(service.detokenize(tokens)), kind
+
+
+def test_without_the_setting_the_welding_tokenizer_breaks_the_rule():
+    """Le même tokeniseur avec le réglage `debut` : le saut de ligne commence
+    le mot qui suit, et « ?\\n » devient « ? » puis « \\n » — l'écart que le
+    réglage corrige."""
+    service, builder = make_builder(WeldingService(), newline="debut")
+    tokens = builder.speech(busy_table())
+    assert tokens != service.tokenize(service.detokenize(tokens))
+
+
+def test_the_end_setting_puts_the_line_break_at_the_end_of_the_previous_word():
+    service, builder = make_builder(newline="fin")
+    builder.transcript(alice_then_silence())
+    assert " ?\n" in service.tokenized
+    assert not any(text.startswith("\n") for text in service.tokenized)
+    service, builder = make_builder(newline="debut")
+    builder.transcript(alice_then_silence())
+    assert "\n[Silence" in service.tokenized
+
+
+def test_the_head_is_tokenized_in_one_block():
+    """D'un bloc ; en `debut`, ses sauts de ligne finaux commencent le premier
+    mot du transcript, en `fin`, ils restent à l'en-tête."""
+    service, builder = make_builder()
+    builder.speech(alice_then_silence())
+    assert service.tokenized[0] == head().rstrip("\n")
+    assert "\n\n[MJ" in service.tokenized
+    service, builder = make_builder(newline="fin")
+    builder.speech(alice_then_silence())
+    assert service.tokenized[0] == head()
+
+
+def test_with_the_end_setting_only_the_last_word_changes_when_a_line_follows():
+    """En `fin`, une ligne nouvelle change le dernier mot de l'événement qui la
+    précède (« ? » devient « ?\\n ») ; le reste du transcript ne bouge pas."""
+    service, builder = make_builder(WeldingService(), newline="fin")
+    replica = make_replica()
+    say(replica, "alice", "Vous arrivez devant la porte. Que faites-vous ?")
+    before = builder.transcript(replica)
+    replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    replica.add_silence(5)
+    after = builder.transcript(replica)
+    assert after[: len(before) - 1] == before[:-1]
+    assert service.detokenize(before[-1:]) == " ?"
+    assert service.detokenize(after[len(before) - 1 : len(before)]) == " ?\n"
+
+
+def test_an_unknown_newline_setting_is_refused():
+    with pytest.raises(ValueError, match="saut de ligne"):
+        make_builder(newline="milieu")
+
