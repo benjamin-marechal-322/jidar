@@ -48,6 +48,40 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
+## Candidat : Muse Glimmer 30B INT4
+
+Dense, poids en INT4 (W4A16), cache en bf16 : calme, 349 403 tokens de cache,
+5 participants à 30 000 tokens en temps réel (`exps/cache_ecarts/`, étape J ;
+`exps/sglang_lot/`, 24 novembre 2026). Pas encore adopté : le participant
+doit d'abord savoir éviter son raisonnement par défaut, et sa qualité de jeu
+reste à mesurer (`doc/service-llm.md`, § 7).
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path RedHatAI/Muse-Glimmer-30B-INT4 `
+    --trust-remote-code `
+    --language-model-only `
+    --swa-full-tokens-ratio 0.35 `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 32 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+- `--language-model-only` : la tour de vision n'est pas chargée (4 Go de plus
+  pour le cache) ; les requêtes avec images sont refusées.
+- `--swa-full-tokens-ratio 0.35` : la fenêtre glissante fait 2 048 tokens, et
+  chaque branche en cours garde la sienne ; au réglage de Gemma (0,15), elle
+  déborde à 5 participants.
+
 ## Les autres modèles étudiés
 
 Écartés pour l'instant, gardés pour les comparaisons. Les commandes portent
