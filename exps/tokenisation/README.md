@@ -84,3 +84,21 @@ le relais : `{"script": "tokenisation/regle.py", "args": ["--tous-les", "15",
 |---|---|---|---|---|
 | 281 | Muse Glimmer, avant le réglage `saut_de_ligne` | 0 sur 33 | 393 | tous des sauts de ligne : `']'` + `'\n'` au lieu de `']\n'` (188 fois), etc. |
 | 282 | Muse Glimmer, `saut_de_ligne = "fin"` | 32 sur 32 | 0 | aucun |
+
+## Ce que la règle suppose du tokeniseur (`octets.py`)
+
+`octets.py --fiche <fiche>` vérifie, par le service comme le participant
+l'utilise : les caractères de la contrainte que le tokeniseur coupe en octets,
+l'aller-retour `detokenize(tokenize(texte))`, et le découpage des blancs avant
+un saut de ligne. Muse Glimmer, travail 283 :
+
+- **Caractères coupés** : seulement des caractères rares, `Ì`, `Ò`, `Ù`, `Û`
+  (aussi seul), `ÿ` après une espace, et l'espace fine U+202F après une espace.
+  Les courants (`é`, `œ`, `…`, `’`, `«`) sont des tokens entiers. Le texte
+  d'une pensée ne finit donc presque jamais par un caractère inachevé ; s'il
+  le fait, ce caractère va à la portion suivante (conception 7.3).
+- **Aller-retour** : exact sur tous les textes essayés (ponctuation précédée
+  d'une espace, apostrophes, guillemets, espaces insécables, sauts de ligne).
+- **Blancs avant un saut de ligne** : `'Vous \n<agir>'` donne `'Vous'`,
+  `' \n'`, `'<'`… ; une espace va avec le saut de ligne qui la suit, ce que le
+  réglage `fin` reproduit.
