@@ -167,6 +167,7 @@ relais ; les mesures passent par le relais.
 | E2 | Gemma 4 12B en bf16 sur vLLM (faite le 23 novembre) | le bruit propre de vLLM, pour lire E |
 | G | Gemma 4 12B QAT W4A16 (Google) sur vLLM (faite le 24 novembre) | le même, en taille qui tient la capacité |
 | H | Gemma 4 12B en bf16 sur SGLang, cache en fp8 (faite le 24 novembre) | le 12B tient-il la capacité sur SGLang, et que coûte le cache en fp8 ? |
+| I | Gemma 4 12B quantifié en FP8 au chargement (`--quantization fp8`) sur SGLang, cache en bf16 (faite le 24 novembre) | des activations en 8 bits sont-elles calmes ? |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -287,6 +288,9 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 00:37 | 227 | H, idem | — | `exps/jobs/227-h-bench.log` (le banc n’écrit ses résultats qu’à la fin) | `sglang_lot/bench.py`, 5 participants : lots de 10 s, troncs recalculés (`exps/sglang_lot/README.md`) ; serveur arrêté pendant la mesure à 30 000 tokens |
 | 24/11 01:00 | 228 à 231 | G : vLLM 0.34.0, 12B QAT, `--max-model-len 32768 --max-logprobs 100` | — | `exps/sglang_lot/results/20261124-010251.json` à `…-010657.json` | `sglang_lot/bench.py` : 5 participants (`--top 20` puis `100`), puis 2 et 4 à 30 000 tokens ; aucun recalcul, mais lots de 760 ms à 4 × 30 000 (`exps/sglang_lot/README.md`) |
 | 24/11 01:19 | 232 à 234 | G, avec `--max-num-batched-tokens 8192 --generation-config vllm` | — | `exps/sglang_lot/results/20261124-012024.json` à `…-012300.json` | `sglang_lot/bench.py`, 2, 4 et 5 participants : rien ne change |
+| 24/11 01:29 | 235 | I : SGLang 0.5.23, Gemma 4 12B, `--quantization fp8`, cache en bf16 | — | — | `serveur_info.py` : poids 13,7 Go, cache 12,7 Go ; 207 765 tokens globaux, 31 164 de fenêtre |
+| 24/11 01:30 | 236 | I : idem | récits du 12B (d1, d4) | `20261124-013447-…-i-12b-fp8-sglang.json` | étape I |
+| 24/11 01:35 | 237 à 239 | I : idem | — | `exps/sglang_lot/results/20261124-014302.json` à `…-014608.json` | `sglang_lot/bench.py`, 5, 2 et 4 participants (`exps/sglang_lot/README.md`) |
 
 ## Résultats
 
@@ -677,7 +681,32 @@ NVFP4, le cache en bf16 n'avait presque rien changé (étape B1) : le bruit de l
 quantification y couvrait celui du cache. Le 12B reste deux à trois fois plus
 calme que les modèles en NVFP4 (0,1), avec 2 à 6 % de bascules.
 
-## Où en est-on (24 novembre 2026, 0 h 40) : conclusion
+### Étape I : Gemma 4 12B en FP8, sur SGLang (24 novembre 2026)
+
+Le checkpoint bf16 de l'étape C2, quantifié en FP8 par SGLang au chargement
+(`--quantization fp8` : poids et activations en 8 bits), cache en bf16 ;
+commande de l'étape H avec `--quantization fp8` à la place de
+`--kv-cache-dtype fp8_e4m3` (jobs 235 à 239). Poids : 13,7 Go ; cache :
+12,7 Go, soit 207 765 tokens globaux et 31 164 de fenêtre.
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (sur 80) |
+|---|---|---|---|---|
+| froid-bis | 0 | 0 | 0 | 0 |
+| chaud | 0,064 | 0,412 | 1,01 | 6 |
+| coupure-1024 | 0,091 | 0,706 | 0,94 | 5 |
+| avant-40 | 0,090 | 0,457 | 1,37 | 7 |
+| morceaux-40 | 0,071 | 0,343 | 1,01 | 5 |
+| charge-chaud | 0,074 | 0,592 | 0,84 | 4 |
+
+`coupure-2048` coïncide au bit près avec le calcul à froid.
+
+Lecture : **les activations en 8 bits amplifient presque autant que celles en
+4 bits** (0,06 à 0,09, contre 0,1 en NVFP4 et 0,01 en bf16). Avec
+`compare.py`, le calcul à froid s'écarte de celui du bf16 (étape C2) de 0,05 à
+0,12 ; pour comparaison, SGLang et vLLM, tous deux en bf16 (étapes C2 et E2),
+s'accordent à 0,014 près.
+
+## Où en est-on (24 novembre 2026, 1 h 50) : conclusion
 
 1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
    combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
@@ -720,7 +749,13 @@ calme que les modèles en NVFP4 (0,1), avec 2 à 6 % de bascules.
    est écartée ; reste, pour le 12B, le QAT sur vLLM (étape G).
    Celui-ci garde tous les contextes, mais ne tient pas le temps réel à 30 000
    tokens : 436 ms par lot à 2 participants (budget : 0,5 s), 760 ms à 4
-   (`exps/sglang_lot/README.md`).
+   (`exps/sglang_lot/README.md`) ; le noyau d'attention que vLLM impose à
+   Gemma 4 (`TRITON_ATTN`) en est la cause, aucun réglage n'y change rien.
+   **Étape I** : quantifié en FP8 au chargement sur SGLang, le 12B a la place
+   (207 765 tokens) et des lots rapides, mais il est presque aussi bruité qu'en
+   NVFP4 (0,06 à 0,09), génère lentement (35 à 40 tok/s) et perd des contextes
+   à 5 participants. Règle complétée : ce sont les activations quantifiées, en
+   8 comme en 4 bits, et les experts qui amplifient le bruit.
 9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.

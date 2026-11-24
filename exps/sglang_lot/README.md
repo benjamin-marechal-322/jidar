@@ -413,6 +413,36 @@ lent ici, de 10 à 20 %) :
   globales.
 - Masse des numéros : 0,58 à 0,91.
 
+## Gemma 4 12B en FP8 (24 novembre 2026)
+
+Le checkpoint bf16 quantifié en FP8 par SGLang au chargement
+(`--quantization fp8`), cache en bf16 ; commande du 26B A4B avec
+`--model-path google/gemma-4-12B-it`, `--quantization fp8` et sans
+`--moe-runner-backend` ni `--kv-cache-dtype` (jobs 237 à 239). Poids : 13,7 Go ;
+207 765 tokens dans les couches complètes, 31 164 dans la fenêtre.
+
+Résultats, M = 5 (médiane / pire cas) :
+
+| Participants × contexte | Lot `tokens` | Lot `groupe` | Pendant une génération | Pendant une reconstruction | Génération seule |
+|---|---|---|---|---|---|
+| 5 × 12 000 | 224 / 275 ms | 197 / 208 ms | 223 / 287 ms (30 tok/s) | 651 ms | 75 ms puis 40 tok/s |
+| 2 × 30 000 | 216 / 294 ms | 218 / 263 ms | 250 / 261 ms (29 tok/s) | 2 316 ms | 128 ms puis 35 tok/s |
+| 4 × 30 000 | 377 / 17 860 ms ¹ | 313 / 332 ms | 350 / 14 697 ms ¹ (5 tok/s) | 2 368 ms | 129 ms puis 36 tok/s |
+| 5 × 30 000 | 3 820 / 45 313 ms ¹ | 374 / 425 ms | 15 431 / 20 755 ms ¹ (1 tok/s) | 12 625 ms | 4 494 ms ¹ puis 37 tok/s |
+
+¹ Contextes évincés puis recalculés.
+
+- Les lots eux-mêmes sont rapides, deux à trois fois plus que sur vLLM : le
+  noyau d'attention de SGLang n'a pas la lenteur de celui de vLLM.
+- Mais à partir de 4 × 30 000 tokens, des contextes sont évincés (mode
+  `tokens`, et pendant une génération) ; la réserve de la fenêtre (31 164
+  tokens) ne suffit plus à 25 requêtes séparées, alors que celle du 26B A4B
+  (47 747) suffisait.
+- Génération lente (35 à 40 tok/s, contre 125 pour le 26B A4B), et troncs
+  froids lents (30 000 tokens en 4,2 à 4,8 s) : le calcul en FP8 n'est pas
+  rapide sur cette carte, du moins par ce chemin.
+- Bruit : presque celui du NVFP4 (`exps/cache_ecarts/`, étape I). Écarté.
+
 ## Comparaison à cinq participants (lot `groupe`, médiane)
 
 | | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) |

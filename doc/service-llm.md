@@ -331,7 +331,14 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   120-130 tok/s, mais des lots trop lents pour le temps réel à 30 000 tokens
   (436 ms à 2 participants pour un budget de 0,5 s, 760 ms à 4, 951 ms à 5 ;
   387 ms à 5 × 12 000) : il conviendrait à la table sans humain, pas encore
-  à la table avec humains.
+  à la table avec humains. Le noyau d'attention que vLLM impose à Gemma 4
+  (`TRITON_ATTN`, faute de FA4 pour des têtes de 256 et 512) en est la cause ;
+  `--max-num-batched-tokens 8192` n'y change rien. **Gemma 4 12B quantifié en
+  FP8 au chargement sur SGLang** (étape I, 24 novembre) : 207 765 tokens, lots
+  rapides (218 ms à 2 × 30 000, 313 ms à 4), mais bruit presque égal à celui
+  du NVFP4 (0,06 à 0,09), génération à 35-40 tok/s et contextes évincés dès 4
+  participants à 30 000 tokens. Écarté : les activations en 8 bits amplifient
+  aussi.
   **Gemma 4 12B en bf16 sur SGLang, mesuré le 24 novembre** (étape H, et
   `exps/sglang_lot/`) : 2,6 Go de cache seulement ; le cache en fp8 triple le
   bruit (0,03 à 0,05) ; à `--swa-full-tokens-ratio 0.06`, 156 000 tokens
