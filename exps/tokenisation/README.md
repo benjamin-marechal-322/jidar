@@ -71,3 +71,15 @@ actions proposées ; parole : les 20 meilleurs premiers tokens).
   plus avec C ; le premier mot change aussi (`' Par'` 0,51 au lieu de `' D'`
   0,28).
 
+## La règle sur une partie entière (`regle.py`)
+
+`regle.py` joue une partie de `demos/demo_llm.py` (options après `--`), garde
+un prompt sur N parmi ceux envoyés au serveur et compare chacun à la
+tokenisation de son texte d'un bloc (règle de la conception 7.3). Lancer, par
+le relais : `{"script": "tokenisation/regle.py", "args": ["--tous-les", "15",
+"--", "--fiche", "data/modeles/muse-glimmer-30b.toml", "--mj-llm", "--duree",
+"45"]}`.
+
+| Travail | Modèle, réglage | Prompts conformes | Tokens qui diffèrent | Écarts |
+|---|---|---|---|---|
+| 281 | Muse Glimmer, avant le réglage `saut_de_ligne` | 0 sur 33 | 393 | tous des sauts de ligne : `']'` + `'\n'` au lieu de `']\n'` (188 fois), etc. |
