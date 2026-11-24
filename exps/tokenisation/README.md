@@ -85,6 +85,7 @@ le relais : `{"script": "tokenisation/regle.py", "args": ["--tous-les", "15",
 | 281 | Muse Glimmer, avant le réglage `saut_de_ligne` | 0 sur 33 | 393 | tous des sauts de ligne : `']'` + `'\n'` au lieu de `']\n'` (188 fois), etc. |
 | 282 | Muse Glimmer, `saut_de_ligne = "fin"` | 32 sur 32 | 0 | aucun |
 | 284 | idem, après les corrections de la relecture | 32 sur 32 | 0 | aucun (et plus d'avertissement du diagnostic du gabarit) |
+| 285 | Gemma 4 26B A4B (NVFP4), `saut_de_ligne = "debut"` | 35 sur 35 | 0 | aucun |
 
 ## Ce que la règle suppose du tokeniseur (`octets.py`)
 
@@ -103,3 +104,30 @@ un saut de ligne. Muse Glimmer, travail 283 :
 - **Blancs avant un saut de ligne** : `'Vous \n<agir>'` donne `'Vous'`,
   `' \n'`, `'<'`… ; une espace va avec le saut de ligne qui la suit, ce que le
   réglage `fin` reproduit.
+
+Gemma 4 26B A4B, travail 287 : il coupe les **espaces insécables**, U+00A0 en 2
+tokens et l'espace fine U+202F (typographie française devant « ? ! ; : ») en 3
+ou 4, lettres comprises ; aller-retour exact ; une espace avant un saut de
+ligne reste un token à part (`'Vous' | ' ' | '\n'`), ce que le réglage
+`debut` reproduit.
+
+## Non-régression de Gemma (travaux 288 à 299)
+
+Les questions d'action et les prompts de parole de toutes les situations de
+`discipline.py`, assemblés par le code d'avant la règle (74d50dd, dans une
+copie de travail temporaire) et par le code actuel, comparés token par token,
+dans les configurations `data/` et `coupures15` + `question` :
+
+- **questions d'action** : identiques, 1560 sur 1560 dans chaque
+  configuration ;
+- **prompts de parole** : 54 sur 58 diffèrent d'un token, tous au même
+  endroit : quand la citation du pré-remplissage commence au milieu d'une
+  ligne (`[MJ Vera parle] … la parole.`), l'ancien code tokenisait à part
+  l'espace qui suit « … », puis « la » sans espace ; le texte entier donne
+  « ` la` ». Un écart à la règle que celle-ci corrige.
+
+Les probabilités de `discipline.py` sont identiques au centième entre les
+deux versions en `data/` ; en `coupures15` + `question`, elles diffèrent
+jusqu'à 0,48 sur 8 couples sur 49 (D1, D6b, D7, D11b), alors que les
+questions sont les mêmes tokens : c'est le bruit du serveur (NVFP4), amplifié
+par le cumul sur la fenêtre.
