@@ -959,8 +959,14 @@ la parole, ce qu'il veut dire (III.1).
 ### III.1 Génération par segments
 
 Si le locuteur est un participant LLM, sa locution n'est pas générée en
-une seule fois mais par segments successifs de taille N tokens (N est un
-paramètre, III.9) :
+une seule fois mais par segments successifs, chacun d'environ N tokens (N
+est un paramètre, III.9). Le découpage ne change pas ce que le modèle
+répond : chaque génération continue la précédente, comme si la réponse
+était générée d'un seul tenant. Le segment s'arrête à la dernière fin de
+mot de ce qui est généré ; le mot peut-être inachevé qui suit n'est pas
+régénéré, il attend en réserve, et la génération suivante le prolonge. Sans
+fin de mot dans une réserve de R fois N tokens (R est un paramètre, III.9),
+la locution s'arrête.
 
 - sa locution s'ouvre quand il prend la parole (tick d'ouverture, I.3),
   et un premier segment est généré ; un premier segment vide et final
@@ -975,7 +981,9 @@ paramètre, III.9) :
   texte non encore diffusé est écarté ;
 - si une action d'insertion survient (une main levée, par exemple), le
   texte qui suit l'annotation est écarté et régénéré, l'annotation étant
-  désormais dans le contexte du locuteur (I.4) — y compris quand
+  désormais dans le contexte du locuteur (I.4) ; la réserve est jetée
+  aussi, et la génération repart de la locution telle qu'inscrite au
+  transcript — y compris quand
   l'annotation est inscrite à la frontière même de sa prise de parole :
   la prise de parole est maintenue (I.3), toute la locution est
   régénérée ;
@@ -1135,7 +1143,11 @@ relèvent de la manière dont le participant LLM construit sa propre vue.
 Commencer à penser fige, dans la vue du penseur, le compteur
 `[Silence X,X s]`. Comme une locution, une pensée tient sur une ligne :
 elle s'arrête d'elle-même quand le modèle finit son tour ou passe à la
-ligne. Le participant peut aussi, à tout moment, décider d'arrêter
+ligne. Elle est générée comme une locution (III.1) : par générations
+successives d'environ P tokens (P est un paramètre, III.9), chacune
+continuant la précédente, la pensée s'allongeant jusqu'à la dernière fin
+de mot, le reste attendant en réserve ; sans fin de mot dans une réserve
+de R fois P tokens, elle s'arrête. Le participant peut aussi, à tout moment, décider d'arrêter
 de penser (`stop_thinking`) : cela ouvre, dans sa vue, un nouveau silence,
 compté depuis la fin de la pensée. La durée perçue est la somme des
 silences et du temps de la pensée : le temps passé à penser s'y ajoute
@@ -1166,9 +1178,12 @@ montre :
 `[Benjamin parle] Je m'arrête pour écouter, qu'est-ce que j'entends ?`
 
 La pensée est diffusée dans la vue de son auteur au rythme d'exactement un
-token par tick de silence (0,1 s) : quand le silence avance
+token généré par tick de silence (0,1 s) : quand le silence avance
 d'un tick pour les autres participants, la pensée diffuse un token
-supplémentaire pour le penseur. La granularité syllabique n'est pas
+supplémentaire pour le penseur. Plusieurs tokens qui forment ensemble un
+même caractère (un caractère rare, écrit en octets) ne comptent que pour un
+tick. Ce qui est généré mais pas encore diffusé est à venir : le penseur ne
+le voit pas encore. La granularité syllabique n'est pas
 nécessaire ici, puisque personne d'autre ne perçoit la pensée en train de
 se former : on se contente de vérifier, à la granularité de la famille
 restreinte, si une action doit interrompre la pensée en cours ou si le
@@ -1186,12 +1201,12 @@ sa pensée (0,6 s).
   simplement terminée, comme le silence l'aurait été pour un participant
   qui ne pensait pas ;
 - une action d'insertion (I.6) — lever ou baisser la main, demander ou
-  annuler un aparté : elle s'insère dans le flux de pensée du penseur, à
-  la frontière courante de la famille restreinte ; la suite de la pensée
-  est alors régénérée avec cette annotation présente dans le contexte —
-  exactement le même principe que pour une locution (I.4) — et le
-  participant reste en mode pensée, libre de la poursuivre ou de
-  l'arrêter.
+  annuler un aparté : elle s'insère dans le flux de pensée du penseur, non
+  pas au milieu d'un mot, mais à la fin du mot en cours — le penseur la
+  voit donc avec un léger retard ; la suite de la pensée est alors
+  régénérée avec cette annotation présente dans le contexte — exactement le
+  même principe que pour une locution (I.4) — et le participant reste en
+  mode pensée, libre de la poursuivre ou de l'arrêter.
 
 ### III.5 Mémoire et connaissance : structure
 
@@ -1651,6 +1666,11 @@ temps, volume à digérer, taille de nœud, richesse d'indexation, taille de
 contexte), ce qui exclut de les fusionner en un seul :
 
 - **N** — taille du segment de génération, en tokens (III.1).
+- **P** — taille d'une génération de pensée, en tokens (III.4) ; par
+  défaut, N.
+- **R** — facteur de réserve : sans fin de mot dans R fois N (ou P) tokens
+  en réserve, la locution ou la pensée s'arrête (III.1, III.4) ; valeur
+  indicative : huit.
 - **M** — taille d'un lot, en ticks (III.2). La durée d'un bloc de silence
   (I.5) en est un multiple, pour que les lots d'un silence soient
   complets.

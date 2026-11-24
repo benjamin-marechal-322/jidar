@@ -1,0 +1,283 @@
+"""La génération continue de la parole et de la pensée (conception 7.4) : la
+réserve, la continuation depuis le prompt de départ, son abandon quand le
+contexte change, les ticks d'un caractère en plusieurs tokens."""
+
+import dataclasses
+import logging
+import random
+import re
+
+from jidar.inference import FakeInferenceService
+from jidar.participants.llm.participant import LlmParticipant
+from jidar.protocol import ReplicaOperationKind
+from jidar.transcript import AnnotationType, Marker
+
+from .helpers import make_participants
+from .test_participant import (  # noqa: F401
+    WITH_NEWLINE,
+    block_after_generate,
+    cancel_when_blocked,
+    choose,
+    feed,
+    sheet,
+    silence,
+    take_floor,
+)
+
+Kind = ReplicaOperationKind
+ALL = frozenset({"alice", "benjamin", "zorro"})
+
+#: Des tokens de trois caractères au plus, plus l'espace qui précède : ils
+#: coupent les mots (« fait » : « fai », « t »).
+_SYLLABLE = re.compile(r"\n| ?[^ \n]{1,3}")
+
+
+class SyllableService(FakeInferenceService):
+    """Le double, dont les générations coupent les mots en tokens."""
+
+    def split(self, produced):
+        return _SYLLABLE.findall(produced)
+
+
+class ByteService(FakeInferenceService):
+    """Le double, dont les générations écrivent l'espace fine (U+202F) en trois
+    tokens d'octets, comme Gemma ; un octet seul se détokenise en U+FFFD."""
+
+    BYTES = ("<E2>", "<80>", "<AF>")
+
+    def split(self, produced):
+        pieces = []
+        for piece in super().split(produced):
+            head, *tails = piece.split(" ")
+            pieces += [head] if head else []
+            for tail in tails:
+                pieces += [*self.BYTES, *([tail] if tail else [])]
+        return pieces
+
+    def detokenize(self, tokens):
+        text = super().detokenize(tokens).replace("".join(self.BYTES), " ")
+        for byte in self.BYTES:
+            text = text.replace(byte, "�")
+        return text
+
+
+def make(service, sheet):  # noqa: F811
+    return LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                          rng=random.Random(0))
+
+
+def speaker(sheet, answer, service_class=SyllableService):  # noqa: F811
+    """Zorro a pris la parole ; le modèle répond `answer` (fin de tour au bout)."""
+    service = service_class(generator=lambda text: (answer, True))
+    participant = make(service, sheet)
+    silence(participant, 10)
+    take_floor(participant)
+    return service, participant
+
+
+def said(participant, segment):
+    """Ce que le moteur envoie à la copie de Zorro : son segment."""
+    feed(participant, Kind.EXTEND_LOCUTION, segment.text, (len(segment.text),))
+
+
+def generations(service):
+    return [c.texts[0] for c in service.calls if c.kind == "generate"]
+
+
+# --- parole -------------------------------------------------------------------
+
+
+def test_a_long_word_is_never_regenerated(sheet):  # noqa: F811
+    """N = 4 : le premier segment s'arrête avant « anti… », qui reste en
+    réserve ; la génération suivante continue la première (son prompt, puis
+    les tokens bruts) au lieu de régénérer le mot."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    first = participant.generate()
+    assert (first.text, first.final) == ("Il fait", False)
+    said(participant, first)
+    second = participant.generate()
+    assert (second.text, second.final) == (" anticonstitutionnellement beau.", True)
+    prompts = generations(service)
+    assert prompts[1] == prompts[0] + " Il fait ant"
+    assert prompts[2] == prompts[1] + "iconstitutio"
+
+
+def test_an_annotation_restarts_from_the_locution_as_written(sheet):  # noqa: F811
+    """Une main levée après le premier segment : la génération repart d'un
+    prompt nouveau, sur la locution telle qu'inscrite, la réserve jetée."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    said(participant, participant.generate())
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin", ALL,
+         None, None)
+    service.generator = lambda text: (" Oui, Benjamin ?", True)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == (" Oui,", False)
+    last = generations(service)[-1]
+    assert "[Zorro parle] Il fait [Benjamin lève la main]" in last  # au transcript
+    assert last.endswith("[Zorro parle] Il fait")  # pré-rempli, sans la réserve « ant »
+
+
+def test_a_truncation_restarts_from_the_locution_as_written(sheet):  # noqa: F811
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    said(participant, participant.generate())
+    feed(participant, Kind.TRUNCATE, Marker(1, 1))
+    feed(participant, Kind.EXTEND_LOCUTION, "Il", (2,))
+    participant.generate()
+    assert generations(service)[-1].endswith("[Zorro parle] Il")
+
+
+def test_a_cancelled_generation_keeps_the_reserve_as_it_was(sheet):  # noqa: F811
+    """La demande annulée a prolongé le flux avant d'attendre : il revient à son
+    état d'entrée, et la génération suivante continue comme si de rien."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    said(participant, participant.generate())
+    before = generations(service)[0] + " Il fait ant"
+    block_after_generate(service)
+    outcome = cancel_when_blocked(service, participant, lambda: participant.generate(3), 3)
+    assert outcome == ["annulé"]
+    service.generate = FakeInferenceService.generate.__get__(service)
+    count = len(generations(service))
+    segment = participant.generate()
+    assert segment.text == " anticonstitutionnellement beau."
+    assert generations(service)[count] == before
+
+
+def test_a_reserve_without_word_end_ends_the_locution(sheet, caplog):  # noqa: F811
+    """Sans fin de mot, la réserve grossit d'une génération à l'autre ; à
+    `facteur_reserve` fois N tokens, la locution s'arrête."""
+    sheet = dataclasses.replace(sheet, reserve_factor=3)
+    service, participant = speaker(sheet, " " + "x" * 200)
+    with caplog.at_level(logging.WARNING):
+        segment = participant.generate()
+    assert (segment.text, segment.final) == ("", True)
+    assert len(generations(service)) == 3
+    assert "pas de fin de mot" in caplog.text
+
+
+def test_a_continuation_is_not_forced_to_start_with_a_space(sheet):  # noqa: F811
+    """La contrainte d'une génération nouvelle impose l'espace de tête ; une
+    continuation reprend en plein mot (le double vérifie la contrainte)."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    said(participant, participant.generate())
+    participant.generate()  # « iconstitutionnel… » : sans espace de tête
+
+
+def test_a_line_break_in_the_reserve_ends_the_locution(sheet):  # noqa: F811
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
+    service, participant = speaker(sheet, " Il fait beau\nSuite")
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("Il fait", False)
+    said(participant, segment)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == (" beau", True)
+
+
+# --- pensée -------------------------------------------------------------------
+
+
+def thinker(sheet, answer, service_class=SyllableService, end=False):  # noqa: F811
+    """Zorro se met à penser à 0,2 s de silence ; le modèle pense `answer`."""
+    service = service_class(scorer=choose([("[Silence 0,2 s]", "4")]),
+                            generator=lambda text: (answer, end))
+    return service, make(service, sheet)
+
+
+def texts(service, thought):
+    return [service.detokenize(tick) for tick in thought.ticks]
+
+
+def test_a_thought_goes_on_inside_a_word_across_lots(sheet):  # noqa: F811
+    service, participant = thinker(sheet, " Il fait beau ici et là, oui.")
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    (thought,) = participant.thoughts
+    assert texts(service, thought) == [" Il", " fai", "t"]  # « bea » en réserve
+    participant.ask(0, 6, 9)
+    assert texts(service, thought)[3:] == [" bea", "u", " ici", " et"]
+    first, second = generations(service)
+    assert second == first + " Il fait bea"
+
+
+def test_a_character_in_several_tokens_is_one_tick(sheet):  # noqa: F811
+    """L'espace fine en trois tokens d'octets ne compte qu'un tick ; un
+    caractère inachevé au bout d'une génération est régénéré entier."""
+    service, participant = thinker(sheet, " Et maintenant ? Je pense.", ByteService,
+                                   end=True)
+    silence(participant, 20)
+    participant.ask(0, 1, 12)
+    (thought,) = participant.thoughts
+    assert texts(service, thought) == [
+        " Et", " maintenant", " ", "?", " Je", " pense."]
+    assert thought.ticks[2] == tuple(service._id(b) for b in ByteService.BYTES)
+    assert (thought.stop, thought.closed) == (9, True)
+    assert participant.thought_text(thought) == " Et maintenant ? Je pense."
+    assert not any("�" in text for text in generations(service))
+
+
+def ahead(sheet):  # noqa: F811
+    """Une pensée en avance sur le silence : 8 tokens par génération, sept
+    ticks repris (« Il fait beau ici et »), le silence n'en a que cinq."""
+    sheet = dataclasses.replace(sheet, thought_tokens=8)
+    service, participant = thinker(sheet, " Il fait beau ici et là, oui.")
+    silence(participant, 4)
+    participant.ask(0, 1, 5)
+    (thought,) = participant.thoughts
+    assert (thought.start, thought.stop) == (3, 10)
+    return service, participant, thought
+
+
+def test_an_annotation_cuts_the_thought_at_the_end_of_its_word(sheet):  # noqa: F811
+    """Benjamin lève la main à la frontière 5, au milieu de « fait » : la
+    pensée garde « fait » entier, la suite est jetée puis régénérée depuis un
+    prompt nouveau, l'annotation à la fin du mot."""
+    service, participant, thought = ahead(sheet)
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin", ALL,
+         None, None)
+    assert (texts(service, thought), thought.closed, thought.stream) == (
+        [" Il", " fai", "t"], False, None)
+    feed(participant, Kind.EXTEND_SILENCE, 10)
+    service.generator = lambda text: (" Benjamin veut parler.", True)
+    participant.ask(0, 5, 10)
+    last = generations(service)[-1]
+    assert "[Zorro - pensée] Il fait [Benjamin lève la main]" in last  # au transcript
+    assert last.endswith("[Zorro - pensée] Il fait")  # pré-rempli
+    assert texts(service, thought)[3:5] == [" Ben", "jam"]
+
+
+def test_an_unseen_annotation_leaves_the_thought_as_it_is(sheet):  # noqa: F811
+    service, participant, thought = ahead(sheet)
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.ASIDE_REQUEST, "benjamin",
+         frozenset({"alice", "benjamin"}), None, None)
+    assert len(thought.ticks) == 7 and thought.stream is not None
+
+
+def test_the_end_of_the_silence_ends_the_thought_there(sheet):  # noqa: F811
+    """Benjamin prend la parole à la fin du silence : ce que la pensée avait
+    d'avance n'a pas lieu (spec III.4)."""
+    service, participant, thought = ahead(sheet)
+    take_floor(participant, "benjamin")
+    assert texts(service, thought) == [" Il", " fai"]
+    assert thought.stream is None
+
+
+def test_a_thought_without_word_end_in_its_reserve_ends(sheet, caplog):  # noqa: F811
+    sheet = dataclasses.replace(sheet, reserve_factor=1)
+    service, participant = thinker(sheet, " " + "x" * 200)
+    silence(participant, 20)
+    with caplog.at_level(logging.WARNING):
+        participant.ask(0, 1, 9)
+    assert participant.thoughts == []
+    assert "pas de fin de mot" in caplog.text
+
+
+def test_a_cancelled_lot_restores_the_thought_stream(sheet):  # noqa: F811
+    service, participant = thinker(sheet, " Il fait beau ici et là, oui.")
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    (thought,) = participant.thoughts
+    stream = thought.stream.copy()
+    block_after_generate(service)
+    outcome = cancel_when_blocked(
+        service, participant, lambda: participant.ask(0, 6, 9, request_id=2), 2)
+    assert outcome == ["annulé"]
+    assert (thought.stream.raw, thought.stream.taken) == (stream.raw, stream.taken)

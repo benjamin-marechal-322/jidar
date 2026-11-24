@@ -26,7 +26,9 @@ _TOKEN = re.compile(r"\s*\S+|\s+")
 #: les textes des candidats.
 Scorer = Callable[[str, list[str]], dict[str, float]]
 
-#: Texte généré et fin de tour, d'après le texte complet (contexte et suffixe).
+#: La réponse entière et la fin de tour, d'après le texte du contexte ; une
+#: génération qui continue (son suffixe est le début de la réponse) en rend la
+#: suite.
 Generator = Callable[[str], tuple[str, bool]]
 
 FAKE_SKELETON = ChatSkeleton(
@@ -110,6 +112,11 @@ class FakeInferenceService:
     def token_text(self, token: int) -> str:
         return self._texts[token]
 
+    def split(self, produced: str) -> list[str]:
+        """Les tokens d'une génération : un mot par token ; un double dérivé
+        peut couper autrement."""
+        return _TOKEN.findall(produced)
+
     # --- contextes ------------------------------------------------------
 
     def context(self, tokens: Sequence[int]) -> Context:
@@ -173,10 +180,15 @@ class FakeInferenceService:
         text = self.detokenize(context.tokens + tuple(suffix))
         self.calls.append(FakeCall("generate", deadline, (text,), max_tokens))
         self._pass_gate(token)
-        produced, end_of_turn = self.generator(text)
+        produced, end_of_turn = self.generator(self.detokenize(context.tokens))
+        # le générateur donne la réponse entière au prompt : une continuation
+        # (le suffixe en est le début) en rend la suite
+        written = self.detokenize(suffix)
+        if suffix and produced.startswith(written):
+            produced = produced[len(written):]
         if constraint is not None and not re.fullmatch(constraint, produced):
             raise ValueError(f"génération hors contrainte : {produced!r}")
-        pieces = _TOKEN.findall(produced)
+        pieces = self.split(produced)
         if len(pieces) > max_tokens:
             pieces, end_of_turn = pieces[:max_tokens], False
         tokens = tuple(self._id(p) for p in pieces)

@@ -1397,16 +1397,17 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   Les pensées sont rendues d'après leur texte (les tokens générés,
   détokenisés, jusqu'au saut de ligne qui finit la pensée), retokenisé mot par
   mot comme le reste : les tokens générés ne sont pas repris tels quels, pour
-  que la règle reste vraie. Une portion de pensée (jusqu'à une frontière) ne
-  finit ni par un caractère inachevé — une frontière de tick peut tomber entre
-  les octets d'un caractère rare, « Û » chez Muse Glimmer — ni par des
-  espaces : les deux vont à la portion suivante, les espaces au mot qui les
-  suit, comme le tokeniseur les place.
+  que la règle reste vraie. Une frontière de tick ne tombe jamais au milieu
+  d'un caractère (les tokens d'un même caractère font un seul tick, 7.4) ; une
+  portion de pensée (jusqu'à une frontière) ne finit pas par des espaces :
+  elles vont à la portion suivante, au mot qui les suit, comme le tokeniseur
+  les place.
 - **Transcript** : rendu de la copie (2.9) jusqu'à un marqueur, plus les
   pensées du participant à leur place (spec III.4) : le silence est figé à
   son début, la ligne `[Yoko - pensée]` porte le texte de la pensée (un token
   généré par tick, retokenisé avec le reste), les annotations perçues s'y
-  insèrent à leur frontière, et le silence reprend après une pensée finie.
+  insèrent à la fin du mot où elles tombent (7.4), et le silence reprend
+  après une pensée finie.
 - **Lot** : chaque fin est construite en entier ; le tronc est leur plus
   long préfixe commun, qui s'arrête donc à la **dernière frontière entre
   mots avant le début du lot** : un mot coupé au début du lot est tokenisé
@@ -1424,10 +1425,12 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   balises du transcript (douze, fiche), à travers les lignes, retours à la
   ligne gardés. Elle commence par un mot et finit à la fin du transcript, sans
   espace finale (les tokens portent l'espace qui les précède). Une parole
-  générée commence obligatoirement par une espace (contrainte
-  `( {jeu de caractères})?`) : elle ne peut pas prolonger le dernier mot
-  (« chat » → « chaton »), puisqu'un segment ne s'arrête jamais en plein mot. Une pensée n'a pas cette contrainte : flux de tokens
-  coupé n'importe où, elle peut reprendre en plein mot.
+  générée — parole ou pensée — commence obligatoirement par une espace
+  quand la génération part de ce prompt (contrainte `( {jeu de caractères})?`) :
+  elle ne peut pas prolonger le dernier mot (« chat » → « chaton »), puisque
+  ce qui est repris d'une génération s'arrête toujours à une fin de mot ; la
+  suite d'une génération continue la précédente, en plein mot s'il le faut
+  (7.4).
 
 ## 7.4 Le participant LLM
 
@@ -1448,33 +1451,63 @@ répondre :
    - une action du catalogue (I.7) : la renvoyer (`Interruption`) ; le lot
      s'arrête là ;
    - **commencer à penser** (silence) : la pensée commence aussitôt ; le
-     participant génère ses premiers tokens (un par tick restant du lot,
-     spec III.4), puis se réinterroge sur la suite du lot, la pensée
-     désormais dans son contexte ; pendant la pensée, les actions possibles
+     participant génère de quoi couvrir les ticks restants du lot (spec
+     III.4), puis se réinterroge sur la suite du lot, la pensée désormais
+     dans son contexte ; pendant la pensée, les actions possibles
      comprennent « arrêter de penser » ;
    - **arrêter de penser** : de même, il se réinterroge sur la suite du lot,
      où il ne pense plus ; les tokens de pensée déjà générés au-delà sont
      jetés.
 
-   Pendant une pensée, chaque lot commence par générer les tokens de pensée
-   de ses ticks, pour que chaque fin les contienne jusqu'à sa frontière ; la
-   pensée s'arrête aussi d'elle-même quand le modèle émet sa fin de tour ou un
-   saut de ligne : le token du saut de ligne est gardé tel quel (son tick
-   compte), ceux qui le suivent sont ignorés, et le texte de la pensée s'arrête
-   au saut de ligne ; une pensée sans texte est retirée.
+   Pendant une pensée, chaque lot commence par prolonger la pensée jusqu'à
+   sa fin, si ce qui en est déjà généré ne la couvre pas, pour que chaque fin
+   la contienne jusqu'à sa frontière (génération continue, ci-dessous). Elle
+   compte un tick par token généré, les tokens d'un même caractère ensemble
+   (`TokenTexts.ticks`) ; ce qui dépasse la fin du lot est à venir, jamais vu
+   avant sa frontière. La pensée s'arrête d'elle-même quand son flux finit :
+   fin de tour, génération écourtée, saut de ligne — le token qui le porte est
+   gardé tel quel (son tick compte), son texte s'arrête au saut de ligne —, ou
+   faute de fin de mot dans la réserve ; une pensée sans texte (ou de blancs
+   seuls) est retirée.
 
    Penser et arrêter de penser n'existent que pour lui : le moteur ne les
    voit jamais (spec III.4). Il ne répond au moteur qu'une fois le lot
    entièrement résolu, toutes ses requêtes internes portant l'échéance du
    lot.
 
-**`generate()`** — demande N tokens (fiche), coupe à la dernière frontière
-entre mots ; `final` si le modèle a émis sa fin de tour dans ce qu'on garde,
-ou un saut de ligne : le segment s'arrête au saut de ligne, la suite est
-ignorée (si la contrainte de la fiche le permet ; celle de Gemma l'interdit).
-Sans mot entier, il redemande avec deux fois plus de tokens, jusqu'à 8 N,
-puis renonce (segment vide final). Un segment vide n'est permis que final
-(3.5). Le premier segment ne commence pas par une espace, les suivants si.
+**Génération continue** (`stream.py`, spec III.1, III.4). Une locution, une
+pensée ont chacune leur **flux** : le prompt de départ P0, les tokens bruts
+générés depuis, et combien en sont repris. Chaque génération demande N
+tokens (P pour une pensée, fiche) à la suite de P0 **et de tous les tokens
+bruts**, tels quels : le modèle répond comme d'un seul tenant, et le cache
+du serveur sert à plein. On reprend jusqu'à la dernière frontière entre mots
+(un blanc finit un token ou commence le suivant) ; le mot qui suit attend en
+réserve, et la génération suivante le prolonge — un mot long n'est jamais
+régénéré. Sans fin de mot, on prolonge encore, jusqu'à R × N tokens en
+réserve (`facteur_reserve`), puis la locution ou la pensée s'arrête.
+Une génération nouvelle (P0 seul) commence par une espace (contrainte
+`( {jeu})?`) : elle ne peut pas prolonger le dernier mot du prompt ; une
+continuation ne prend que le jeu de caractères. Une génération plus courte
+que demandée finit le flux. Des octets d'un caractère inachevé au bout d'une
+génération sont retirés et régénérés : une génération repart d'un caractère
+entier, la contrainte le veut. Les tokens bruts sont la seule exception à la
+règle de tokenisation (7.3) : ils sont la réponse même du modèle ; P0, et
+tout ce qui est repris puis inscrit, la suivent.
+
+Un flux ne vaut que tant que le contexte n'a pas changé. Celui de la
+locution suppose que la copie montre exactement ce qu'il a produit (texte,
+annotations, fin du dernier événement) ; celui d'une pensée est jeté quand
+une annotation perçue est ajoutée ou retirée pendant elle, à une troncature,
+à la fin du silence. La génération repart alors d'un P0 nouveau, sur le
+texte tel qu'inscrit.
+
+**`generate()`** — prolonge le flux de la locution jusqu'à une fin de mot
+et rend ce qu'il en reprend ; `final` si le modèle a fini (fin de tour,
+génération écourtée) ou a écrit un saut de ligne : le segment s'arrête au
+saut de ligne, la suite est ignorée (si la contrainte de la fiche le
+permet ; celle de Gemma l'interdit) ; final et vide faute de fin de mot dans
+la réserve. Un segment vide n'est permis que final (3.5). Le premier segment
+ne commence pas par une espace, les suivants si.
 
 **`cancel(request_id)`** — déclenche le jeton de la demande si elle est en
 cours ; sinon la note, et son appel lèvera `RequestCancelled` dès l'entrée
@@ -1501,9 +1534,14 @@ proposé (6).
 
 **Pensées** : tenues par le participant, ancrées à des marqueurs de sa copie,
 rendues dans son transcript à leur place (`[Yoko - pensée] …`) ; repliées
-avec l'anticipation quand celle-ci est jetée — une pensée qui commence au
-marqueur même de la troncature reste, vide : l'action d'un autre à cette
-frontière ne l'annule pas (spec I.3).
+avec l'anticipation quand celle-ci est jetée — coupées à la fin du mot où
+tombe le marqueur, et une pensée qui commence au marqueur même de la
+troncature reste, vide : l'action d'un autre à cette frontière ne l'annule
+pas (spec I.3). Une annotation perçue, ajoutée ou retirée pendant une pensée,
+s'y place à la fin du mot où elle tombe (`PromptBuilder.word_end`) : avant la
+fin du mot, le penseur ne la voit pas ; la pensée est coupée là, et sa suite
+régénérée. La fin du silence (une coupure) arrête la pensée à cette fin : ce
+qui en était généré au-delà n'a pas lieu.
 
 ## 7.5 Fiche du modèle
 
@@ -1522,7 +1560,9 @@ une section de consignes absente du fichier sont refusées au chargement.
 - réglages de tirage (température, top-k, top-p), contrainte de caractères ;
 - `saut_de_ligne` (section `[prompts]`) : `debut` (défaut) ou `fin`, le
   morceau auquel va le saut de ligne en tokenisant mot par mot (7.3) ;
-- exposant correctif k (spec III.2, 7.4) ; N, la taille d'un segment.
+- section `[generation]` : N (`tokens_par_segment`), P (`tokens_par_pensee`,
+  N par défaut), R (`facteur_reserve`, 8 par défaut ; 7.4) ;
+- exposant correctif k (spec III.2, 7.4).
 
 ## 7.6 Changement du protocole moteur ↔ participant
 

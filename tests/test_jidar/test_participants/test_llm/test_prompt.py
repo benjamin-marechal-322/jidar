@@ -179,7 +179,7 @@ def test_nobody_with_a_raised_hand_adds_no_line():
 
 def thought(service, text, start=24, closed=False):
     tokens = service.tokenize(text)
-    return Thought(event_index=1, start=start, tokens=tokens, closed=closed)
+    return Thought.of(1, start, tokens, closed=closed)
 
 
 def test_a_closed_thought_freezes_the_silence_then_it_resumes():
@@ -210,7 +210,7 @@ def test_an_annotation_during_a_thought_is_inserted_in_it():
     replica.add_silence(25)
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
-    going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
+    going = Thought.of(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
     text = seen(service, builder.transcript(replica, None, [going]))
     assert text == (
         "[Silence 2,3 s]\n[Zorro - pensée] un deux [Benjamin lève la main] trois quatre"
@@ -229,7 +229,7 @@ def test_a_thought_holds_only_the_annotations_it_perceives_inside_it():
     replica.add_annotation(AnnotationType.ASIDE_REQUEST, "benjamin",
                            frozenset({"alice", "benjamin"}))
     replica.extend_silence(5)
-    going = Thought(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
+    going = Thought.of(0, 24, service.tokenize(" un deux trois quatre"), closed=True)
     text = seen(service, builder.transcript(replica, None, [going]))
     assert text == (
         "[Silence 2,0 s] [Benjamin lève la main] [Silence 0,3 s]"
@@ -307,8 +307,8 @@ def test_two_thoughts_in_one_silence():
     service, builder = make_builder()
     replica = make_replica()
     replica.add_silence(15)
-    first = Thought(0, 6, service.tokenize(" un deux"), closed=True)
-    second = Thought(0, 11, service.tokenize(" trois quatre"), closed=True)
+    first = Thought.of(0, 6, service.tokenize(" un deux"), closed=True)
+    second = Thought.of(0, 11, service.tokenize(" trois quatre"), closed=True)
     text = seen(service, builder.transcript(replica, None, [first, second]))
     assert text == (
         "[Silence 0,5 s]\n[Zorro - pensée] un deux [Silence 0,3 s]"
@@ -460,10 +460,10 @@ def situations(service):
     (nom, transcript, pensées, marqueur de la question, pensée à prolonger)."""
     table = busy_table()
     yield "table chargée", table, [], Marker(1, 29), None
-    going = Thought(1, 24, [*service.tokenize(" Il"), *service.tokenize(" deu"),
+    going = Thought.of(1, 24, [*service.tokenize(" Il"), *service.tokenize(" deu"),
                             *service.tokenize("x."), *service.tokenize(" Bon")])
     yield "pensée générée en morceaux", table, [going], Marker(1, 29), going
-    yield "pensée qui commence", table, [Thought(1, 29, [])], Marker(1, 29), Thought(1, 29, [])
+    yield "pensée qui commence", table, [Thought(1, 29)], Marker(1, 29), Thought(1, 29)
     yield "transcript vide", make_replica(), [], None, None
     mine = make_replica()
     say(mine, "zorro", "Je crois que")
@@ -476,13 +476,13 @@ def situations(service):
     inside.add_silence(25)
     inside.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     inside.extend_silence(10)
-    told = Thought(0, 24, service.tokenize(" un deux. trois quatre ?"), closed=True)
+    told = Thought.of(0, 24, service.tokenize(" un deux. trois quatre ?"), closed=True)
     yield "annotation dans une pensée", inside, [told], Marker(0, 35), None
     after = alice_then_silence()
-    closed = Thought(1, 24, service.tokenize(" Vide ?"), closed=True)
+    closed = Thought.of(1, 24, service.tokenize(" Vide ?"), closed=True)
     say(after, "benjamin", "Bon.")
     yield "pensée close puis une ligne", after, [closed], Marker(2, 1), None
-    spaced = Thought(1, 24, service.tokenize(" Vide "))
+    spaced = Thought.of(1, 24, service.tokenize(" Vide "))
     yield "pensée ouverte sur une espace", alice_then_silence(), [spaced], Marker(1, 27), spaced
 
 
@@ -583,51 +583,19 @@ def test_a_thought_text_stops_at_its_line_break():
     assert thought_text(" Bon.") == " Bon."
 
 
-class ByteSplittingService(FakeInferenceService):
-    """Le double, avec un caractère (« Û ») coupé en deux tokens, dont chacun
-    se détokenise seul en U+FFFD, comme un caractère rare chez Muse Glimmer."""
-
-    def tokenize(self, text):
-        tokens = []
-        for piece in super().tokenize(text):
-            word = self.detokenize([piece])
-            if "Û" in word:
-                left, right = word.split("Û", 1)
-                tokens += [self._id(left + "\x00"), self._id("\x01" + right)]
-            else:
-                tokens.append(piece)
-        return tokens
-
-    def detokenize(self, tokens):
-        text = super().detokenize(tokens)
-        text = text.replace("\x00\x01", "Û")
-        return text.replace("\x00", "\ufffd").replace("\x01", "")
-
-
-def test_a_tick_between_the_bytes_of_a_character_shows_it_whole_afterwards():
-    """Une frontière d'annotation tombe entre les deux tokens de « Û » : le
-    caractère entier va à la portion qui suit, et une pensée ouverte sur la
-    première moitié ne la montre pas encore."""
-    service, builder = make_builder(ByteSplittingService())
+def test_an_annotation_inside_a_word_of_a_thought_waits_for_the_end_of_the_word():
+    """Benjamin lève la main entre « fai » et « t » : dans la pensée, la main
+    levée se place après « fait » ; avant la fin du mot, Zorro ne la voit pas
+    encore (spec III.4)."""
+    service, builder = make_builder()
     replica = make_replica()
     replica.add_silence(25)
     replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
     replica.extend_silence(10)
-    tokens = service.tokenize(" un Ûn")
-    assert len(tokens) == 3
-    told = Thought(0, 24, tokens, closed=True)
+    ticks = [(service._id(piece),) for piece in (" Il", " fai", "t", " là")]
+    told = Thought(0, 24, ticks, closed=True)
     text = seen(service, builder.transcript(replica, None, [told]))
-    assert "[Zorro - pensée] un [Benjamin lève la main] Ûn [Silence" in text
-    assert "\ufffd" not in text
-    going = Thought(0, 24, tokens[:2])
-    text = seen(service, builder.transcript(replica, Marker(0, 26), [going]))
-    assert text.endswith("[Zorro - pensée] un [Benjamin lève la main]")
-    assert "\ufffd" not in text
-
-
-def test_with_the_end_setting_spaces_go_with_the_line_breaks_that_follow():
-    """Muse Glimmer tokenise « Vous \n<agir> » en « Vous », «  \n », « <agir » :
-    en `fin`, des espaces suivies de sauts de ligne forment un seul mot."""
-    service, builder = make_builder(WeldingService(), newline="fin")
-    for text in ("Vous \n<agir>", "oui ? \n\n[Silence", "fin  \nSuite"):
-        assert builder.words(text) == service.tokenize(text), text
+    assert "[Zorro - pensée] Il fait [Benjamin lève la main] là [Silence" in text
+    early = seen(service, builder.transcript(replica, Marker(0, 26), [told]))
+    assert early.endswith("[Zorro - pensée] Il fai")
+    assert builder.word_end(told, 2) == 3 and builder.word_end(told, 3) == 3

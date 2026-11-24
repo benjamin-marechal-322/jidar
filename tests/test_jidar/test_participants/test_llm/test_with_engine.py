@@ -92,13 +92,17 @@ def random_llm(participant_id, rng, sheet):  # noqa: F811
 
 
 def check_thoughts(llm):
-    """Les pensées : dans un silence de la copie, dans ses bornes, et deux
-    pensées d'un même silence ne se chevauchent pas."""
+    """Les pensées : dans un silence de la copie, dans ses bornes — sauf
+    l'avance d'une pensée du silence en cours, générée mais pas encore
+    diffusée —, et deux pensées d'un même silence ne se chevauchent pas."""
     by_event = {}
+    last = len(llm.replica) - 1
     for thought in llm.thoughts:
         event = llm.replica.event(thought.event_index)
         assert event.type is EventType.SILENCE
-        assert 0 < thought.start <= thought.stop <= event.duration_ticks
+        assert 0 < thought.start <= thought.stop
+        live = thought.event_index == last and event.end is None
+        assert live or thought.stop <= event.duration_ticks
         by_event.setdefault(thought.event_index, []).append(thought)
     for thoughts in by_event.values():
         thoughts.sort(key=lambda t: t.start)

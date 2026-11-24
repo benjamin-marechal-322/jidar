@@ -151,6 +151,10 @@ def test_numbers_outside_the_list_are_ignored(sheet):
 # --- pensée -------------------------------------------------------------------
 
 
+#: Une contrainte qui admet le saut de ligne (sans crochets).
+WITH_NEWLINE = r"[^\[\]]*"
+
+
 def words(n):
     return "".join(f" m{i}" for i in range(n))
 
@@ -185,8 +189,11 @@ def test_a_thought_goes_on_one_token_per_tick_in_the_next_lots(sheet):
     participant.ask(0, 6, 10)
     (thought,) = participant.thoughts
     assert len(thought.tokens) == 7
-    assert service.calls[-2].kind == "generate"
-    assert service.calls[-2].texts[0].endswith("[Zorro - pensée] m0 m1 m2")
+    # la génération continue la première : son prompt, suivi de tous les
+    # tokens générés depuis, la réserve (« m3 ») comprise
+    first, second = [c.texts[0] for c in service.calls if c.kind == "generate"]
+    assert first.endswith("[Zorro - pensée]")
+    assert second == first + " m0 m1 m2 m3"
 
 
 def test_stopping_a_thought_drops_its_later_tokens(sheet):
@@ -218,6 +225,7 @@ def test_a_thought_ends_with_the_end_of_turn(sheet):
 
 def test_a_thought_ends_with_a_line_break(sheet):
     """Le saut de ligne finit la pensée ; ce qui le suit est ignoré."""
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
     service, participant = make(
         sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
         generator=lambda text: (" court\n plus long", False),
@@ -241,6 +249,7 @@ class WeldedLineBreaks(FakeInferenceService):
 def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
     """Le token « .\\n » porte un point avant le saut de ligne : il est gardé
     tel quel (son tick compte), et le texte de la pensée garde le point."""
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
     service = WeldedLineBreaks(scorer=choose([("[Silence 0,2 s]", "4")]),
                                generator=lambda text: (" Bon.\n Suite", False))
     participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
@@ -254,9 +263,10 @@ def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
 
 def test_a_line_break_right_away_leaves_no_thought(sheet):
     """Un saut de ligne d'emblée : la pensée n'a pas de texte, elle est retirée."""
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
     service, participant = make(
         sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
-        generator=lambda text: ("\n plus long", False),
+        generator=lambda text: (" \n plus long", False),
     )
     silence(participant, 20)
     participant.ask(0, 1, 7)
@@ -316,10 +326,6 @@ def test_an_empty_answer_ends_the_locution(sheet):
     silence(participant, 3)
     segment = participant.generate()
     assert (segment.text, segment.final) == ("", True)
-
-
-#: Une contrainte qui admet le saut de ligne (sans crochets).
-WITH_NEWLINE = r"[^\[\]]*"
 
 
 def test_a_line_break_ends_the_locution_and_what_follows_is_ignored(sheet):
@@ -402,14 +408,13 @@ def test_a_non_breaking_space_does_not_end_a_word(sheet):
     assert (segment.text, segment.final) == ("Oui, bien", False)
 
 
-def test_blank_generations_are_retried_longer_before_giving_up(sheet):
+def test_a_short_blank_generation_ends_the_locution(sheet):
+    """Une génération plus courte que demandée : le modèle a fini."""
     service, participant = make(sheet, generator=lambda text: ("   ", False))
     silence(participant, 10)
     segment = participant.generate()
     assert (segment.text, segment.final) == ("", True)
-    assert [(c.kind, c.max_tokens) for c in service.calls] == [
-        ("generate", 4), ("generate", 8), ("generate", 16), ("generate", 32),
-    ]
+    assert [(c.kind, c.max_tokens) for c in service.calls] == [("generate", 4)]
 
 
 def test_a_replaced_event_is_rendered_anew(sheet):
@@ -436,17 +441,6 @@ def test_speech_cannot_glue_onto_the_last_word(sheet):
         participant.generate()
     service.generator = lambda text: (" du voisin.", True)
     assert participant.generate().text == " du voisin."
-
-
-def test_a_thought_may_resume_inside_a_word(sheet):
-    service, participant = make(
-        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
-        generator=lambda text: ("ton m1 m2 m3 m4 m5", False),
-    )
-    silence(participant, 20)
-    assert participant.ask(0, 1, 6) == []
-    (thought,) = participant.thoughts
-    assert len(thought.tokens) == 3
 
 
 def test_a_continuation_has_a_single_leading_space(sheet):

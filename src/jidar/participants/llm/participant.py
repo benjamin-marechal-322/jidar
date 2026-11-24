@@ -32,16 +32,9 @@ from jidar.transcript import (
 from .actions import CATALOG, LlmAction, label, possible_actions, situation
 from .prompt import PromptBuilder, Thought, table_line, thought_text
 from .sheet import ModelSheet
+from .stream import SEPARATORS, Stream, TokenTexts, extend, take
 
 logger = logging.getLogger(__name__)
-
-#: Au-delà de ce multiple de la taille d'un segment sans trouver de mot entier,
-#: la locution s'arrête.
-_MAX_SEGMENT_GROWTH = 8
-
-#: Ce qui sépare les mots d'un segment ; les espaces insécables n'en sont pas
-#: (spec I.4).
-_SEPARATORS = " \n"
 
 #: Sous cette masse des numéros possibles, la question a été mal comprise.
 _LOW_MASS = 0.5
@@ -123,13 +116,16 @@ class LlmParticipant:
             sheet.newline,
         )
         self._digits = [self._single_token(str(n)) for n in range(1, 10)]
-        # Une parole commence par une espace : le pré-remplissage finit à la fin
-        # d'un mot (ou d'une balise), et un segment ne s'arrête jamais en plein
-        # mot (spec III.1) — sans cela, le modèle pourrait prolonger le dernier
-        # mot (« chat » -> « chaton »). Une pensée, elle, est un flux de tokens
-        # coupé n'importe où : elle peut reprendre en plein mot.
-        charset = sheet.constraint or r"[^\n]*"
-        self._speech_constraint = f"( {charset})?"
+        # Une génération nouvelle commence par une espace : le pré-remplissage
+        # finit à la fin d'un mot (ou d'une balise) — sans cela, le modèle
+        # pourrait prolonger le dernier mot (« chat » -> « chaton ») ; une
+        # continuation ne prend que le jeu de caractères (`stream.extend`).
+        self._charset = sheet.constraint or r"[^\n]*"
+        self._speech_constraint = f"( {self._charset})?"
+        self._texts = TokenTexts(service)
+        #: le flux de la locution en cours, et l'état de la copie qu'il suppose
+        #: (`_locution_state`) : il ne vaut que si elle n'a pas changé depuis
+        self._speech: tuple[Stream, tuple] | None = None
         self._thoughts: list[Thought] = []
         self._lock = threading.Lock()
         self._call: _Call | None = None  # l'appel en cours
@@ -173,31 +169,77 @@ class LlmParticipant:
 
     @property
     def speech_constraint(self) -> str:
-        """La contrainte d'une génération de parole : une espace de tête, puis
-        le jeu de caractères de la fiche (diagnostic, expériences)."""
+        """La contrainte d'une génération de parole nouvelle : une espace de
+        tête, puis le jeu de caractères de la fiche (diagnostic, expériences)."""
         return self._speech_constraint
 
     def apply(self, operation: ReplicaOperation) -> None:
-        """Applique l'opération à la copie ; une troncature replie aussi les
-        pensées : celles qui commencent après le marqueur sont jetées, celle
-        qui le traverse est coupée et redevient en cours — une pensée qui
-        commence au marqueur même est gardée, vide : une action d'un autre à
-        cette frontière ne l'annule pas (spec I.3, III.4)."""
+        """Applique l'opération à la copie, et replie les pensées qu'elle
+        touche. Une troncature jette celles qui commencent après le marqueur ;
+        celle qui le traverse est coupée à la fin du mot où tombe le marqueur
+        et redevient en cours — une pensée qui commence au marqueur même est
+        gardée, vide : une action d'un autre à cette frontière ne l'annule pas
+        (spec I.3, III.4). Une annotation perçue, ajoutée ou retirée, pendant
+        une pensée la coupe de même : sa suite sera régénérée, l'annotation
+        dans le contexte. La fin du silence arrête la pensée en cours à cette
+        fin. Les flux de génération des pensées touchées sont jetés
+        (`stream.py`)."""
+        Kind = ReplicaOperationKind
         apply_to_core(self._replica, operation)
-        if operation.kind is not ReplicaOperationKind.TRUNCATE:
-            self._builder.invalidate_from(len(self._replica) - 1)
-        else:
-            (marker,) = operation.data
-            self._builder.invalidate_from(marker.event_index)
-            kept = []
-            for thought in self._thoughts:
-                if Marker(thought.event_index, thought.start) > marker:
-                    continue
-                if thought.event_index == marker.event_index and thought.stop > marker.boundary:
-                    del thought.tokens[marker.boundary - thought.start :]
-                    thought.closed = False
-                kept.append(thought)
-            self._thoughts = kept
+        match operation.kind, operation.data:
+            case Kind.TRUNCATE, (marker,):
+                self._builder.invalidate_from(marker.event_index)
+                kept = []
+                for thought in self._thoughts:
+                    if Marker(thought.event_index, thought.start) > marker:
+                        continue
+                    thought.stream = None
+                    if (thought.event_index == marker.event_index
+                            and thought.stop > marker.boundary):
+                        self._fold(thought, marker.boundary)
+                    kept.append(thought)
+                self._thoughts = kept
+            case Kind.ADD_ANNOTATION, (_, _, visibility, _, _):
+                self._builder.invalidate_from(len(self._replica) - 1)
+                if self._participant_id in visibility:
+                    self._annotation_changed()
+            case Kind.REMOVE_ANNOTATION, _:
+                self._builder.invalidate_from(len(self._replica) - 1)
+                self._annotation_changed()
+            case Kind.END_EVENT, _:
+                # une coupure finit le silence : la pensée en cours s'arrête là,
+                # ce qui en était déjà généré au-delà n'aura pas lieu (spec III.4)
+                last = len(self._replica) - 1
+                self._builder.invalidate_from(last)
+                end = self._replica.event(last).duration_ticks
+                for thought in self._thoughts:
+                    if thought.event_index == last:
+                        del thought.ticks[max(end - thought.start, 0) :]
+                        thought.stream = None
+            case _:
+                self._builder.invalidate_from(len(self._replica) - 1)
+
+    def _annotation_changed(self) -> None:
+        """Une annotation perçue vient d'être ajoutée ou retirée à la dernière
+        frontière : les pensées de ce silence qui la dépassent sont coupées à
+        la fin du mot où elle tombe, et celles qui l'atteignront jettent leur
+        flux, généré sans elle."""
+        last = len(self._replica) - 1
+        frontier = self._replica.event(last).duration_ticks
+        for thought in self._thoughts:
+            if thought.event_index != last or thought.start >= frontier:
+                continue
+            if thought.stop > frontier:
+                self._fold(thought, frontier)
+            elif not thought.closed:
+                thought.stream = None
+
+    def _fold(self, thought: Thought, boundary: int) -> None:
+        """Coupe la pensée à la fin du mot où tombe la frontière, la remet en
+        cours, et jette son flux."""
+        del thought.ticks[self._builder.word_end(thought, boundary - thought.start) :]
+        thought.closed = False
+        thought.stream = None
 
     def cancel(self, request_id: int) -> None:
         """Annule la demande : en cours, son jeton est déclenché ; pas encore
@@ -250,7 +292,7 @@ class LlmParticipant:
         while position < end:
             thought = self._thought_at(event_index, position + 1)
             if thought is not None and not thought.closed and thought.stop < end:
-                self._think(thought, end - thought.stop, deadline, token)
+                self._think(thought, end, deadline, token)
             boundaries = list(range(position + 1, end + 1))
             questions = [self.question(event_index, b) for b in boundaries]
             prompts = [tokens for tokens, _ in questions]
@@ -273,8 +315,9 @@ class LlmParticipant:
                     self._thoughts.append(Thought(event_index, boundary))
                 else:  # arrêter de penser
                     current = self._thought_at(event_index, boundary)
-                    del current.tokens[boundary - current.start :]
+                    del current.ticks[boundary - current.start :]
                     current.closed = True
+                    current.stream = None
                     self._drop_if_empty(current)
                 restart = boundary
                 break
@@ -350,45 +393,64 @@ class LlmParticipant:
             })
         return action
 
-    def _think(self, thought: Thought, count: int, deadline, token: CancelToken) -> None:
-        """Génère les `count` tokens de pensée suivants (un par tick, spec
-        III.4) ; la pensée finit si le modèle émet sa fin de tour ou un saut de
-        ligne : le token du saut de ligne est gardé tel quel (son tick compte),
-        ceux qui le suivent sont ignorés, et le texte de la pensée s'arrête au
-        saut de ligne (`thought_text`)."""
-        prompt = self._builder.thinking(self._replica, thought, self._thoughts)
-        generation = self._service.generate(
-            self._service.context(prompt), [], count, self._sheet.sampling,
-            self._sheet.constraint, deadline, token,
-        )
-        newline = "\n" in generation.text
-        thought.tokens += (self._through_newline(generation.tokens) if newline
-                           else generation.tokens)
-        if generation.end_of_turn or newline or len(generation.tokens) < count:
-            thought.closed = True
-            self._drop_if_empty(thought)
-
-    def _through_newline(self, tokens: Sequence[int]) -> list[int]:
-        """Les tokens jusqu'à celui qui porte le premier saut de ligne, compris."""
-        for count, token in enumerate(tokens, start=1):
-            if "\n" in self._service.detokenize([token]):
-                return list(tokens[:count])
-        return list(tokens)
+    def _think(self, thought: Thought, end: int, deadline, token: CancelToken) -> None:
+        """Prolonge la pensée jusqu'à la frontière `end` (spec III.4) : son flux
+        de génération (`stream.py`) est prolongé, et ce qu'on en reprend — des
+        mots entiers — s'ajoute à ses ticks, un token par tick, les tokens d'un
+        même caractère ensemble. Elle finit avec son flux : fin de tour, saut de
+        ligne (le token qui le porte compte, son texte s'arrête au saut de
+        ligne), génération écourtée — ou faute de fin de mot dans la réserve."""
+        size = self._sheet.thought_tokens or self._sheet.segment_tokens
+        limit = self._sheet.reserve_factor * size
+        while not thought.closed and thought.stop < end:
+            stream = thought.stream
+            if stream is None:
+                prompt = self._builder.thinking(self._replica, thought, self._thoughts)
+                stream = thought.stream = Stream(tuple(prompt))
+            if not stream.final:
+                extend(self._service, self._texts, stream, size, self._sheet.sampling,
+                       self._charset, deadline, token)
+            tokens, finished = take(self._texts, stream)
+            thought.ticks += self._texts.ticks(tokens)
+            if not finished and stream.pending >= limit:
+                logger.warning("%s : pas de fin de mot dans la réserve, fin de pensée",
+                               self._participant_id)
+                finished = True
+            if finished:
+                thought.closed = True
+                thought.stream = None
+        self._drop_if_empty(thought)
 
     def _drop_if_empty(self, thought: Thought) -> None:
         """Retire une pensée finie sans texte (fin de tour ou saut de ligne
-        d'emblée) : elle n'a rien laissé dans le contexte."""
-        if thought.closed and (not thought.tokens or not self.thought_text(thought)):
+        d'emblée, ou des blancs seuls) : elle n'a rien laissé dans le contexte."""
+        if thought.closed and (not thought.ticks or not self.thought_text(thought).strip()):
             self._thoughts.remove(thought)
 
     # --- génération -------------------------------------------------------
 
+    def _locution_state(self) -> tuple:
+        """Ce que la copie montre de son dernier événement : son index, son
+        texte, ses annotations."""
+        last = len(self._replica) - 1
+        if last < 0:
+            return (last,)
+        event = self._replica.event(last)
+        annotations = tuple((k, tuple(v)) for k, v in event.annotations.items())
+        return (last, event.text or "", annotations, event.end)
+
     def _generate(self, token: CancelToken) -> LlmSegment:
-        """Le segment suivant (spec III.1) : N tokens demandés, coupés à la
-        dernière fin de mot ; final si le modèle a émis sa fin de tour ou un
-        saut de ligne (ce qui le suit est ignoré). Le
-        premier segment — sa locution, que le moteur a ouverte, n'a pas encore
-        de texte — ne commence pas par une espace, les suivants si."""
+        """Le segment suivant (spec III.1). La locution a son flux de
+        génération (`stream.py`) : on le prolonge de N tokens à la fois jusqu'à
+        une fin de mot, et on rend ce qu'on en reprend ; le reste attend en
+        réserve le segment suivant. Le flux ne vaut que si la copie montre
+        encore exactement la locution telle qu'il l'a produite (ni annotation,
+        ni troncature depuis) : sinon, la génération repart d'un prompt
+        nouveau, sur la locution telle qu'inscrite. Final si le modèle a fini
+        (fin de tour, saut de ligne — ce qui le suit est ignoré), ou faute de
+        fin de mot dans la réserve. Le premier segment — sa locution, que le
+        moteur a ouverte, n'a pas encore de texte — ne commence pas par une
+        espace, les suivants si."""
         replica = self._replica
         last = len(replica) - 1
         deadline = (last, replica.event(last).duration_ticks) if last >= 0 else (0, 0)
@@ -399,33 +461,38 @@ class LlmParticipant:
             and current.end is None
             and current.text
         )
-        context = self._service.context(self._builder.speech(replica, self._thoughts))
+        stream = None
+        if self._speech is not None and self._speech[1] == self._locution_state():
+            stream = self._speech[0]
+        self._speech = None
+        if stream is None:
+            stream = Stream(tuple(self._builder.speech(replica, self._thoughts)))
         size = self._sheet.segment_tokens
-        limit = _MAX_SEGMENT_GROWTH * self._sheet.segment_tokens
+        limit = self._sheet.reserve_factor * size
         while True:
-            generation = self._service.generate(
-                context, [], size, self._sheet.sampling, self._speech_constraint, deadline, token
-            )
-            text, final = generation.text, generation.end_of_turn
-            if "\n" in text:  # un saut de ligne finit la locution ; la suite est ignorée
-                text, final = text.split("\n", 1)[0], True
-            if final or text.endswith(tuple(_SEPARATORS)):  # fin de tour, ou mot achevé
-                text = text.rstrip(_SEPARATORS)
-            else:  # le dernier mot est peut-être coupé : il sera régénéré
-                cut = max(text.rfind(c) for c in _SEPARATORS)
-                text = text[:cut] if cut > 0 else ""
-            if not final and not text.strip(_SEPARATORS) and size < limit:
-                size *= 2  # pas encore de mot entier : demander plus
-                continue
-            text = text.lstrip(_SEPARATORS) if opening else text
-            if not text.strip(_SEPARATORS):
-                if not final:
-                    logger.warning("%s : aucun mot entier généré, fin de locution",
-                                   self._participant_id)
-                return LlmSegment("", True)
-            if not opening:  # une seule espace devant la suite
-                text = " " + text.lstrip(_SEPARATORS)
-            return LlmSegment(text, final)
+            if not stream.final:
+                extend(self._service, self._texts, stream, size, self._sheet.sampling,
+                       self._charset, deadline, token)
+            tokens, final = take(self._texts, stream)
+            text = self._service.detokenize(tokens).split("\n", 1)[0] if tokens else ""
+            if final or text.strip(SEPARATORS):
+                break
+            if stream.pending >= limit:
+                logger.warning("%s : pas de fin de mot dans la réserve, fin de locution",
+                               self._participant_id)
+                final, text = True, ""
+                break
+        text = text.rstrip(SEPARATORS)
+        text = text.lstrip(SEPARATORS) if opening else text
+        if not text.strip(SEPARATORS):
+            return LlmSegment("", True)
+        if not opening:  # une seule espace devant la suite
+            text = " " + text.lstrip(SEPARATORS)
+        if not final:
+            known = (current.text or "") if current is not None and not opening else ""
+            state = self._locution_state()
+            self._speech = (stream, (state[0], known + text, *state[2:]))
+        return LlmSegment(text, final)
 
 
 class _Call:
@@ -446,7 +513,8 @@ class _Call:
         self.token = CancelToken()
         #: annulée par `LlmParticipant.cancel` (sous le verrou du participant)
         self.cancelled = False
-        self._thoughts: list[tuple[Thought, list[int], bool]] = []
+        self._thoughts: list[tuple[Thought, list, bool, Stream | None]] = []
+        self._speech: tuple[Stream, tuple] | None = None
 
     def __enter__(self) -> CancelToken:
         participant, request_id = self._participant, self.request_id
@@ -457,7 +525,10 @@ class _Call:
                 if cancelled:
                     raise RequestCancelled()
             participant._call = self
-        self._thoughts = [(t, list(t.tokens), t.closed) for t in participant._thoughts]
+        self._thoughts = [(t, list(t.ticks), t.closed, t.stream and t.stream.copy())
+                          for t in participant._thoughts]
+        speech = participant._speech
+        self._speech = speech and (speech[0].copy(), speech[1])
         return self.token
 
     def __exit__(self, kind, error, traceback) -> bool:
@@ -467,10 +538,12 @@ class _Call:
             cancelled = self.cancelled
         if not cancelled:
             return False  # une erreur, `Cancelled` compris, remonte telle quelle
-        for thought, tokens, closed in self._thoughts:
-            thought.tokens[:] = tokens
+        for thought, ticks, closed, stream in self._thoughts:
+            thought.ticks[:] = ticks
             thought.closed = closed
-        participant._thoughts = [thought for thought, _, _ in self._thoughts]
+            thought.stream = stream
+        participant._thoughts = [thought for thought, *_ in self._thoughts]
+        participant._speech = self._speech
         if kind is not None and not issubclass(kind, Cancelled):
             return False
         raise RequestCancelled() from error

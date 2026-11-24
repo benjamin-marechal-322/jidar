@@ -91,6 +91,10 @@ def sheet_with(tmp_path, old, new):
     ("exposant = 1.0", "exposant = -1.0", "exposant"),
     ("exposant = 1.0", "exposant = 0", "exposant"),
     ("tokens_par_segment = 16", "tokens_par_segment = 0", "tokens par segment"),
+    ("tokens_par_segment = 16", "tokens_par_segment = 16\ntokens_par_pensee = 0",
+     "tokens par pensée"),
+    ("tokens_par_segment = 16", "tokens_par_segment = 16\nfacteur_reserve = 0",
+     "facteur de réserve"),
     ("unites_prefill = 12", "unites_prefill = 0", "pré-remplissage"),
     ('forme_agir = "liste_etat"', 'forme_agir = "liste"', "forme"),
     ("temperature = 1.0", "temperature = -0.5", "température"),
@@ -113,6 +117,17 @@ def test_a_wrong_sheet_is_refused_with_its_name(tmp_path, old, new, message):
     with pytest.raises(ValueError, match=message) as caught:
         ModelSheet.load(path)
     assert str(path) in str(caught.value)
+
+
+def test_the_thought_size_and_the_reserve_factor_are_read(tmp_path):
+    """Par défaut, une pensée se génère par autant de tokens qu'un segment, et
+    la réserve s'arrête à 8 fois ce nombre."""
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    assert (sheet.thought_tokens, sheet.reserve_factor) == (None, 8)
+    path = sheet_with(tmp_path, "tokens_par_segment = 16",
+                      "tokens_par_segment = 16\ntokens_par_pensee = 6\nfacteur_reserve = 3")
+    sheet = ModelSheet.load(path)
+    assert (sheet.thought_tokens, sheet.reserve_factor) == (6, 3)
 
 
 def test_a_missing_required_key_is_refused(tmp_path):

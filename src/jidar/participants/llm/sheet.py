@@ -29,7 +29,8 @@ _SHEET_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
     "tirage": {"temperature": (int, float), "top_k": int, "top_p": (int, float),
                "contrainte": str},
     "decision": {"exposant": (int, float)},
-    "generation": {"tokens_par_segment": int},
+    "generation": {"tokens_par_segment": int, "tokens_par_pensee": int,
+                   "facteur_reserve": int},
 }
 _REQUIRED = {"modele": ("nom",), "prompts": ("consignes", "sections_joueur", "sections_mj")}
 
@@ -76,6 +77,11 @@ class ModelSheet:
     constraint: str | None = None
     exponent: float = 1.0
     segment_tokens: int = 16
+    #: Tokens demandés par génération de pensée ; ceux d'un segment par défaut.
+    thought_tokens: int | None = None
+    #: Au-delà de ce multiple des tokens d'une génération, en réserve sans fin
+    #: de mot, la locution ou la pensée s'arrête (conception 7.4).
+    reserve_factor: int = 8
     #: Le token de fin de tour, s'il ne se déduit pas du gabarit (le texte du
     #: token ; conception 7.2).
     end_token: str | None = None
@@ -102,6 +108,9 @@ class ModelSheet:
             (self.newline not in NEWLINE_MODES,
              f"saut de ligne inconnu : {self.newline!r}, attendu parmi {NEWLINE_MODES}"),
             (self.segment_tokens < 1, f"tokens par segment < 1 : {self.segment_tokens}"),
+            (self.thought_tokens is not None and self.thought_tokens < 1,
+             f"tokens par pensée < 1 : {self.thought_tokens}"),
+            (self.reserve_factor < 1, f"facteur de réserve < 1 : {self.reserve_factor}"),
             (not self.exponent > 0, f"exposant correctif ≤ 0 : {self.exponent}"),
             (sampling.temperature < 0, f"température < 0 : {sampling.temperature}"),
             (sampling.top_k is not None and sampling.top_k < 1, f"top-k < 1 : {sampling.top_k}"),
@@ -156,6 +165,8 @@ class ModelSheet:
                 constraint=drawing.get("contrainte"),
                 exponent=raw.get("decision", {}).get("exposant", 1.0),
                 segment_tokens=raw.get("generation", {}).get("tokens_par_segment", 16),
+                thought_tokens=raw.get("generation", {}).get("tokens_par_pensee"),
+                reserve_factor=raw.get("generation", {}).get("facteur_reserve", 8),
                 end_token=model.get("fin_de_tour"),
                 reply_suffix=model.get("suite_ouverture"),
             )

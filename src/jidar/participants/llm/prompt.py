@@ -35,6 +35,8 @@ from jidar.transcript import (
     render_silence,
 )
 
+from .stream import Stream
+
 #: Un mot avec les espaces et sauts de ligne qui le précèdent, ou ceux de la
 #: fin du texte (`saut_de_ligne = "debut"`). Les espaces insécables ne séparent
 #: pas les mots (spec I.4).
@@ -73,22 +75,36 @@ Piece = str
 @dataclass
 class Thought:
     """Une pensée du participant (spec III.4), ancrée dans un silence de sa
-    copie : elle commence à la frontière `start` de l'événement et compte un
-    token par tick ; `closed` quand elle est finie (arrêtée, fin de tour du
-    modèle, ou saut de ligne). Ses tokens sont gardés tels que générés, pour
-    le rythme — celui du saut de ligne compris, qui la finit ; son texte
-    s'arrête au saut de ligne (`thought_text`), et c'est lui que les prompts
-    retokenisent (règle de tokenisation)."""
+    copie : elle commence à la frontière `start` de l'événement ; `ticks` : ses
+    tokens tels que générés, un par tick, sauf ceux qui forment ensemble un
+    même caractère, qui ne font qu'un tick. `closed` quand elle est finie
+    (arrêtée, fin de tour du modèle, saut de ligne) : le token du saut de ligne
+    compte, son texte s'arrête au saut de ligne (`thought_text`), et c'est ce
+    texte que les prompts retokenisent (règle de tokenisation). `stream` : le
+    flux de génération en cours (participant, `stream.py`), à jeter quand le
+    contexte change."""
 
     event_index: int
     start: int
-    tokens: list[int] = field(default_factory=list)
+    ticks: list[tuple[int, ...]] = field(default_factory=list)
     closed: bool = False
+    stream: Stream | None = field(default=None, compare=False, repr=False)
+
+    @classmethod
+    def of(cls, event_index: int, start: int, tokens: Sequence[int],
+           closed: bool = False) -> "Thought":
+        """Une pensée d'un token par tick (tests, diagnostics)."""
+        return cls(event_index, start, [(t,) for t in tokens], closed)
+
+    @property
+    def tokens(self) -> list[int]:
+        """Ses tokens, bout à bout."""
+        return [t for tick in self.ticks for t in tick]
 
     @property
     def stop(self) -> int:
-        """La frontière où s'arrêtent ses tokens."""
-        return self.start + len(self.tokens)
+        """La frontière où s'arrêtent ses ticks."""
+        return self.start + len(self.ticks)
 
 
 class PromptBuilder:
@@ -196,21 +212,34 @@ class PromptBuilder:
         rest = text.lstrip("\n")
         return text[: len(text) - len(rest)], rest
 
-    def _thought_prefix(self, tokens: Sequence[int], count: int) -> str:
-        """Le texte des `count` premiers tokens d'une pensée (`thought_text`),
-        sans un caractère inachevé ni des espaces à la fin. Les portions d'une
-        pensée sont des différences de ces débuts : un caractère que le
-        tokeniseur coupe en octets (« Û », chez Muse Glimmer) et sur lequel
-        tombe une frontière de tick va tout entier à la portion suivante, et
-        des espaces, au mot qui les suit, comme le tokeniseur les place — ce
-        qui suit une pensée commence souvent par un blanc."""
-        key = tuple(tokens[:count])
+    def _thought_raw(self, thought: Thought, count: int) -> str:
+        """Le texte des `count` premiers ticks d'une pensée (`thought_text`) ;
+        les ticks finissent sur des caractères entiers."""
+        key = tuple(t for tick in thought.ticks[:count] for t in tick)
         if key not in self._thought_texts:
             if len(self._thought_texts) > _THOUGHT_CACHE:
                 self._thought_texts.clear()
-            text = thought_text(self._service.detokenize(key)) if key else ""
-            self._thought_texts[key] = text.rstrip("\ufffd").rstrip(" ")
+            self._thought_texts[key] = thought_text(self._service.detokenize(key)) if key else ""
         return self._thought_texts[key]
+
+    def _thought_prefix(self, thought: Thought, count: int) -> str:
+        """Le texte des `count` premiers ticks, sans espaces à la fin. Les
+        portions d'une pensée sont des différences de ces débuts : des espaces
+        vont au mot qui les suit, comme le tokeniseur les place — ce qui suit
+        une pensée commence souvent par un blanc."""
+        return self._thought_raw(thought, count).rstrip(" ")
+
+    def word_end(self, thought: Thought, count: int) -> int:
+        """Le premier nombre de ticks, au moins `count`, où la pensée est entre
+        deux mots (ou à sa fin connue) : une annotation ne s'insère pas au
+        milieu d'un mot (spec III.4)."""
+        ticks = thought.ticks
+        for j in range(max(count, 0), len(ticks)):
+            if j == 0 or self._thought_raw(thought, j).endswith((" ", "\n")):
+                return j
+            if self._service.detokenize(ticks[j]).startswith((" ", "\n")):
+                return j
+        return len(ticks)
 
     # --- transcript -------------------------------------------------------
 
@@ -244,7 +273,7 @@ class PromptBuilder:
             drop = cut and causal
             signature = (
                 boundary, event.duration_ticks, event.end, drop,
-                tuple((t.start, tuple(t.tokens), t.closed) for t in own),
+                tuple((t.start, tuple(t.ticks), t.closed) for t in own),
             )
             known = self._pieces.get(index)
             if known is None or known[0] != signature:
@@ -313,15 +342,11 @@ class PromptBuilder:
         self, replica: TranscriptCore, event: Event, thought: Thought, upto: int
     ) -> list[Piece]:
         """L'en-tête de la pensée puis son texte jusqu'à la frontière `upto`, les
-        annotations perçues insérées à leur frontière (spec III.4)."""
+        annotations perçues insérées à la fin du mot où elles tombent (spec
+        III.4) : une annotation dont le mot n'est pas fini à `upto` n'est pas
+        encore vue."""
         pieces: list[Piece] = [THOUGHT_HEADER.format(name=self._name)]
-        done = ""  # le texte de la pensée déjà placé
-
-        def portion(stop: int) -> str:
-            """Le texte de la pensée après `done`, jusqu'au tick `stop`."""
-            text = self._thought_prefix(thought.tokens, stop - thought.start)
-            return text[len(done):]
-
+        places: dict[int, list[str]] = {}  # ticks de la pensée -> annotations
         for position, annotations in event.annotations.items():
             boundary = position + 1
             if not thought.start < boundary <= upto:
@@ -331,11 +356,16 @@ class PromptBuilder:
             )
             if not visible:
                 continue
-            pieces.append(portion(boundary))
+            place = self.word_end(thought, boundary - thought.start)
+            if thought.start + place <= upto:
+                places.setdefault(place, []).extend(
+                    render_annotation(replica, a, self._fmt) for a in visible)
+        done = ""  # le texte de la pensée déjà placé
+        for place in sorted(places):
+            pieces.append(self._thought_prefix(thought, place)[len(done):])
             done += pieces[-1]
-            texts = (render_annotation(replica, a, self._fmt) for a in visible)
-            pieces.append(" " + " ".join(texts))
-        pieces.append(portion(upto))
+            pieces.append(" " + " ".join(places[place]))
+        pieces.append(self._thought_prefix(thought, upto - thought.start)[len(done):])
         return [piece for piece in pieces if piece]
 
     # --- prompts ----------------------------------------------------------
@@ -427,7 +457,7 @@ class PromptBuilder:
         name = self._name
         until = Marker(thought.event_index, thought.stop)
         pieces: list[Piece] = []
-        if not thought.tokens:  # la pensée commence : son en-tête, sur sa ligne
+        if not thought.ticks:  # la pensée commence : son en-tête, sur sa ligne
             event = replica.event(thought.event_index)
             pieces = self._thought_pieces(replica, event, thought, thought.stop)
         task = self._task_tail(THOUGHT_MARK, self.raised_hands(replica, until),

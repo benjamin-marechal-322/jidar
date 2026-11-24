@@ -47,5 +47,9 @@ contrainte = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ’‘�
 exposant = 1.0
 
 [generation]
-# Tokens demandés pour un segment de parole (spec III.1).
+# Tokens demandés par génération de parole (spec III.1).
 tokens_par_segment = 16
+# Facultatifs (conception 7.4) : tokens_par_pensee, les tokens demandés par
+# génération de pensée (ceux d'un segment par défaut) ; facteur_reserve (8 par
+# défaut) : au-delà de ce multiple des tokens d'une génération, en réserve sans
+# fin de mot, la locution ou la pensée s'arrête.
