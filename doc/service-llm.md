@@ -373,8 +373,13 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   321 ms, génération comprise, aucun recalcul). Premier couple à réunir
   stabilité, capacité et temps réel. Limites : troncs froids lents (environ 3 000 tokens/s) ; le modèle raisonne par défaut
   (canal `to=self`), une réponse directe s'obtient en commençant la réponse par
-  `<|start|>assistant to=user<|message|>` ; qualité de jeu en français à
-  mesurer.
+  `<|start|>assistant to=user<|message|>` (fiche,
+  `suite_ouverture`). **Qualité de jeu, premiers essais du 24 novembre**
+  (`exps/qualite_jeu/`, section Muse Glimmer) : texte vivant et dans le
+  caractère quand il parle ; mais 0 à 41 % de débuts de parole vides (il
+  voudrait ouvrir une balise ou une ligne de transcript), des répétitions
+  après une interruption, et des décisions moins tranchées que celles de
+  Gemma (exposant 0,03 au lieu de 0,1 ; forme `liste_etat` mal comprise).
 - **Qwen3.8-27B** (mesuré : capacité insuffisante sur SGLang, bruit d'environ
   0,07 en NVFP4) : 5e sur EuroEval en français.
 

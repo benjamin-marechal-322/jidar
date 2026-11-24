@@ -20,6 +20,9 @@ des prompts (`doc/service-llm.md`, § 3). Les mesures de performance sont dans
   suivantes) : les questions posées par le vrai participant LLM
   (`LlmParticipant`), évaluées par le serveur. `d1_variantes.py` — variantes
   de la question de D1, sur les prompts écrits par `discipline.py --prompt`.
+- `sonde_vides.py` — dans un journal de partie, les débuts de parole restés
+  vides, et les tokens que le modèle voulait écrire à la place (sans
+  contrainte).
 - `variantes/` — variantes de consignes et de profils essayées, avec leur
   index (`variantes/README.md`) ; la référence retenue est
   `data/consignes/v2.md`.
@@ -700,3 +703,68 @@ progrès ; D5, D6c, D8, D9 ratés.
   les journaux précédents, pas reproduit (cache). Sans doute le modèle (voir
   le symptôme corrigé par l'en-tête dans la citation) ; si cela revient, une
   partie avec `--journal` dira si un segment a été émis deux fois.
+
+## Muse Glimmer 30B INT4 (24 novembre 2026)
+
+Candidat calme, de capacité suffisante et assez rapide (`doc/service-llm.md`,
+§ 7) ; fiche `data/modeles/muse-glimmer-30b.toml` (réglages de Gemma, suite
+d'ouverture ` to=user<|message|>` qui évite son raisonnement par défaut),
+serveur de `doc/serveurs.md` (« Candidat »). Le bruit des probabilités étant
+dix fois plus faible qu'avec Gemma NVFP4, une passe dit déjà quelque chose.
+Jobs 264 à 275 ; journaux dans `results/muse-*.jsonl` (non commités).
+
+**Discipline, textes de `data/` (v2, `liste_etat`, exposant 1)** : tout le
+monde agit dans chaque fenêtre. Muse est moins tranché que Gemma : à chaque
+dixième, une probabilité d'agir modérée (Walter interpellé, D3 : environ 0,45 ;
+les autres 0,1 à 0,2), qui donne une action presque sûre sur 2 s. La forme
+`liste_etat` est mal comprise (30 à 40 % de la masse sur les numéros
+proposés ; plus de 4 000 alertes dans une partie). Une partie (graine 3) boucle
+aussitôt (près de 900 événements avant 10 s de jeu) : abandonnée.
+
+**Discipline, configuration du 15 novembre** (`consignes_v2_coupures15.md`,
+`profils_coupures5.md`, forme `question`, exposant 0,1) : masse sur les
+numéros de 0,77 à 0,81. Bons : D1 à D1d (on lève la main, presque personne ne
+parle), D3 (Walter 0,52, les autres 0,16 à 0,29), D11 (Walter en tête), D9 (la
+main baissée à 5 s, quand Gemma la baissait aussitôt levée), D10. Ratés : D11b
+et D12 (rien ne distingue celui dont c'est le tour, Xéna en tête), D8 (Yoko
+0,53 et Xéna 0,45 devant Zorro, 0,26), D5 (interrompre 0,15), D13 (Xéna veut
+parler à 2,2 s), D6 à D6c (le MJ ne reprend jamais Xéna, comme Gemma ; une
+réplique sur cinq rend la parole à Walter en D6b). Répliques du MJ naturelles,
+orales, concises.
+
+**Parties à 5 LLM, 90 s** (configuration du 15 novembre ; `vides` : débuts de
+parole sans un mot, voir plus bas) :
+
+| Exposant | Graine | Locutions | Coupures | Silence médian | Débuts vides |
+|---|---|---|---|---|---|
+| 0,1 | 3 / 4 / 5 | 52 / 64 / 52 | 15 / 20 / 19 | 0,8 / 0,3 / 0,4 s | 36 / 26 / 19 % |
+| 0,03 | 3 / 4 / 5 | 13 / 17 / 17 | 3 / 3 / 0 | 1,7 / 4,3 / 3,0 s | 0 / 12 / 41 % |
+| 0,01 | 3 | 12 | 0 | 5,0 s | (le MJ n'ouvre pas la partie) |
+| Gemma, 0,1 (15 novembre) | 3 / 4 / 5 | 11 / 13 / 20 | 1 / 1 / 5 | 0,5 / 0,2 / 0,1 s | 0 % |
+
+Le format du prompt a changé depuis les parties de Gemma (durées avec une
+virgule, corrections de la review) : à rejouer pour une comparaison exacte.
+
+- **L'exposant** : à 0,1, la table se coupe sans cesse ; à 0,01, elle se tait
+  (22 s avant la première parole) ; 0,03 donne des parties qui se tiennent, aux
+  silences longs (parfois 11 à 14 s).
+- **Débuts de parole vides** : après `…\n[Xéna parle]`, Muse produit souvent
+  une réponse vide ou des points de suspension et finit son tour. La sonde
+  (`sonde_vides.py`, job 271) montre ce qu'il voudrait écrire : ` <` (0,17 à
+  0,48 : ouvrir une balise, comme celles des tâches), ` [` (jusqu'à 0,55 :
+  ouvrir une ligne de transcript) ou la fin de tour (0,10 à 0,50) ; la
+  contrainte de caractères interdit les deux premiers. Le défaut s'entretient
+  (des locutions vides dans le transcript en appellent d'autres), mais
+  apparaît aussi sans coupure (graine 5, 0,03 : quatre tentatives vides de
+  Xéna au début). C'est celui des Qwen le 12 novembre ; `balises_espace`
+  l'avait aggravé.
+- **Répétitions après une interruption** : Muse recommence mot pour mot sa
+  locution coupée (« J'peux y aller, j'pous- » quatre fois, « On attend quoi,
+  là ? » cinq fois à 0,01), et reprend parfois les mots d'un autre (Yoko
+  répète la fin de la phrase du MJ).
+- **Quand il parle**, le texte est vivant et dans le caractère : le MJ pose la
+  scène puis fait entrer Morvan (« Ça fait trois jours que personne ne vient,
+  vous êtes vraiment les bienvenus »), Xéna fonce, Walter veut « trois petites
+  questions », Zorro observe (« Ça sent le piège, ou simplement une
+  coïncidence ») ; quelques fautes (« La porte s'ouvre de vous-même »).
+
