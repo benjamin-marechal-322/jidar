@@ -103,8 +103,8 @@ refusé avec le message prévu.
 Muse Glimmer 30B INT4 (24 novembre 2026, jobs 250 à 254,
 `--fiche data/modeles/muse-glimmer-30b.toml`) : ouverture de la réponse
 `<|eot|><|start|>assistant to=user<|message|>` (prompt de génération du
-gabarit, puis la suite ` to=user<|message|>` ; jobs 250 à 254, quand la suite
-était encore déduite du gabarit, la fiche la déclare désormais), fin de tour
+gabarit, puis la suite ` to=user<|message|>`, déduite du gabarit lors de ces
+jobs, déclarée par la fiche depuis), fin de tour
 `<|eot|>` (200008), acceptée. L'assemblage par morceaux diffère du rendu du serveur à
 un endroit : le gabarit écrit `\n\nReasoning strength: high.` juste après le
 message système, et un point final du message se soude alors à `\n\n` en un
