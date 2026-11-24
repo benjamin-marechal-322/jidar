@@ -84,6 +84,7 @@ le relais : `{"script": "tokenisation/regle.py", "args": ["--tous-les", "15",
 |---|---|---|---|---|
 | 281 | Muse Glimmer, avant le réglage `saut_de_ligne` | 0 sur 33 | 393 | tous des sauts de ligne : `']'` + `'\n'` au lieu de `']\n'` (188 fois), etc. |
 | 282 | Muse Glimmer, `saut_de_ligne = "fin"` | 32 sur 32 | 0 | aucun |
+| 284 | idem, après les corrections de la relecture | 32 sur 32 | 0 | aucun (et plus d'avertissement du diagnostic du gabarit) |
 
 ## Ce que la règle suppose du tokeniseur (`octets.py`)
 
