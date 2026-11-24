@@ -168,6 +168,7 @@ relais ; les mesures passent par le relais.
 | G | Gemma 4 12B QAT W4A16 (Google) sur vLLM (faite le 24 novembre) | le même, en taille qui tient la capacité |
 | H | Gemma 4 12B en bf16 sur SGLang, cache en fp8 (faite le 24 novembre) | le 12B tient-il la capacité sur SGLang, et que coûte le cache en fp8 ? |
 | I | Gemma 4 12B quantifié en FP8 au chargement (`--quantization fp8`) sur SGLang, cache en bf16 (faite le 24 novembre) | des activations en 8 bits sont-elles calmes ? |
+| J | Muse Glimmer 30B INT4 W4A16 (`RedHatAI/Muse-Glimmer-30B-INT4`) sur SGLang, cache en bf16 (faite le 24 novembre) | un autre modèle dense aux poids seuls quantifiés, que SGLang charge |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -293,6 +294,10 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 01:35 | 237 à 239 | I : idem | — | `exps/sglang_lot/results/20261124-014302.json` à `…-014608.json` | `sglang_lot/bench.py`, 5, 2 et 4 participants (`exps/sglang_lot/README.md`) |
 | 24/11 01:50 | — | SGLang 0.5.23, Gemma 4 12B, `--torchao-config int8wo` (poids seuls en 8 bits) | — | — | échec : option inconnue de cette version (elle figure encore dans l'ancienne documentation) |
 | 24/11 01:57 | — | SGLang 0.5.23, Gemma 4 12B, `--load-format bitsandbytes` (poids seuls en NF4) | — | — | échec : bitsandbytes absent de l'image ; installé au lancement (`pip install "bitsandbytes>=0.45"`), le chargeur de Gemma 4 ne trouve pas `model.language_model.layers.0.mlp.down_proj.qweight` |
+| 24/11 02:40 | 240 | J : SGLang 0.5.23, `RedHatAI/Muse-Glimmer-30B-INT4`, cache en bf16 | — | — | `serveur_info.py` : poids 21,4 Go, cache 4,9 Go ; 274 516 tokens globaux, 41 177 de fenêtre ; attention `flashinfer` |
+| 24/11 02:42 | 241 | J : idem | — | `textes/Muse-Glimmer-30B-INT4/` | récits ; le modèle raisonne d'abord (canal `to=self`) : celui de d1 est un récit, ceux de d4 et d6 des raisonnements en anglais |
+| 24/11 02:44 | 242 | J : idem | récits du modèle (d1, d4, d6) | `20261124-030203-…-j-glimmer-int4-sglang.json` | étape J ; 19 minutes |
+| 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 
 ## Résultats
 
@@ -708,7 +713,62 @@ Lecture : **les activations en 8 bits amplifient presque autant que celles en
 0,12 ; pour comparaison, SGLang et vLLM, tous deux en bf16 (étapes C2 et E2),
 s'accordent à 0,014 près.
 
-## Où en est-on (24 novembre 2026, 1 h 50) : conclusion
+### Étape J : Muse Glimmer 30B INT4, sur SGLang (24 novembre 2026)
+
+`RedHatAI/Muse-Glimmer-30B-INT4` : Muse Glimmer 30B (Meta, dense, trois
+couches à fenêtre glissante de 2 048 tokens pour une globale, 2 têtes de clés
+et valeurs), poids en INT4 (GPTQ, W4A16, compressed-tensors), activations en
+16 bits ; cache en bf16 (jobs 240 à 245) :
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path RedHatAI/Muse-Glimmer-30B-INT4 `
+    --trust-remote-code `
+    --swa-full-tokens-ratio 0.15 `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 32 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+Poids : 21,4 Go (tour de vision comprise) ; cache : 4,9 Go, soit 274 516 tokens
+globaux et 41 177 de fenêtre. Le modèle raisonne avant de répondre, et son
+modèle de conversation n'a pas d'option pour l'éviter : une réponse directe
+commence par `<|start|>assistant to=user<|message|>`, un raisonnement par
+`<|start|>assistant to=self<|message|>`. Les récits de `d4` et `d6` sont donc
+des raisonnements en anglais, écrits par le modèle : ils servent quand même à
+mesurer le bruit.
+
+Trois récits, 120 positions :
+
+| Variante | \|Δ\| moyen | p95 | max | bascules (sur 120) |
+|---|---|---|---|---|
+| froid-bis | 0,009 | 0,038 | 0,10 | 1 |
+| chaud | 0,010 | 0,054 | 0,12 | 2 |
+| coupure-1024 | 0,012 | 0,049 | 0,20 | 2 |
+| coupure-2048 | 0,009 | 0,038 | 0,06 | 1 |
+| avant-40 | 0,010 | 0,044 | 0,17 | 1 |
+| morceaux-40 | 0,016 | 0,053 | 0,22 | 2 |
+| charge-chaud | 0,016 | 0,055 | 0,18 | 3 |
+
+Décisions : VT au plus 0,012 ; écarts signés nuls aux erreurs près.
+
+Lecture : **calme, comme Gemma 4 12B en bf16** (0,009 à 0,016). Seule
+différence : deux calculs à froid ne coïncident pas (`froid-bis` : 0,009), et
+`coupure-2048` ne coïncide pas au bit près avec le calcul à froid ; le plancher
+du bruit est ici celui des noyaux eux-mêmes (sommes dans un ordre variable,
+sans doute dans les produits matriciels en INT4), et l'état du cache n'y ajoute
+presque rien.
+
+## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 
 1. **Ce n'est pas un bug, ni de SGLang, ni de Gemma 4, ni de leur
    combinaison.** Le calcul est juste : écarts sans biais, sans lien avec la
@@ -762,6 +822,12 @@ s'accordent à 0,014 près.
    0.5.23 : ni le QAT de Google (tailles de poids), ni torchao (option
    retirée), ni bitsandbytes (chargeur de Gemma 4) ; un AWQ communautaire
    (`mattbucci/gemma-4-12B-AWQ`) demande des correctifs du chargeur.
+   **Étape J** : Muse Glimmer 30B en INT4 W4A16 sur SGLang est calme (0,009 à
+   0,016), tient 274 516 tokens et des lots rapides (140 ms à 2 × 30 000,
+   221 ms à 4, en mode `groupe`) : c'est le premier couple qui réunit la
+   stabilité, la capacité et le temps réel jusqu'à 4 participants
+   (`exps/sglang_lot/README.md`). À 5 × 30 000, la réserve de la fenêtre
+   déborde pendant une génération : réglage à revoir.
 9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.

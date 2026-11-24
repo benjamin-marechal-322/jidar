@@ -360,7 +360,19 @@ poids seuls ; plus lents, contexte plus coûteux par token)
 - **Muse Glimmer 30B** (Meta, août 2026, Apache 2.0) : dense, trois couches à
   fenêtre glissante pour une globale, plus de 100 langues ; en tête des
   modèles de taille « bureau » en écriture créative avec Qwen3.8-27B ; SGLang
-  le sert avec des optimisations pour SM120 (NVFP4, GGUF, bf16 fournis).
+  le sert avec des optimisations pour SM120 (NVFP4, GGUF, bf16 fournis). **Mesuré le 24 novembre en INT4 W4A16**
+  (`RedHatAI/Muse-Glimmer-30B-INT4`, SGLang 0.5.23, cache en bf16 ;
+  `exps/cache_ecarts/`, étape J, et `exps/sglang_lot/`) : calme (0,009 à
+  0,016) ; 274 516 tokens globaux et 41 177 de fenêtre (poids : 21,4 Go, tour de
+  vision comprise ; cache : environ 13 Kio par token global, 39 Kio par token de
+  fenêtre) ; lots de 140 ms à 2 × 30 000 et de 221 ms à 4 × 30 000, génération
+  comprise (mode `groupe`) ; génération à 71-73 tok/s. Premier couple à réunir
+  stabilité, capacité et temps réel. Limites : à 5 × 30 000, la réserve de la
+  fenêtre déborde pendant une génération (`--swa-full-tokens-ratio` à revoir) ;
+  troncs froids lents (environ 3 000 tokens/s) ; le modèle raisonne par défaut
+  (canal `to=self`), une réponse directe s'obtient en commençant la réponse par
+  `<|start|>assistant to=user<|message|>` ; qualité de jeu en français à
+  mesurer.
 - **Qwen3.8-27B** (mesuré : capacité insuffisante sur SGLang, bruit d'environ
   0,07 en NVFP4) : 5e sur EuroEval en français.
 

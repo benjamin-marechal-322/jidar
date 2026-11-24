@@ -443,13 +443,51 @@ Résultats, M = 5 (médiane / pire cas) :
   rapide sur cette carte, du moins par ce chemin.
 - Bruit : presque celui du NVFP4 (`exps/cache_ecarts/`, étape I). Écarté.
 
+## Muse Glimmer 30B INT4 (24 novembre 2026)
+
+`RedHatAI/Muse-Glimmer-30B-INT4` (dense, poids en INT4 W4A16, activations en
+16 bits ; trois couches à fenêtre glissante de 2 048 tokens pour une globale,
+2 têtes de clés et valeurs), cache en bf16 ; commande dans
+`exps/cache_ecarts/README.md`, étape J (jobs 243 à 245). Poids : 21,4 Go, dont
+la tour de vision ; 274 516 tokens dans les couches complètes (environ 13 Kio
+par token), 41 177 dans la fenêtre (environ 39 Kio par token) ; attention
+`flashinfer`, choisie par SGLang.
+
+Résultats, M = 5 (médiane / pire cas) :
+
+| Participants × contexte | Lot `tokens` | Lot `groupe` | Pendant une génération ¹ | Pendant une reconstruction | Génération seule |
+|---|---|---|---|---|---|
+| 5 × 12 000 | 209 / 219 ms | 216 / 237 ms | 213 / 247 ms (47 tok/s) | 1 988 ms | 29 ms puis 72 tok/s |
+| 2 × 30 000 | 140 / 145 ms | 143 / 150 ms | 154 / 164 ms (54 tok/s) | 5 174 ms | 31 ms puis 73 tok/s |
+| 4 × 30 000 | 225 / 52 366 ms ² | 221 / 250 ms | 239 / 246 ms (47 tok/s) | 5 271 ms | 30 ms puis 71 tok/s |
+| 5 × 30 000 | 72 511 / 109 310 ms ² | 268 / 295 ms | 27 289 / 36 641 ms ² (1 tok/s) | 50 286 ms ² | 8 334 ms ² puis 72 tok/s |
+
+¹ Lots en mode `groupe`. ² Contextes évincés puis recalculés.
+
+- **Le temps réel tient jusqu'à 4 participants à 30 000 tokens** en mode
+  `groupe` (celui de l'adaptateur de jidar) : lots de 140 à 239 ms, génération
+  comprise, pour un budget de 0,5 s ; et à 5 × 12 000.
+- **À 5 × 30 000, la réserve de la fenêtre déborde** : les lots seuls tiennent
+  (268 ms), mais pendant une génération des contextes sont évincés. Le mode
+  `tokens` (25 requêtes séparées) déborde dès 4 participants. La réserve
+  globale garde de la marge : il faut lui prendre de la place au profit de la
+  fenêtre (`--swa-full-tokens-ratio` plus grand ; estimation : environ 194 000
+  tokens globaux et 68 000 de fenêtre à 0,35).
+- Tronc froid lent : environ 3 000 à 3 600 tokens/s (30 000 tokens en 8 à
+  10 s) ; un lot pendant une reconstruction attend la fin de celle-ci (5 s
+  pour 20 000 tokens).
+- Génération : 71 à 73 tok/s seule, 47 à 54 pendant les lots.
+- Masse des numéros : 0,93 à 0,94.
+- Le modèle raisonne par défaut avant de répondre ; le contenu du banc, qui ne
+  passe pas par le modèle de conversation, n'en est pas affecté.
+
 ## Comparaison à cinq participants (lot `groupe`, médiane)
 
-| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) |
-|---|---|---|---|---|---|
-| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 249 536 |
-| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms | 471 ms |
-| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré | 1 074 ms |
-| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot | aucun |
-| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s | 119 à 132 tok/s |
-| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 | 0,70 à 0,89 |
+| | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) | Muse Glimmer 30B INT4 |
+|---|---|---|---|---|---|---|
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 249 536 | 274 516 (fenêtre : 41 177) |
+| Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms | 471 ms | 216 ms |
+| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré | 1 074 ms | 268 ms |
+| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot | aucun | pendant une génération, à 30 000 |
+| Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s | 119 à 132 tok/s | 71 à 73 tok/s |
+| Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 | 0,70 à 0,89 | 0,93 à 0,94 |
