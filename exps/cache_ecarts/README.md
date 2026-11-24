@@ -298,6 +298,8 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 02:42 | 241 | J : idem | — | `textes/Muse-Glimmer-30B-INT4/` | récits ; le modèle raisonne d'abord (canal `to=self`) : celui de d1 est un récit, ceux de d4 et d6 des raisonnements en anglais |
 | 24/11 02:44 | 242 | J : idem | récits du modèle (d1, d4, d6) | `20261124-030203-…-j-glimmer-int4-sglang.json` | étape J ; 19 minutes |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
+| 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
+| 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
 
 ## Résultats
 
@@ -826,8 +828,10 @@ presque rien.
    0,016), tient 274 516 tokens et des lots rapides (140 ms à 2 × 30 000,
    221 ms à 4, en mode `groupe`) : c'est le premier couple qui réunit la
    stabilité, la capacité et le temps réel jusqu'à 4 participants
-   (`exps/sglang_lot/README.md`). À 5 × 30 000, la réserve de la fenêtre
-   déborde pendant une génération : réglage à revoir.
+   (`exps/sglang_lot/README.md`). Sans la tour de vision
+   (`--language-model-only`) et avec `--swa-full-tokens-ratio 0.35`, il tient
+   aussi 5 participants à 30 000 tokens (349 403 tokens de cache, lots de 268 à
+   321 ms, génération comprise).
 9. **Décision (Benjamin, 23 novembre)** : défaut accepté pour l'instant. Un
    bruit sans biais ne fausse pas le modèle, mais rend une réponse isolée moins
    pertinente et allonge les expériences, qui doivent répéter leurs mesures.

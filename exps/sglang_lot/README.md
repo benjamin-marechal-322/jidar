@@ -461,21 +461,31 @@ Résultats, M = 5 (médiane / pire cas) :
 | 2 × 30 000 | 140 / 145 ms | 143 / 150 ms | 154 / 164 ms (54 tok/s) | 5 174 ms | 31 ms puis 73 tok/s |
 | 4 × 30 000 | 225 / 52 366 ms ² | 221 / 250 ms | 239 / 246 ms (47 tok/s) | 5 271 ms | 30 ms puis 71 tok/s |
 | 5 × 30 000 | 72 511 / 109 310 ms ² | 268 / 295 ms | 27 289 / 36 641 ms ² (1 tok/s) | 50 286 ms ² | 8 334 ms ² puis 72 tok/s |
+| 5 × 30 000, ratio 0,35 ³ | — | 281 / 27 118 ms ² | 272 / 323 ms (45 tok/s) | 5 310 ms | 45 ms puis 72 tok/s |
+| **5 × 30 000, ratio 0,35, sans la vision ⁴** | **268 / 285 ms** | **274 / 293 ms** | **281 / 321 ms (44 tok/s)** | 5 418 ms | 41 ms puis 71 tok/s |
 
-¹ Lots en mode `groupe`. ² Contextes évincés puis recalculés.
+¹ Lots en mode `groupe`. ² Contextes évincés puis recalculés. ³ Job 247,
+`--swa-full-tokens-ratio 0.35` : 194 170 tokens globaux, 67 959 de fenêtre ;
+4 lots sur 10 ont encore recalculé un tronc. ⁴ Job 249, avec en plus
+`--language-model-only` (la tour de vision n'est pas chargée) : poids 17,6 Go,
+cache 8,9 Go, 349 403 tokens globaux et 122 291 de fenêtre ; aucun recalcul,
+tous les contextes en cache à la fin.
 
 - **Le temps réel tient jusqu'à 4 participants à 30 000 tokens** en mode
   `groupe` (celui de l'adaptateur de jidar) : lots de 140 à 239 ms, génération
   comprise, pour un budget de 0,5 s ; et à 5 × 12 000.
-- **À 5 × 30 000, la réserve de la fenêtre déborde** : les lots seuls tiennent
-  (268 ms), mais pendant une génération des contextes sont évincés. Le mode
-  `tokens` (25 requêtes séparées) déborde dès 4 participants. La réserve
-  globale garde de la marge : il faut lui prendre de la place au profit de la
-  fenêtre (`--swa-full-tokens-ratio` plus grand ; estimation : environ 194 000
-  tokens globaux et 68 000 de fenêtre à 0,35).
+- **À 5 × 30 000, il faut agrandir la réserve de la fenêtre** : au réglage
+  d'origine (0,15), des contextes sont évincés pendant une génération, et le
+  mode `tokens` (25 requêtes séparées) déborde dès 4 participants. La fenêtre
+  fait 2 048 tokens, et chaque branche en cours garde la sienne : 25 branches
+  en demandent environ 51 000. À 0,35, il en reste peu de marge ; sans la tour
+  de vision (`--language-model-only`), les deux réserves sont larges et **les
+  5 participants à 30 000 tokens tiennent le temps réel** (lots de 268 à
+  321 ms, génération comprise).
 - Tronc froid lent : environ 3 000 à 3 600 tokens/s (30 000 tokens en 8 à
   10 s) ; un lot pendant une reconstruction attend la fin de celle-ci (5 s
-  pour 20 000 tokens).
+  pour 20 000 tokens), sans priorités (le banc n'en donne pas) : à mesurer avec
+  les priorités de la conception 7.2.
 - Génération : 71 à 73 tok/s seule, 47 à 54 pendant les lots.
 - Masse des numéros : 0,93 à 0,94.
 - Le modèle raisonne par défaut avant de répondre ; le contenu du banc, qui ne
@@ -485,9 +495,11 @@ Résultats, M = 5 (médiane / pire cas) :
 
 | | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) | Muse Glimmer 30B INT4 |
 |---|---|---|---|---|---|---|
-| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 249 536 | 274 516 (fenêtre : 41 177) |
+| Cache disponible | 86 000 tokens | 334 000 | 318 000 | 156 000 (fenêtre : 9 400) | 249 536 | 349 403 (fenêtre : 122 291) ¹ |
 | Lot à 12 000 tokens | 331 à 383 ms | 197 ms | 149 ms | 10 281 ms | 471 ms | 216 ms |
-| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré | 1 074 ms | 268 ms |
-| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot | aucun | pendant une génération, à 30 000 |
+| Lot à 30 000 tokens | ne tient pas | 248 ms | 209 ms | non mesuré | 1 074 ms | 274 ms ¹ |
+| Contextes recalculés | oui | oui, à 30 000 | aucun | à chaque lot | aucun | aucun ¹ |
 | Génération seule | 68 tok/s | 97 à 109 tok/s | 125 à 129 tok/s | 57 tok/s | 119 à 132 tok/s | 71 à 73 tok/s |
 | Masse des numéros | 0,65 à 0,83 | 0,72 à 0,81 | 0,95 à 0,99 | 0,41 à 0,75 | 0,70 à 0,89 | 0,93 à 0,94 |
+
+¹ Muse Glimmer avec `--swa-full-tokens-ratio 0.35 --language-model-only`.

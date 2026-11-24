@@ -366,10 +366,12 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   0,016) ; 274 516 tokens globaux et 41 177 de fenêtre (poids : 21,4 Go, tour de
   vision comprise ; cache : environ 13 Kio par token global, 39 Kio par token de
   fenêtre) ; lots de 140 ms à 2 × 30 000 et de 221 ms à 4 × 30 000, génération
-  comprise (mode `groupe`) ; génération à 71-73 tok/s. Premier couple à réunir
-  stabilité, capacité et temps réel. Limites : à 5 × 30 000, la réserve de la
-  fenêtre déborde pendant une génération (`--swa-full-tokens-ratio` à revoir) ;
-  troncs froids lents (environ 3 000 tokens/s) ; le modèle raisonne par défaut
+  comprise (mode `groupe`) ; génération à 71-73 tok/s. Avec
+  `--language-model-only` (tour de vision non chargée) et
+  `--swa-full-tokens-ratio 0.35` : 349 403 tokens globaux, 122 291 de fenêtre,
+  et **5 participants à 30 000 tokens tiennent le temps réel** (lots de 268 à
+  321 ms, génération comprise, aucun recalcul). Premier couple à réunir
+  stabilité, capacité et temps réel. Limites : troncs froids lents (environ 3 000 tokens/s) ; le modèle raisonne par défaut
   (canal `to=self`), une réponse directe s'obtient en commençant la réponse par
   `<|start|>assistant to=user<|message|>` ; qualité de jeu en français à
   mesurer.
