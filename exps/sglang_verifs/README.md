@@ -120,3 +120,10 @@ prompt de parole enregistré le 14 novembre, avant le changement), fin de tour
 `<turn|>` (106), assemblage identique au rendu du serveur, avec ou sans point
 final au message système ; `exps/qualite_jeu/discipline.py --seule D6` tourne
 normalement.
+
+Muse Glimmer 30B INT4 avec la version finale (24 novembre 2026, jobs 261 à
+263 ; serveur de `doc/serveurs.md`, « Candidat ») : la suite déclarée
+` to=user<|message|>` passe la vérification en texte et en tokens (tokens
+` to`, `=user`, `<|message|>`) ; assemblage identique au rendu sans point final
+au message système, la soudure connue sinon ; `exps/qualite_jeu/discipline.py
+--seule D6` : réponses directes du MJ, en français, dans le rôle.
