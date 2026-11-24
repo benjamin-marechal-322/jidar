@@ -1386,21 +1386,27 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
     par eux), et ceux qui finissent l'ouverture de la réponse, avec le premier
     mot du pré-remplissage.
   - `fin` (Muse Glimmer) : un mot porte les espaces qui le précèdent et les
-    sauts de ligne qui le **suivent** ; le tokeniseur soude en effet le saut de
-    ligne à la ponctuation qui précède (`' ?\n'`, `']\n'`, `'.\n\n'`,
+    sauts de ligne qui le **suivent** (des espaces suivies de sauts de ligne
+    forment un mot, comme le token `' \n'`) ; le tokeniseur soude en effet le
+    saut de ligne à la ponctuation qui précède (`' ?\n'`, `']\n'`, `'.\n\n'`,
     `exps/tokenisation/`). Le dernier mot d'un événement porte donc le
     séparateur qui le suit, et les sauts de ligne qui ouvrent la balise de
     tâche ou l'ouverture de la réponse vont au mot qui précède. Prix : quand
     une ligne s'ouvre après lui, le dernier mot du transcript est retokenisé.
 
   Les pensées sont rendues d'après leur texte (les tokens générés,
-  détokenisés), retokenisé mot par mot comme le reste : les tokens générés ne
-  sont pas repris tels quels, pour que la règle reste vraie.
+  détokenisés, jusqu'au saut de ligne qui finit la pensée), retokenisé mot par
+  mot comme le reste : les tokens générés ne sont pas repris tels quels, pour
+  que la règle reste vraie. Une portion de pensée (jusqu'à une frontière) ne
+  finit ni par un caractère inachevé — une frontière de tick peut tomber entre
+  les octets d'un caractère rare, « Û » chez Muse Glimmer — ni par des
+  espaces : les deux vont à la portion suivante, les espaces au mot qui les
+  suit, comme le tokeniseur les place.
 - **Transcript** : rendu de la copie (2.9) jusqu'à un marqueur, plus les
   pensées du participant à leur place (spec III.4) : le silence est figé à
   son début, la ligne `[Yoko - pensée]` porte le texte de la pensée (un token
-  généré par tick, retokenisé avec le reste), les annotations perçues s'y insèrent à leur
-  frontière, et le silence reprend après une pensée finie.
+  généré par tick, retokenisé avec le reste), les annotations perçues s'y
+  insèrent à leur frontière, et le silence reprend après une pensée finie.
 - **Lot** : chaque fin est construite en entier ; le tronc est leur plus
   long préfixe commun, qui s'arrête donc à la **dernière frontière entre
   mots avant le début du lot** : un mot coupé au début du lot est tokenisé
@@ -1416,12 +1422,11 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   `<ta parole>` (`<ta pensée>`) ; puis la balise `<parler> {nom}` (ou
   `<penser> {nom}`). La réponse est pré-remplie avec les derniers mots ou
   balises du transcript (douze, fiche), à travers les lignes, retours à la
-  ligne gardés ; un token de pensée y compte pour un mot. Elle commence par un
-  mot et finit à la fin du transcript, sans espace finale (les tokens portent
-  l'espace qui les précède). Une parole générée commence obligatoirement par une
-  espace (contrainte `( {jeu de caractères})?`) : elle ne peut pas prolonger
-  le dernier mot (« chat » → « chaton »), puisqu'un segment ne s'arrête
-  jamais en plein mot. Une pensée n'a pas cette contrainte : flux de tokens
+  ligne gardés. Elle commence par un mot et finit à la fin du transcript, sans
+  espace finale (les tokens portent l'espace qui les précède). Une parole
+  générée commence obligatoirement par une espace (contrainte
+  `( {jeu de caractères})?`) : elle ne peut pas prolonger le dernier mot
+  (« chat » → « chaton »), puisqu'un segment ne s'arrête jamais en plein mot. Une pensée n'a pas cette contrainte : flux de tokens
   coupé n'importe où, elle peut reprendre en plein mot.
 
 ## 7.4 Le participant LLM
@@ -1454,7 +1459,9 @@ répondre :
    Pendant une pensée, chaque lot commence par générer les tokens de pensée
    de ses ticks, pour que chaque fin les contienne jusqu'à sa frontière ; la
    pensée s'arrête aussi d'elle-même quand le modèle émet sa fin de tour ou un
-  saut de ligne (ce que porte le token avant le saut de ligne est gardé).
+   saut de ligne : le token du saut de ligne est gardé tel quel (son tick
+   compte), ceux qui le suivent sont ignorés, et le texte de la pensée s'arrête
+   au saut de ligne ; une pensée sans texte est retirée.
 
    Penser et arrêter de penser n'existent que pour lui : le moteur ne les
    voit jamais (spec III.4). Il ne répond au moteur qu'une fois le lot

@@ -30,7 +30,7 @@ from jidar.transcript import (
 )
 
 from .actions import CATALOG, LlmAction, label, possible_actions, situation
-from .prompt import AGIR_LEAD, PromptBuilder, Thought, table_line
+from .prompt import PromptBuilder, Thought, table_line, thought_text
 from .sheet import ModelSheet
 
 logger = logging.getLogger(__name__)
@@ -157,8 +157,9 @@ class LlmParticipant:
         return list(self._thoughts)
 
     def thought_text(self, thought: Thought) -> str:
-        """Le texte d'une pensée, tel que gardé (trace)."""
-        return self._service.detokenize(thought.tokens)
+        """Le texte d'une pensée, tel que gardé (trace) : jusqu'au saut de
+        ligne qui la finit."""
+        return thought_text(self._service.detokenize(thought.tokens))
 
     def speech_prompt(self) -> list[int]:
         """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
@@ -295,12 +296,9 @@ class LlmParticipant:
                   self._sheet.agir_form)
             for a in options
         ]
-        transcript = self._builder.transcript(
-            self._replica, marker, self._thoughts, causal=True, follow=AGIR_LEAD
-        )
         state = situation(self._replica, me, marker, thinking)
-        hands = self._builder.raised_hands(self._replica, marker, causal=True)
-        return self._builder.agir(transcript, state, labels, hands), options
+        prompt = self._builder.agir(self._replica, marker, self._thoughts, state, labels)
+        return prompt, options
 
     def _check_mass(
         self,
@@ -355,34 +353,32 @@ class LlmParticipant:
     def _think(self, thought: Thought, count: int, deadline, token: CancelToken) -> None:
         """Génère les `count` tokens de pensée suivants (un par tick, spec
         III.4) ; la pensée finit si le modèle émet sa fin de tour ou un saut de
-        ligne (ce qui le suit est ignoré)."""
+        ligne : le token du saut de ligne est gardé tel quel (son tick compte),
+        ceux qui le suivent sont ignorés, et le texte de la pensée s'arrête au
+        saut de ligne (`thought_text`)."""
         prompt = self._builder.thinking(self._replica, thought, self._thoughts)
         generation = self._service.generate(
             self._service.context(prompt), [], count, self._sheet.sampling,
             self._sheet.constraint, deadline, token,
         )
         newline = "\n" in generation.text
-        thought.tokens += (self._before_newline(generation.tokens) if newline
+        thought.tokens += (self._through_newline(generation.tokens) if newline
                            else generation.tokens)
         if generation.end_of_turn or newline or len(generation.tokens) < count:
             thought.closed = True
             self._drop_if_empty(thought)
 
-    def _before_newline(self, tokens: Sequence[int]) -> list[int]:
-        """Les tokens avant le premier saut de ligne ; le texte que le token du
-        saut de ligne porte avant lui (le point d'un point soudé au saut de
-        ligne) est retokenisé."""
-        kept: list[int] = []
-        for token in tokens:
-            text = self._service.detokenize([token])
-            if "\n" in text:
-                head = text.split("\n", 1)[0]
-                return kept + (self._service.tokenize(head) if head else [])
-            kept.append(token)
-        return kept
+    def _through_newline(self, tokens: Sequence[int]) -> list[int]:
+        """Les tokens jusqu'à celui qui porte le premier saut de ligne, compris."""
+        for count, token in enumerate(tokens, start=1):
+            if "\n" in self._service.detokenize([token]):
+                return list(tokens[:count])
+        return list(tokens)
 
     def _drop_if_empty(self, thought: Thought) -> None:
-        if thought.closed and not thought.tokens:
+        """Retire une pensée finie sans texte (fin de tour ou saut de ligne
+        d'emblée) : elle n'a rien laissé dans le contexte."""
+        if thought.closed and (not thought.tokens or not self.thought_text(thought)):
             self._thoughts.remove(thought)
 
     # --- génération -------------------------------------------------------

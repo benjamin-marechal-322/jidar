@@ -6,7 +6,7 @@ import pytest
 
 from jidar.inference import FAKE_SKELETON, FakeInferenceService
 from jidar.participants.llm.actions import label, possible_actions
-from jidar.participants.llm.prompt import AGIR_LEAD, PromptBuilder, Thought, table_line
+from jidar.participants.llm.prompt import PromptBuilder, Thought, table_line, thought_text
 from jidar.transcript import AnnotationType, EndCause, Marker
 
 from .helpers import head, make_builder, make_replica, say, seen
@@ -130,9 +130,8 @@ def test_unchanged_events_are_not_tokenized_again():
 def test_agir_prompt_lists_the_numbered_actions():
     service, builder = make_builder()
     replica = alice_then_silence()
-    transcript = builder.transcript(replica, Marker(1, 24))
     labels = ["Ne rien faire", "Prendre la parole"]
-    tokens = builder.agir(transcript, "silence depuis 2,3 s", labels)
+    tokens = builder.agir(replica, Marker(1, 24), [], "silence depuis 2,3 s", labels)
     assert service.detokenize(tokens) == (
         head()
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n[Silence 2,3 s]"
@@ -156,7 +155,7 @@ def test_the_raised_hands_are_recalled_before_the_task():
     labels = ["Ne rien faire"]
     one = builder.raised_hands(replica, Marker(1, 33))
     assert one == "Main levée : Benjamin."
-    tokens = builder.agir(builder.transcript(replica, Marker(1, 33)), "silence", labels, one)
+    tokens = builder.agir(replica, Marker(1, 33), [], "silence", labels)
     assert "\nMain levée : Benjamin.\n<agir> Zorro, à cet instant (silence)" in (
         service.detokenize(tokens)
     )
@@ -354,9 +353,7 @@ def test_question_form_closes_the_transcript_and_asks_what_happens_now():
     replica.extend_silence(3)
     marker = Marker(1, 33)
     labels = question_labels(replica, marker)
-    hands = builder.raised_hands(replica, marker, causal=True)
-    tokens = builder.agir(builder.transcript(replica, marker, causal=True),
-                          "silence depuis 3,2 s", labels, hands)
+    tokens = builder.agir(replica, marker, [], "silence depuis 3,2 s", labels)
     assert service.detokenize(tokens) == (
         QUESTION_HEAD
         + "[MJ Alice parle] Vous arrivez devant la porte. Que faites-vous ?\n"
@@ -412,16 +409,29 @@ def test_the_table_line_follows_the_profile():
 
 #: Un tokeniseur à la manière de Muse Glimmer : une ponctuation garde l'espace
 #: qui la précède et les sauts de ligne qui la suivent (« ?\\n », « ]\\n »).
-_WELDING = re.compile(r" ?[^\s\w]+\n*| ?\w+|\n+| +")
+#: Comme le pré-découpage de Muse Glimmer : la ponctuation soude les sauts de
+#: ligne qui la suivent, et des espaces vont avec les sauts de ligne qui les
+#: suivent (« \n»).
+_WELDING = re.compile(r" ?[^\s\w]+\n*| ?\w+| *\n+| +")
+#: Comme Gemma : les sauts de ligne à part, l'espace au début du mot.
+_SPLITTING = re.compile(r"\n+| *[^ \n]+| +")
 
 
 class WeldingService(FakeInferenceService):
     """Le double, avec un tokeniseur qui soude un saut de ligne à la
     ponctuation qui le précède."""
 
+    pattern = _WELDING
+
     def tokenize(self, text):
         self.tokenized.append(text)
-        return [self._id(piece) for piece in _WELDING.findall(text)]
+        return [self._id(piece) for piece in self.pattern.findall(text)]
+
+
+class SplittingService(WeldingService):
+    """Le double, avec un tokeniseur qui sépare les sauts de ligne."""
+
+    pattern = _SPLITTING
 
 
 def busy_table():
@@ -438,29 +448,71 @@ def busy_table():
 
 def prompts(service, builder, replica, going):
     labels = ["Ne rien faire", "Prendre la parole"]
-    marker = Marker(1, 29)
-    transcript = builder.transcript(replica, marker, [going], causal=True, follow=AGIR_LEAD)
     return {
-        "agir": builder.agir(transcript, "silence", labels, "Main levée : Benjamin."),
+        "agir": builder.agir(replica, Marker(1, 29), [going], "silence", labels),
         "parler": builder.speech(replica, [going]),
         "penser": builder.thinking(replica, going, [going]),
     }
 
 
-@pytest.mark.parametrize("service, newline", [
-    (FakeInferenceService(), "debut"), (WeldingService(), "fin")])
-def test_assembled_tokens_are_those_of_the_whole_text(service, newline):
+def situations(service):
+    """Des transcripts et des pensées où la règle a des jonctions à respecter :
+    (nom, transcript, pensées, marqueur de la question, pensée à prolonger)."""
+    table = busy_table()
+    yield "table chargée", table, [], Marker(1, 29), None
+    going = Thought(1, 24, [*service.tokenize(" Il"), *service.tokenize(" deu"),
+                            *service.tokenize("x."), *service.tokenize(" Bon")])
+    yield "pensée générée en morceaux", table, [going], Marker(1, 29), going
+    yield "pensée qui commence", table, [Thought(1, 29, [])], Marker(1, 29), Thought(1, 29, [])
+    yield "transcript vide", make_replica(), [], None, None
+    mine = make_replica()
+    say(mine, "zorro", "Je crois que")
+    yield "ma locution ouverte", mine, [], Marker(0, 2), None
+    cut = make_replica()
+    say(cut, "alice", "Vous arrivez devant la porte. Que faites-vous ?")
+    for boundary in range(1, cut.event(0).duration_ticks + 1):
+        yield f"locution coupée à {boundary}", cut, [], Marker(0, boundary), None
+    inside = make_replica()
+    inside.add_silence(25)
+    inside.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    inside.extend_silence(10)
+    told = Thought(0, 24, service.tokenize(" un deux. trois quatre ?"), closed=True)
+    yield "annotation dans une pensée", inside, [told], Marker(0, 35), None
+    after = alice_then_silence()
+    closed = Thought(1, 24, service.tokenize(" Vide ?"), closed=True)
+    say(after, "benjamin", "Bon.")
+    yield "pensée close puis une ligne", after, [closed], Marker(2, 1), None
+    spaced = Thought(1, 24, service.tokenize(" Vide "))
+    yield "pensée ouverte sur une espace", alice_then_silence(), [spaced], Marker(1, 27), spaced
+
+
+@pytest.mark.parametrize("form", ["liste_etat", "question"])
+@pytest.mark.parametrize("service_class, newline", [
+    (FakeInferenceService, "debut"), (SplittingService, "debut"), (WeldingService, "fin")])
+def test_assembled_tokens_are_those_of_the_whole_text(service_class, newline, form):
     """La règle : avec le réglage qui convient au tokeniseur, les tokens
-    assemblés sont ceux du texte entier, pour chaque prompt. La pensée a été
-    générée en tokens que le tokeniseur ne produirait pas pour son texte
-    (« deu » puis « x ») : elle est retokenisée."""
-    service, builder = make_builder(service, newline=newline)
-    replica = busy_table()
-    pieces = [*service.tokenize(" Il"), *service.tokenize(" deu"), *service.tokenize("x."),
-              *service.tokenize(" Bon")]
-    going = Thought(1, 24, pieces)
-    for kind, tokens in prompts(service, builder, replica, going).items():
-        assert tokens == service.tokenize(service.detokenize(tokens)), kind
+    assemblés sont ceux du texte entier, pour chaque prompt et dans chaque
+    situation. Un même constructeur fait les prompts d'une situation l'un
+    après l'autre, et un constructeur neuf doit les refaire à l'identique, ce
+    qui éprouve ses caches. Une pensée générée en tokens que le tokeniseur ne
+    produirait pas pour son texte (« deu » puis « x ») est retokenisée ; une
+    pensée ouverte sur une espace la laisse au mot qui viendra."""
+    service = service_class()
+    labels = ["Ne rien faire", "Prendre la parole"]
+    for name, replica, thoughts, marker, going in situations(service):
+        _, builder = make_builder(service, form=form, newline=newline)
+        _, fresh = make_builder(service, form=form, newline=newline)
+        built = {"parler": builder.speech(replica, thoughts)}
+        if marker is not None:
+            built["agir"] = builder.agir(replica, marker, thoughts, "silence", labels)
+        if going is not None:
+            built["penser"] = builder.thinking(replica, going, thoughts)
+        for kind, tokens in built.items():
+            assert tokens == service.tokenize(service.detokenize(tokens)), (name, kind)
+        # les mêmes prompts, demandés à un constructeur neuf
+        assert fresh.speech(replica, thoughts) == built["parler"], name
+        if marker is not None:
+            assert fresh.agir(replica, marker, thoughts, "silence", labels) == built["agir"]
 
 
 def test_without_the_setting_the_welding_tokenizer_breaks_the_rule():
@@ -513,3 +565,69 @@ def test_an_unknown_newline_setting_is_refused():
     with pytest.raises(ValueError, match="saut de ligne"):
         make_builder(newline="milieu")
 
+
+def test_an_empty_transcript_puts_the_question_right_after_the_head():
+    """Rien à montrer avant la question : en `fin`, le saut de ligne qui la
+    commence finit l'en-tête, retokenisé avec lui."""
+    service, builder = make_builder(WeldingService(), newline="fin")
+    replica = make_replica()
+    replica.add_silence(1)
+    tokens = builder.agir(replica, Marker(0, 0), [], "silence", ["Ne rien faire"])
+    text = service.detokenize(tokens)
+    assert text.startswith(head() + "\n<agir> Zorro")
+    assert tokens == service.tokenize(text)
+
+
+def test_a_thought_text_stops_at_its_line_break():
+    assert thought_text(" Bon.\n Suite") == " Bon."
+    assert thought_text(" Bon.") == " Bon."
+
+
+class ByteSplittingService(FakeInferenceService):
+    """Le double, avec un caractère (« Û ») coupé en deux tokens, dont chacun
+    se détokenise seul en U+FFFD, comme un caractère rare chez Muse Glimmer."""
+
+    def tokenize(self, text):
+        tokens = []
+        for piece in super().tokenize(text):
+            word = self.detokenize([piece])
+            if "Û" in word:
+                left, right = word.split("Û", 1)
+                tokens += [self._id(left + "\x00"), self._id("\x01" + right)]
+            else:
+                tokens.append(piece)
+        return tokens
+
+    def detokenize(self, tokens):
+        text = super().detokenize(tokens)
+        text = text.replace("\x00\x01", "Û")
+        return text.replace("\x00", "\ufffd").replace("\x01", "")
+
+
+def test_a_tick_between_the_bytes_of_a_character_shows_it_whole_afterwards():
+    """Une frontière d'annotation tombe entre les deux tokens de « Û » : le
+    caractère entier va à la portion qui suit, et une pensée ouverte sur la
+    première moitié ne la montre pas encore."""
+    service, builder = make_builder(ByteSplittingService())
+    replica = make_replica()
+    replica.add_silence(25)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", ALL)
+    replica.extend_silence(10)
+    tokens = service.tokenize(" un Ûn")
+    assert len(tokens) == 3
+    told = Thought(0, 24, tokens, closed=True)
+    text = seen(service, builder.transcript(replica, None, [told]))
+    assert "[Zorro - pensée] un [Benjamin lève la main] Ûn [Silence" in text
+    assert "\ufffd" not in text
+    going = Thought(0, 24, tokens[:2])
+    text = seen(service, builder.transcript(replica, Marker(0, 26), [going]))
+    assert text.endswith("[Zorro - pensée] un [Benjamin lève la main]")
+    assert "\ufffd" not in text
+
+
+def test_with_the_end_setting_spaces_go_with_the_line_breaks_that_follow():
+    """Muse Glimmer tokenise « Vous \n<agir> » en « Vous », «  \n », « <agir » :
+    en `fin`, des espaces suivies de sauts de ligne forment un seul mot."""
+    service, builder = make_builder(WeldingService(), newline="fin")
+    for text in ("Vous \n<agir>", "oui ? \n\n[Silence", "fin  \nSuite"):
+        assert builder.words(text) == service.tokenize(text), text

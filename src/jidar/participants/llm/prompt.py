@@ -40,8 +40,11 @@ from jidar.transcript import (
 #: pas les mots (spec I.4).
 _WORD = re.compile(r"[ \n]*[^ \n]+|[ \n]+")
 #: Un mot avec les espaces qui le précèdent et les sauts de ligne qui le
-#: suivent, ou des blancs seuls (`saut_de_ligne = "fin"`).
-_WORD_END = re.compile(r" *[^ \n]+\n*|\n+| +")
+#: suivent, ou des blancs seuls — des espaces suivies de sauts de ligne vont
+#: ensemble, comme chez Muse Glimmer (« \n») (`saut_de_ligne = "fin"`).
+_WORD_END = re.compile(r" *[^ \n]+\n*| *\n+| +")
+#: Taille au-delà de laquelle le cache des textes de pensée est vidé.
+_THOUGHT_CACHE = 4096
 #: Les valeurs du réglage `saut_de_ligne` (conception 7.3).
 NEWLINE_MODES = ("debut", "fin")
 
@@ -62,9 +65,6 @@ THOUGHT_HEADER = "[{name} - pensée]"
 SPEECH_MARK = "<ta parole>"
 THOUGHT_MARK = "<ta pensée>"
 AGIR_REMINDER = "Réponds par un seul chiffre."
-#: Ce qui commence la question d'action, après le transcript : en `fin`, le
-#: transcript de la question se construit avec `follow=AGIR_LEAD`.
-AGIR_LEAD = "\n"
 
 #: Un morceau de prompt : du texte, tokenisé mot par mot à l'assemblage.
 Piece = str
@@ -76,8 +76,9 @@ class Thought:
     copie : elle commence à la frontière `start` de l'événement et compte un
     token par tick ; `closed` quand elle est finie (arrêtée, fin de tour du
     modèle, ou saut de ligne). Ses tokens sont gardés tels que générés, pour
-    le rythme ; dans les prompts, son texte est retokenisé (règle de
-    tokenisation)."""
+    le rythme — celui du saut de ligne compris, qui la finit ; son texte
+    s'arrête au saut de ligne (`thought_text`), et c'est lui que les prompts
+    retokenisent (règle de tokenisation)."""
 
     event_index: int
     start: int
@@ -161,7 +162,7 @@ class PromptBuilder:
         # index d'événement -> (signature, morceaux) : le rendu en texte, gardé
         # tant que l'événement ne change pas
         self._pieces: dict[int, tuple[tuple, list[Piece]]] = {}
-        # tokens d'une portion de pensée -> son texte (les pensées sont retokenisées)
+        # tokens du début d'une pensée -> son texte (les pensées sont retokenisées)
         self._thought_texts: dict[tuple[int, ...], str] = {}
 
     def invalidate_from(self, event_index: int) -> None:
@@ -195,10 +196,20 @@ class PromptBuilder:
         rest = text.lstrip("\n")
         return text[: len(text) - len(rest)], rest
 
-    def _thought_text(self, tokens: Sequence[int]) -> str:
-        key = tuple(tokens)
+    def _thought_prefix(self, tokens: Sequence[int], count: int) -> str:
+        """Le texte des `count` premiers tokens d'une pensée (`thought_text`),
+        sans un caractère inachevé ni des espaces à la fin. Les portions d'une
+        pensée sont des différences de ces débuts : un caractère que le
+        tokeniseur coupe en octets (« Û », chez Muse Glimmer) et sur lequel
+        tombe une frontière de tick va tout entier à la portion suivante, et
+        des espaces, au mot qui les suit, comme le tokeniseur les place — ce
+        qui suit une pensée commence souvent par un blanc."""
+        key = tuple(tokens[:count])
         if key not in self._thought_texts:
-            self._thought_texts[key] = self._service.detokenize(key) if key else ""
+            if len(self._thought_texts) > _THOUGHT_CACHE:
+                self._thought_texts.clear()
+            text = thought_text(self._service.detokenize(key)) if key else ""
+            self._thought_texts[key] = text.rstrip("\ufffd").rstrip(" ")
         return self._thought_texts[key]
 
     # --- transcript -------------------------------------------------------
@@ -301,10 +312,16 @@ class PromptBuilder:
     def _thought_pieces(
         self, replica: TranscriptCore, event: Event, thought: Thought, upto: int
     ) -> list[Piece]:
-        """L'en-tête de la pensée puis ses tokens jusqu'à la frontière `upto`, les
+        """L'en-tête de la pensée puis son texte jusqu'à la frontière `upto`, les
         annotations perçues insérées à leur frontière (spec III.4)."""
         pieces: list[Piece] = [THOUGHT_HEADER.format(name=self._name)]
-        done = 0
+        done = ""  # le texte de la pensée déjà placé
+
+        def portion(stop: int) -> str:
+            """Le texte de la pensée après `done`, jusqu'au tick `stop`."""
+            text = self._thought_prefix(thought.tokens, stop - thought.start)
+            return text[len(done):]
+
         for position, annotations in event.annotations.items():
             boundary = position + 1
             if not thought.start < boundary <= upto:
@@ -314,11 +331,11 @@ class PromptBuilder:
             )
             if not visible:
                 continue
-            pieces.append(self._thought_text(thought.tokens[done : boundary - thought.start]))
-            done = boundary - thought.start
+            pieces.append(portion(boundary))
+            done += pieces[-1]
             texts = (render_annotation(replica, a, self._fmt) for a in visible)
             pieces.append(" " + " ".join(texts))
-        pieces.append(self._thought_text(thought.tokens[done : upto - thought.start]))
+        pieces.append(portion(upto))
         return [piece for piece in pieces if piece]
 
     # --- prompts ----------------------------------------------------------
@@ -351,15 +368,22 @@ class PromptBuilder:
         return f"Mains levées : {', '.join(names[:-1])} et {names[-1]}."
 
     def agir(
-        self, transcript: Sequence[int], situation: str, labels: Sequence[str], hands: str = ""
+        self,
+        replica: TranscriptCore,
+        marker: Marker,
+        thoughts: Sequence[Thought],
+        situation: str,
+        labels: Sequence[str],
     ) -> list[int]:
-        """La question d'action après le transcript donné, avec la ligne des
-        mains levées s'il y en a. Forme `liste_etat` : la balise `<agir>` et
-        l'état entre parenthèses ; forme `question` : la fin du transcript,
-        l'instant présent dit en clair, puis la question. Le transcript est
-        construit avec `follow=AGIR_LEAD` : en `fin`, le saut de ligne qui
-        commence la question y finit le dernier événement."""
+        """La question d'action au marqueur : le transcript jusqu'à lui, sans
+        les annotations de sa frontière (`causal`, spec III.2), puis la
+        question, avec la ligne des mains levées s'il y en a. Forme
+        `liste_etat` : la balise `<agir>` et l'état entre parenthèses ; forme
+        `question` : la fin du transcript, l'instant présent dit en clair, puis
+        la question. Le prompt construit son transcript lui-même : en `fin`, le
+        saut de ligne qui commence la question y finit le dernier événement."""
         name = self._name
+        hands = self.raised_hands(replica, marker, causal=True)
         lines = "\n".join(f"{n}. {text}" for n, text in enumerate(labels, start=1))
         if self._form == "question":
             present = situation[:1].upper() + situation[1:]
@@ -370,7 +394,9 @@ class PromptBuilder:
             tail = f"\n<agir> {name}, à cet instant ({situation}) :\n{lines}\n{AGIR_REMINDER}"
             if hands:
                 tail = f"\n{hands}" + tail
-        assert tail.startswith(AGIR_LEAD)
+        transcript = self.transcript(
+            replica, marker, thoughts, causal=True, follow=self._lead(tail)[0]
+        )
         return self._prompt(transcript, tail)
 
     def speech(self, replica: TranscriptCore, thoughts: Sequence[Thought] = ()) -> list[int]:
@@ -517,6 +543,12 @@ class PromptBuilder:
         if not line[header.end():].strip():
             return [header.group() + " ", *quoted]
         return [header.group() + " … ", *quoted]
+
+
+def thought_text(text: str) -> str:
+    """Le texte d'une pensée d'après ses tokens détokenisés : il s'arrête au
+    saut de ligne qui la finit (spec III.4)."""
+    return text.split("\n", 1)[0]
 
 
 def table_line(replica: TranscriptCore, me: str) -> str:

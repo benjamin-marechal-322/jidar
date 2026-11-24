@@ -225,7 +225,7 @@ def test_a_thought_ends_with_a_line_break(sheet):
     silence(participant, 20)
     assert participant.ask(0, 1, 7) == []
     (thought,) = participant.thoughts
-    assert (service.detokenize(thought.tokens), thought.closed) == (" court", True)
+    assert (participant.thought_text(thought), thought.closed) == (" court", True)
 
 
 class WeldedLineBreaks(FakeInferenceService):
@@ -239,8 +239,8 @@ class WeldedLineBreaks(FakeInferenceService):
 
 
 def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
-    """Le token « .\\n » porte un point avant le saut de ligne : le point reste
-    dans la pensée, retokenisé."""
+    """Le token « .\\n » porte un point avant le saut de ligne : il est gardé
+    tel quel (son tick compte), et le texte de la pensée garde le point."""
     service = WeldedLineBreaks(scorer=choose([("[Silence 0,2 s]", "4")]),
                                generator=lambda text: (" Bon.\n Suite", False))
     participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
@@ -248,7 +248,19 @@ def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
     silence(participant, 20)
     participant.ask(0, 1, 9)
     (thought,) = participant.thoughts
-    assert (service.detokenize(thought.tokens), thought.closed) == (" Bon.", True)
+    assert (participant.thought_text(thought), thought.closed) == (" Bon.", True)
+    assert service.detokenize(thought.tokens) == " Bon.\n"
+
+
+def test_a_line_break_right_away_leaves_no_thought(sheet):
+    """Un saut de ligne d'emblée : la pensée n'a pas de texte, elle est retirée."""
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
+        generator=lambda text: ("\n plus long", False),
+    )
+    silence(participant, 20)
+    participant.ask(0, 1, 7)
+    assert participant.thoughts == []
 
 
 def test_truncation_folds_the_thoughts(sheet):
