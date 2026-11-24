@@ -38,7 +38,7 @@ def main() -> None:
     print(f"token de fin de tour : {sorted(service._end_ids)} "
           f"{[service.detokenize([t]) for t in sorted(service._end_ids)]}")
     server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token,
-                                            sheet.reply_suffix, system=args.systeme)
+                                            system=args.systeme, reply_suffix=sheet.reply_suffix)
     print(f"assemblage par morceaux identique au rendu du serveur : {server == pieces}")
     if server != pieces:  # le premier écart, et les tokens qui suivent de part et d'autre
         at = next((i for i, (a, b) in enumerate(zip(server, pieces)) if a != b),

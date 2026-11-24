@@ -123,7 +123,7 @@ def check_server(service: SGLangService, sheet: ModelSheet) -> None:
     skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
     print(f"Gabarit découvert : {skeleton}")
     server, pieces = service.check_skeleton(sheet.template_options, sheet.end_token,
-                                            sheet.reply_suffix)
+                                            reply_suffix=sheet.reply_suffix)
     if server != pieces:
         print("  attention : l'assemblage par morceaux diffère du rendu du serveur :")
         print(f"    serveur  {server}\n    morceaux {pieces}")

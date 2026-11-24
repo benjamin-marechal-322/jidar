@@ -1359,7 +1359,10 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   réponse écrite que le gabarit ajoute le destinataire ` to=user<|message|>`,
   qui fait répondre directement ; sa fiche déclare cette suite. Le service
   vérifie qu'elle est exactement ce que le gabarit écrit devant une réponse
-  au-delà du prompt de génération, sinon il lève une erreur. Sans suite
+  au-delà du prompt de génération, en texte et en tokens (le prompt de
+  génération puis la suite, tokenisés à part, doivent redonner le début du
+  rendu d'une réponse écrite, sans soudure à la jonction), sinon il lève une
+  erreur. Sans suite
   (Gemma 4), l'ouverture est le prompt de génération, tel quel : la suite
   n'est pas déduite du gabarit, qui pourrait aussi bien ajouter devant une
   réponse écrite un bloc de pensée vide.

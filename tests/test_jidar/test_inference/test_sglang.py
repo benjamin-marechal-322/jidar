@@ -13,7 +13,7 @@ from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLan
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
          "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour.", "Bonjour",
-         "<|r|>", "<m>"]
+         "<|r|>", "<m>", "<r> b"]
 #: Les tokens spéciaux : `/detokenize` les efface quand on le lui demande.
 SPECIAL = {"<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "<|r|>", "<m>"}
 #: Le token de fin de tour du gabarit par défaut, token de fin du modèle.
@@ -233,11 +233,53 @@ def test_a_reply_suffix_the_template_does_not_write_is_rejected(server):
 
 def test_a_reply_suffix_needs_each_sentinel_once_in_the_written_reply(server):
     """Le gabarit répète le message de l'utilisateur après la réponse : la suite
-    ne peut pas être vérifiée."""
+    ne peut pas être vérifiée. Sans suite, ce gabarit reste accepté, comme
+    avant."""
     server.reply_open = "<r><m>"
     server.end_text = "§UTILISATEUR§</r>"
     with pytest.raises(SGLangError, match="marqueur"):
         SGLangService(server.url).chat_skeleton({}, reply_suffix="<m>")
+    server.end_text = "</r>§UTILISATEUR§</r>"  # fin de tour : un seul token spécial
+    with pytest.raises(SGLangError, match="marqueur"):
+        SGLangService(server.url).chat_skeleton({}, reply_suffix="<m>")
+
+
+def test_without_a_reply_suffix_a_repeated_user_sentinel_is_accepted_as_before(server):
+    server.end_text = "§UTILISATEUR§</r>"
+    skeleton = SGLangService(server.url).chat_skeleton({})
+    assert (skeleton.user_to_assistant, skeleton.end_of_turn) == ("</u><r>", "§UTILISATEUR§</r>")
+
+
+def test_a_reply_suffix_needs_the_reply_after_the_user_message(server):
+    """Une réponse écrite avant le message de l'utilisateur : marqueur mal
+    placé, et non une suite que le gabarit n'écrirait pas."""
+    original = server.render
+
+    def reply_first(messages, add_generation_prompt):
+        if add_generation_prompt:
+            return original(messages, add_generation_prompt)
+        return "<d><s>§SYSTEME§</s><r><m>§REPONSE§</r><u>§UTILISATEUR§</u>"
+
+    server.render = reply_first
+    with pytest.raises(SGLangError, match="marqueur §REPONSE§"):
+        SGLangService(server.url).chat_skeleton({}, reply_suffix="<m>")
+
+
+def test_a_reply_suffix_welded_to_the_generation_prompt_is_rejected(server):
+    """Le gabarit écrit `<r> b` devant une réponse, et le tokeniseur en fait un
+    seul token ; la suite ` b`, tokenisée à part, donnerait deux tokens : le
+    participant n'enverrait pas ce que le gabarit écrit."""
+    server.reply_open = "<r> b"
+    with pytest.raises(SGLangError, match="soudure"):
+        SGLangService(server.url).chat_skeleton({}, reply_suffix=" b")
+
+
+def test_check_skeleton_keeps_its_positional_arguments(server):
+    """`check_skeleton(options, end_token, system, user)` : la suite ne se
+    passe que par son nom."""
+    service = SGLangService(server.url)
+    tokens_server, tokens_pieces = service.check_skeleton({}, None, "Consignes.", "Bonjour.")
+    assert tokens_server == tokens_pieces
 
 
 def test_a_misplaced_sentinel_fails(server):

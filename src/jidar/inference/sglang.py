@@ -82,6 +82,8 @@ def _written_opening(answered: str, sentinels: tuple[str, str, str]) -> str:
         if answered.count(mark) != 1:
             raise SGLangError(f"gabarit de chat : marqueur {mark} mal placé : {answered!r}")
     _, user, reply = sentinels
+    if answered.index(user) > answered.index(reply):
+        raise SGLangError(f"gabarit de chat : marqueur {reply} mal placé : {answered!r}")
     return answered.split(user)[1].split(reply)[0]
 
 
@@ -322,14 +324,14 @@ class SGLangService:
         Rend aussi les tokens de la suite (aucun sans suite)."""
         system, user, reply = _SENTINELS
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        opening = self.detokenize(self._render(messages, options, add_generation_prompt=True))
-        answered = self.detokenize(
-            self._render(
-                [*messages, {"role": "assistant", "content": reply}],
-                options,
-                add_generation_prompt=False,
-            )
+        opening_tokens = self._render(messages, options, add_generation_prompt=True)
+        answered_tokens = self._render(
+            [*messages, {"role": "assistant", "content": reply}],
+            options,
+            add_generation_prompt=False,
         )
+        opening = self.detokenize(opening_tokens)
+        answered = self.detokenize(answered_tokens)
         for text, marks in ((opening, (system, user)), (answered, (reply,))):
             for mark in marks:
                 if text.count(mark) != 1:
@@ -347,6 +349,16 @@ class SGLangService:
                 )
             user_to_assistant += reply_suffix
             extension_tokens = self.tokenize(reply_suffix)
+            # le participant envoie le prompt de génération puis la suite,
+            # tokenisés à part : ce doit être le début du rendu d'une réponse
+            # écrite, sans soudure de tokens à la jonction
+            expected = [*opening_tokens, *extension_tokens]
+            if answered_tokens[: len(expected)] != expected:
+                raise SGLangError(
+                    f"suite d'ouverture {reply_suffix!r} (fiche, `suite_ouverture`) : tokenisée "
+                    "à part, elle ne redonne pas les tokens du gabarit devant une réponse "
+                    "(soudure à la jonction avec le prompt de génération)"
+                )
         end_of_turn = answered.split(reply)[1]
         end_id = self._end_token(end_of_turn, end_token)
         self._check_end_token(end_id, options, extension_tokens)
@@ -410,9 +422,10 @@ class SGLangService:
         self,
         options: dict[str, Any],
         end_token: str | None = None,
-        reply_suffix: str | None = None,
         system: str = "Consignes.",
         user: str = "Bonjour.",
+        *,
+        reply_suffix: str | None = None,
     ) -> tuple[list[int], list[int]]:
         """Diagnostic : les tokens d'une conversation rendue par le serveur
         (prompt de génération, suivi de la suite d'ouverture s'il y en a une),
