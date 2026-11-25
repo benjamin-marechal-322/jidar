@@ -123,11 +123,14 @@ class LlmParticipant:
         self._charset = sheet.constraint or r"[^\n]*"
         self._speech_constraint = f"( {self._charset})?"
         self._texts = TokenTexts(service)
+        self._texts.prepare(self._charset)
         #: la version de la copie : elle change à chaque opération qui touche le
         #: contexte du participant (`apply`) ; un flux ne vaut que pour la sienne
         self._version = 0
-        #: le flux de la locution en cours
+        #: le flux de la locution en cours, et si son dernier segment s'est
+        #: inscrit dans la copie depuis qu'il a été rendu
         self._speech: Stream | None = None
+        self._inscribed = False
         self._thoughts: list[Thought] = []
         self._lock = threading.Lock()
         self._call: _Call | None = None  # l'appel en cours
@@ -197,6 +200,8 @@ class LlmParticipant:
                         and self._removed_is_seen(*operation.data))
         if not self._neutral(operation, removed_seen):
             self._version += 1
+        elif operation.kind is Kind.EXTEND_LOCUTION:
+            self._inscribed = True
         apply_to_core(self._replica, operation)
         match operation.kind, operation.data:
             case Kind.TRUNCATE, (marker,):
@@ -472,11 +477,10 @@ class LlmParticipant:
         """La frontière de la première annotation perçue au-delà de la pensée,
         dans son silence : son flux, généré sans elle, ne vaut que jusque-là."""
         event = self._replica.event(thought.event_index)
-        for position, annotations in event.annotations.items():
-            if position + 1 > thought.stop and any(
-                    self._participant_id in a.visibility for a in annotations):
-                return position + 1
-        return None
+        seen = [position + 1 for position, annotations in event.annotations.items()
+                if position + 1 > thought.stop
+                and any(self._participant_id in a.visibility for a in annotations)]
+        return min(seen, default=None)
 
     def _drop_if_empty(self, thought: Thought) -> None:
         """Retire une pensée finie sans texte (fin de tour ou saut de ligne
@@ -490,8 +494,9 @@ class LlmParticipant:
         """Le segment suivant (spec III.1). La locution a son flux de
         génération (`stream.py`) : on le prolonge de N tokens à la fois jusqu'à
         une fin de mot, et on rend ce qu'on en reprend ; le reste attend en
-        réserve le segment suivant. Le flux ne vaut que si la copie n'a changé
-        depuis que par l'inscription de la locution (sa version, `apply`) :
+        réserve le segment suivant. Le flux ne vaut que si le segment rendu
+        s'est inscrit dans la copie, et que rien d'autre ne l'a changée depuis
+        (sa version, `apply`) :
         sinon — une annotation perçue, une troncature —, la génération repart
         d'un prompt nouveau, sur la locution telle qu'inscrite. Final si le modèle a fini
         (fin de tour, saut de ligne — ce qui le suit est ignoré), ou faute de
@@ -508,11 +513,12 @@ class LlmParticipant:
             and current.end is None
             and current.text
         )
+        version = self._version
         stream = self._speech
         self._speech = None
-        if stream is not None and stream.version != self._version:
-            logger.debug("%s : la copie a changé, la génération repart du texte inscrit",
-                         self._participant_id)
+        if stream is not None and (stream.version != version or not self._inscribed):
+            logger.debug("%s : la copie a changé, ou le segment ne s'y est pas inscrit : "
+                         "la génération repart du texte inscrit", self._participant_id)
             stream = None
         if stream is None:
             stream = Stream(tuple(self._builder.speech(replica, self._thoughts)))
@@ -542,8 +548,11 @@ class LlmParticipant:
         if not opening:  # une seule espace devant la suite
             text = " " + text.lstrip(SEPARATORS)
         if not final:
-            stream.version = self._version
+            # la version d'entrée : une opération arrivée pendant la génération,
+            # sans laquelle elle a été faite, invalide le flux
+            stream.version = version
             self._speech = stream
+            self._inscribed = False
         return LlmSegment(text, final)
 
 
@@ -567,6 +576,7 @@ class _Call:
         self.cancelled = False
         self._thoughts: list[tuple[Thought, list, bool, Stream | None]] = []
         self._speech: Stream | None = None
+        self._inscribed = False
 
     def __enter__(self) -> CancelToken:
         participant, request_id = self._participant, self.request_id
@@ -580,6 +590,7 @@ class _Call:
         self._thoughts = [(t, list(t.ticks), t.closed, t.stream and t.stream.copy())
                           for t in participant._thoughts]
         self._speech = participant._speech and participant._speech.copy()
+        self._inscribed = participant._inscribed
         return self.token
 
     def __exit__(self, kind, error, traceback) -> bool:
@@ -595,6 +606,7 @@ class _Call:
             thought.stream = stream
         participant._thoughts = [thought for thought, *_ in self._thoughts]
         participant._speech = self._speech
+        participant._inscribed = self._inscribed
         if kind is not None and not issubclass(kind, Cancelled):
             return False
         raise RequestCancelled() from error

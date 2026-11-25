@@ -1500,7 +1500,10 @@ caractères permis dont la tokenisation commence par ces tokens
 (`TokenTexts.family` ; l'espace fine U+202F chez Gemma). Le choix déjà tiré
 est gardé, dans le jeu de la fiche ; cette génération demande au moins 4
 tokens, pour écrire le caractère entier. Sans famille (aucun candidat, ou un
-jeu trop large pour les essayer), le caractère est régénéré librement. Les tokens bruts sont la seule exception à la
+jeu trop large pour les essayer : avertissement), le caractère est régénéré
+librement. Les candidats (les caractères permis écrits en plusieurs tokens)
+se calculent à la construction du participant, hors de l'échéance d'un lot.
+Un flux fini sur un caractère inachevé le perd : il ne sera pas prolongé. Les tokens bruts sont la seule exception à la
 règle de tokenisation (7.3) : ils sont la réponse même du modèle ; P0, et
 tout ce qui est repris puis inscrit, la suivent.
 
@@ -1510,10 +1513,13 @@ qui ne changent rien à son contexte — le texte de sa propre locution ouverte
 qui s'inscrit (sous quelque forme que ce soit), le silence qui se prolonge,
 une annotation qu'il ne perçoit pas, ajoutée ou retirée. C'est une liste
 blanche : une opération inconnue invalide les flux, au pire un mot est
-régénéré pour rien. Un flux note la version pour laquelle il vaut (celle où
-la locution a rendu son dernier segment, celle où la pensée a construit son
-P0) ; si elle a changé, la génération repart d'un P0 nouveau, sur le texte
-tel qu'inscrit. Le flux d'une pensée ne vaut en outre que jusqu'à la
+régénéré pour rien. Un flux note la version pour laquelle il vaut (celle de
+l'entrée de la génération qui a rendu le dernier segment de la locution,
+celle où la pensée a construit son P0) ; si elle a changé, la génération
+repart d'un P0 nouveau, sur le texte tel qu'inscrit. Le flux de la locution
+suppose aussi que son dernier segment s'est inscrit dans la copie (une
+opération `EXTEND_LOCUTION` depuis) : un segment rendu puis ignoré par le
+moteur ne laisse pas la génération continuer sur des mots non écrits. Le flux d'une pensée ne vaut en outre que jusqu'à la
 première annotation perçue plus loin dans le silence que son prompt de
 départ (`Stream.horizon`) : arrivée là, la pensée est coupée à la fin du mot
 et repart, l'annotation au prompt.

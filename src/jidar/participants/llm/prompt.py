@@ -242,7 +242,7 @@ class PromptBuilder:
         une annotation ne s'insère pas au milieu d'un mot (spec III.4)."""
         ticks = thought.ticks
         for j in range(max(count, 0), len(ticks)):
-            if j == 0 or self._thought_raw(thought, j).endswith((" ", "\n")):
+            if j == 0 or self._thought_raw(thought, j).endswith(" "):
                 return j
             if "\n" in self._tick_text(ticks[j - 1]):  # la pensée finit là
                 return j

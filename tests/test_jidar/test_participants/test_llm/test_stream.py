@@ -7,7 +7,9 @@ import logging
 import random
 import re
 
-from jidar.inference import FakeInferenceService
+import pytest
+
+from jidar.inference import CancelToken, FakeInferenceService
 from jidar.participants.llm.participant import LlmParticipant
 from jidar.participants.llm.stream import TokenTexts
 from jidar.protocol import ReplicaOperationKind
@@ -434,7 +436,7 @@ def test_a_character_cut_off_restarts_from_its_family(sheet):  # noqa: F811
     (thought,) = participant.thoughts
     assert participant.thought_text(thought) == " Et maintenant\u202f? Je pense."
     assert seen[0] == (f"( {FINE})?", 4)
-    assert seen[1] == ("[\u202f]" + FINE, 4)
+    assert seen[1] == (f"[\u202f]({FINE})", 4)
     assert seen[2] == (FINE, 4)
 
 
@@ -450,7 +452,7 @@ def test_a_one_token_generation_still_writes_a_character_in_bytes(sheet):  # noq
     participant.ask(0, 1, 12)
     (thought,) = participant.thoughts
     assert texts(service, thought) == [" Et", " maintenant", "\u202f", "?", " Je", " pense."]
-    assert ("[\u202f]" + FINE, 4) in seen
+    assert (f"[\u202f]({FINE})", 4) in seen
     assert len(seen) < 12
 
 
@@ -473,3 +475,96 @@ def test_a_family_is_found_with_a_leading_space_too():
     lead = (service._id(" <C3>"),)
     assert texts.family(lead, "[a-z\u00db ]*") == " [\u00db]"
     assert texts.family(lead, "[a-z ]*") is None
+
+
+def test_a_segment_not_inscribed_restarts_the_stream(sheet):  # noqa: F811
+    """Le moteur n'inscrit pas le segment rendu (réponse ignorée) et en
+    redemande un : le flux, qui croit « Il fait » écrit, ne vaut plus."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    participant.generate()
+    participant.generate()
+    first, second, *_ = generations(service)
+    assert second == first
+
+
+def test_an_operation_during_a_generation_invalidates_its_stream(sheet):  # noqa: F811
+    """Une main levée appliquée pendant la génération : le segment a été généré
+    sans elle, son flux ne vaut pas pour la copie qui la contient."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    answer = service.generator
+
+    def generator(text):
+        if len(generations(service)) == 1:
+            feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin",
+                 ALL, None, None)
+        return answer(text)
+
+    service.generator = generator
+    said(participant, participant.generate())
+    participant.generate()
+    assert "[Benjamin lève la main]" in generations(service)[1]
+
+
+def test_the_silence_going_on_keeps_the_thought_stream(sheet):  # noqa: F811
+    service, participant = thinker(sheet, " Il fait beau ici et là, oui.")
+    silence(participant, 4)
+    participant.ask(0, 1, 5)
+    feed(participant, Kind.EXTEND_SILENCE, 10)
+    participant.ask(0, 5, 12)
+    first, second, *_ = generations(service)
+    assert second == first + " Il fait bea"
+
+
+def test_a_failed_generation_keeps_the_bytes_to_complete(sheet):  # noqa: F811
+    """Une erreur du service pendant la génération qui doit finir le caractère :
+    le flux garde ses octets en suspens, la suivante finit le caractère."""
+    from jidar.participants.llm.stream import Stream, extend
+
+    sheet = dataclasses.replace(sheet, constraint=FINE)
+    service = ByteService(generator=lambda text: (" Et maintenant\u202f? Je pense.", True))
+    texts = TokenTexts(service)
+    stream = Stream((), service.tokenize(" Et maintenant"))
+    stream.lead = tuple(service._id(b) for b in ByteService.BYTES[:1])
+    generate = service.generate
+
+    def failing(*args):
+        raise RuntimeError("serveur indisponible")
+
+    service.generate = failing
+    with pytest.raises(RuntimeError):
+        extend(service, texts, stream, 1, None, FINE, None, None)
+    assert stream.lead == (service._id("<E2>"),)
+    service.generate = generate
+    extend(service, texts, stream, 1, None, FINE, None, CancelToken())
+    assert service.detokenize(stream.raw).startswith(" Et maintenant\u202f")
+
+
+def test_a_final_generation_drops_an_unfinished_character(sheet):  # noqa: F811
+    """Un flux qui finit sur des octets en suspens ne sera pas prolongé : ils
+    sont retirés, le texte n'a pas de caractère invalide."""
+    from jidar.participants.llm.stream import Stream, extend, take
+
+    service = ByteService(generator=lambda text: (" Et maintenant\u202f", True))
+    service.split = lambda produced: [" Et", " maintenant", "<E2>", "<80>"]
+    texts = TokenTexts(service)
+    stream = Stream(())
+    extend(service, texts, stream, 8, None, FINE, None, CancelToken())
+    tokens, final = take(texts, stream)
+    assert final and "\ufffd" not in service.detokenize(tokens)
+
+
+def test_a_family_with_two_prefixes():
+    """Un octet qui commence un caractère seul ou après une espace : les deux
+    formes sont permises."""
+
+    class Both(FakeInferenceService):
+        def tokenize(self, text):
+            if text == "\u00db":
+                return [self._id("<C3>"), self._id("<9B>")]
+            if text == " \u00db":
+                return [self._id("<C3>"), self._id("<9B>")]  # l'espace soudée est perdue ici
+            return [self._id(text)]
+
+    service = Both()
+    texts = TokenTexts(service)
+    assert texts.family((service._id("<C3>"),), "[a\u00db ]*") == "([\u00db]| [\u00db])"

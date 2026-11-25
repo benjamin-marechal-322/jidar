@@ -7,9 +7,9 @@ la pensée — s'arrête à la dernière fin de mot ; les tokens qui suivent res
 en réserve et la génération suivante les prolonge : un mot long n'est jamais
 régénéré, donc pas défavorisé.
 
-Un flux ne vaut que tant que le contexte du participant n'a pas changé : une
-annotation, une troncature le rendent caduc, et la génération repart d'un
-nouveau prompt, construit sur la version reprise (normalisée) du texte.
+Un flux ne vaut que tant que le contexte du participant n'a pas changé (la
+version de sa copie, `LlmParticipant.apply`) : sinon, la génération repart
+d'un nouveau prompt, construit sur la version reprise (normalisée) du texte.
 """
 
 import logging
@@ -84,6 +84,11 @@ class TokenTexts:
             return False
         return self._service.detokenize(tokens[-_MAX_BYTES:]).endswith(_INCOMPLETE)
 
+    def prepare(self, charset: str) -> None:
+        """Calcule d'avance les candidats des familles du jeu (des centaines de
+        tokenisations), hors de l'échéance d'un lot."""
+        self._candidates_of(charset)
+
     def family(self, lead: Sequence[int], charset: str) -> str | None:
         """L'expression du caractère qui commence par les tokens `lead` (les
         octets d'un caractère inachevé, éventuellement précédés d'une espace
@@ -117,6 +122,8 @@ class TokenTexts:
             allowed = [chr(c) for c in range(0x20, _LAST_CHAR + 1)
                        if re.fullmatch(charset, chr(c))]
             if len(allowed) > _MAX_CANDIDATES:
+                logger.warning("jeu de caractères trop large (%d caractères) : un caractère "
+                               "coupé en octets sera régénéré librement", len(allowed))
                 self._candidates[charset] = None
             else:
                 found = []
@@ -177,24 +184,25 @@ def extend(
     if stream.lead:
         first = texts.family(stream.lead, charset)
         if first is not None and (stream.raw or first.startswith(" ")):
-            constraint = first + charset
+            constraint = f"{first}({charset})"
         size = max(size, _MAX_BYTES)
-        stream.lead = ()
     generation = service.generate(
         service.context(stream.prompt), stream.raw, size, sampling, constraint, deadline, token
     )
+    # le flux n'est modifié qu'après la génération : une erreur le laisse intact
+    stream.lead = ()
     stream.raw += generation.tokens
     stream.final = generation.end_of_turn or len(generation.tokens) < size
     if stream.final and not generation.end_of_turn:
         logger.warning("génération écourtée sans fin de tour (%d tokens sur %d) : fin du flux",
                        len(generation.tokens), size)
-    if not stream.final:
-        lead: list[int] = []
-        for _ in range(_MAX_BYTES - 1):
-            if len(stream.raw) <= stream.taken or not texts.incomplete(stream.raw):
-                break
-            lead.insert(0, stream.raw.pop())
-        stream.lead = tuple(lead)
+    lead: list[int] = []
+    for _ in range(_MAX_BYTES - 1):
+        if len(stream.raw) <= stream.taken or not texts.incomplete(stream.raw):
+            break
+        lead.insert(0, stream.raw.pop())
+    # un flux fini ne sera pas prolongé : son caractère inachevé est perdu
+    stream.lead = () if stream.final else tuple(lead)
 
 
 def _class_escape(char: str) -> str:
