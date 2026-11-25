@@ -169,6 +169,7 @@ relais ; les mesures passent par le relais.
 | H | Gemma 4 12B en bf16 sur SGLang, cache en fp8 (faite le 24 novembre) | le 12B tient-il la capacité sur SGLang, et que coûte le cache en fp8 ? |
 | I | Gemma 4 12B quantifié en FP8 au chargement (`--quantization fp8`) sur SGLang, cache en bf16 (faite le 24 novembre) | des activations en 8 bits sont-elles calmes ? |
 | J | Muse Glimmer 30B INT4 W4A16 (`RedHatAI/Muse-Glimmer-30B-INT4`) sur SGLang, cache en bf16 (faite le 24 novembre) | un autre modèle dense aux poids seuls quantifiés, que SGLang charge |
+| K | Ministral 3 14B Instruct (`mistralai/Ministral-3-14B-Instruct-2512`) sur SGLang, poids chargés en bf16, cache en bf16 (faite le 25 novembre) | un dense de la famille Mistral, références pour le français |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -297,6 +298,9 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 24/11 02:40 | 240 | J : SGLang 0.5.23, `RedHatAI/Muse-Glimmer-30B-INT4`, cache en bf16 | — | — | `serveur_info.py` : poids 21,4 Go, cache 4,9 Go ; 274 516 tokens globaux, 41 177 de fenêtre ; attention `flashinfer` |
 | 24/11 02:42 | 241 | J : idem | — | `textes/Muse-Glimmer-30B-INT4/` | récits ; le modèle raisonne d'abord (canal `to=self`) : celui de d1 est un récit, ceux de d4 et d6 des raisonnements en anglais |
 | 24/11 02:44 | 242 | J : idem | récits du modèle (d1, d4, d6) | `20261124-030203-…-j-glimmer-int4-sglang.json` | étape J ; 19 minutes |
+| 25/11 03:20 | 309 | K : SGLang 0.5.23, `mistralai/Ministral-3-14B-Instruct-2512` (sans `--language-model-only`, refusé) | — | — | `serveur_info.py` : poids 26,6 Go (chargés sans quantification), cache 11,2 Go, 73 723 tokens |
+| 25/11 04:00 | 320 | K : idem | — | `textes/Ministral-3-14B-Instruct-2512/` | récits |
+| 25/11 04:02 | 322 | K : idem | récits du modèle (d1, d4, d6) | `20261125-040231-…-k-ministral-14b-bf16-sglang.json` | étape K ; 9 minutes. Le travail 321 avait échoué : `/flush_cache` répond 500 quand le module d'images est chargé (bogue de SGLang) ; `serveur.py` l'accepte désormais si une sonde mise en cache n'y est plus, et pose les tokens spéciaux que le serveur ne reconnaît pas écrits en texte |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -769,6 +773,28 @@ différence : deux calculs à froid ne coïncident pas (`froid-bis` : 0,009), et
 du bruit est ici celui des noyaux eux-mêmes (sommes dans un ordre variable,
 sans doute dans les produits matriciels en INT4), et l'état du cache n'y ajoute
 presque rien.
+
+### Étape K : Ministral 3 14B Instruct, sur SGLang (25 novembre 2026)
+
+`mistralai/Ministral-3-14B-Instruct-2512` : dense, sans fenêtre glissante
+(environ 160 Kio de cache par token en bf16). Le checkpoint est annoncé en
+FP8, mais SGLang 0.5.23 le charge sans quantification (26,6 Go de poids) :
+73 723 tokens de cache, sous le minimum de 110 000 du cahier des charges.
+
+| Variante | |Δ| moyen | p95 | max | VT moyenne |
+|---|---|---|---|---|
+| froid-bis | 0,000 | 0,00 | 0,00 | 0,000 |
+| chaud | 0,026 | 0,11 | 0,27 | 0,023 |
+| coupure-64 | 0,049 | 0,20 | 0,49 | 0,033 |
+| coupure-512 | 0,042 | 0,21 | 0,31 | 0,030 |
+| coupure-2048 | 0,000 | 0,00 | 0,00 | 0,000 |
+| avant-40 | 0,036 | 0,18 | 0,28 | 0,026 |
+| morceaux-40 | 0,045 | 0,26 | 0,41 | 0,032 |
+| charge-chaud | 0,041 | 0,22 | 0,25 | 0,030 |
+
+Lecture : reproductible à froid au bit près, mais **un bruit intermédiaire**
+selon l'état du cache (0,02 à 0,05) : deux à trois fois celui de Muse
+Glimmer ou de Gemma 4 12B en bf16, moitié moins que les modèles en NVFP4.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 

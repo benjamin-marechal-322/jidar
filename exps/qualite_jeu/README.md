@@ -791,3 +791,26 @@ pour Muse, génération continue) ; travaux 288 et 290 (Gemma), 305 à 308
   moyenne 0,79 s chez Muse contre 0,35 s chez Gemma ; la partie dure 2,6 fois
   le temps de jeu (Gemma : 1,2 fois), avec le surcoût de `regle.py` pour les
   deux.
+
+## Ministral 3 14B Instruct (25 novembre 2026)
+
+Poids chargés en bf16 par SGLang (73 723 tokens de cache), fiche
+`data/modeles/ministral-3-14b.toml` (réglages de Gemma, `saut_de_ligne =
+"fin"`) ; travaux 316, 318 et 319, comparés aux travaux 288 et 290 de Gemma.
+Prompts conformes à la règle de tokenisation : 48 sur 48.
+
+- **Discipline** : les décisions ne distinguent pas celui à qui l'on
+  s'adresse. Configuration du 15 novembre (exposant 0,1) : D3, Xéna 0,99 et
+  Yoko 0,91 parlent autant que Walter (0,89) ; D11b, Xéna 0,93 devant Zorro
+  0,35 ; D12, Xéna 0,99. Textes de `data/` (exposant 1) : tout le monde agit.
+- **Répliques du MJ** : meilleures que celles de Muse. D6, il reprend Xéna 4
+  fois sur 5 (« Hé, doucement ! ») ; D7, il s'adresse à Zorro 3 fois sur 5.
+  Bavard, et des fautes (« l:aubergue », « ce discrétion »).
+- **Partie** (graine 4, 45 s, exposant 0,03) : guerre de coupures (16 en
+  40 s), la table ne s'installe jamais. Temps réel tenu (44 s pour 40 s de
+  jeu).
+- **Bruit** (`exps/cache_ecarts/`, étape K) : intermédiaire, 0,02 à 0,05.
+
+Écarté : décisions moins bonnes que celles de Gemma, capacité insuffisante en
+bf16 (le FP8 la doublerait, mais avec des activations en 8 bits, qui amplifient
+le bruit).

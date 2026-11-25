@@ -355,6 +355,15 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   en FP8 (tient sur 24 Go) ; variante de raisonnement en tête du classement
   européen de BenchLM (août 2026). La variante sans raisonnement est celle qui
   nous concerne.
+  **Mesuré le 25 novembre** (poids chargés en bf16 par SGLang, qui ignore le
+  FP8 annoncé ; `exps/cache_ecarts/` étape K, `exps/qualite_jeu/`) : pas de
+  fenêtre glissante, environ 160 Kio de cache par token, 73 723 tokens
+  seulement ; bruit intermédiaire (0,02 à 0,05) ; décisions qui ne
+  distinguent pas celui à qui l'on s'adresse (Xéna parle à 0,99 quand le MJ
+  s'adresse à Walter) et guerre de coupures en partie ; MJ meilleur que Muse.
+  **Écarté.** L'adaptateur a appris à cette occasion le gabarit de Mistral
+  (conversation finie par une réponse refusée) et ses tokens spéciaux, que
+  le serveur ne reconnaît pas écrits en texte (conception 7.3).
 - **Mistral Small 3.2 24B, Magistral Small 24B** : références locales pour le
   français (Small 3.2 : 7e sur EuroEval) ; en 4 bits pour tenir.
 - **Muse Glimmer 30B** (Meta, août 2026, Apache 2.0) : dense, trois couches à

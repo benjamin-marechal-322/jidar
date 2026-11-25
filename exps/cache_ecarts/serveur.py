@@ -5,6 +5,7 @@ interface ; `connect` choisit selon le serveur qui répond."""
 
 import http.client
 import json
+import re
 from urllib.parse import urlparse
 
 # Réglages du serveur qui jouent sur le calcul : affichés et enregistrés avec
@@ -22,6 +23,11 @@ class Server:
     def __init__(self, url: str) -> None:
         parsed = urlparse(url)
         self.host, self.port = parsed.hostname or "localhost", parsed.port or 80
+        #: les tokens spéciaux du gabarit que le serveur ne reconnaît pas écrits
+        #: en texte (Mistral : « </s> » se découpe en tokens ordinaires), relevés
+        #: au premier besoin (`_specials`)
+        self._special_tokens: dict[str, int] | None = None
+        self._special_pattern: re.Pattern | None = None
 
     def request(self, method: str, path: str, body: dict | None = None):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=600)
@@ -44,11 +50,47 @@ class Server:
         info = self.request("GET", "/server_info")
         return {"serveur": "sglang", **{key: info.get(key) for key in SETTINGS}}
 
-    def tokenize(self, text: str) -> list[int]:
-        """Les tokens du texte tel quel : les balises spéciales qu'il contient
-        (`<bos>`, `<|turn>`…) deviennent leurs tokens, sans en ajouter d'autres."""
+    def _tokenize_raw(self, text: str) -> list[int]:
         out = self.request("POST", "/tokenize", {"prompt": text, "add_special_tokens": False})
         return out["tokens"]
+
+    def _specials(self) -> None:
+        """Relève les tokens spéciaux d'un rendu du gabarit que la tokenisation
+        d'un texte ne reconnaît pas."""
+        self._special_tokens = {}
+        rendered = self.render([{"role": "system", "content": "Consignes."},
+                                {"role": "user", "content": "Bonjour."}])
+        for token in dict.fromkeys(rendered):
+            out = self.request("POST", "/detokenize",
+                               {"tokens": [token], "skip_special_tokens": True})
+            if (out["text"] if isinstance(out, dict) else str(out)) != "":
+                continue
+            written = self.decode(token)
+            if written and self._tokenize_raw(written) != [token]:
+                self._special_tokens[written] = token
+        if self._special_tokens:
+            alternatives = sorted(self._special_tokens, key=len, reverse=True)
+            self._special_pattern = re.compile("|".join(re.escape(w) for w in alternatives))
+
+    def tokenize(self, text: str) -> list[int]:
+        """Les tokens du texte tel quel : les balises spéciales qu'il contient
+        (`<bos>`, `<|turn>`…) deviennent leurs tokens, sans en ajouter d'autres.
+        Celles que le serveur ne reconnaît pas dans un texte (Mistral) sont
+        posées ici, et le reste tokenisé entre elles."""
+        if self._special_tokens is None:
+            self._specials()
+        if self._special_pattern is None:
+            return self._tokenize_raw(text)
+        tokens: list[int] = []
+        position = 0
+        for match in self._special_pattern.finditer(text):
+            if match.start() > position:
+                tokens += self._tokenize_raw(text[position:match.start()])
+            tokens.append(self._special_tokens[match.group()])
+            position = match.end()
+        if position < len(text):
+            tokens += self._tokenize_raw(text[position:])
+        return tokens
 
     def model(self) -> str:
         """Le nom court du modèle servi (dernière partie du chemin)."""
@@ -75,8 +117,24 @@ class Server:
 
     def flush(self) -> None:
         """Vide le cache de préfixe ; à ne pas faire pendant qu'une autre
-        expérience ou une partie utilise le serveur."""
-        self.request("POST", "/flush_cache")
+        expérience ou une partie utilise le serveur.
+
+        SGLang 0.5.23 vide bien le cache puis répond 500 quand le module
+        d'images d'un modèle multimodal est chargé (Ministral sans
+        `--language-model-only` : `LlavaMultimodalProcessor` n'a pas de cache de
+        prétraitement à vider). Ce 500 est accepté si une sonde, mise en cache
+        juste avant, n'y est plus ensuite."""
+        probe = self._tokenize_raw(" sonde du cache, à vider" * 8)
+        self.prime(probe)
+        try:
+            self.request("POST", "/flush_cache")
+        except RuntimeError as error:
+            if "/flush_cache : 500" not in str(error):
+                raise
+            cached = self.generate(probe, 1)["meta_info"].get("cached_tokens")
+            if cached:
+                raise RuntimeError(f"cache non vidé ({cached} tokens de la sonde en cache) "
+                                   f"après {error}") from error
 
     def prime(self, tokens: list[int]) -> None:
         """Calcule et met en cache le préfixe donné, comme une requête de jeu

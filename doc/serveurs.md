@@ -48,7 +48,7 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
-## Essai : Ministral 3 14B Instruct
+## Écarté : Ministral 3 14B Instruct
 
 Dense, sans fenêtre glissante (environ 160 Kio de cache par token en bf16) ;
 modèle en accès restreint : accepter sa licence sur Hugging Face et passer un
