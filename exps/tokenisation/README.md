@@ -132,3 +132,23 @@ deux versions en `data/` ; en `coupures15` + `question`, elles diffèrent
 jusqu'à 0,48 sur 8 couples sur 49 (D1, D6b, D7, D11b), alors que les
 questions sont les mêmes tokens : c'est le bruit du serveur (NVFP4), amplifié
 par le cumul sur la fenêtre.
+
+## Continuer au milieu d'un caractère (`octets_suite.py`)
+
+La génération continue reprend les tokens bruts déjà générés ; s'ils finissent
+sur les premiers octets d'un caractère écrit en plusieurs tokens, la génération
+suivante doit commencer par les octets qui le complètent. Gemma 4 26B A4B,
+travail 302 : le prompt finit par « Tu es vraiment sûr de toi » puis 1 ou 2 des
+3 tokens d'octets de l'espace fine (U+202F : E2 80 AF) ; 6 tokens générés à
+température nulle.
+
+| Octets en suspens | Avec la contrainte de la fiche (jeu seul) | Sans contrainte |
+|---|---|---|
+| E2 | ` ?` : le caractère reste inachevé (`\ufffd ?`) | 80 89 puis `?` : U+2009 (espace fine **non** insécable) |
+| E2 80 | `?` : inachevé (`\ufffd\ufffd?`) | 89 puis `?` : U+2009 |
+
+- **Contrainte** : la grammaire repart de zéro à chaque génération et attend un
+  début de caractère ; elle interdit les octets qui complètent un caractère
+  entamé. Garder les octets en suspens laisserait un caractère invalide.
+- **Sans contrainte**, le modèle complète bien un caractère, mais pas forcément
+  un caractère permis : ici U+2009, hors du jeu de la fiche, au lieu de U+202F.
