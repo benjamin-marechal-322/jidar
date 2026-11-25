@@ -48,6 +48,26 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
+## Essai : Ministral 3 14B Instruct
+
+Dense, sans fenêtre glissante (environ 160 Kio de cache par token en bf16) ;
+modèle en accès restreint : accepter sa licence sur Hugging Face et passer un
+jeton (`$env:HF_TOKEN = "hf_…"` dans la fenêtre PowerShell). SGLang 0.5.23
+refuse `--language-model-only` pour ce modèle, et le charge sans quantification
+(26,6 Go de poids, 73 723 tokens de cache, 25 novembre 2026) ; fiche
+`data/modeles/ministral-3-14b.toml`.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 -e HF_TOKEN `
+  -v hf-cache:/root/.cache/huggingface lmsysorg/sglang:latest `
+  sglang serve --model-path mistralai/Ministral-3-14B-Instruct-2512 `
+  --radix-eviction-policy slru `
+  --enable-priority-scheduling --disable-priority-preemption `
+  --schedule-low-priority-values-first --max-running-requests 32 `
+  --context-length 65536 --chunked-prefill-size 2048 `
+  --mem-fraction-static 0.88 --host 0.0.0.0 --port 30000
+```
+
 ## Écarté : Muse Glimmer 30B INT4
 
 Dense, poids en INT4 (W4A16), cache en bf16 : calme, 349 403 tokens de cache,

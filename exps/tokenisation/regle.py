@@ -25,6 +25,9 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "demos")]
 
 import demo_llm  # noqa: E402
 
+from jidar.participants.llm import DATA_DIR  # noqa: E402
+from jidar.participants.llm.sheet import ModelSheet  # noqa: E402
+
 RECORDED: list[tuple[str, list[int]]] = []
 LOCK = threading.Lock()
 
@@ -73,8 +76,14 @@ def main() -> None:
     sys.argv = ["demo_llm.py", *demo_args]
     demo_llm.main()
 
-    service = demo_llm.SGLangService(next((demo_args[i + 1] for i, a in enumerate(demo_args)
-                                           if a == "--url"), "http://localhost:30000"))
+    def option(name: str, default: str) -> str:
+        return next((demo_args[i + 1] for i, a in enumerate(demo_args) if a == name), default)
+
+    service = demo_llm.SGLangService(option("--url", "http://localhost:30000"))
+    # le gabarit découvert, comme le participant : l'adaptateur apprend les tokens
+    # spéciaux que le serveur ne reconnaît pas écrits en texte (Mistral)
+    sheet = ModelSheet.load(option("--fiche", str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")))
+    service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
     print(f"\n=== Règle de tokenisation : {len(RECORDED)} prompts gardés")
     conform = 0
     total_diff = 0

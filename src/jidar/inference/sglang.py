@@ -33,6 +33,7 @@ import itertools
 import json
 import math
 import os
+import re
 import socket
 import threading
 import time
@@ -57,6 +58,9 @@ from .service import (
 _ABORT_RETRIES = (0.05, 0.2, 1.0)
 
 _SENTINELS = ("§SYSTEME§", "§UTILISATEUR§", "§REPONSE§")
+#: Le message de l'utilisateur qui suit la réponse, pour un gabarit qui refuse
+#: de rendre une conversation finie par une réponse (Mistral).
+_NEXT_SENTINEL = "§SUITE§"
 
 #: La conversation et la contrainte de la vérification du token de fin de
 #: tour : une réponse complète, puis une contrainte qui admet la fin aussitôt.
@@ -180,6 +184,10 @@ class SGLangService:
         self._timeout = timeout
         self._priority = priority
         self._tokens = TokenCache(self._tokenize_remote)
+        #: les tokens spéciaux du gabarit que le serveur ne reconnaît pas écrits
+        #: en texte (Mistral), et l'expression qui les trouve (`tokenize`)
+        self._specials: dict[str, int] = {}
+        self._special_pattern: re.Pattern | None = None
         #: les tokens de fin de tour, découverts avec le gabarit (`chat_skeleton`),
         #: un par fiche si plusieurs fiches partagent le service ; remplacé, jamais
         #: modifié en place : `generate` le lit depuis d'autres fils
@@ -277,7 +285,36 @@ class SGLangService:
         return list(_field(out, "tokens", "/tokenize"))
 
     def tokenize(self, text: str) -> list[int]:
-        return self._tokens(text)
+        """Les tokens d'un texte. Les tokens spéciaux du gabarit que le serveur
+        ne reconnaît pas en texte (`_learn_specials`) sont posés d'après leur
+        écriture, le reste tokenisé entre eux : un token spécial étant
+        indivisible, c'est la tokenisation du texte entier."""
+        if self._special_pattern is None or not self._special_pattern.search(text):
+            return self._tokens(text)
+        tokens: list[int] = []
+        position = 0
+        for match in self._special_pattern.finditer(text):
+            if match.start() > position:
+                tokens += self._tokens(text[position:match.start()])
+            tokens.append(self._specials[match.group()])
+            position = match.end()
+        if position < len(text):
+            tokens += self._tokens(text[position:])
+        return tokens
+
+    def _learn_specials(self, rendered: Sequence[int]) -> None:
+        """Relève les tokens spéciaux d'un rendu du gabarit que la tokenisation
+        d'un texte ne reconnaît pas (le texte « </s> » ne redonne pas le token
+        </s> chez Mistral)."""
+        for token in dict.fromkeys(rendered):
+            if self._detokenize([token], skip_special=True) != "":
+                continue
+            written = self.detokenize([token])
+            if written and written not in self._specials and self._tokens(written) != [token]:
+                self._specials[written] = token
+        if self._specials:
+            alternatives = sorted(self._specials, key=len, reverse=True)
+            self._special_pattern = re.compile("|".join(re.escape(w) for w in alternatives))
 
     def detokenize(self, tokens: Sequence[int]) -> str:
         return self._detokenize(tokens, skip_special=False)
@@ -321,15 +358,26 @@ class SGLangService:
         puis vérifie qu'une génération contrainte peut finir sur lui
         (`_check_end_token`).
 
+        Un gabarit qui refuse une conversation finie par une réponse (Mistral :
+        HTTP 400) la rend suivie d'un second message de l'utilisateur.
+
         Rend aussi les tokens de la suite (aucun sans suite)."""
         system, user, reply = _SENTINELS
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         opening_tokens = self._render(messages, options, add_generation_prompt=True)
-        answered_tokens = self._render(
-            [*messages, {"role": "assistant", "content": reply}],
-            options,
-            add_generation_prompt=False,
-        )
+        answer = [*messages, {"role": "assistant", "content": reply}]
+        followed = False
+        try:
+            answered_tokens = self._render(answer, options, add_generation_prompt=False)
+        except SGLangError as error:
+            if "HTTP 400" not in str(error):
+                raise
+            answered_tokens = self._render(
+                [*answer, {"role": "user", "content": _NEXT_SENTINEL}], options,
+                add_generation_prompt=False,
+            )
+            followed = True
+        self._learn_specials([*opening_tokens, *answered_tokens])
         opening = self.detokenize(opening_tokens)
         answered = self.detokenize(answered_tokens)
         for text, marks in ((opening, (system, user)), (answered, (reply,))):
@@ -359,8 +407,17 @@ class SGLangService:
                     "à part, elle ne redonne pas les tokens du gabarit devant une réponse "
                     "(soudure à la jonction avec le prompt de génération)"
                 )
-        end_of_turn = answered.split(reply)[1]
-        end_id = self._end_token(end_of_turn, end_token)
+        segment = self._tokens_between(answered_tokens, reply,
+                                       _NEXT_SENTINEL if followed else None)
+        if followed:  # sans l'ouverture du tour de l'utilisateur qui suit
+            opener = self._tokens_between(opening_tokens, system, user)
+            common = 0
+            while (common < min(len(segment), len(opener))
+                   and segment[len(segment) - 1 - common] == opener[len(opener) - 1 - common]):
+                common += 1
+            segment = segment[: len(segment) - common]
+        end_of_turn = self.detokenize(segment)
+        end_id = self._end_token(segment, end_token)
         self._check_end_token(end_id, options, extension_tokens)
         self._end_ids = self._end_ids | {end_id}
         skeleton = ChatSkeleton(
@@ -371,21 +428,38 @@ class SGLangService:
         )
         return skeleton, extension_tokens
 
-    def _end_token(self, end_of_turn: str, declared: str | None) -> int:
+    def _tokens_between(self, tokens: list[int], before: str, after: str | None) -> list[int]:
+        """Les tokens d'un rendu qui suivent le texte `before` et précèdent le
+        texte `after` (jusqu'au bout sans `after`) : pris dans les tokens, car
+        un tokeniseur ne reconnaît pas toujours un token spécial écrit en texte
+        (Mistral : « </s> »)."""
+        lengths = [len(self.detokenize(tokens[:k])) for k in range(len(tokens) + 1)]
+        text = self.detokenize(tokens)
+        if text.count(before) != 1 or (after is not None and text.count(after) != 1):
+            raise SGLangError(f"gabarit de chat : marqueurs mal placés dans {text!r}")
+        end_of_before = text.index(before) + len(before)
+        start = next(k for k, n in enumerate(lengths) if n >= end_of_before)
+        if after is None:
+            return tokens[start:]
+        start_of_after = text.index(after)
+        stop = max(k for k, n in enumerate(lengths) if n <= start_of_after)
+        return tokens[start:max(stop, start)]
+
+    def _end_token(self, end_of_turn: list[int], declared: str | None) -> int:
         """Le token de fin de tour : le token déclaré, ou le seul token spécial
         (que `/detokenize` sans les tokens spéciaux efface) de la fin de tour
-        du gabarit."""
+        du gabarit — ses tokens rendus."""
         if declared is not None:
             ids = self.tokenize(declared)
             if len(ids) != 1:
                 raise SGLangError(f"fin de tour déclarée {declared!r} : {ids}, un token attendu")
             return ids[0]
-        ids = self.tokenize(end_of_turn)
-        special = [t for t in ids if self._detokenize([t], skip_special=True) == ""]
+        special = [t for t in end_of_turn if self._detokenize([t], skip_special=True) == ""]
         if len(special) != 1:
             raise SGLangError(
-                f"fin de tour du gabarit {end_of_turn!r} : tokens {ids}, dont {len(special)} "
-                "spéciaux ; un seul attendu, sinon le déclarer dans la fiche (`fin_de_tour`)"
+                f"fin de tour du gabarit {self.detokenize(end_of_turn)!r} : tokens "
+                f"{end_of_turn}, dont {len(special)} spéciaux ; un seul attendu, sinon le "
+                "déclarer dans la fiche (`fin_de_tour`)"
             )
         return special[0]
 

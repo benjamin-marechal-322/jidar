@@ -18,6 +18,10 @@ sections_mj = ["Tronc commun", "Section MJ"]
 forme_agir = "liste_etat"
 # Mots (ou balises) du transcript repris dans le pré-remplissage.
 unites_prefill = 12
+# Le tokeniseur (tekken) soude un saut de ligne à la ponctuation qui le précède
+# (« ?\n ») : en tokenisant mot par mot, le saut de ligne finit le mot qui
+# précède (conception 7.3 ; exps/tokenisation/, travail 311).
+saut_de_ligne = "fin"
 
 [libelles]
 # Libellés d'actions remplacés (les autres : valeurs par défaut du participant).

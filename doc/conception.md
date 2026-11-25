@@ -1365,7 +1365,16 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   erreur. Sans suite
   (Gemma 4), l'ouverture est le prompt de génération, tel quel : la suite
   n'est pas déduite du gabarit, qui pourrait aussi bien ajouter devant une
-  réponse écrite un bloc de pensée vide.
+  réponse écrite un bloc de pensée vide. Un gabarit qui refuse de rendre
+  une conversation finie par une réponse (Mistral) la rend suivie d'un
+  second message de l'utilisateur ; la fin de tour se lit alors dans les
+  tokens, entre la réponse et ce message, sans l'ouverture du tour de
+  l'utilisateur (la fin commune, en tokens, avec ce qui sépare système et
+  utilisateur). Un serveur qui ne reconnaît pas un token spécial écrit en
+  texte (Mistral : « </s> » se découpe en tokens ordinaires) : le service
+  relève à la découverte les tokens spéciaux des rendus du gabarit, et les
+  pose lui-même dans `tokenize`, en tokenisant le reste entre eux — un token
+  spécial étant indivisible, c'est la tokenisation du texte entier.
 - **Tokenisation par morceaux.** Règle : la tokenisation par morceaux
   reproduit celle que le tokeniseur aurait faite du texte en une fois. L'en-tête
   (textes du gabarit, consignes, profil, ligne d'introduction) et l'ouverture

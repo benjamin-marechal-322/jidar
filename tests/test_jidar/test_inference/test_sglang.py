@@ -13,7 +13,7 @@ from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLan
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
          "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour.", "Bonjour",
-         "<|r|>", "<m>", "<r> b", "Consignes.</s>"]
+         "<|r|>", "<m>", "<r> b", "Consignes.</s>", "§SUITE§"]
 #: Les tokens spéciaux : `/detokenize` les efface quand on le lui demande.
 SPECIAL = {"<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "<|r|>", "<m>"}
 #: Le token de fin de tour du gabarit par défaut, token de fin du modèle.
@@ -35,6 +35,10 @@ class AbortFailed(Exception):
     """Une annulation que le faux serveur fait échouer."""
 
 
+class Refused(Exception):
+    """Une requête que le faux serveur refuse (HTTP 400)."""
+
+
 class Server:
     def __init__(self):
         self.requests = []
@@ -44,6 +48,11 @@ class Server:
         self.generation_prompt = "<r>"  # ce que le gabarit met pour faire répondre
         self.reply_open = "<r>"  # ce que le gabarit met devant une réponse écrite
         self.ends = {END}  # les tokens de fin du modèle
+        #: comme Mistral : refuser de rendre une conversation finie par une réponse
+        self.refuse_final_answer = False
+        #: comme Mistral : un token spécial écrit dans un texte n'est pas reconnu,
+        #: il se découpe en tokens ordinaires (ici, une suite de « 1 »)
+        self.specials_unrecognized = False
         #: réponses imposées par point d'entrée : (statut, octets), ou None pour
         #: couper la connexion sans répondre
         self.override = {}
@@ -69,6 +78,8 @@ class Server:
                         status, data = 200, json.dumps(server.handle(self.path, body)).encode()
                     except AbortFailed:
                         status, data = 500, b"erreur"
+                    except Refused as error:
+                        status, data = 400, str(error).encode()
                 try:
                     self.send_response(status)
                     self.send_header("Content-Length", str(len(data)))
@@ -96,10 +107,16 @@ class Server:
     def handle(self, path, body):
         match path:
             case "/tokenize" if "messages" in body:
+                if self.refuse_final_answer and body["messages"][-1]["role"] == "assistant":
+                    raise Refused("Expected last role User or Tool but got assistant")
                 return {"tokens": tokenize(self.render(body["messages"],
                                                        body.get("add_generation_prompt", False)))}
             case "/tokenize":
-                return {"tokens": tokenize(body["prompt"])}
+                prompt = body["prompt"]
+                if self.specials_unrecognized:
+                    for special in sorted(SPECIAL, key=len, reverse=True):
+                        prompt = prompt.replace(special, "1" * len(special))
+                return {"tokens": tokenize(prompt)}
             case "/detokenize":
                 pieces = [VOCAB[t] for t in body["tokens"]]
                 if body["skip_special_tokens"]:
@@ -200,6 +217,34 @@ def test_the_diagnostic_tokenizes_the_head_in_one_block(server):
     service = SGLangService(server.url)
     tokens_server, tokens_pieces = service.check_skeleton({})
     assert VOCAB.index("Consignes.</s>") in tokens_server
+    assert tokens_server == tokens_pieces
+
+
+def test_a_template_refusing_a_final_answer_is_discovered_with_a_next_message(server):
+    """Comme Mistral : le gabarit refuse une conversation finie par une réponse.
+    Elle est rendue suivie d'un message de l'utilisateur ; la fin de tour est ce
+    qui les sépare, moins l'ouverture d'un tour de l'utilisateur (« <u> »)."""
+    server.refuse_final_answer = True
+    service = SGLangService(server.url)
+    skeleton = service.chat_skeleton({})
+    assert (skeleton.user_to_assistant, skeleton.end_of_turn) == ("</u><r>", "</r>")
+    tokens_server, tokens_pieces = service.check_skeleton({})
+    assert tokens_server == tokens_pieces
+
+
+def test_special_tokens_unrecognized_in_text_are_placed_by_the_adapter(server):
+    """Comme Mistral, dont le tokeniseur découpe le texte « </s> » en tokens
+    ordinaires : l'adaptateur relève les tokens spéciaux du gabarit et les
+    pose lui-même, en tokenisant le reste entre eux."""
+    server.specials_unrecognized = True
+    server.refuse_final_answer = True
+    service = SGLangService(server.url)
+    service.chat_skeleton({})
+    # (sans « Consignes.</s> » ni « <r> b », tokens du double qui enjambent un
+    # token spécial, ce qu'aucun vrai tokeniseur ne fait)
+    text = "<d><s>Bonjour.</s><u> a b</u><r> c"
+    assert service.tokenize(text) == tokenize(text)
+    tokens_server, tokens_pieces = service.check_skeleton({}, None, "Bonjour.", "Bonjour.")
     assert tokens_server == tokens_pieces
 
 
