@@ -377,9 +377,14 @@ class LlmParticipant:
         et les actions proposées, dans l'ordre des numéros (aussi pour le
         diagnostic et les expériences)."""
         marker = Marker(event_index, boundary)
-        thinking = self._thought_at(event_index, boundary) is not None
+        thought = self._thought_at(event_index, boundary)
+        thinking = thought is not None
         me = self._participant_id
-        options = possible_actions(self._replica, me, marker, thinking)
+        # au milieu d'un mot de sa pensée, pas d'action discrète (spec III.4)
+        inside = thinking and boundary - thought.start < len(thought.ticks) and (
+            self._builder.word_end(thought, boundary - thought.start)
+            != boundary - thought.start)
+        options = possible_actions(self._replica, me, marker, thinking, inside)
         labels = [
             label(a, self._replica, me, marker, thinking, self._sheet.labels,
                   self._sheet.agir_form)

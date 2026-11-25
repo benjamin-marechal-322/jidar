@@ -71,11 +71,14 @@ def _asked_event(replica: TranscriptCore, marker: Marker) -> Event:
 
 
 def possible_actions(
-    replica: TranscriptCore, me: str, marker: Marker, thinking: bool
+    replica: TranscriptCore, me: str, marker: Marker, thinking: bool,
+    inside_word: bool = False,
 ) -> list[LlmAction]:
     """Les actions envisageables par `me` à la frontière (spec I.7, III.4), « ne
-    rien faire » en tête. Le pilotage des apartés par le MJ n'est pas encore
-    proposé."""
+    rien faire » en tête. Les actions discrètes (main, aparté) ne sont
+    proposées qu'entre deux mots : de la locution en cours, ou de sa pensée
+    (`inside_word` : la frontière tombe au milieu d'un mot de sa pensée). Le
+    pilotage des apartés par le MJ n'est pas encore proposé."""
     event = _asked_event(replica, marker)
     state = replica.state_at(marker)
     hand = LlmAction.LOWER_HAND if me in state.hands_raised else LlmAction.RAISE_HAND
@@ -85,6 +88,8 @@ def possible_actions(
         aside = [LlmAction.CANCEL_ASIDE_REQUEST if requested else LlmAction.REQUEST_ASIDE]
     if event.type is EventType.SILENCE:
         think = LlmAction.STOP_THINKING if thinking else LlmAction.THINK
+        if inside_word:
+            return [LlmAction.NOTHING, LlmAction.TAKE_FLOOR, think]
         return [LlmAction.NOTHING, LlmAction.TAKE_FLOOR, hand, think, *aside]
     if event.speaker == me:
         actions = [LlmAction.NOTHING, LlmAction.START_SILENCE]

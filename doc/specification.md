@@ -1208,6 +1208,12 @@ sa pensée (0,6 s).
   même principe que pour une locution (I.4) — et le participant reste en
   mode pensée, libre de la poursuivre ou de l'arrêter.
 
+Comme pendant une locution, le penseur ne se voit proposer d'actions
+discrètes (lever ou baisser la main, demander ou annuler un aparté)
+qu'entre deux mots de sa pensée : au milieu d'un mot, il peut seulement
+continuer, arrêter de penser ou prendre la parole. Ses propres annotations
+tombent donc toujours à une fin de mot.
+
 ### III.5 Mémoire et connaissance : structure
 
 Au-delà du transcript, qui reste la source de vérité factuelle et

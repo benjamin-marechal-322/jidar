@@ -1551,7 +1551,8 @@ tokens du prompt (démo : `--journal-agir`).
 **Actions envisageables** (spec I.7, III.4) : « ne rien faire » en tête ;
 prendre la parole (ou commencer un silence, sur sa propre locution) ; aux
 frontières entre mots et dans les silences, lever ou baisser la main,
-demander ou annuler un aparté (joueurs) ; dans un silence, penser ou
+demander ou annuler un aparté (joueurs) — pendant une pensée, entre deux
+mots de la pensée seulement (spec III.4) ; dans un silence, penser ou
 arrêter de penser. Le pilotage des apartés par un MJ LLM n'est pas encore
 proposé (6).
 

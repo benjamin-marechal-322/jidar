@@ -568,3 +568,20 @@ def test_a_family_with_two_prefixes():
     service = Both()
     texts = TokenTexts(service)
     assert texts.family((service._id("<C3>"),), "[a\u00db ]*") == "([\u00db]| [\u00db])"
+
+
+def test_no_discrete_action_inside_a_word_of_the_thought(sheet):  # noqa: F811
+    """« Il fai|t » : à la frontière au milieu de « fait », Zorro ne peut ni
+    lever la main ni demander un aparté ; entre deux mots, il le peut."""
+    from jidar.participants.llm.actions import LlmAction
+
+    service, participant = thinker(sheet, " Il fait beau ici et là, oui.")
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    (thought,) = participant.thoughts
+    assert texts(service, thought) == [" Il", " fai", "t"]
+    _, inside = participant.question(0, 5)  # après « fai »
+    _, between = participant.question(0, 6)  # après « fait »
+    assert LlmAction.RAISE_HAND not in inside and LlmAction.REQUEST_ASIDE not in inside
+    assert LlmAction.STOP_THINKING in inside
+    assert LlmAction.RAISE_HAND in between and LlmAction.REQUEST_ASIDE in between

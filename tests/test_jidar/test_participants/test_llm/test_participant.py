@@ -116,6 +116,10 @@ def test_possible_actions_follow_the_moment(sheet):
         LlmAction.NOTHING, LlmAction.TAKE_FLOOR, LlmAction.RAISE_HAND,
         LlmAction.STOP_THINKING, LlmAction.REQUEST_ASIDE,
     ]
+    # au milieu d'un mot de sa pensée : pas d'action discrète
+    assert possible_actions(replica, "zorro", Marker(1, 4), True, inside_word=True) == [
+        LlmAction.NOTHING, LlmAction.TAKE_FLOOR, LlmAction.STOP_THINKING,
+    ]
 
 
 # --- demande d'action ---------------------------------------------------------
