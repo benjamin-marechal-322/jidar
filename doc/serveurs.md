@@ -61,6 +61,7 @@ déclaré en fp8. Accès libre (licence OpenMDW), pas de jeton. Fiche
 ```powershell
 docker run --rm --gpus all --ipc=host -p 30000:30000 `
   -v hf-cache:/root/.cache/huggingface `
+  -v sglang-cache:/root/.cache/sglang `
   lmsysorg/sglang:latest `
   sglang serve `
     --model-path nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 `
@@ -73,14 +74,25 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --enable-priority-scheduling `
     --disable-priority-preemption `
     --schedule-low-priority-values-first `
-    --max-running-requests 16 `
-    --max-mamba-cache-size 80 `
+    --max-running-requests 12 `
+    --max-mamba-cache-size 48 `
+    --cuda-graph-max-bs-decode 12 `
     --context-length 65536 `
     --chunked-prefill-size 2048 `
-    --mem-fraction-static 0.88 `
+    --mem-fraction-static 0.80 `
     --host 0.0.0.0 --port 30000
 ```
 
+- `-v sglang-cache:/root/.cache/sglang` : garde les noyaux compilés et les
+  réglages de FlashInfer. Au premier lancement, SGLang compile le noyau des
+  experts en 4 bits (`moe_wna16_marlin`) pour la carte : une quinzaine de
+  minutes après les lignes `[AutoTuner]`, sans rien afficher et à peu de
+  processeur (25 novembre 2026). Sans ce volume, c'est à refaire à chaque
+  lancement.
+- `--mem-fraction-static 0.80`, 12 requêtes, 48 emplacements d'état : le
+  chargement des poids déborde un moment de la carte (mémoire partagée de
+  Windows) ; à 0,88 et 80 emplacements, la mémoire partagée restait occupée.
+  Il reste 263 164 tokens de cache.
 - `--kv-cache-dtype bfloat16` : le cache est si petit que le fp8 déclaré par
   l'export ne gagnerait rien d'utile ; la pleine précision écarte une source
   de bruit.
