@@ -588,3 +588,14 @@ def test_no_discrete_action_inside_a_word_of_the_thought(sheet):  # noqa: F811
     assert LlmAction.RAISE_HAND not in inside and LlmAction.REQUEST_ASIDE not in inside
     assert LlmAction.STOP_THINKING in inside
     assert LlmAction.RAISE_HAND in between and LlmAction.REQUEST_ASIDE in between
+
+
+@pytest.mark.parametrize("service_class", [WeldingService, SyllableService])
+def test_the_line_break_never_enters_the_locution(sheet, service_class):  # noqa: F811
+    """Le saut de ligne finit la locution sans en faire partie, que le
+    tokeniseur le soude au point (« .\\n ») ou non : le segment rendu garde le
+    point, pas le saut de ligne."""
+    sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE, segment_tokens=16)
+    service, participant = speaker(sheet, " Bon.\n Suite", service_class)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("Bon.", True)
