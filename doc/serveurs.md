@@ -48,13 +48,13 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
-## Candidat : Muse Glimmer 30B INT4
+## Écarté : Muse Glimmer 30B INT4
 
 Dense, poids en INT4 (W4A16), cache en bf16 : calme, 349 403 tokens de cache,
 5 participants à 30 000 tokens en temps réel (`exps/cache_ecarts/`, étape J ;
-`exps/sglang_lot/`, 24 novembre 2026). Pas encore adopté : le participant
-doit d'abord savoir éviter son raisonnement par défaut, et sa qualité de jeu
-reste à mesurer (`doc/service-llm.md`, § 7).
+`exps/sglang_lot/`, 24 novembre 2026). Écarté le 25 novembre pour sa qualité
+de jeu (`doc/service-llm.md`, § 7) ; la commande reste pour rejouer les
+expériences (fiche `data/modeles/muse-glimmer-30b.toml`).
 
 ```powershell
 docker run --rm --gpus all --ipc=host -p 30000:30000 `

@@ -380,6 +380,14 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   voudrait ouvrir une balise ou une ligne de transcript), des répétitions
   après une interruption, et des décisions moins tranchées que celles de
   Gemma (exposant 0,03 au lieu de 0,1 ; forme `liste_etat` mal comprise).
+  **Écarté le 25 novembre** pour la qualité de jeu, après une comparaison à
+  code égal (règle de tokenisation et génération continue pour les deux ;
+  `exps/qualite_jeu/`, « Après la règle de tokenisation ») : décisions
+  d'agir peu tranchées (D11b : Zorro, dont c'est le tour, 0,22 comme les
+  autres, quand Gemma donne 0,97 contre 0), MJ qui ne crée jamais d'espace
+  pour Zorro ni ne reprend Xéna (Gemma : 5 sur 5 pour Zorro), mots étranges,
+  et une partie 2,6 fois plus longue que le temps de jeu (Gemma : 1,2) dans
+  la même configuration.
 - **Qwen3.8-27B** (mesuré : capacité insuffisante sur SGLang, bruit d'environ
   0,07 en NVFP4) : 5e sur EuroEval en français.
 
@@ -423,7 +431,7 @@ européen de BenchLM.
 quantifiés, qui pourraient tenir à la fois la stabilité et la mémoire
 (Gemma 4 31B et 12B QAT W4A16, sur vLLM ; Ministral 3 14B en FP8) ; puis les
 modèles à experts au contexte le plus léger (Nemotron 3.5 Lightning,
-gpt-oss-20b) ; puis Muse Glimmer 30B. Chacun passe par `exps/cache_ecarts/`
+gpt-oss-20b) ; puis Muse Glimmer 30B (fait : écarté le 25 novembre). Chacun passe par `exps/cache_ecarts/`
 (bruit), `exps/sglang_lot/` (performance, écrit pour SGLang) et
 `exps/qualite_jeu/` (qualité, par le participant et son adaptateur SGLang) :
 un serveur autre que SGLang demande d'abord un adaptateur.

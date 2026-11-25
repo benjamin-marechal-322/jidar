@@ -126,6 +126,17 @@ toucherait la spec (`exps/qualite_jeu/README.md`, « Vers une table à 5 LLM
 qui se tient ») ; ces deux points attendent, décision de Benjamin du 23
 novembre.
 
+Du 24 au 25 novembre : **règle de tokenisation** (les prompts assemblés
+par morceaux sont tokenisés comme le texte entier ; réglage `saut_de_ligne`
+de la fiche ; conception 7.3) et **génération continue** de la parole et de
+la pensée (chaque génération reprend le prompt de départ et les tokens bruts
+déjà générés ; le mot inachevé attend en réserve ; un caractère coupé en
+octets repart de sa famille ; validité des flux par version de la copie ;
+pensée en ticks de tokens générés, annotation à la fin du mot ; spec III.1,
+III.4, III.9 ; conception 7.4). Muse Glimmer 30B, essayé comme serveur
+candidat, est écarté pour sa qualité de jeu ; Gemma 4 26B A4B reste le
+choix provisoire.
+
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang
 ni de Gemma 4, mais le bruit de calcul des modèles fortement quantifiés ;
