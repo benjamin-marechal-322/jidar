@@ -1489,13 +1489,18 @@ réserve (`facteur_reserve`) — ou autant de blancs repris dans un même appel
 Une génération nouvelle (P0 seul) commence par une espace (contrainte
 `( {jeu})?`) : elle ne peut pas prolonger le dernier mot du prompt ; une
 continuation ne prend que le jeu de caractères. Une génération plus courte
-que demandée finit le flux. Des octets d'un caractère inachevé au bout d'une
-génération sont retirés et régénérés : une génération repart d'un caractère
-entier, la contrainte le veut (d'où N, P ≥ 4 : un caractère tient en quatre
-octets au plus, il en reste toujours). La grammaire repartant de zéro à
-chaque génération, la continuation n'équivaut à une génération d'un seul
-tenant que parce que la contrainte est une étoile sur une classe de
-caractères. Les tokens bruts sont la seule exception à la
+que demandée finit le flux. La grammaire repart de zéro à chaque
+génération : la continuation n'équivaut à une génération d'un seul tenant
+que parce que la contrainte est une étoile sur une classe de caractères — et
+une génération ne peut pas commencer par les octets qui complètent un
+caractère entamé (`exps/tokenisation/`, travail 302). Les tokens d'un
+caractère inachevé au bout d'une génération sont donc retirés, et la
+suivante commence obligatoirement par un caractère de leur **famille** : les
+caractères permis dont la tokenisation commence par ces tokens
+(`TokenTexts.family` ; l'espace fine U+202F chez Gemma). Le choix déjà tiré
+est gardé, dans le jeu de la fiche ; cette génération demande au moins 4
+tokens, pour écrire le caractère entier. Sans famille (aucun candidat, ou un
+jeu trop large pour les essayer), le caractère est régénéré librement. Les tokens bruts sont la seule exception à la
 règle de tokenisation (7.3) : ils sont la réponse même du modèle ; P0, et
 tout ce qui est repris puis inscrit, la suivent.
 
@@ -1571,8 +1576,7 @@ une section de consignes absente du fichier sont refusées au chargement.
 - `saut_de_ligne` (section `[prompts]`) : `debut` (défaut) ou `fin`, le
   morceau auquel va le saut de ligne en tokenisant mot par mot (7.3) ;
 - section `[generation]` : N (`tokens_par_segment`), P (`tokens_par_pensee`,
-  N par défaut), tous deux au moins 4, R (`facteur_reserve`, 8 par défaut ;
-  7.4) ;
+  N par défaut), R (`facteur_reserve`, 8 par défaut ; 7.4) ;
 - exposant correctif k (spec III.2, 7.4).
 
 ## 7.6 Changement du protocole moteur ↔ participant

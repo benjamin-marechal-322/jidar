@@ -9,6 +9,7 @@ import re
 
 from jidar.inference import FakeInferenceService
 from jidar.participants.llm.participant import LlmParticipant
+from jidar.participants.llm.stream import TokenTexts
 from jidar.protocol import ReplicaOperationKind
 from jidar.transcript import AnnotationType, Marker
 
@@ -68,6 +69,10 @@ class ByteService(FakeInferenceService):
             for tail in tails:
                 pieces += [*self.BYTES, *([tail] if tail else [])]
         return pieces
+
+    def tokenize(self, text):
+        self.tokenized.append(text)
+        return [self._id(piece) for piece in self.split(text)]
 
     def detokenize(self, tokens):
         text = super().detokenize(tokens).replace("".join(self.BYTES), " ")
@@ -358,3 +363,75 @@ def test_a_cancelled_lot_restores_the_thought_stream(sheet):  # noqa: F811
         service, participant, lambda: participant.ask(0, 6, 9, request_id=2), 2)
     assert outcome == ["annulé"]
     assert (thought.stream.raw, thought.stream.taken) == (stream.raw, stream.taken)
+
+
+#: Un jeu de caractères qui permet l'espace fine.
+FINE = "[A-Za-z ?.\u202f]*"
+
+
+def spied(service):
+    """Les contraintes et tailles des générations, dans l'ordre."""
+    seen = []
+    generate = service.generate
+
+    def spy(context, suffix, size, sampling, constraint, *rest):
+        seen.append((constraint, size))
+        return generate(context, suffix, size, sampling, constraint, *rest)
+
+    service.generate = spy
+    return seen
+
+
+def test_a_character_cut_off_restarts_from_its_family(sheet):  # noqa: F811
+    """La première génération finit sur deux octets de l'espace fine : ils sont
+    retirés, et la suivante commence obligatoirement par un caractère qui
+    commence par ces octets — l'espace fine, seule de sa famille dans le jeu —,
+    en demandant de quoi l'écrire entier."""
+    sheet = dataclasses.replace(sheet, constraint=FINE)
+    service, participant = thinker(sheet, " Et maintenant\u202f? Je pense.", ByteService,
+                                   end=True)
+    seen = spied(service)
+    silence(participant, 20)
+    participant.ask(0, 1, 12)
+    (thought,) = participant.thoughts
+    assert participant.thought_text(thought) == " Et maintenant\u202f? Je pense."
+    assert seen[0] == (f"( {FINE})?", 4)
+    assert seen[1] == ("[\u202f]" + FINE, 4)
+    assert seen[2] == (FINE, 4)
+
+
+def test_a_one_token_generation_still_writes_a_character_in_bytes(sheet):  # noqa: F811
+    """Une génération d'un seul token : un caractère en trois octets s'écrit
+    quand même, d'un coup, dans une génération plus longue ; la pensée avance
+    d'un tick par token, l'espace fine en un tick."""
+    sheet = dataclasses.replace(sheet, constraint=FINE, thought_tokens=1)
+    service, participant = thinker(sheet, " Et maintenant\u202f? Je pense.", ByteService,
+                                   end=True)
+    seen = spied(service)
+    silence(participant, 20)
+    participant.ask(0, 1, 12)
+    (thought,) = participant.thoughts
+    assert texts(service, thought) == [" Et", " maintenant", "\u202f", "?", " Je", " pense."]
+    assert ("[\u202f]" + FINE, 4) in seen
+    assert len(seen) < 12
+
+
+def test_a_family_is_found_with_a_leading_space_too():
+    """Muse Glimmer soude l'espace au premier octet (« Û » après une espace :
+    deux tokens) : la famille garde l'espace devant."""
+
+    class Welded(FakeInferenceService):
+        def tokenize(self, text):
+            out = []
+            for piece in re.findall(r" ?\u00db|.", text):
+                if piece.endswith("\u00db"):
+                    out += [self._id(piece[:-1] + "<C3>"), self._id("<9B>")]
+                else:
+                    out.append(self._id(piece))
+            return out
+
+    service = Welded()
+    texts = TokenTexts(service)
+    lead = (service._id(" <C3>"),)
+    assert texts.family(lead, "[a-z\u00db ]*") == " [\u00db]"
+    assert texts.family(lead, "[a-z ]*") is None

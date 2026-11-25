@@ -152,3 +152,13 @@ température nulle.
   entamé. Garder les octets en suspens laisserait un caractère invalide.
 - **Sans contrainte**, le modèle complète bien un caractère, mais pas forcément
   un caractère permis : ici U+2009, hors du jeu de la fiche, au lieu de U+202F.
+
+Travaux 303 et 304 : le serveur génère bien U+202F sous contrainte (contrainte
+réduite à « U+202F puis ? » : ses trois octets puis `?`) ; avec la contrainte
+de la fiche seule, le modèle préfère ` ?` (espace ordinaire). **Option retenue**
+(conception 7.4) : les octets en suspens sont retirés, et la génération
+suivante commence par un caractère de leur famille — les caractères permis dont
+la tokenisation commence par ces octets. Chez Gemma, la famille de E2 comme de
+E2 80 est `[U+202F]` (les autres caractères en E2 80 sont des tokens entiers) ;
+une génération d'un token demandée en écrit alors 4 : le caractère entier, puis
+`?`.

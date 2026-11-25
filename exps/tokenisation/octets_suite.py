@@ -25,6 +25,7 @@ sys.path[:0] = [str(ROOT / "src")]
 
 from jidar.inference import CancelToken, Sampling, SGLangError, SGLangService  # noqa: E402
 from jidar.participants.llm.sheet import ModelSheet  # noqa: E402
+from jidar.participants.llm.stream import Stream, TokenTexts, extend  # noqa: E402
 
 #: Le caractère étudié, et le texte qui le précède.
 CHAR = " "
@@ -59,6 +60,26 @@ def main() -> None:
     print(f"phrase entière : {show(service, whole)}")
     head = service.tokenize(BEFORE)
     constraint = sheet.constraint or r"[^\n]*"
+    family = "[\u2013\u2014\u2026\u2019\u2018\u201c\u201d\u202f]"  # E2 80 …, dans le jeu
+    print("\n--- le caractère est-il générable sous contrainte ? (prompt : …toi)")
+    for label, rule in (("contrainte forcée U+202F puis ?", "\u202f\\?"),
+                        ("contrainte de la fiche", constraint),
+                        ("premier caractère de la famille E2 80, puis le jeu",
+                         family + constraint)):
+        out = service.generate(service.context(prompt), head, 6, Sampling(0.0), rule,
+                               None, CancelToken())
+        text = service.detokenize([*head, *out.tokens])[len(BEFORE):]
+        print(f"  {label} : {show(service, out.tokens)} ; texte {ascii(text)}")
+    texts = TokenTexts(service)
+    print("\n--- l'option C : la famille des octets en suspens, puis la génération")
+    for kept in range(1, len(char)):
+        family = texts.family(char[:kept], constraint)
+        print(f"  {kept} octet(s) : famille {ascii(family)}")
+        stream = Stream(tuple(prompt), list(head), lead=tuple(char[:kept]))
+        extend(service, texts, stream, 1, Sampling(0.0), constraint, None, CancelToken())
+        text = service.detokenize(stream.raw)[len(BEFORE):]
+        print(f"      génération d'un token demandée : {show(service, stream.raw[len(head):])}"
+              f" ; texte {ascii(text)}")
     for kept in range(1, len(char)):
         suffix = [*head, *char[:kept]]
         print(f"\n--- prompt qui finit sur {kept} octet(s) du caractère :"

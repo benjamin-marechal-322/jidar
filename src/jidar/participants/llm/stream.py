@@ -13,6 +13,7 @@ nouveau prompt, construit sur la version reprise (normalisée) du texte.
 """
 
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
@@ -27,6 +28,10 @@ SEPARATORS = " \n"
 _INCOMPLETE = "�"
 #: Un caractère UTF-8 tient en 4 octets au plus.
 _MAX_BYTES = 4
+#: Les caractères candidats d'une famille d'octets (`TokenTexts.family`) ; au-delà
+#: de tant de caractères permis, le jeu est trop large pour les essayer tous.
+_LAST_CHAR = 0xFFFF
+_MAX_CANDIDATES = 2000
 
 
 @dataclass
@@ -35,13 +40,17 @@ class Stream:
     depuis, et combien en sont déjà repris. `final` quand le modèle a fini
     (fin de tour, génération écourtée) : la suite ne sera plus demandée.
     `horizon` : pour une pensée, la frontière d'une annotation que le prompt
-    de départ ne contient pas encore — le flux ne vaut que jusque-là."""
+    de départ ne contient pas encore — le flux ne vaut que jusque-là.
+    `lead` : les tokens d'un caractère inachevé, retirés du bout du flux ; la
+    génération suivante commence par un caractère de leur famille
+    (`extend`)."""
 
     prompt: tuple[int, ...]
     raw: list[int] = field(default_factory=list)
     taken: int = 0
     final: bool = False
     horizon: int | None = None
+    lead: tuple[int, ...] = ()
 
     @property
     def pending(self) -> int:
@@ -59,6 +68,8 @@ class TokenTexts:
     def __init__(self, service: InferenceService):
         self._service = service
         self._texts: dict[int, str] = {}
+        self._candidates: dict[str, list[tuple[str, str, tuple[int, ...]]] | None] = {}
+        self._families: dict[tuple[tuple[int, ...], str], str | None] = {}
 
     def text(self, token: int) -> str:
         if token not in self._texts:
@@ -70,6 +81,50 @@ class TokenTexts:
         if not tokens or not self.text(tokens[-1]).endswith(_INCOMPLETE):
             return False
         return self._service.detokenize(tokens[-_MAX_BYTES:]).endswith(_INCOMPLETE)
+
+    def family(self, lead: Sequence[int], charset: str) -> str | None:
+        """L'expression du caractère qui commence par les tokens `lead` (les
+        octets d'un caractère inachevé, éventuellement précédés d'une espace
+        dans le même token) : les caractères permis par `charset` dont la
+        tokenisation, seuls ou après une espace, commence par ces tokens et va
+        au-delà. Rien si aucun ne convient, ou si le jeu est trop large pour
+        les essayer tous."""
+        key = (tuple(lead), charset)
+        if key not in self._families:
+            self._families[key] = self._family(tuple(lead), charset)
+        return self._families[key]
+
+    def _family(self, lead: tuple[int, ...], charset: str) -> str | None:
+        candidates = self._candidates_of(charset)
+        if not candidates:
+            return None
+        found: dict[str, list[str]] = {}
+        for prefix, char, tokens in candidates:
+            if len(tokens) > len(lead) and tokens[: len(lead)] == lead:
+                found.setdefault(prefix, []).append(char)
+        if not found:
+            return None
+        options = [prefix + "[" + "".join(_class_escape(c) for c in chars) + "]"
+                   for prefix, chars in sorted(found.items())]
+        return options[0] if len(options) == 1 else "(" + "|".join(options) + ")"
+
+    def _candidates_of(self, charset: str) -> list[tuple[str, str, tuple[int, ...]]] | None:
+        """Les caractères permis qui s'écrivent en plusieurs tokens, seuls ou
+        après une espace : (préfixe, caractère, tokens)."""
+        if charset not in self._candidates:
+            allowed = [chr(c) for c in range(0x20, _LAST_CHAR + 1)
+                       if re.fullmatch(charset, chr(c))]
+            if len(allowed) > _MAX_CANDIDATES:
+                self._candidates[charset] = None
+            else:
+                found = []
+                for char in allowed:
+                    for prefix in ("", " "):
+                        tokens = tuple(self._service.tokenize(prefix + char))
+                        if len(tokens) > 1:
+                            found.append((prefix, char, tokens))
+                self._candidates[charset] = found
+        return self._candidates[charset]
 
     def word_boundary(self, tokens: Sequence[int], j: int) -> bool:
         """Entre les tokens j-1 et j, une frontière entre mots : un blanc finit
@@ -106,14 +161,23 @@ def extend(
     """Prolonge le flux de `size` tokens. Au début du flux, la génération
     commence par une espace (contrainte `( {charset})?`) : elle ne peut pas
     prolonger le dernier mot du prompt ; une continuation ne prend que le jeu
-    de caractères — la grammaire repart de zéro à chaque génération : la
+    de caractères. La grammaire repart de zéro à chaque génération : la
     continuation équivaut à une génération d'un seul tenant parce que le jeu
-    est une étoile sur une classe de caractères. Une génération plus courte
-    que demandée finit le flux. Des octets d'un caractère inachevé au bout sont
-    retirés : une génération nouvelle repart d'un caractère entier (sa
-    contrainte le veut), et les régénère ; `size` ≥ 4 (fiche) garantit qu'il
-    en reste."""
+    est une étoile sur une classe de caractères — mais elle attend un début de
+    caractère, et ne peut pas compléter un caractère entamé
+    (`exps/tokenisation/`). Les tokens d'un caractère inachevé au bout du flux
+    en sont donc retirés (`lead`), et la génération suivante commence par un
+    caractère de leur famille (`TokenTexts.family`) : le choix déjà tiré est
+    gardé, dans le jeu de la fiche. Elle demande alors au moins 4 tokens, pour
+    finir ce caractère dans la même génération. Une génération plus courte
+    que demandée finit le flux."""
     constraint = charset if stream.raw else f"( {charset})?"
+    if stream.lead:
+        first = texts.family(stream.lead, charset)
+        if first is not None and (stream.raw or first.startswith(" ")):
+            constraint = first + charset
+        size = max(size, _MAX_BYTES)
+        stream.lead = ()
     generation = service.generate(
         service.context(stream.prompt), stream.raw, size, sampling, constraint, deadline, token
     )
@@ -123,10 +187,17 @@ def extend(
         logger.warning("génération écourtée sans fin de tour (%d tokens sur %d) : fin du flux",
                        len(generation.tokens), size)
     if not stream.final:
+        lead: list[int] = []
         for _ in range(_MAX_BYTES - 1):
             if len(stream.raw) <= stream.taken or not texts.incomplete(stream.raw):
                 break
-            stream.raw.pop()
+            lead.insert(0, stream.raw.pop())
+        stream.lead = tuple(lead)
+
+
+def _class_escape(char: str) -> str:
+    """Un caractère, pour une classe `[…]` d'expression régulière."""
+    return "\\" + char if char in "\\]^-[" else char
 
 
 def take(texts: TokenTexts, stream: Stream) -> tuple[list[int], bool]:
