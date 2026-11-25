@@ -1395,7 +1395,8 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
     une ligne s'ouvre après lui, le dernier mot du transcript est retokenisé.
 
   Les pensées sont rendues d'après leur texte (les tokens générés,
-  détokenisés, jusqu'au saut de ligne qui finit la pensée), retokenisé mot par
+  détokenisés ; le saut de ligne qui finit une pensée n'en fait pas partie),
+  retokenisé mot par
   mot comme le reste : les tokens générés ne sont pas repris tels quels, pour
   que la règle reste vraie. Une frontière de tick ne tombe jamais au milieu
   d'un caractère (les tokens d'un même caractère font un seul tick, 7.4) ; une
@@ -1465,9 +1466,11 @@ répondre :
    compte un tick par token généré, les tokens d'un même caractère ensemble
    (`TokenTexts.ticks`) ; ce qui dépasse la fin du lot est à venir, jamais vu
    avant sa frontière. La pensée s'arrête d'elle-même quand son flux finit :
-   fin de tour, génération écourtée, saut de ligne — le token qui le porte est
-   gardé tel quel (son tick compte), son texte s'arrête au saut de ligne —, ou
-   faute de fin de mot dans la réserve ; une pensée sans texte (ou de blancs
+   fin de tour, génération écourtée, saut de ligne — qui n'en fait pas partie :
+   le token qui le porte est remplacé par la tokenisation de ce qui le précède
+   (« .\n » devient « . », un « \n » seul disparaît), si bien que la pensée a
+   les mêmes ticks quel que soit le tokeniseur —, ou faute de fin de mot dans
+   la réserve ; une pensée sans texte (ou de blancs
    seuls) est retirée.
 
    Penser et arrêter de penser n'existent que pour lui : le moteur ne les
@@ -1564,8 +1567,8 @@ troncature reste, vide : l'action d'un autre à cette frontière ne l'annule
 pas (spec I.3). Une annotation perçue, ajoutée ou retirée pendant une pensée,
 s'y place à la fin du mot où elle tombe (`PromptBuilder.word_end`) : avant la
 fin du mot, le penseur ne la voit pas, ni dans la pensée ni dans la ligne des
-mains levées ; la pensée est coupée là, et sa suite régénérée — sauf si elle
-finit déjà là sur son saut de ligne : elle reste finie. La fin du silence
+mains levées ; la pensée est coupée là, rouverte, et sa suite régénérée. La
+fin du silence
 (une coupure) arrête la pensée à cette fin, finie : ce qui en était généré
 au-delà n'a pas lieu.
 

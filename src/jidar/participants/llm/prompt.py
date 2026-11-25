@@ -78,9 +78,8 @@ class Thought:
     copie : elle commence à la frontière `start` de l'événement ; `ticks` : ses
     tokens tels que générés, un par tick, sauf ceux qui forment ensemble un
     même caractère, qui ne font qu'un tick. `closed` quand elle est finie
-    (arrêtée, fin de tour du modèle, saut de ligne) : le token du saut de ligne
-    compte, son texte s'arrête au saut de ligne (`thought_text`), et c'est ce
-    texte que les prompts retokenisent (règle de tokenisation). `stream` : le
+    (arrêtée, fin de tour du modèle, saut de ligne — qui n'en fait pas partie) ;
+    c'est son texte que les prompts retokenisent (règle de tokenisation). `stream` : le
     flux de génération en cours (participant, `stream.py`), à jeter quand le
     contexte change."""
 
@@ -238,13 +237,11 @@ class PromptBuilder:
 
     def word_end(self, thought: Thought, count: int) -> int:
         """Le premier nombre de ticks, au moins `count`, où la pensée est entre
-        deux mots, ou finie par son saut de ligne, ou au bout de ses ticks :
+        deux mots, ou au bout de ses ticks :
         une annotation ne s'insère pas au milieu d'un mot (spec III.4)."""
         ticks = thought.ticks
         for j in range(max(count, 0), len(ticks)):
             if j == 0 or self._thought_raw(thought, j).endswith(" "):
-                return j
-            if "\n" in self._tick_text(ticks[j - 1]):  # la pensée finit là
                 return j
             if self._tick_text(ticks[j]).startswith((" ", "\n")):
                 return j
@@ -609,8 +606,9 @@ class PromptBuilder:
 
 
 def thought_text(text: str) -> str:
-    """Le texte d'une pensée d'après ses tokens détokenisés : il s'arrête au
-    saut de ligne qui la finit (spec III.4)."""
+    """Le texte d'une pensée d'après ses tokens détokenisés. Ses ticks n'ont
+    pas de saut de ligne (le participant retire celui qui la finit) ; une
+    pensée construite à la main s'arrête de même au premier."""
     return text.split("\n", 1)[0]
 
 

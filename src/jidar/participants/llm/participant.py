@@ -282,10 +282,9 @@ class LlmParticipant:
 
     def _fold(self, thought: Thought, boundary: int) -> None:
         """Coupe la pensée à la fin du mot où tombe la frontière, et la remet en
-        cours — sauf si elle s'arrête déjà là, sur son saut de ligne."""
+        cours : sa suite sera régénérée (spec III.4)."""
         del thought.ticks[self._builder.word_end(thought, boundary - thought.start) :]
-        thought.closed = bool(thought.ticks) and "\n" in self._service.detokenize(
-            thought.ticks[-1])
+        thought.closed = False
 
     def cancel(self, request_id: int) -> None:
         """Annule la demande : en cours, son jeton est déclenché ; pas encore
@@ -449,8 +448,9 @@ class LlmParticipant:
         de génération (`stream.py`) est prolongé, et ce qu'on en reprend — des
         mots entiers — s'ajoute à ses ticks, un token par tick, les tokens d'un
         même caractère ensemble. Elle finit avec son flux : fin de tour, saut de
-        ligne (le token qui le porte compte, son texte s'arrête au saut de
-        ligne), génération écourtée — ou faute de fin de mot dans la réserve."""
+        ligne (qui n'en fait pas partie : le token qui le porte est remplacé par
+        ce qui le précède), génération écourtée — ou faute de fin de mot dans la
+        réserve."""
         size = self._sheet.thought_tokens or self._sheet.segment_tokens
         limit = self._sheet.reserve_factor * size
         while not thought.closed and thought.stop < end:
@@ -463,6 +463,12 @@ class LlmParticipant:
                 extend(self._service, self._texts, stream, size, self._sheet.sampling,
                        self._charset, deadline, token)
             tokens, finished = take(self._texts, stream)
+            if tokens and "\n" in self._texts.text(tokens[-1]):
+                # le saut de ligne finit la pensée sans en faire partie : le token
+                # qui le porte est remplacé par ce qui le précède (« .\n » -> « . »)
+                before = self._texts.text(tokens[-1]).split("\n", 1)[0]
+                tokens = [*tokens[:-1],
+                          *(self._service.tokenize(before) if before.strip() else ())]
             thought.ticks += self._texts.ticks(tokens)
             if not finished and stream.pending >= limit:
                 logger.warning("%s : pas de fin de mot dans la réserve, fin de pensée",

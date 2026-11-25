@@ -251,8 +251,8 @@ class WeldedLineBreaks(FakeInferenceService):
 
 
 def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
-    """Le token « .\\n » porte un point avant le saut de ligne : il est gardé
-    tel quel (son tick compte), et le texte de la pensée garde le point."""
+    """Le token « .\\n » porte un point avant le saut de ligne : le saut de
+    ligne finit la pensée sans en faire partie, le token devient « . »."""
     sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
     service = WeldedLineBreaks(scorer=choose([("[Silence 0,2 s]", "4")]),
                                generator=lambda text: (" Bon.\n Suite", False))
@@ -262,7 +262,7 @@ def test_a_line_break_welded_to_a_full_stop_keeps_the_full_stop(sheet):
     participant.ask(0, 1, 9)
     (thought,) = participant.thoughts
     assert (participant.thought_text(thought), thought.closed) == (" Bon.", True)
-    assert service.detokenize(thought.tokens) == " Bon.\n"
+    assert service.detokenize(thought.tokens) == " Bon."
 
 
 def test_a_line_break_right_away_leaves_no_thought(sheet):

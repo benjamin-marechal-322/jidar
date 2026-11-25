@@ -334,17 +334,20 @@ def test_a_seen_annotation_removed_cuts_the_thought(sheet):  # noqa: F811
     assert texts(service, thought) == [" Il", " fai", "t"]
 
 
-def test_a_thought_ended_on_its_welded_line_break_stays_ended(sheet):  # noqa: F811
-    """« Bon.\\n » : la pensée finit sur le token « .\\n ». Une troncature à
-    sa frontière la laisse finie, sans la rouvrir derrière son saut de ligne."""
+@pytest.mark.parametrize("service_class", [WeldingService, SyllableService])
+def test_the_line_break_never_enters_the_thought(sheet, service_class):  # noqa: F811
+    """« Bon.\\n », que le tokeniseur soude (« .\\n ») ou non (« . », « \\n ») : la
+    pensée a les mêmes ticks, sans le saut de ligne. Une troncature au milieu
+    de « Bon. » la coupe à la fin du mot et la rouvre : sa suite sera
+    régénérée."""
     sheet = dataclasses.replace(sheet, constraint=WITH_NEWLINE)
-    service, participant = thinker(sheet, " Bon.\n Suite", WeldingService)
+    service, participant = thinker(sheet, " Bon.\n Suite", service_class)
     silence(participant, 20)
     participant.ask(0, 1, 9)
     (thought,) = participant.thoughts
-    assert (texts(service, thought), thought.closed) == ([" Bon", ".\n"], True)
+    assert (texts(service, thought), thought.closed) == ([" Bon", "."], True)
     feed(participant, Kind.TRUNCATE, Marker(0, 4))
-    assert (texts(service, thought), thought.closed) == ([" Bon", ".\n"], True)
+    assert (texts(service, thought), thought.closed) == ([" Bon", "."], False)
 
 
 def test_an_annotation_ahead_of_the_thought_stops_its_stream_there(sheet):  # noqa: F811
