@@ -48,6 +48,50 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
+## Essai : Nemotron 3.5 Lightning 30B-A3B
+
+Hybride (NVIDIA, août 2026) : 52 couches, couches à état récurrent (Mamba-2)
+et couches d'experts entrelacées, quelques couches d'attention seulement
+(2 têtes de clé-valeur) ; environ 6 Kio de cache par token en bf16. Export
+officiel NVFP4 : experts en 4 bits sur les poids seuls (activations en
+16 bits), projections des couches Mamba en fp8 (poids et activations), cache
+déclaré en fp8. Accès libre (licence OpenMDW), pas de jeton. Fiche
+`data/modeles/nemotron-3.5-lightning.toml`.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --kv-cache-dtype bfloat16 `
+    --mamba-ssm-dtype float32 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 16 `
+    --max-mamba-cache-size 80 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
+- `--kv-cache-dtype bfloat16` : le cache est si petit que le fp8 déclaré par
+  l'export ne gagnerait rien d'utile ; la pleine précision écarte une source
+  de bruit.
+- `--mamba-ssm-dtype float32` : l'état récurrent en pleine précision (environ
+  48 Mo par emplacement, 4 Go pour 80) ; la recette de NVIDIA pour SGLang
+  prend `float16`, plus léger.
+- `--attention-backend flashinfer` : requis sur les cartes SM120 pour Qwen
+  (`exps/sglang_lot/`), repris par prudence.
+- Ni décodage spéculatif (MTP, DFlash), ni analyseur de raisonnement : le
+  participant passe par `/generate`.
+
 ## Écarté : Ministral 3 14B Instruct
 
 Dense, sans fenêtre glissante (environ 160 Kio de cache par token en bf16) ;
@@ -250,7 +294,7 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
 | `-p 30000:30000` | le serveur répond sur `http://localhost:30000` |
 | `-v hf-cache:/root/.cache/huggingface` | volume où sont gardés les modèles téléchargés |
 | `--kv-cache-dtype fp8_e4m3` | cache des contextes en 8 bits : deux fois plus de tokens en mémoire. Avec l'export NVFP4 de Gemma, `auto` reprend déjà ce fp8 ; `bfloat16` force la pleine précision, sans changer le bruit des probabilités dû à l'état du cache (`doc/service-llm.md`, § 9) |
-| `--mamba-ssm-dtype` | précision de l'état récurrent des modèles hybrides (Qwen) |
+| `--mamba-ssm-dtype` | précision de l'état récurrent des modèles hybrides (Qwen, Nemotron) |
 | `--swa-full-tokens-ratio 0.15` | part de la mémoire pour les couches d'attention complète de Gemma (les autres ont une fenêtre glissante) |
 | `--radix-eviction-policy slru` | garde en cache les débuts de prompt les plus réutilisés (les troncs communs) |
 | `--mamba-radix-cache-strategy extra_buffer_lazy` | cache de préfixes pour les modèles hybrides |
