@@ -768,3 +768,26 @@ virgule, corrections de la review) : à rejouer pour une comparaison exacte.
   questions », Zorro observe (« Ça sent le piège, ou simplement une
   coïncidence ») ; quelques fautes (« La porte s'ouvre de vous-même »).
 
+### Après la règle de tokenisation et la génération continue (25 novembre)
+
+Même code pour les deux modèles (règle de tokenisation, `saut_de_ligne = "fin"`
+pour Muse, génération continue) ; travaux 288 et 290 (Gemma), 305 à 308
+(Muse). Prompts conformes à la règle : Muse 49 sur 49, Gemma 35 sur 35.
+
+- **Discipline** : le profil de Muse ne change pas. Avec les textes de
+  `data/` (exposant 1), tout le monde agit dans chaque fenêtre (pics bruts de
+  0,6 à 0,96, quand Gemma tranche à 0 ou 1). Avec la configuration du
+  15 novembre (exposant 0,1) : D3, Walter 0,62 contre 0,15 à 0,27 pour les
+  autres (Gemma : 1,00 contre 0) ; D11, Walter 0,38 contre 0,16 à 0,19 ;
+  D11b, rien ne distingue Zorro (0,22) des autres (Gemma : 0,97 contre 0) ;
+  D8, Yoko 0,55 devant Zorro 0,31 ; D5, interrompre 0,16.
+- **Répliques du MJ** : D7 (Zorro n'ose pas parler), Gemma s'adresse à Zorro
+  5 fois sur 5, Muse 0 fois (« Personne pour Sélène ? ») ; D6 et D6b, Gemma
+  reprend Xéna 1 et 2 fois sur 5, Muse jamais.
+- **Partie** (graine 4, 60 s, exposant 0,03) : silences longs (19, 10 et 9 s),
+  un début de parole vide, et des mots étranges (« une lanterne gite une
+  flaque d'ambre entre les cochonnes mouillées »).
+- **Vitesse** : dans la même configuration de partie, une évaluation coûte en
+  moyenne 0,79 s chez Muse contre 0,35 s chez Gemma ; la partie dure 2,6 fois
+  le temps de jeu (Gemma : 1,2 fois), avec le surcoût de `regle.py` pour les
+  deux.
