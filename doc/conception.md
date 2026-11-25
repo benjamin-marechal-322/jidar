@@ -1504,15 +1504,19 @@ jeu trop large pour les essayer), le caractère est régénéré librement. Les 
 règle de tokenisation (7.3) : ils sont la réponse même du modèle ; P0, et
 tout ce qui est repris puis inscrit, la suivent.
 
-Un flux ne vaut que tant que le contexte n'a pas changé. Celui de la
-locution suppose que la copie montre exactement ce qu'il a produit (texte,
-annotations, fin du dernier événement) ; celui d'une pensée est jeté quand
-une annotation perçue est ajoutée ou retirée pendant elle, à une troncature,
-à la fin du silence — et ne vaut que jusqu'à la première annotation perçue
-plus loin dans le silence que son prompt de départ (`Stream.horizon`) :
-arrivée là, la pensée est coupée à la fin du mot et repart, l'annotation au
-prompt. La génération repart alors d'un P0 nouveau, sur le
-texte tel qu'inscrit.
+Un flux ne vaut que tant que le contexte n'a pas changé. Le participant tient
+une **version** de sa copie : toute opération reçue la change, sauf celles
+qui ne changent rien à son contexte — le texte de sa propre locution ouverte
+qui s'inscrit (sous quelque forme que ce soit), le silence qui se prolonge,
+une annotation qu'il ne perçoit pas, ajoutée ou retirée. C'est une liste
+blanche : une opération inconnue invalide les flux, au pire un mot est
+régénéré pour rien. Un flux note la version pour laquelle il vaut (celle où
+la locution a rendu son dernier segment, celle où la pensée a construit son
+P0) ; si elle a changé, la génération repart d'un P0 nouveau, sur le texte
+tel qu'inscrit. Le flux d'une pensée ne vaut en outre que jusqu'à la
+première annotation perçue plus loin dans le silence que son prompt de
+départ (`Stream.horizon`) : arrivée là, la pensée est coupée à la fin du mot
+et repart, l'annotation au prompt.
 
 **`generate()`** — prolonge le flux de la locution jusqu'à une fin de mot
 et rend ce qu'il en reprend ; `final` si le modèle a fini (fin de tour,

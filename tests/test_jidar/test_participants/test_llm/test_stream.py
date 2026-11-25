@@ -100,6 +100,11 @@ def said(participant, segment):
     feed(participant, Kind.EXTEND_LOCUTION, segment.text, (len(segment.text),))
 
 
+def valid(participant, stream):
+    """Le flux vaut-il encore pour la copie du participant ?"""
+    return stream is not None and stream.version == participant._version
+
+
 def generations(service):
     return [c.texts[0] for c in service.calls if c.kind == "generate"]
 
@@ -160,6 +165,39 @@ def test_a_cancelled_generation_keeps_the_reserve_as_it_was(sheet):  # noqa: F81
     segment = participant.generate()
     assert segment.text == " anticonstitutionnellement beau."
     assert generations(service)[count] == before
+
+
+def test_the_stream_does_not_depend_on_how_the_segment_is_inscribed(sheet):  # noqa: F811
+    """Le moteur inscrit le segment en deux fois : c'est toujours le texte de
+    la locution de Zorro, la génération continue."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    participant.generate()
+    feed(participant, Kind.EXTEND_LOCUTION, "Il", (2,))
+    feed(participant, Kind.EXTEND_LOCUTION, " fait", (5,))
+    participant.generate()
+    first, second, *_ = generations(service)
+    assert second == first + " Il fait ant"
+
+
+def test_an_unseen_annotation_keeps_the_speech_stream(sheet):  # noqa: F811
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    said(participant, participant.generate())
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.ASIDE_REQUEST, "benjamin",
+         frozenset({"alice", "benjamin"}), None, None)
+    participant.generate()
+    first, second, *_ = generations(service)
+    assert second == first + " Il fait ant"
+
+
+def test_any_other_operation_restarts_the_stream(sheet):  # noqa: F811
+    """Liste blanche : une troncature qui ne retire rien suffit à repartir du
+    texte inscrit."""
+    service, participant = speaker(sheet, " Il fait anticonstitutionnellement beau.")
+    said(participant, participant.generate())
+    end = participant.replica.event(1).duration_ticks
+    feed(participant, Kind.TRUNCATE, Marker(1, end))
+    participant.generate()
+    assert generations(service)[1].endswith("[Zorro parle] Il fait")
 
 
 def test_a_reserve_without_word_end_ends_the_locution(sheet, caplog):  # noqa: F811
@@ -264,8 +302,8 @@ def test_an_annotation_cuts_the_thought_at_the_end_of_its_word(sheet):  # noqa: 
     service, participant, thought = ahead(sheet)
     feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "benjamin", ALL,
          None, None)
-    assert (texts(service, thought), thought.closed, thought.stream) == (
-        [" Il", " fai", "t"], False, None)
+    assert (texts(service, thought), thought.closed) == ([" Il", " fai", "t"], False)
+    assert not valid(participant, thought.stream)
     feed(participant, Kind.EXTEND_SILENCE, 10)
     service.generator = lambda text: (" Benjamin veut parler.", True)
     participant.ask(0, 5, 10)
@@ -282,7 +320,7 @@ def test_an_unseen_annotation_leaves_the_thought_as_it_is(sheet):  # noqa: F811
     feed(participant, Kind.ADD_ANNOTATION, AnnotationType.ASIDE_REQUEST, "benjamin",
          frozenset({"alice", "benjamin"}), None, None)
     feed(participant, Kind.REMOVE_ANNOTATION, AnnotationType.ASIDE_REQUEST, "benjamin")
-    assert len(thought.ticks) == 7 and thought.stream is not None
+    assert len(thought.ticks) == 7 and valid(participant, thought.stream)
 
 
 def test_a_seen_annotation_removed_cuts_the_thought(sheet):  # noqa: F811
@@ -339,7 +377,7 @@ def test_the_end_of_the_silence_ends_the_thought_there(sheet):  # noqa: F811
     service, participant, thought = ahead(sheet)
     take_floor(participant, "benjamin")
     assert texts(service, thought) == [" Il", " fai"]
-    assert (thought.closed, thought.stream) == (True, None)
+    assert thought.closed
 
 
 def test_a_thought_without_word_end_in_its_reserve_ends(sheet, caplog):  # noqa: F811

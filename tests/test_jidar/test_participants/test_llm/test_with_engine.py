@@ -71,6 +71,10 @@ def test_zorro_answers_alice_after_a_silence(sheet):  # noqa: F811
     assert "[MJ Alice parle] Que faites-vous ?\n[Silence 0,5 s]\n[Zorro parle] Je frappe à la " \
         "porte." in view
     assert all(c.deadline is not None for c in service.calls)
+    # N = 4 : « Je frappe à », puis « la porte. » ; le second segment continue
+    # la génération du premier, à travers le moteur (conception 7.4)
+    first, second = [c.texts[0] for c in service.calls if c.kind == "generate"]
+    assert second == first + " Je frappe à la"
 
 
 def random_llm(participant_id, rng, sheet):  # noqa: F811

@@ -43,7 +43,8 @@ class Stream:
     de départ ne contient pas encore — le flux ne vaut que jusque-là.
     `lead` : les tokens d'un caractère inachevé, retirés du bout du flux ; la
     génération suivante commence par un caractère de leur famille
-    (`extend`)."""
+    (`extend`). `version` : celle de la copie du participant pour laquelle
+    le flux vaut (`LlmParticipant.apply`)."""
 
     prompt: tuple[int, ...]
     raw: list[int] = field(default_factory=list)
@@ -51,6 +52,7 @@ class Stream:
     final: bool = False
     horizon: int | None = None
     lead: tuple[int, ...] = ()
+    version: int = 0
 
     @property
     def pending(self) -> int:
