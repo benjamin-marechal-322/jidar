@@ -15,6 +15,8 @@ joue la scène :
 À la fin : la vue d'ensemble de la partie (`render_overview`), que nul
 participant ne perçoit en entier : tous les événements et toutes les
 annotations, et les pensées des LLM, dans les silences où elles ont lieu.
+`--vue F` l'écrit aussi dans le fichier F, tenu à jour au fil de la partie
+(toutes les 10 s de jeu en temps virtuel, à la fin en temps réel).
 
 Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
 [--duree 40] [--graine 1] [--temps-reel] [--details]
@@ -156,6 +158,8 @@ def main() -> None:
     parser.add_argument("--journal-agir", default="",
                         help="table LLM : identifiants (séparés par des virgules) dont les "
                              "décisions <agir> vont aussi au journal")
+    parser.add_argument("--vue", default="",
+                        help="fichier où écrire la vue d'ensemble, tenu à jour au fil de la partie")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -212,11 +216,13 @@ def main() -> None:
             pilot.run(until=until)
             print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées",
                   flush=True)
+            write_overview(args.vue, engine, llms, until)
             until += step
     elapsed = time.monotonic() - started
 
     print(f"\n=== La partie, vue d'ensemble ({elapsed:.0f} s écoulées) ===\n")
     print_overview(engine, llms)
+    write_overview(args.vue, engine, llms, args.duree)
 
     if args.prompt:
         print("\n=== Prompt <parler> de Yoko, tel qu'envoyé ===\n")
@@ -336,13 +342,35 @@ def thought_notes(llms: dict) -> dict[int, list[ThoughtNote]]:
 SHORT_TAG = re.compile(r"\[[^\[\]]{1,40}\]")
 
 
-def print_overview(engine: Engine, llms: dict) -> None:
+def overview_lines(engine: Engine, llms: dict) -> list[str]:
     """La vue d'ensemble de la partie, pensées comprises, repliée à 100
     colonnes sans couper une balise courte."""
+    lines = []
     for line in render_overview(engine.transcript, thoughts=thought_notes(llms)).split("\n"):
         indent = line[: len(line) - len(line.lstrip(" "))]
         kept = SHORT_TAG.sub(lambda m: m.group().replace(" ", "\0"), line)
-        print(textwrap.fill(kept, 100, subsequent_indent=indent + "    ").replace("\0", " "))
+        lines.append(
+            textwrap.fill(kept, 100, subsequent_indent=indent + "    ").replace("\0", " ")
+        )
+    return lines
+
+
+def print_overview(engine: Engine, llms: dict) -> None:
+    for line in overview_lines(engine, llms):
+        print(line)
+
+
+def write_overview(path: str, engine: Engine, llms: dict, game_seconds: float) -> None:
+    """Écrit la vue d'ensemble dans `path` (rien sans fichier), en entier à
+    chaque appel : écrite à côté puis renommée, le fichier est toujours
+    complet pour qui le lit pendant la partie."""
+    if not path:
+        return
+    target = Path(path)
+    staging = target.with_name(target.name + ".tmp")
+    header = f"Vue d'ensemble à {game_seconds:.0f} s de jeu ({time.strftime('%H:%M:%S')})\n\n"
+    staging.write_text(header + "\n".join(overview_lines(engine, llms)) + "\n", encoding="utf-8")
+    staging.replace(target)
 
 
 def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:
@@ -378,6 +406,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
             pilot.run(until=until)
             print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées : "
                   f"{progress(engine, llms, service)}", flush=True)
+            write_overview(args.vue, engine, llms, until)
             until += 10.0
     print(f"\n=== La partie ({time.monotonic() - started:.0f} s écoulées) ===\n")
     events = engine.transcript.events
@@ -393,6 +422,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
     present = engine.transcript.present
     print(f"(présent : événement {present.event_index}, frontière {present.boundary})\n")
     print_overview(engine, llms)
+    write_overview(args.vue, engine, llms, args.duree)
 
 
 if __name__ == "__main__":

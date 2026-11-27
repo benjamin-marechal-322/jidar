@@ -56,5 +56,6 @@ uv run python demos/demo_llm.py           # des participants LLM réels (serveur
 `demo_llm.py` demande un serveur d'inférence (`doc/serveurs.md`) ; ses options
 (`--help`) jouent aussi une table entièrement LLM. Elle finit par la vue
 d'ensemble de la partie : tous les événements et annotations, et les pensées
-des LLM dans les silences où elles ont lieu. Les expériences sont dans
+des LLM dans les silences où elles ont lieu (`--vue F` l'écrit dans F, tenu à
+jour au fil de la partie). Les expériences sont dans
 `exps/`, chacune avec son README.
