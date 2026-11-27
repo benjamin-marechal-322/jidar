@@ -48,6 +48,42 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
+## Essai : gpt-oss-20b
+
+OpenAI : 21 milliards de paramètres, 3,6 actifs ; experts en MXFP4, le reste
+en bf16 ; 24 couches, une sur deux à fenêtre glissante de 128 tokens.
+Accès libre (Apache 2.0), pas de jeton. Fiche `data/modeles/gpt-oss-20b.toml`.
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  -v sglang-cache:/root/.cache/sglang `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path openai/gpt-oss-20b `
+    --attention-backend triton `
+    --moe-runner-backend triton_kernel `
+    --kv-cache-dtype bfloat16 `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 32 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.80 `
+    --host 0.0.0.0 --port 30000
+```
+
+- `--moe-runner-backend triton_kernel` : experts calculés avec des activations
+  en bf16. Par défaut sur les cartes SM120, SGLang 0.5.23 prend le noyau
+  CUTLASS de FlashInfer, qui quantifie les activations en MXFP8 : une source
+  de bruit de plus.
+- `--attention-backend triton` : celui que SGLang choisit pour ce modèle sur
+  les cartes SM120 (les « sinks » d'attention de gpt-oss).
+- `--kv-cache-dtype bfloat16` : le cache est petit (couches à fenêtre
+  glissante) ; la pleine précision écarte une source de bruit.
+
 ## Écarté : Nemotron 3.5 Lightning 30B-A3B
 
 Écarté le 27 novembre 2026 : SGLang 0.5.23 calcule faux quand il reprend un
