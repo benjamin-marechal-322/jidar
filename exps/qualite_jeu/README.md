@@ -895,3 +895,34 @@ Le meilleur français des candidats essayés depuis Gemma, et un MJ meilleur
 que celui de Muse, Nemotron ou gpt-oss ; décisions moins tranchées que celles
 de Gemma. Le bruit ne baisse pas avec `correctif_marlin.py` (étape O) ; le
 temps réel n'est pas mesuré.
+
+## Qwen3.8-27B NVFP4, avec le participant actuel (27 novembre 2026)
+
+Réessai après la règle de tokenisation, la génération continue et le nouveau
+format : fiche `data/modeles/qwen3.8-27b.toml` (réglages de Gemma), serveur
+« précision réduite » de `doc/serveurs.md` (85 809 tokens) ; travaux 363 à
+365. Prompts conformes à la règle de tokenisation : 33 sur 33.
+
+- **Décisions, configuration du 15 novembre** (forme « question », exposant
+  0,1) : les meilleures mesurées, au niveau de Gemma. D3 : Walter 0,95, les
+  autres 0,24 à 0,35 ; D11 : Walter 0,96, les autres 0,16 à 0,28 ; D11b :
+  Zorro 0,75, les autres 0,23 à 0,25 ; D8 : Zorro 0,88, Xéna 0,14 ; D2 : tous
+  réfléchissent (0,85 à 0,92).
+- **Décisions, textes de `data/`** (exposant 1) : dans la fenêtre, tout le
+  monde agit (trop prompt, comme le 12 novembre) ; mais le pic brut distingue
+  déjà celui qu'on interroge (D3 : Walter 0,99, les autres 0,27 à 0,45 ; D11b :
+  Zorro 0,86, les autres 0,12 à 0,47).
+- **Parole : le défaut dépend des consignes.** Configuration du 15 novembre :
+  2 répliques vides et 1 coupée sur 25 en D6 à D7, les autres complètes et
+  justes (D7 : « Zorro, tu veux bien prendre Sélène ? » 4 fois sur 5 ; D6b :
+  rend la parole à Walter 3 fois sur 5 ; D6c : « Là, c'est plutôt à Walter de
+  dire ce que fait Fendrel »). Textes de `data/` : 17 répliques sur 20
+  vides, coupées en plein mot (« Alors, on a S », « Bien. Y ») ou réduites à
+  un mot (« Bien. »).
+- **Français** : naturel et précis, quelques fautes (« un demi-seconde »).
+- **Partie** (5 participants LLM) : 199 s pour 40 s de jeu ; une longue
+  description du MJ, juste et bien écrite, puis Xéna dans son caractère.
+
+Le meilleur candidat depuis Gemma pour le jeu, dans la configuration du
+15 novembre ; restent la capacité, le bruit (0,04 à 0,11, étape C4 de
+`exps/cache_ecarts/`) et le temps réel au-delà de deux participants.

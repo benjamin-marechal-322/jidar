@@ -21,9 +21,8 @@ sections_mj = ["Tronc commun", "Section MJ"]
 forme_agir = "liste_etat"
 # Mots (ou balises) du transcript repris dans le pré-remplissage.
 unites_prefill = 12
-# Le découpage du tokeniseur de Qwen soude un saut de ligne à la ponctuation
-# qui le précède : réglage supposé, à confirmer par exps/tokenisation/regle.py
-# (conception 7.3).
+# Saut de ligne en fin du mot qui précède (conception 7.3) : 33 prompts
+# conformes sur 33 (exps/tokenisation/, travail 363).
 saut_de_ligne = "fin"
 
 [libelles]
