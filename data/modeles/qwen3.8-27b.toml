@@ -1,7 +1,8 @@
 # Fiche du modèle (conception 7.5) : Qwen3.8-27B NVFP4, réessayé le 27
 # novembre 2026 avec le participant actuel (service-llm.md, § 7) ; réglages
 # repris de Gemma 4 26B A4B, pour comparer (le 12 novembre, avec l'ancien
-# format, un exposant de 2 à 4 donnait des délais plausibles). Les chemins sont relatifs au dossier data/.
+# format, un exposant de 2 à 4 donnait des délais plausibles).
+# Les chemins sont relatifs au dossier data/.
 
 [modele]
 nom = "nvidia/Qwen3.8-27B-NVFP4"

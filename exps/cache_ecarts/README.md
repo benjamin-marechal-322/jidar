@@ -174,6 +174,7 @@ relais ; les mesures passent par le relais.
 | M | gpt-oss-20b (`openai/gpt-oss-20b`) sur SGLang, experts MXFP4 calculés en bf16 (Marlin), cache en bf16 (faite le 27 novembre) | un modèle à experts au contexte très léger |
 | N | cache en NVFP4 (4 bits) : Ministral 3 14B sur SGLang, avec un correctif (faite le 27 novembre) | ce qu'un cache en 4 bits, qui multiplie la capacité, ajoute au bruit |
 | O | Mistral Small 3.1 24B W4A16 (Red Hat) sur SGLang, cache en NVFP4, avec le correctif de l'étape N (faite le 27 novembre) | un dense de 24B à attention ordinaire, poids seuls quantifiés |
+| P | Qwen3.8-27B W4A16 (`RedHatAI/Qwen3.8-27B-INT4`) sur SGLang : cache en NVFP4, puis en fp8 (faite le 27 novembre) | le même modèle qu'à l'étape C4, poids seuls quantifiés |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -321,6 +322,9 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 27/11 19:20 | 354 | O : idem | — | `textes/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16/` | récits |
 | 27/11 19:23 | 355 | O : idem | récits du modèle | `…-o-mistral-small-3.1-w4a16-kv-nvfp4-sglang.json` | étape O ; 17 minutes |
 | 27/11 19:52 | 359 | O : idem, plus `correctif_marlin.py` | récits du modèle | `…-o2-mistral-small-3.1-w4a16-kv-nvfp4-marlin-ordre-fixe.json` | étape O, second serveur ; 20 minutes |
+| 27/11 21:41 | 366 à 368 | P : `RedHatAI/Qwen3.8-27B-INT4`, `--kv-cache-dtype nvfp4`, `correctif_fp4.py` | récits du modèle | `20261127-220221-…-p-qwen3.8-27b-int4-kv-nvfp4-sglang.json` | 268 864 tokens ; calcul faux (voir l'étape P) |
+| 27/11 22:02 | 369 | P : idem | récits de C4 (d1, d6), sans la variante sous charge | `20261127-221526-…-p-controle-textes-c4.json` | contrôle contre C4 |
+| 27/11 22:28 | 370, 371 | P : idem, cache en `fp8_e4m3`, sans correctif | récits de C4 (d1, d6) | `20261127-224106-…-p2-controle-textes-c4-int4-kv-fp8.json` | 168 049 tokens ; calcul juste |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -956,6 +960,38 @@ censé désactiver cette voie ne s'exécute jamais (`if not True:`).
 (froid-bis 0,085, chaud 0,104, morceaux-40 0,104). Les additions atomiques
 ne sont donc pas la cause, ou pas la seule ; la source du calcul à froid non
 reproductible reste inconnue.
+
+### Étape P : Qwen3.8-27B W4A16, sur SGLang (27 novembre 2026)
+
+`RedHatAI/Qwen3.8-27B-INT4` : poids en int4 (groupes de 128), activations en
+16 bits ; 17,6 Go de poids, contre 20,1 pour l'export NVFP4 de l'étape C4.
+
+**Avec le cache en NVFP4 (travaux 366 à 369), le calcul est faux.** 268 864
+tokens de cache, mais \|Δ\| moyen de 0,26 à 0,39 entre variantes, et, sur
+les récits de C4, le calcul à froid s'écarte de celui de C4 de 2,1 à 2,5 en
+log-probabilité, toujours vers le bas (les tokens du texte deviennent environ
+dix fois moins probables). Le modèle lit un contexte abîmé : à la question
+`<agir>`, il répond en anglais sur un transcript « garbled ». Avec un cache en
+fp8, le même modèle calcule juste (ci-dessous) : c'est le cache en NVFP4 qui
+ne marche pas pour ce modèle hybride dans SGLang 0.5.23 (il marchait pour
+Ministral, à attention ordinaire, étape N).
+
+**Avec le cache en fp8** (commande de `doc/serveurs.md`, « Qwen3.8-27B
+W4A16 ») : 168 049 tokens. Récits de C4, `--sans-charge` :
+
+| Variante | \|Δ\| moyen (d1 ; d6) | C4, NVFP4 (d1 ; d6) |
+|---|---|---|
+| froid-bis | 0,056 ; 0,097 | 0 ; 0 |
+| chaud | 0,047 ; 0,081 | 0,039 ; 0,088 |
+| coupure-1024 | 0,058 ; 0,166 | 0,063 ; 0,086 |
+| avant-40 | 0,050 ; 0,072 | 0,059 ; 0,098 |
+| morceaux-40 | 0,058 ; 0,096 | 0,067 ; 0,094 |
+
+Calcul à froid contre celui de C4 : \|Δ\| moyen 0,10 et 0,19, écart signé
+-0,03 et -0,05 (une erreur type) : l'écart ordinaire entre deux
+quantifications. Lecture : **calcul juste, bruit du même ordre qu'en NVFP4**
+(0,05 à 0,17), mais calcul à froid non reproductible (0,06 à 0,10), comme
+pour Mistral Small (étape O) : les poids en 4 bits par Marlin.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 

@@ -926,3 +926,17 @@ format : fiche `data/modeles/qwen3.8-27b.toml` (réglages de Gemma), serveur
 Le meilleur candidat depuis Gemma pour le jeu, dans la configuration du
 15 novembre ; restent la capacité, le bruit (0,04 à 0,11, étape C4 de
 `exps/cache_ecarts/`) et le temps réel au-delà de deux participants.
+
+## Qwen3.8-27B W4A16, cache en fp8 (27 novembre 2026)
+
+Fiche `data/modeles/qwen3.8-27b-int4.toml` ; configuration du 15 novembre
+(travail 372). Comme l'export NVFP4 :
+
+- D3 : Walter 0,99, les autres 0,40 à 0,62 ; D11 : Walter 0,99, les autres
+  0,26 à 0,70 ; D11b : Zorro 0,79, les autres 0,37 à 0,52 ; D8 : Zorro 0,96,
+  Xéna 0,40 ; D2 : tous réfléchissent (0,83 à 0,89).
+- MJ : en D6b, il reprend Xéna 2 fois sur 5 et rend la parole (« Attends,
+  juste un moment, Xéna […] Yoko, on t'a pas encore entendu ») ; en D7, il
+  s'adresse à Zorro 4 fois sur 5 ; en D6c, il ne rappelle pas que Walter
+  décide pour Fendrel.
+- Parole : 1 réplique vide sur 25, une réduite à « Zorro ».

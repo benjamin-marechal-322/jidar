@@ -491,6 +491,26 @@ tous les contextes en cache à la fin.
 - Le modèle raisonne par défaut avant de répondre ; le contenu du banc, qui ne
   passe pas par le modèle de conversation, n'en est pas affecté.
 
+## Qwen3.8-27B W4A16 (27 novembre 2026)
+
+`RedHatAI/Qwen3.8-27B-INT4`, cache en fp8, commande de `doc/serveurs.md`
+(« Qwen3.8-27B W4A16 ») : 168 049 tokens de cache (86 000 pour l'export
+NVFP4, aux poids plus lourds). Travaux 373 et 374, M = 5, médiane / pire cas :
+
+| | 2 × 30 000 | 2 × 40 000 | 4 × 30 000 |
+|---|---|---|---|
+| Lot `groupe` | 324 / 413 ms | 302 / 359 ms | 643 / 1 197 ms |
+| Lot `tokens` | 450 / 1 123 ms | 357 / 425 ms | 797 / 1 153 ms |
+| Lot pendant une génération | 406 / 473 ms | 343 / 445 ms | 988 / 12 553 ms, un tronc recalculé |
+| Génération | 26 à 41 tok/s | 26 à 30 tok/s | 8 tok/s pendant les lots, 70 seule |
+| Tronc froid | 2 600 à 3 500 tok/s | 2 500 à 3 400 tok/s | 2 900 à 3 500 tok/s |
+
+- **Deux participants LLM tiennent le temps réel** (lots sous 0,5 s, même
+  pendant une génération), quatre non.
+- Plus lent que l'export NVFP4 (lots de 197 à 214 ms à 2 participants, tronc
+  froid à 7 000 tok/s) : noyaux Marlin pour les poids en 4 bits.
+- Une reconstruction de contexte bloque les lots une dizaine de secondes.
+
 ## Comparaison à cinq participants (lot `groupe`, médiane)
 
 | | Qwen3.8-27B | Qwen3.6-35B-A3B | Gemma 4 26B A4B | Gemma 4 12B bf16 | Gemma 4 12B QAT (vLLM) | Muse Glimmer 30B INT4 |

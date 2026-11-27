@@ -296,6 +296,37 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --host 0.0.0.0 --port 30000
 ```
 
+### Qwen3.8-27B W4A16
+
+Poids seuls en 4 bits (Red Hat), cache en fp8 : 168 049 tokens, deux
+participants LLM en temps réel (`exps/sglang_lot/`, 27 novembre 2026). Fiche
+`data/modeles/qwen3.8-27b-int4.toml`. Le cache en NVFP4 calcule faux pour ce
+modèle (`exps/cache_ecarts/`, étape P).
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 -e HF_TOKEN `
+  -v hf-cache:/root/.cache/huggingface `
+  -v sglang-cache:/root/.cache/sglang `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path RedHatAI/Qwen3.8-27B-INT4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --kv-cache-dtype fp8_e4m3 `
+    --mamba-ssm-dtype bfloat16 `
+    --mamba-radix-cache-strategy extra_buffer_lazy `
+    --radix-eviction-policy slru `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 12 `
+    --max-mamba-cache-size 48 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.88 `
+    --host 0.0.0.0 --port 30000
+```
+
 ### Qwen3.8-27B, précision élevée
 
 État récurrent en fp32, cache dans la précision du modèle (bf16). Charge

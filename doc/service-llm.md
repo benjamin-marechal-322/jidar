@@ -398,7 +398,15 @@ poids seuls ; plus lents, contexte plus coûteux par token)
   et une partie 2,6 fois plus longue que le temps de jeu (Gemma : 1,2) dans
   la même configuration.
 - **Qwen3.8-27B** (mesuré : capacité insuffisante sur SGLang, bruit d'environ
-  0,07 en NVFP4) : 5e sur EuroEval en français.
+  0,07 en NVFP4) : 5e sur EuroEval en français. **Réessayé le 27 novembre**
+  avec le participant actuel (`exps/qualite_jeu/`) : dans la configuration
+  du 15 novembre, les meilleures décisions mesurées (au niveau de Gemma), un
+  MJ qui reprend et donne la parole, une parole juste (les répliques vides
+  et coupées du 13 novembre persistent avec les consignes de `data/`). En
+  W4A16 (`RedHatAI/Qwen3.8-27B-INT4`, cache en fp8 ; `exps/cache_ecarts/`
+  étape P, `exps/sglang_lot/`) : **168 049 tokens**, bruit du même ordre
+  qu'en NVFP4 (0,05 à 0,17), **temps réel tenu à 2 participants LLM**, pas à
+  4. Le cache en NVFP4 calcule faux pour ce modèle hybride.
 
 **Modèles à experts** (rapides, contexte léger ; bruit attendu fort une fois
 quantifiés)
