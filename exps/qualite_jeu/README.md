@@ -893,4 +893,5 @@ sur 45.
 
 Le meilleur français des candidats essayés depuis Gemma, et un MJ meilleur
 que celui de Muse, Nemotron ou gpt-oss ; décisions moins tranchées que celles
-de Gemma. En attente : le bruit avec `correctif_marlin.py`, et le temps réel.
+de Gemma. Le bruit ne baisse pas avec `correctif_marlin.py` (étape O) ; le
+temps réel n'est pas mesuré.

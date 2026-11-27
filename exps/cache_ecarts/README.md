@@ -320,6 +320,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 27/11 19:13 | 350 | O : `RedHatAI/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16`, `--kv-cache-dtype nvfp4`, `correctif_fp4.py` | — | — | `serveur_info.py` : poids 13,7 Go, 281 792 tokens de cache |
 | 27/11 19:20 | 354 | O : idem | — | `textes/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16/` | récits |
 | 27/11 19:23 | 355 | O : idem | récits du modèle | `…-o-mistral-small-3.1-w4a16-kv-nvfp4-sglang.json` | étape O ; 17 minutes |
+| 27/11 19:52 | 359 | O : idem, plus `correctif_marlin.py` | récits du modèle | `…-o2-mistral-small-3.1-w4a16-kv-nvfp4-marlin-ordre-fixe.json` | étape O, second serveur ; 20 minutes |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -951,7 +952,10 @@ NVFP4, était reproductible au bit près : la différence vient des poids en
 additions atomiques, dans un ordre variable, les morceaux des couches aux
 sorties étroites (projections des clés et valeurs : 1 024 sorties) ; le test
 censé désactiver cette voie ne s'exécute jamais (`if not True:`).
-`correctif_marlin.py` la désactive, à essayer.
+`correctif_marlin.py` la désactive (travail 359) : **rien ne change**
+(froid-bis 0,085, chaud 0,104, morceaux-40 0,104). Les additions atomiques
+ne sont donc pas la cause, ou pas la seule ; la source du calcul à froid non
+reproductible reste inconnue.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 
