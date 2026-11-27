@@ -831,8 +831,10 @@ de préfixes et une requête à la fois (travaux 335 et 336 ; contrôle du calcu
 - **Joueurs** : textes de `data/` (exposant 1), tout le monde parle (0,8 à 0,97
   en D3, D11, D11b, D12, Walter ni plus ni moins que les autres) ; la main
   levée n'est choisie qu'à 0,5–0,7 quand le MJ la demande (D1). Configuration
-  du 15 novembre (exposant 0,1) : D3, Walter, à qui le MJ s'adresse, pense
-  (0,70) plutôt que de répondre, Xéna parle autant que lui.
+  du 15 novembre (exposant 0,1) : D3, Walter, à qui le MJ s'adresse, prend
+  le temps de réfléchir (0,70 ; parole directe 0,11), ce qui est permis ;
+  mais Xéna (parole 0,32) et Yoko (0,27) prennent la parole bien plus souvent
+  que lui, sans lui laisser ce temps.
 - **MJ** : il ne lit pas la situation. En D6, D6b et D7, 15 répliques sur 15
   recommencent la soirée (« Bonjour à tous. Bienvenue à la table », « je suis
   le Dongeon Master ») ; jamais il ne reprend Xéna ni ne s'adresse à Zorro.
