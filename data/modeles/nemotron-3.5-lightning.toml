@@ -1,6 +1,6 @@
-# Fiche du modèle (conception 7.5) : Nemotron 3.5 Lightning 30B-A3B, candidat
-# à l'essai (service-llm.md, § 7) ; réglages repris de Gemma 4 26B A4B, à
-# ajuster. Les chemins sont relatifs au dossier data/.
+# Fiche du modèle (conception 7.5) : Nemotron 3.5 Lightning 30B-A3B, écarté
+# le 27 novembre 2026 (service-llm.md, § 7) ; réglages repris de Gemma 4 26B
+# A4B. Les chemins sont relatifs au dossier data/.
 
 [modele]
 nom = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4"
@@ -20,8 +20,8 @@ forme_agir = "liste_etat"
 # Mots (ou balises) du transcript repris dans le pré-remplissage.
 unites_prefill = 12
 # Vocabulaire de 131 072 tokens, comme tekken (Mistral), qui soude un saut de
-# ligne à la ponctuation qui le précède : réglage supposé, à confirmer par
-# exps/tokenisation/regle.py (conception 7.3).
+# ligne à la ponctuation qui le précède (conception 7.3) : 43 prompts conformes
+# sur 43 (exps/tokenisation/, travail 326).
 saut_de_ligne = "fin"
 
 [libelles]

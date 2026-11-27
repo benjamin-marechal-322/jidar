@@ -408,7 +408,15 @@ quantifiés)
 - **Qwen3.6-35B-A3B** (mesuré).
 - **Nemotron 3.5 Lightning 30B-A3B** (NVIDIA, août 2026) : hybride à couches
   Mamba, environ 6 Kio de cache par token (la capacité ne poserait aucun
-  problème) ; versions bf16, NVFP4, W4A16 ; français inconnu.
+  problème) ; versions bf16, NVFP4, W4A16 ; français annoncé.
+  **Mesuré les 25 et 27 novembre** (export NVFP4, experts en W4A16, sur
+  SGLang 0.5.23 ; `exps/cache_ecarts/` étape L) : 263 164 tokens de cache,
+  mais calcul à froid non reproductible (0,13 à 0,20) et, surtout, **calcul
+  faux** dès qu'il reprend un état du cache à une position quelconque ou
+  s'exécute dans un lot (la décision la plus probable devient « </think> »
+  ou la fin de tour) ; aucune des deux stratégies de cache des états n'y
+  échappe. **Écarté** pour ce serveur ; à revoir si SGLang corrige ses
+  états Mamba-2. Sa qualité de jeu n'a pas pu être jugée.
 - **gpt-oss-20b** (OpenAI) : 21 milliards de paramètres, 3,6 actifs, experts
   en MXFP4, fenêtre glissante de 128 tokens une couche sur deux (cinq
   contextes de 128 000 tokens tiennent sur la carte) ; modèle à raisonnement,
@@ -440,7 +448,7 @@ européen de BenchLM.
 quantifiés, qui pourraient tenir à la fois la stabilité et la mémoire
 (Gemma 4 31B et 12B QAT W4A16, sur vLLM ; Ministral 3 14B en FP8) ; puis les
 modèles à experts au contexte le plus léger (Nemotron 3.5 Lightning,
-gpt-oss-20b) ; puis Muse Glimmer 30B (fait : écarté le 25 novembre). Chacun passe par `exps/cache_ecarts/`
+gpt-oss-20b) ; puis Muse Glimmer 30B (fait : écarté le 25 novembre). Ministral 3 14B (25 novembre) et Nemotron 3.5 Lightning (27 novembre) : faits, écartés. Chacun passe par `exps/cache_ecarts/`
 (bruit), `exps/sglang_lot/` (performance, écrit pour SGLang) et
 `exps/qualite_jeu/` (qualité, par le participant et son adaptateur SGLang) :
 un serveur autre que SGLang demande d'abord un adaptateur.

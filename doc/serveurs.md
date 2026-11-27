@@ -48,7 +48,12 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
-## Essai : Nemotron 3.5 Lightning 30B-A3B
+## Écarté : Nemotron 3.5 Lightning 30B-A3B
+
+Écarté le 27 novembre 2026 : SGLang 0.5.23 calcule faux quand il reprend un
+état Mamba du cache ou groupe des requêtes (`exps/cache_ecarts/`, étape L).
+Avec `--mamba-radix-cache-strategy no_buffer`, il faut aussi
+`--disable-overlap-schedule` ; ça ne corrige rien.
 
 Hybride (NVIDIA, août 2026) : 52 couches, couches à état récurrent (Mamba-2)
 et couches d'experts entrelacées, quelques couches d'attention seulement

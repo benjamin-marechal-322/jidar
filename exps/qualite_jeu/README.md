@@ -814,3 +814,12 @@ Prompts conformes à la règle de tokenisation : 48 sur 48.
 Écarté : décisions moins bonnes que celles de Gemma, capacité insuffisante en
 bf16 (le FP8 la doublerait, mais avec des activations en 8 bits, qui amplifient
 le bruit).
+
+## Nemotron 3.5 Lightning 30B-A3B (25 novembre 2026)
+
+Prompts conformes à la règle de tokenisation : 43 sur 43 (travail 326,
+fiche `data/modeles/nemotron-3.5-lightning.toml`, `saut_de_ligne = "fin"`
+confirmé). La partie du même travail (117 s pour 40 s de jeu, sans graphes
+CUDA ; répliques décousues) s'est jouée sur des contextes que SGLang calcule
+faux (`exps/cache_ecarts/`, étape L) : elle ne juge pas le modèle. Tests de
+discipline annulés pour la même raison (travaux 329 et 330).

@@ -170,6 +170,7 @@ relais ; les mesures passent par le relais.
 | I | Gemma 4 12B quantifié en FP8 au chargement (`--quantization fp8`) sur SGLang, cache en bf16 (faite le 24 novembre) | des activations en 8 bits sont-elles calmes ? |
 | J | Muse Glimmer 30B INT4 W4A16 (`RedHatAI/Muse-Glimmer-30B-INT4`) sur SGLang, cache en bf16 (faite le 24 novembre) | un autre modèle dense aux poids seuls quantifiés, que SGLang charge |
 | K | Ministral 3 14B Instruct (`mistralai/Ministral-3-14B-Instruct-2512`) sur SGLang, poids chargés en bf16, cache en bf16 (faite le 25 novembre) | un dense de la famille Mistral, références pour le français |
+| L | Nemotron 3.5 Lightning 30B-A3B NVFP4 (`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`) sur SGLang, experts en W4A16, cache en bf16, état récurrent en fp32 (faite les 25 et 27 novembre) | un hybride Mamba-2 au contexte très léger |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -301,6 +302,10 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 25/11 03:20 | 309 | K : SGLang 0.5.23, `mistralai/Ministral-3-14B-Instruct-2512` (sans `--language-model-only`, refusé) | — | — | `serveur_info.py` : poids 26,6 Go (chargés sans quantification), cache 11,2 Go, 73 723 tokens |
 | 25/11 04:00 | 320 | K : idem | — | `textes/Ministral-3-14B-Instruct-2512/` | récits |
 | 25/11 04:02 | 322 | K : idem | récits du modèle (d1, d4, d6) | `20261125-040231-…-k-ministral-14b-bf16-sglang.json` | étape K ; 9 minutes. Le travail 321 avait échoué : `/flush_cache` répond 500 quand le module d'images est chargé (bogue de SGLang) ; `serveur.py` l'accepte désormais si une sonde mise en cache n'y est plus, et pose les tokens spéciaux que le serveur ne reconnaît pas écrits en texte |
+| 25/11 04:44 | 323 | L : SGLang 0.5.23, Nemotron NVFP4, `extra_buffer_lazy`, sans graphes CUDA | — | — | `serveur_info.py` : poids 20,3 Go, 263 164 tokens de cache (1,5 Go) |
+| 25/11 04:50 | 327 | L : idem | — | `textes/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4/` | récits courts : d1 371 tokens, d6 275 (la région mesurée déborde dans le tour utilisateur), d4 512 |
+| 25/11 04:53 | 328 | L : idem | récits du modèle (d1, d4, d6) | `20261125-045343-…-l-nemotron-lightning-nvfp4-sglang.json` | étape L, premier serveur |
+| 27/11 16:13 | 332 | L : idem, `no_buffer` (avec `--disable-overlap-schedule`), graphes CUDA | récits du modèle | `20261127-161321-…-l2-nemotron-lightning-nvfp4-sglang-nobuffer.json` | étape L, second serveur |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -795,6 +800,44 @@ FP8, mais SGLang 0.5.23 le charge sans quantification (26,6 Go de poids) :
 Lecture : reproductible à froid au bit près, mais **un bruit intermédiaire**
 selon l'état du cache (0,02 à 0,05) : deux à trois fois celui de Muse
 Glimmer ou de Gemma 4 12B en bf16, moitié moins que les modèles en NVFP4.
+
+### Étape L : Nemotron 3.5 Lightning 30B-A3B, sur SGLang (25 et 27 novembre 2026)
+
+Hybride : couches Mamba-2 (morceaux de 128 tokens), couches d'experts et
+quelques couches d'attention. Export officiel NVFP4 : experts en 4 bits sur
+les poids seuls, servis par le noyau Marlin ; projections Mamba en fp8. Deux
+serveurs : stratégie de cache des états `extra_buffer_lazy` (travail 328),
+puis `no_buffer` (travail 332). |Δ| moyen, d1 ; d4 :
+
+| Variante | `extra_buffer_lazy` | `no_buffer` |
+|---|---|---|
+| froid-bis | 0,17 ; 0,14 | 0,13 ; 0,20 |
+| chaud | 0,70 ; 0,76 | 0,22 ; 0,14 |
+| coupure-2048 | 0,22 ; 0,17 | 0,20 ; 0,11 |
+| avant-40 | 0,71 ; 0,75 | 0,89 ; 0,75 |
+| morceaux-40 | 0,86 ; 0,80 | 1,11 ; 0,84 |
+| charge-chaud/chaud | 0,35 ; 0,30 | 1,20 ; 0,87 |
+
+Lecture :
+
+- **Calcul à froid non reproductible** : deux calculs identiques, sans
+  cache, s'écartent de 0,13 à 0,20, avec des bascules. Cause probable : le
+  noyau Marlin des experts, qui accumule dans un ordre variable.
+- **Calcul faux quand il reprend un état** : quand la suite d'un texte est
+  calculée à partir d'un état du cache pris à une position quelconque
+  (avant-40, morceaux-40), ou dans un lot avec d'autres requêtes
+  (charge-chaud), la décision change de nature et non de quelques
+  centièmes. Sur d4, à froid : l'espace à 0,53 ; en morceaux-40 :
+  « </think> » à 0,61, la fin de tour à 0,12. Écarts moyens signés de
+  ±0,2 à 0,8, loin du bruit. Même famille que le bogue de SGLang sur les
+  états Mamba-2 quand les longueurs ne tombent pas sur des multiples des
+  morceaux (`_init_track_ssm_indices`, août 2026), visiblement pas corrigé
+  pour ce chemin dans la version 0.5.23 ; la stratégie de cache n'y change rien.
+
+Le participant reprend sans cesse des états et groupe ses requêtes : ce
+serveur est inutilisable pour JIDAR. La partie du travail 326 (décousue)
+s'est jouée sur ces contextes faussés : elle ne dit rien de la qualité du
+modèle.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 
