@@ -57,8 +57,7 @@ from jidar.transcript import (
     Marker,
     Participant,
     ParticipantRole,
-    display_name,
-    format_seconds,
+    ThoughtNote,
     render_overview,
     render_view,
     silence_ticks,
@@ -318,20 +317,17 @@ def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
             f"appels : {calls}, {service.branches} fins\n    dernière ligne : {last}")
 
 
-def thought_notes(engine: Engine, llms: dict) -> dict:
-    """Les pensées des LLM, en notes de la vue d'ensemble : chacune au
-    marqueur où elle commence (son silence et sa frontière : la copie d'un
-    participant a les index du transcript, conception 2.7), avec sa durée ;
-    « … » quand elle n'est pas finie."""
-    notes: dict = {}
+def thought_notes(llms: dict) -> dict[int, list[ThoughtNote]]:
+    """Les pensées des LLM, pour la vue d'ensemble, par index du silence où
+    elles ont lieu (la copie d'un participant a les index du transcript,
+    conception 2.7) ; « … » au bout d'une pensée pas finie."""
+    notes: dict[int, list[ThoughtNote]] = {}
     for pid, participant in llms.items():
-        name = display_name(engine.transcript, pid)
         for thought in participant.thoughts:
-            seconds = format_seconds(len(thought.ticks) * SILENCE_TICK_DURATION)
             text = participant.thought_text(thought).strip()
-            more = "" if thought.closed else " …"
-            notes.setdefault((thought.event_index, thought.start), []).append(
-                f"[{name} pense, {seconds} s : {text}{more}]"
+            notes.setdefault(thought.event_index, []).append(
+                ThoughtNote(pid, thought.start, thought.stop,
+                            text if thought.closed else f"{text} …")
             )
     return notes
 
@@ -341,12 +337,12 @@ SHORT_TAG = re.compile(r"\[[^\[\]]{1,40}\]")
 
 
 def print_overview(engine: Engine, llms: dict) -> None:
-    """La vue d'ensemble de la partie, pensées comprises, une ligne par
-    événement, repliée à 100 colonnes sans couper une balise courte."""
-    overview = render_overview(engine.transcript, notes=thought_notes(engine, llms))
-    for line in overview.split("\n"):
+    """La vue d'ensemble de la partie, pensées comprises, repliée à 100
+    colonnes sans couper une balise courte."""
+    for line in render_overview(engine.transcript, thoughts=thought_notes(llms)).split("\n"):
+        indent = line[: len(line) - len(line.lstrip(" "))]
         kept = SHORT_TAG.sub(lambda m: m.group().replace(" ", "\0"), line)
-        print(textwrap.fill(kept, 100, subsequent_indent="    ").replace("\0", " "))
+        print(textwrap.fill(kept, 100, subsequent_indent=indent + "    ").replace("\0", " "))
 
 
 def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:

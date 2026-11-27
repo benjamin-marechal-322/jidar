@@ -132,6 +132,22 @@ def _splice(
     return " ".join(p for p in pieces if p)
 
 
+def _closing(
+    event: Event, shown: Shown, start: int, stop: int
+) -> list[tuple[int, list[Annotation]]]:
+    """Les annotations rendues d'un silence, par frontière qu'elles ferment
+    (`start` exclue, `stop` comprise), chacune par ordre d'auteur."""
+    closing = []
+    for position, annotations in event.annotations.items():
+        boundary = position + 1
+        if not start < boundary <= stop:
+            continue
+        visible = sorted((a for a in annotations if shown(a)), key=lambda a: a.author)
+        if visible:
+            closing.append((boundary, visible))
+    return closing
+
+
 def render_silence(
     source: Transcript | TranscriptCore,
     event: Event,
@@ -158,34 +174,18 @@ def _silence(
     fmt: TextFormat,
     start: int = 0,
     stop: int | None = None,
-    notes: Mapping[int, Sequence[str]] | None = None,
 ) -> str:
     """Le silence entre deux frontières, coupé par les annotations rendues
-    (`shown`) et par les notes (vue d'ensemble : textes rendus tels quels, par
-    frontière), à leur frontière ; à une même frontière, les annotations,
-    puis les notes. Une note au-delà de `stop` se rend à `stop`."""
+    (`shown`) à la frontière qu'elles ferment."""
     stop = event.duration_ticks if stop is None else stop
-    marks: dict[int, list[str]] = {}
-    for position, annotations in event.annotations.items():
-        boundary = position + 1
-        if not start < boundary <= stop:
-            continue
-        visible = sorted((a for a in annotations if shown(a)), key=lambda a: a.author)
-        if visible:
-            marks.setdefault(boundary, []).extend(
-                _annotation_text(annotation, source, fmt) for annotation in visible
-            )
-    for boundary, texts in (notes or {}).items():
-        if boundary >= start and texts:
-            marks.setdefault(min(boundary, stop), []).extend(texts)
     pieces: list[str] = []
     elapsed = silence_ticks(start)
-    for boundary in sorted(marks):
+    for boundary, annotations in _closing(event, shown, start, stop):
         if silence_ticks(boundary) > elapsed:
             seconds = (silence_ticks(boundary) - elapsed) * SILENCE_TICK_DURATION
             pieces.append(fmt.silence.format(seconds=format_seconds(seconds)))
-        pieces.extend(marks[boundary])
-        elapsed = max(elapsed, silence_ticks(boundary))
+        pieces.extend(_annotation_text(annotation, source, fmt) for annotation in annotations)
+        elapsed = silence_ticks(boundary)
     if silence_ticks(stop) > elapsed:
         seconds = (silence_ticks(stop) - elapsed) * SILENCE_TICK_DURATION
         pieces.append(fmt.silence.format(seconds=format_seconds(seconds)))
@@ -256,19 +256,17 @@ def _render_shown(
     shown: Shown,
     fmt: TextFormat,
     overview: bool = False,
-    notes: Mapping[int, Sequence[str]] | None = None,
 ) -> str:
     """Rendu d'un événement en entier, avec les annotations rendues
-    (`shown`). Vue d'ensemble (`overview`) : pas de changements de main
-    manqués ; les notes coupent un silence à leur frontière, et suivent tout
-    autre événement."""
+    (`shown`) ; dans la vue d'ensemble (`overview`), sans changements de
+    main manqués."""
     match event.type:
         case EventType.LOCUTION:
             head = fmt.locution.format(name=display_name(source, event.speaker))
             body = _splice(source, event, event.text, shown, fmt)
             text = " ".join(p for p in (head, body, _interruption(source, event, fmt)) if p)
         case EventType.SILENCE:
-            return _silence(source, event, shown, fmt, notes=notes)
+            text = _silence(source, event, shown, fmt)
         case EventType.ASIDE_START:
             names = _names(source, event.payload.get("participants", []))
             text = fmt.aside_start.format(names=names)
@@ -283,8 +281,7 @@ def _render_shown(
             text = fmt.aside_end if overview else _missed_hands(source, event, fmt, fmt.aside_end)
         case _:
             raise ValueError(f"événement non rendu : {event.type}")
-    notes = notes or {}
-    return " ".join([text, *(note for boundary in sorted(notes) for note in notes[boundary])])
+    return text
 
 
 def render_event(
@@ -324,35 +321,96 @@ def render_view(
     return fmt.event_separator.join(text for text in rendered if text)
 
 
+@dataclass(frozen=True)
+class ThoughtNote:
+    """Une pensée, pour la vue d'ensemble (spec III.4) : celle de l'auteur
+    `author`, du silence où elle a lieu, de sa frontière `start` à sa
+    frontière `stop`, de texte `text`."""
+
+    author: str
+    start: int
+    stop: int
+    text: str
+
+
+#: L'indentation des lignes d'un silence dans la vue d'ensemble.
+OVERVIEW_INDENT = "    "
+
+
+def _seconds_at(boundary: int) -> str:
+    """L'instant d'une frontière de silence, depuis son début."""
+    return format_seconds(silence_ticks(boundary) * SILENCE_TICK_DURATION)
+
+
+def _bare(tag: str) -> str:
+    """Une balise sans ses crochets."""
+    return tag.removeprefix("[").removesuffix("]")
+
+
+def _thought_lines(
+    source: Transcript | TranscriptCore, thoughts: Sequence[ThoughtNote]
+) -> list[str]:
+    """Les pensées d'un silence, une ligne chacune, par auteur dans l'ordre
+    de la table puis par début."""
+    order = {pid: rank for rank, pid in enumerate(source.participants)}
+    return [
+        f"{OVERVIEW_INDENT}[{_seconds_at(t.start)} s -> {_seconds_at(t.stop)} s : "
+        f"{display_name(source, t.author)} pense] {t.text}"
+        for t in sorted(thoughts, key=lambda t: (order.get(t.author, len(order)), t.start))
+    ]
+
+
+def _overview_silence(
+    source: Transcript | TranscriptCore,
+    event: Event,
+    fmt: TextFormat,
+    thoughts: Sequence[ThoughtNote],
+) -> str:
+    """Un silence dans la vue d'ensemble : sa durée, puis une ligne par
+    annotation, dans l'ordre, à l'instant de la frontière qu'elle ferme,
+    puis une ligne par pensée. Rien pour un silence de 0 s sans annotation
+    ni pensée."""
+    seconds = silence_ticks(event.duration_ticks) * SILENCE_TICK_DURATION
+    marks = [
+        f"{OVERVIEW_INDENT}[{_seconds_at(boundary)} s : "
+        f"{_bare(_annotation_text(annotation, source, fmt))}]"
+        for boundary, annotations in _closing(event, _everything, 0, event.duration_ticks)
+        for annotation in annotations
+    ]
+    lines = marks + _thought_lines(source, thoughts)
+    if not seconds and not lines:
+        return ""
+    return "\n".join([fmt.silence.format(seconds=format_seconds(seconds)), *lines])
+
+
 def render_overview(
     source: Transcript | TranscriptCore,
     fmt: TextFormat = TextFormat(),
-    notes: Mapping[tuple[int, int], Sequence[str]] | None = None,
+    thoughts: Mapping[int, Sequence[ThoughtNote]] | None = None,
 ) -> str:
     """Vue d'ensemble de la conversation (démos, expériences), que nul
     participant ne perçoit en entier : tous les événements et toutes les
     annotations, quelle que soit leur visibilité (contenu des apartés,
-    demandes d'aparté), au format des vues (conception 2.9), sans les
-    changements de main manqués, propres à la vue d'un absent. `notes` :
-    des textes rendus tels quels à un marqueur `(index, frontière)` — les
-    pensées des participants LLM, par exemple —, qui coupent un silence à
-    leur frontière comme une annotation et suivent tout autre événement ;
-    les notes au-delà du dernier événement finissent la vue. Les slots
-    `SKIP` ne rendent rien, sinon leurs notes."""
-    by_event: dict[int, dict[int, list[str]]] = {}
-    for (index, boundary), texts in (notes or {}).items():
-        by_event.setdefault(index, {}).setdefault(boundary, []).extend(texts)
-
-    def flat(marks: Mapping[int, Sequence[str]]) -> list[str]:
-        return [note for boundary in sorted(marks) for note in marks[boundary]]
-
+    demandes d'aparté), sans les changements de main manqués, propres à la
+    vue d'un absent ; `thoughts` : les pensées des participants, par index
+    du silence où elles ont lieu. Une locution se rend comme dans les vues
+    (conception 2.9) ; un silence, sur plusieurs lignes : sa durée, puis,
+    en retrait, ses annotations à leur instant et ses pensées, de leur
+    début à leur fin, par auteur. Les pensées d'un autre événement le
+    suivent, celles d'au-delà du dernier finissent la vue. Les slots `SKIP`
+    ne rendent rien, sinon leurs pensées."""
+    remaining = dict(thoughts or {})
     lines = []
     for index, event in enumerate(source.events):
-        marks = by_event.pop(index, {})
-        if event.type is EventType.SKIP:
-            lines.append(" ".join(flat(marks)))
-        else:
-            lines.append(_render_shown(source, event, _everything, fmt, overview=True,
-                                       notes=marks))
-    lines.extend(note for index in sorted(by_event) for note in flat(by_event[index]))
+        notes = remaining.pop(index, ())
+        match event.type:
+            case EventType.SILENCE:
+                lines.append(_overview_silence(source, event, fmt, notes))
+            case EventType.SKIP:
+                lines.extend(_thought_lines(source, notes))
+            case _:
+                lines.append(_render_shown(source, event, _everything, fmt, overview=True))
+                lines.extend(_thought_lines(source, notes))
+    for index in sorted(remaining):
+        lines.extend(_thought_lines(source, remaining[index]))
     return fmt.event_separator.join(line for line in lines if line)

@@ -18,6 +18,7 @@ from jidar.transcript.model import (
 )
 from jidar.transcript.presentation import (
     TextFormat,
+    ThoughtNote,
     display_name,
     render_event,
     render_overview,
@@ -431,6 +432,7 @@ def test_a_locution_without_text_ends_with_a_tag():
 
 
 def test_overview_shows_every_annotation_whatever_its_visibility():
+    # un silence : sa durée, puis une ligne par annotation, à son instant.
     replica = make_replica()
     replica.add_silence(23)
     replica.add_annotation(
@@ -438,8 +440,23 @@ def test_overview_shows_every_annotation_whatever_its_visibility():
     )
     replica.extend_silence(5)
     assert render_view(replica, "charlie") == "[Silence 2,8 s]"
+    assert render_overview(replica) == "[Silence 2,8 s]\n    [2,3 s : Denis demande un aparté]"
+
+
+def test_overview_annotations_of_a_silence_are_in_order():
+    # dans l'ordre des frontières, et par auteur à une même frontière.
+    replica = make_replica()
+    replica.add_silence(4)
+    everyone = replica.all_participant_ids
+    replica.add_annotation(AnnotationType.HAND_RAISE, "denis", everyone)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", everyone)
+    replica.extend_silence(10)
+    replica.add_annotation(AnnotationType.HAND_LOWER, "denis", everyone)
     assert render_overview(replica) == (
-        "[Silence 2,3 s] [Denis demande un aparté] [Silence 0,5 s]"
+        "[Silence 1,4 s]\n"
+        "    [0,4 s : Benjamin lève la main]\n"
+        "    [0,4 s : Denis lève la main]\n"
+        "    [1,4 s : Denis baisse la main]"
     )
 
 
@@ -465,34 +482,56 @@ def test_overview_renders_no_skip_slot_and_no_missed_hand_change():
     replica.add_event(EventType.ASIDE_END, payload={"hands_raised": ["benjamin"]})
     assert render_view(replica, "charlie").endswith("[Benjamin lève la main] [Fin d'aparté]")
     assert render_overview(replica) == "[Aparté : MJ Alice, Benjamin]\n[Fin d'aparté]"
-    # les notes d'un slot SKIP restent à leur place
-    assert render_overview(replica, notes={(1, 0): ["(note)"]}) == (
-        "[Aparté : MJ Alice, Benjamin]\n(note)\n[Fin d'aparté]"
+    # les pensées d'un slot SKIP restent à leur place
+    thoughts = {1: [ThoughtNote("denis", 1, 3, "Hum.")]}
+    assert render_overview(replica, thoughts=thoughts) == (
+        "[Aparté : MJ Alice, Benjamin]\n    [0,0 s -> 0,2 s : Denis pense] Hum.\n"
+        "[Fin d'aparté]"
     )
 
 
-def test_overview_notes_cut_a_silence_at_their_frontier():
-    # comme une annotation ; à une même frontière, l'annotation d'abord ; une
-    # note au-delà de la fin du silence se rend à sa fin.
+def test_overview_thoughts_follow_the_annotations_by_author_then_start():
+    # par auteur dans l'ordre de la table (MJ Alice, Benjamin, Charlie,
+    # Denis), puis par début.
     replica = make_replica()
     replica.add_silence(20)
     replica.add_annotation(
         AnnotationType.HAND_RAISE, "benjamin", replica.all_participant_ids
     )
     replica.extend_silence(10)
-    notes = {
-        (0, 11): ["[Charlie pense : Bon.]"],
-        (0, 21): ["[Denis pense : Oui.]"],
-        (0, 99): ["[Charlie pense : Fin.]"],
-    }
-    assert render_overview(replica, notes=notes) == (
-        "[Silence 1,0 s] [Charlie pense : Bon.] [Silence 1,0 s] [Benjamin lève la main] "
-        "[Denis pense : Oui.] [Silence 1,0 s] [Charlie pense : Fin.]"
+    thoughts = {0: [
+        ThoughtNote("denis", 15, 25, "Oui."),
+        ThoughtNote("charlie", 21, 31, "Fin…"),
+        ThoughtNote("charlie", 2, 12, "Bon."),
+    ]}
+    assert render_overview(replica, thoughts=thoughts) == (
+        "[Silence 3,0 s]\n"
+        "    [2,0 s : Benjamin lève la main]\n"
+        "    [0,1 s -> 1,1 s : Charlie pense] Bon.\n"
+        "    [2,0 s -> 3,0 s : Charlie pense] Fin…\n"
+        "    [1,4 s -> 2,4 s : Denis pense] Oui."
     )
 
 
-def test_overview_notes_follow_other_events_and_trail_after_the_last_one():
+def test_overview_silence_of_zero_seconds():
+    # rien sans annotation ni pensée ; sinon sa durée, puis ses lignes.
+    replica = make_replica()
+    replica.add_silence(0)
+    assert render_overview(replica) == ""
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "benjamin", replica.all_participant_ids
+    )
+    assert render_overview(replica) == "[Silence 0,0 s]\n    [0,0 s : Benjamin lève la main]"
+
+
+def test_overview_thoughts_follow_other_events_and_trail_after_the_last_one():
     replica = make_replica()
     add_spoken(replica, "charlie", "Je reste.")
-    notes = {(0, 2): ["(a)"], (5, 0): ["(b)"], (3, 1): ["(c)"]}
-    assert render_overview(replica, notes=notes) == "[Charlie parle] Je reste. (a)\n(c)\n(b)"
+    thoughts = {0: [ThoughtNote("denis", 1, 2, "(a)")], 5: [ThoughtNote("denis", 1, 2, "(b)")],
+                3: [ThoughtNote("benjamin", 1, 2, "(c)")]}
+    assert render_overview(replica, thoughts=thoughts) == (
+        "[Charlie parle] Je reste.\n"
+        "    [0,0 s -> 0,1 s : Denis pense] (a)\n"
+        "    [0,0 s -> 0,1 s : Benjamin pense] (c)\n"
+        "    [0,0 s -> 0,1 s : Denis pense] (b)"
+    )

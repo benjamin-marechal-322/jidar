@@ -36,6 +36,7 @@ from .pacing import (
 )
 from .presentation import (
     TextFormat,
+    ThoughtNote,
     display_name,
     format_seconds,
     render_annotation,
@@ -84,6 +85,7 @@ __all__ = [
     "render_silence",
     "render_event",
     "render_view",
+    "ThoughtNote",
     "ticks",
     "word_vowel_sound_onsets",
 ]

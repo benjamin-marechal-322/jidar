@@ -398,17 +398,26 @@ Elle se compose aussi morceau par morceau : `render_event` rend un seul
 prompts s'en sert (7.3), avec `event_prefix` (2.4) pour rendre un
 événement jusqu'à une frontière.
 
-`render_overview(source, fmt, notes)` rend la vue d'ensemble d'une
+`render_overview(source, fmt, thoughts)` rend la vue d'ensemble d'une
 conversation, que nul participant ne perçoit en entier (démos,
 expériences) : tous les événements et toutes les annotations, quelle que
-soit leur visibilité, au même format, sans les changements de main
-manqués (propres à la vue d'un absent). `notes` associe des textes rendus
-tels quels à des marqueurs `(index, frontière)` : dans un silence, une
-note le coupe à sa frontière comme une annotation (après les annotations
-de la même frontière ; au-delà de sa fin, à sa fin) ; après tout autre
-événement, elle suit sa ligne ; sur un slot `SKIP`, elle fait sa ligne ;
-au-delà du dernier événement, elle finit la vue. La démo des participants LLM y met leurs pensées
-(`[Zorro pense, 1,2 s : …]`).
+soit leur visibilité, sans les changements de main manqués (propres à la
+vue d'un absent). Une locution s'y rend comme dans les vues ; un silence,
+sur plusieurs lignes : sa durée, puis, en retrait, une ligne par
+annotation, dans l'ordre, à l'instant de la frontière qu'elle ferme, puis
+une ligne par pensée (`thoughts` : des `ThoughtNote`, par index du silence
+où elles ont lieu), par auteur dans l'ordre de la table puis par début :
+
+```
+[Silence 15,3 s]
+    [0,4 s : Zorro annule sa demande d'aparté]
+    [1,4 s : Yoko demande un aparté]
+    [1,5 s -> 10,0 s : Yoko pense] J'aimerais…
+    [1,1 s -> 5,6 s : Zorro pense] Humm… Il faudrait…
+```
+
+Les pensées rattachées à un autre événement le suivent, celles d'au-delà
+du dernier finissent la vue. La démo des participants LLM s'en sert.
 
 Format texte par défaut (`TextFormat`) :
 
