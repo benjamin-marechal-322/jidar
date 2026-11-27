@@ -270,11 +270,12 @@ tourne telle quelle, et elles ne changent rien aux expériences.
 ### Qwen3.8-27B, précision réduite
 
 État récurrent en bf16, cache en fp8 : la configuration rapide, mesurée dans
-`exps/sglang_lot/`.
+`exps/sglang_lot/`. Fiche `data/modeles/qwen3.8-27b.toml` (27 novembre 2026).
 
 ```powershell
 docker run --rm --gpus all --ipc=host -p 30000:30000 `
   -v hf-cache:/root/.cache/huggingface `
+  -v sglang-cache:/root/.cache/sglang `
   lmsysorg/sglang:latest `
   sglang serve `
     --model-path nvidia/Qwen3.8-27B-NVFP4 `
