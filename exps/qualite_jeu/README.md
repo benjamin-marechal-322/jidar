@@ -868,3 +868,29 @@ Prompts conformes à la règle de tokenisation : 28 sur 28.
 Écarté : le meilleur bruit avec Muse, mais des décisions figées sur une seule
 action et un MJ aveugle. Ce modèle est entraîné à raisonner avant de répondre,
 et JIDAR lui demande de répondre d'emblée ; c'est inhérent à l'usage.
+
+## Mistral Small 3.1 24B W4A16, cache en NVFP4 (27 novembre 2026)
+
+Fiche `data/modeles/mistral-small-3.1-24b.toml` (réglages de Gemma) ;
+travaux 353, 356 et 357. Prompts conformes à la règle de tokenisation : 45
+sur 45.
+
+- **Français** : naturel, vivant, dans le caractère des profils (Xéna
+  impatiente, Walter posé, Zorro timide qui réfléchit) ; quelques fautes
+  (« filtraient », « bienvenu »).
+- **Joueurs, textes de `data/`** : D2 juste (tous réfléchissent, 0,85 à
+  0,97) ; main levée quand le MJ la demande (0,72 à 0,97, Zorro préfère
+  réfléchir) ; mais en D3, D11b, D12, personne ne se distingue nettement
+  (Xéna parle à 0,40 quand le MJ s'adresse à Walter).
+- **Joueurs, configuration du 15 novembre** : D3, Walter parle à 0,69, mais
+  Xéna (0,74) et Yoko (0,64) aussi ; D11b, presque personne n'agit.
+- **MJ** : en D7, il s'adresse à Zorro 2 fois sur 5 (textes de `data/`) et 4
+  fois sur 5 (configuration du 15 novembre) ; en D6 et D6b, il ne reprend
+  presque jamais Xéna (une fois « Calme-toi ! », une fois sur la vitesse de
+  ses choix).
+- **Partie** (exposant 0,03) : guerre de coupures, 110 s pour 40 s de jeu.
+- **Bruit** (`exps/cache_ecarts/`, étape O) : 0,08 à 0,11.
+
+Le meilleur français des candidats essayés depuis Gemma, et un MJ meilleur
+que celui de Muse, Nemotron ou gpt-oss ; décisions moins tranchées que celles
+de Gemma. En attente : le bruit avec `correctif_marlin.py`, et le temps réel.

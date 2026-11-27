@@ -173,6 +173,7 @@ relais ; les mesures passent par le relais.
 | L | Nemotron 3.5 Lightning 30B-A3B NVFP4 (`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`) sur SGLang, experts en W4A16, cache en bf16, état récurrent en fp32 (faite les 25 et 27 novembre) | un hybride Mamba-2 au contexte très léger |
 | M | gpt-oss-20b (`openai/gpt-oss-20b`) sur SGLang, experts MXFP4 calculés en bf16 (Marlin), cache en bf16 (faite le 27 novembre) | un modèle à experts au contexte très léger |
 | N | cache en NVFP4 (4 bits) : Ministral 3 14B sur SGLang, avec un correctif (faite le 27 novembre) | ce qu'un cache en 4 bits, qui multiplie la capacité, ajoute au bruit |
+| O | Mistral Small 3.1 24B W4A16 (Red Hat) sur SGLang, cache en NVFP4, avec le correctif de l'étape N (faite le 27 novembre) | un dense de 24B à attention ordinaire, poids seuls quantifiés |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -315,6 +316,10 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 27/11 18:07 | 345, 346 | N : Muse Glimmer 30B INT4, `--kv-cache-dtype nvfp4 --disable-hybrid-swa-memory` | — | — | démarre (615 616 tokens), puis s'arrête à la première requête : FlashInfer ne sait pas calculer les couches à fenêtre glissante avec ce cache |
 | 27/11 18:45 | 348 | N : Ministral 3 14B, `--kv-cache-dtype nvfp4`, `correctif_fp4.py` | — | — | `serveur_info.py` : 250 944 tokens de cache (73 723 en bf16) |
 | 27/11 18:45 | 349 | N : idem | récits du modèle (étape K) | `20261127-185455-…-n-ministral-14b-kv-nvfp4-sglang.json` | étape N |
+| 27/11 19:05 | — | O : `gratex/mistral-small-3.2-24b-Instruct-GPTQ-W4A16` | — | — | ne se charge pas : tokeniseur défectueux, puis noms de poids du projecteur au format de Mistral |
+| 27/11 19:13 | 350 | O : `RedHatAI/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16`, `--kv-cache-dtype nvfp4`, `correctif_fp4.py` | — | — | `serveur_info.py` : poids 13,7 Go, 281 792 tokens de cache |
+| 27/11 19:20 | 354 | O : idem | — | `textes/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16/` | récits |
+| 27/11 19:23 | 355 | O : idem | récits du modèle | `…-o-mistral-small-3.1-w4a16-kv-nvfp4-sglang.json` | étape O ; 17 minutes |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -922,6 +927,31 @@ par 1,2 à 3** (0,05 à 0,06 en moyenne, contre 0,02 à 0,05) ; reproductible à
 froid au bit près, écarts signés nuls aux erreurs près. Il reste deux fois
 moins bruité que Gemma 4 26B A4B en NVFP4 (environ 0,1). Le temps réel avec
 ce cache n'est pas mesuré.
+
+### Étape O : Mistral Small 3.1 24B W4A16, cache en NVFP4 (27 novembre 2026)
+
+Commande : `doc/serveurs.md`, « Essai : Mistral Small 3.1 24B ». Capacité :
+281 792 tokens. Tous textes réunis :
+
+| Variante | \|Δ\| moyen | p95 | VT moyenne |
+|---|---|---|---|
+| froid-bis | 0,083 | 0,34 | 0,047 |
+| chaud | 0,104 | 0,43 | 0,062 |
+| coupure-64 | 0,075 | 0,31 | 0,051 |
+| coupure-2048 | 0,085 | 0,30 | 0,055 |
+| avant-40 | 0,108 | 0,50 | 0,063 |
+| morceaux-40 | 0,095 | 0,48 | 0,061 |
+| charge-chaud | 0,095 | 0,50 | 0,061 |
+
+Lecture : **bruité** (0,08 à 0,11, comme les modèles en NVFP4), et le calcul à
+froid n'est pas reproductible (froid-bis : 0,083) ; l'état du cache n'ajoute
+presque rien à ce bruit de fond. Ministral, sur le même chemin de cache en
+NVFP4, était reproductible au bit près : la différence vient des poids en
+4 bits. Piste : les noyaux Marlin de SGLang 0.5.23 additionnent par
+additions atomiques, dans un ordre variable, les morceaux des couches aux
+sorties étroites (projections des clés et valeurs : 1 024 sorties) ; le test
+censé désactiver cette voie ne s'exécute jamais (`if not True:`).
+`correctif_marlin.py` la désactive, à essayer.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 
