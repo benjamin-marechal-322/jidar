@@ -172,6 +172,7 @@ relais ; les mesures passent par le relais.
 | K | Ministral 3 14B Instruct (`mistralai/Ministral-3-14B-Instruct-2512`) sur SGLang, poids chargés en bf16, cache en bf16 (faite le 25 novembre) | un dense de la famille Mistral, références pour le français |
 | L | Nemotron 3.5 Lightning 30B-A3B NVFP4 (`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`) sur SGLang, experts en W4A16, cache en bf16, état récurrent en fp32 (faite les 25 et 27 novembre) | un hybride Mamba-2 au contexte très léger |
 | M | gpt-oss-20b (`openai/gpt-oss-20b`) sur SGLang, experts MXFP4 calculés en bf16 (Marlin), cache en bf16 (faite le 27 novembre) | un modèle à experts au contexte très léger |
+| N | cache en NVFP4 (4 bits) : Ministral 3 14B sur SGLang, avec un correctif (faite le 27 novembre) | ce qu'un cache en 4 bits, qui multiplie la capacité, ajoute au bruit |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -311,6 +312,9 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 27/11 17:10 | 337 | M : SGLang 0.5.23, gpt-oss-20b, `--moe-runner-backend marlin`, attention `triton` | — | — | `serveur_info.py` : poids 13,9 Go, 247 220 tokens de cache |
 | 27/11 17:14 | 341 | M : idem | — | `textes/gpt-oss-20b/` | récits : le modèle raisonne en anglais (canal « analysis ») ; mesurés tels quels |
 | 27/11 17:16 | 342 | M : idem | récits du modèle (d1, d4, d6) | `20261127-171619-gpt-oss-20b-m-gpt-oss-20b-marlin-sglang.json` | étape M |
+| 27/11 18:07 | 345, 346 | N : Muse Glimmer 30B INT4, `--kv-cache-dtype nvfp4 --disable-hybrid-swa-memory` | — | — | démarre (615 616 tokens), puis s'arrête à la première requête : FlashInfer ne sait pas calculer les couches à fenêtre glissante avec ce cache |
+| 27/11 18:45 | 348 | N : Ministral 3 14B, `--kv-cache-dtype nvfp4`, `correctif_fp4.py` | — | — | `serveur_info.py` : 250 944 tokens de cache (73 723 en bf16) |
+| 27/11 18:45 | 349 | N : idem | récits du modèle (étape K) | `20261127-185455-…-n-ministral-14b-kv-nvfp4-sglang.json` | étape N |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -868,6 +872,56 @@ Lecture : **calme**, du niveau de Muse Glimmer, mieux que Ministral. Le calcul
 à froid n'est pas reproductible au bit près (0,02, sans doute le noyau Marlin),
 mais l'état du cache n'ajoute presque rien à ce bruit de fond, et les écarts
 signés restent nuls aux erreurs près.
+
+### Étape N : cache en NVFP4, Ministral 3 14B sur SGLang (27 novembre 2026)
+
+Question : un cache en 4 bits (NVFP4 : 4 bits par valeur, une échelle en FP8
+pour 16 valeurs) quadruple à peu près la capacité ; combien de bruit
+ajoute-t-il ? Sur une RTX 5090, SGLang 0.5.23 le calcule par FlashInfer au
+préremplissage (cache décompressé en FP8) et par `trtllm_mha` au décodage. Ce
+chemin ne sert que les modèles sans fenêtre glissante ni « sinks » :
+
+- gpt-oss-20b : refusé au démarrage (ses sinks exigent `triton`, `trtllm_mha`,
+  `fa3` ou `fa4` au préremplissage) ;
+- Muse Glimmer : la mémoire séparée des couches à fenêtre glissante ne sait
+  pas créer ce cache (`--disable-hybrid-swa-memory` contourne), puis
+  FlashInfer refuse de calculer ces couches avec lui ;
+- Ministral 3 14B : le chargement des échelles du cache cherche les couches
+  un niveau trop haut ; `correctif_fp4.py` corrige la ligne dans le
+  conteneur, avant le serveur :
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 -e HF_TOKEN `
+  -v hf-cache:/root/.cache/huggingface `
+  -v sglang-cache:/root/.cache/sglang `
+  -v "${PWD}\exps\cache_ecarts:/exp" `
+  --entrypoint bash lmsysorg/sglang:latest `
+  -c 'python3 /exp/correctif_fp4.py && exec sglang serve --model-path mistralai/Ministral-3-14B-Instruct-2512 --kv-cache-dtype nvfp4 --radix-eviction-policy slru --enable-priority-scheduling --disable-priority-preemption --schedule-low-priority-values-first --max-running-requests 32 --context-length 65536 --chunked-prefill-size 2048 --mem-fraction-static 0.88 --host 0.0.0.0 --port 30000'
+```
+
+Capacité : 250 944 tokens, contre 73 723 avec le cache en bf16 (étape K).
+Mêmes récits qu'à l'étape K, tous textes réunis, \|Δ\| moyen :
+
+| Variante | cache bf16 (K) | cache NVFP4 (N) |
+|---|---|---|
+| froid-bis | 0 | 0 |
+| chaud | 0,026 | 0,056 |
+| coupure-64 | 0,049 | 0,062 |
+| coupure-512 | 0,042 | 0,054 |
+| coupure-1024 | 0,018 | 0,055 |
+| avant-40 | 0,036 | 0,052 |
+| morceaux-40 | 0,045 | 0,054 |
+| charge-chaud | 0,041 | 0,057 |
+
+Calcul à froid, cache bf16 contre cache NVFP4 (`compare.py`, la déformation
+due au cache en 4 bits lui-même) : \|Δ\| moyen 0,044 à 0,065 selon le texte,
+écart signé de -0,01 à -0,02 (une à deux erreurs types).
+
+Lecture : le cache en 4 bits **multiplie la capacité par 3,4 et le bruit
+par 1,2 à 3** (0,05 à 0,06 en moyenne, contre 0,02 à 0,05) ; reproductible à
+froid au bit près, écarts signés nuls aux erreurs près. Il reste deux fois
+moins bruité que Gemma 4 26B A4B en NVFP4 (environ 0,1). Le temps réel avec
+ce cache n'est pas mesuré.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 

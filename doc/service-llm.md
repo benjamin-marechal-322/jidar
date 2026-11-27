@@ -562,6 +562,14 @@ stabilité reste un souhait du cahier des charges (§ 4). Conséquences :
   des contextes, vérifié le 24 novembre ; en 4 bits QAT, calme sur vLLM) ; le mode déterministe pour des
   expériences hors temps réel.
 
+Cache en 4 bits (NVFP4), mesuré le 27 novembre (`exps/cache_ecarts/`,
+étape N) : sur Ministral 3 14B, il multiplie la capacité par 3,4 (250 944
+tokens) et le bruit par 1,2 à 3 (0,05 à 0,06), deux fois moins que Gemma 4
+26B A4B en NVFP4. Dans SGLang 0.5.23 sur la RTX 5090, il ne sert que les
+modèles sans fenêtre glissante ni « sinks » (ni Gemma, ni Muse, ni gpt-oss),
+et il a fallu un correctif pour Ministral. Il rouvre la question de la
+capacité pour les modèles denses à attention ordinaire.
+
 Observations annexes, non expliquées :
 
 - Une fois, en fp8, une charge de huit générations a changé durablement le
