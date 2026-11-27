@@ -306,6 +306,7 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 25/11 04:50 | 327 | L : idem | — | `textes/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4/` | récits courts : d1 371 tokens, d6 275 (la région mesurée déborde dans le tour utilisateur), d4 512 |
 | 25/11 04:53 | 328 | L : idem | récits du modèle (d1, d4, d6) | `20261125-045343-…-l-nemotron-lightning-nvfp4-sglang.json` | étape L, premier serveur |
 | 27/11 16:13 | 332 | L : idem, `no_buffer` (avec `--disable-overlap-schedule`), graphes CUDA | récits du modèle | `20261127-161321-…-l2-nemotron-lightning-nvfp4-sglang-nobuffer.json` | étape L, second serveur |
+| 27/11 16:24 | 334 | L : idem, `--disable-radix-cache`, une requête à la fois | récits du modèle | `…-l3-nemotron-lightning-nvfp4-sglang-sanscache.json` | étape L, contrôle : tout est calculé à froid |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -809,14 +810,18 @@ les poids seuls, servis par le noyau Marlin ; projections Mamba en fp8. Deux
 serveurs : stratégie de cache des états `extra_buffer_lazy` (travail 328),
 puis `no_buffer` (travail 332). |Δ| moyen, d1 ; d4 :
 
-| Variante | `extra_buffer_lazy` | `no_buffer` |
-|---|---|---|
-| froid-bis | 0,17 ; 0,14 | 0,13 ; 0,20 |
-| chaud | 0,70 ; 0,76 | 0,22 ; 0,14 |
-| coupure-2048 | 0,22 ; 0,17 | 0,20 ; 0,11 |
-| avant-40 | 0,71 ; 0,75 | 0,89 ; 0,75 |
-| morceaux-40 | 0,86 ; 0,80 | 1,11 ; 0,84 |
-| charge-chaud/chaud | 0,35 ; 0,30 | 1,20 ; 0,87 |
+| Variante | `extra_buffer_lazy` | `no_buffer` | sans cache, une requête à la fois |
+|---|---|---|---|
+| froid-bis | 0,17 ; 0,14 | 0,13 ; 0,20 | 0,20 ; 0,16 |
+| chaud | 0,70 ; 0,76 | 0,22 ; 0,14 | 0,22 ; 0,17 |
+| coupure-2048 | 0,22 ; 0,17 | 0,20 ; 0,11 | 0,25 ; 0,18 |
+| avant-40 | 0,71 ; 0,75 | 0,89 ; 0,75 | 0,22 ; 0,15 |
+| morceaux-40 | 0,86 ; 0,80 | 1,11 ; 0,84 | 0,13 ; 0,16 |
+| charge-chaud/chaud | 0,35 ; 0,30 | 1,20 ; 0,87 | 0,19 ; 0,19 |
+
+Le troisième serveur (travail 334, contrôle) calcule tout à froid : toutes les
+variantes y retombent au bruit du calcul à froid (0,13 à 0,26, écarts signés
+nuls aux erreurs près), et les décisions restent celles du froid.
 
 Lecture :
 

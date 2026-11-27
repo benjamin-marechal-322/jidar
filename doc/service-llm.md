@@ -415,8 +415,11 @@ quantifiés)
   faux** dès qu'il reprend un état du cache à une position quelconque ou
   s'exécute dans un lot (la décision la plus probable devient « </think> »
   ou la fin de tour) ; aucune des deux stratégies de cache des états n'y
-  échappe. **Écarté** pour ce serveur ; à revoir si SGLang corrige ses
-  états Mamba-2. Sa qualité de jeu n'a pas pu être jugée.
+  échappe. Jugé ensuite sur un serveur qui calcule juste (sans cache de
+  préfixes, une requête à la fois ; `exps/qualite_jeu/`) : décisions qui ne
+  distinguent pas celui à qui l'on s'adresse, MJ qui recommence la soirée au
+  lieu de reprendre Xéna ou de s'adresser à Zorro, fautes de français.
+  **Écarté**, pour sa qualité de jeu autant que pour le serveur.
 - **gpt-oss-20b** (OpenAI) : 21 milliards de paramètres, 3,6 actifs, experts
   en MXFP4, fenêtre glissante de 128 tokens une couche sur deux (cinq
   contextes de 128 000 tokens tiennent sur la carte) ; modèle à raisonnement,

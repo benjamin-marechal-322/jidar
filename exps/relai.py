@@ -9,7 +9,9 @@ serveur, fait le lien :
   `{"script": "qualite_jeu/qualite.py", "args": ["--points", "T2"]}`, avec en option
   `"delai": 600` (secondes au-delà desquelles l'expérience est arrêtée) ;
 - le relais exécute `python exps/<script> <args>` depuis la racine du dépôt, écrit la
-  sortie dans `exps/jobs/<nom>.log` au fil de l'eau (sortie sans tampon), puis
+  sortie dans `exps/jobs/<nom>.log` au fil de l'eau (sortie sans tampon, en UTF-8 :
+  sous Windows, une sortie redirigée serait sinon en cp1252, qui ne sait pas écrire
+  l'espace fine insécable), puis
   `exps/jobs/<nom>.done` (code de retour, heures, et `"delai_depasse": true` si
   l'expérience a été arrêtée) ;
 - il met à jour `exps/jobs/relai.alive` toutes les quelques secondes, avec
@@ -87,7 +89,7 @@ def run(job: Path) -> None:
     with job.with_suffix(".log").open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
             [sys.executable, str(script), *args], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
         )
         try:
             while process.poll() is None:

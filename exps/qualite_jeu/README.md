@@ -823,3 +823,21 @@ confirmé). La partie du même travail (117 s pour 40 s de jeu, sans graphes
 CUDA ; répliques décousues) s'est jouée sur des contextes que SGLang calcule
 faux (`exps/cache_ecarts/`, étape L) : elle ne juge pas le modèle. Tests de
 discipline annulés pour la même raison (travaux 329 et 330).
+
+Discipline refaite le 27 novembre sur un serveur qui calcule juste, sans cache
+de préfixes et une requête à la fois (travaux 335 et 336 ; contrôle du calcul :
+`exps/cache_ecarts/`, travail 334) :
+
+- **Joueurs** : textes de `data/` (exposant 1), tout le monde parle (0,8 à 0,97
+  en D3, D11, D11b, D12, Walter ni plus ni moins que les autres) ; la main
+  levée n'est choisie qu'à 0,5–0,7 quand le MJ la demande (D1). Configuration
+  du 15 novembre (exposant 0,1) : D3, Walter, à qui le MJ s'adresse, pense
+  (0,70) plutôt que de répondre, Xéna parle autant que lui.
+- **MJ** : il ne lit pas la situation. En D6, D6b et D7, 15 répliques sur 15
+  recommencent la soirée (« Bonjour à tous. Bienvenue à la table », « je suis
+  le Dongeon Master ») ; jamais il ne reprend Xéna ni ne s'adresse à Zorro.
+  Fautes (« somment », « Nous somme le ivoire et le ivoire »).
+- Le travail 336 s'est arrêté en D6 (sortie du relais en cp1252, corrigé
+  depuis dans `exps/relai.py`) ; D6 à D8 n'y changeraient rien.
+
+**Écarté** : nettement en dessous de Ministral, et loin de Gemma.

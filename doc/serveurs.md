@@ -51,9 +51,41 @@ tournent (conception 7.2).
 ## Écarté : Nemotron 3.5 Lightning 30B-A3B
 
 Écarté le 27 novembre 2026 : SGLang 0.5.23 calcule faux quand il reprend un
-état Mamba du cache ou groupe des requêtes (`exps/cache_ecarts/`, étape L).
+état Mamba du cache ou groupe des requêtes (`exps/cache_ecarts/`, étape L), et
+le modèle joue mal (`exps/qualite_jeu/README.md`).
 Avec `--mamba-radix-cache-strategy no_buffer`, il faut aussi
 `--disable-overlap-schedule` ; ça ne corrige rien.
+
+Pour juger sa qualité sans ce défaut (ni cache de préfixes, ni lots :
+chaque calcul part de zéro, une requête à la fois ; trop lent pour jouer en
+temps réel, assez pour `exps/qualite_jeu/discipline.py`) :
+
+```powershell
+docker run --rm --gpus all --ipc=host -p 30000:30000 `
+  -v hf-cache:/root/.cache/huggingface `
+  -v sglang-cache:/root/.cache/sglang `
+  lmsysorg/sglang:latest `
+  sglang serve `
+    --model-path nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 `
+    --trust-remote-code `
+    --attention-backend flashinfer `
+    --kv-cache-dtype bfloat16 `
+    --mamba-ssm-dtype float32 `
+    --disable-radix-cache `
+    --disable-overlap-schedule `
+    --enable-priority-scheduling `
+    --disable-priority-preemption `
+    --schedule-low-priority-values-first `
+    --max-running-requests 1 `
+    --max-mamba-cache-size 8 `
+    --cuda-graph-max-bs-decode 1 `
+    --context-length 65536 `
+    --chunked-prefill-size 2048 `
+    --mem-fraction-static 0.80 `
+    --host 0.0.0.0 --port 30000
+```
+
+La commande du premier essai, pour mémoire :
 
 Hybride (NVIDIA, août 2026) : 52 couches, couches à état récurrent (Mamba-2)
 et couches d'experts entrelacées, quelques couches d'attention seulement
