@@ -48,15 +48,20 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
-## Essai : Mistral Small 3.2 24B, cache en NVFP4
+## Essai : Mistral Small 3.1 24B, cache en NVFP4
 
 Dense, attention ordinaire (40 couches, 8 têtes de clés et valeurs, pas de
 fenêtre glissante) : environ 160 Kio de cache par token en bf16, 45 Kio en
-NVFP4. Poids en 4 bits, activations en 16 bits (GPTQ, version communautaire
-`gratex/mistral-small-3.2-24b-Instruct-GPTQ-W4A16`). Le cache en NVFP4
-demande le correctif de SGLang 0.5.23 de `exps/cache_ecarts/` (étape N) ;
-commande à lancer depuis la racine du dépôt. Fiche
-`data/modeles/mistral-small-3.2-24b.toml`.
+NVFP4. Poids du texte en 4 bits, activations en 16 bits (W4A16 de Red Hat,
+compressed-tensors ; tour de vision, projecteur et couche de sortie en bf16).
+Le cache en NVFP4 demande le correctif de SGLang 0.5.23 de `exps/cache_ecarts/`
+(étape N) ; commande à lancer depuis la racine du dépôt. Fiche
+`data/modeles/mistral-small-3.1-24b.toml`.
+
+La 3.2 n'a pas de version W4A16 officielle ; la version communautaire
+`gratex/mistral-small-3.2-24b-Instruct-GPTQ-W4A16` ne se charge pas dans
+SGLang 0.5.23 (tokeniseur défectueux, puis noms de poids du projecteur au
+format de Mistral : `multi_modal_projector.w_in`), 27 novembre 2026.
 
 ```powershell
 docker run --rm --gpus all --ipc=host -p 30000:30000 -e HF_TOKEN `
@@ -64,7 +69,7 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 -e HF_TOKEN `
   -v sglang-cache:/root/.cache/sglang `
   -v "${PWD}\exps\cache_ecarts:/exp" `
   --entrypoint bash lmsysorg/sglang:latest `
-  -c 'python3 /exp/correctif_fp4.py && exec sglang serve --model-path gratex/mistral-small-3.2-24b-Instruct-GPTQ-W4A16 --kv-cache-dtype nvfp4 --radix-eviction-policy slru --enable-priority-scheduling --disable-priority-preemption --schedule-low-priority-values-first --max-running-requests 32 --context-length 65536 --chunked-prefill-size 2048 --mem-fraction-static 0.88 --host 0.0.0.0 --port 30000'
+  -c 'python3 /exp/correctif_fp4.py && exec sglang serve --model-path RedHatAI/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16 --kv-cache-dtype nvfp4 --radix-eviction-policy slru --enable-priority-scheduling --disable-priority-preemption --schedule-low-priority-values-first --max-running-requests 32 --context-length 65536 --chunked-prefill-size 2048 --mem-fraction-static 0.88 --host 0.0.0.0 --port 30000'
 ```
 
 ## Écarté : gpt-oss-20b

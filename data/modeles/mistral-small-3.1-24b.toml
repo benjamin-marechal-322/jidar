@@ -1,9 +1,9 @@
-# Fiche du modèle (conception 7.5) : Mistral Small 3.2 24B Instruct, poids en
-# 4 bits (GPTQ, W4A16), candidat à l'essai avec un cache en NVFP4
+# Fiche du modèle (conception 7.5) : Mistral Small 3.1 24B Instruct, poids en
+# 4 bits (W4A16, Red Hat), candidat à l'essai avec un cache en NVFP4
 # (service-llm.md, § 7 et 9) ; réglages repris de Gemma 4 26B A4B, à ajuster. Les chemins sont relatifs au dossier data/.
 
 [modele]
-nom = "gratex/mistral-small-3.2-24b-Instruct-GPTQ-W4A16"
+nom = "RedHatAI/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16"
 # Options du gabarit de chat, passées au serveur pour le découvrir : la
 # variante Instruct ne raisonne pas, aucune option.
 gabarit = {}
