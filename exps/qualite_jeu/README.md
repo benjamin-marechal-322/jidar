@@ -843,3 +843,28 @@ de préfixes et une requête à la fois (travaux 335 et 336 ; contrôle du calcu
   depuis dans `exps/relai.py`) ; D6 à D8 n'y changeraient rien.
 
 **Écarté** : nettement en dessous de Ministral, et loin de Gemma.
+
+## gpt-oss-20b (27 novembre 2026)
+
+Fiche `data/modeles/gpt-oss-20b.toml` : réponse ouverte sur le canal final
+(`suite_ouverture`), sans raisonnement préalable ; travaux 340, 343 et 344.
+Prompts conformes à la règle de tokenisation : 28 sur 28.
+
+- **Joueurs, textes de `data/`** (exposant 1) : tout le monde lève la main,
+  quoi qu'il arrive (0,8 à 0,98 en D1, mais aussi en D3, D11, D12 : Walter, à
+  qui l'on s'adresse, lève la main à 0,95 au lieu de répondre).
+- **Joueurs, configuration du 15 novembre** (forme « question », exposant
+  0,1) : presque personne n'agit jamais (0,01 à 0,1 en D3, D11, D12) ; seule
+  la demande de main levée fait réagir, et encore (D1 : 0,05 à 0,66). La
+  partie du travail 340 (exposant 0,03) n'a vu aucun événement en 43 s.
+- **MJ** : il ne lit pas la situation. En D6, D6b et D7, aucune réplique ne
+  reprend Xéna ni ne s'adresse à Zorro ; elles recommencent la soirée
+  (« Bonsoir à tous, on commence. Je vous ai préparé quatre personnages »)
+  ou décrivent l'auberge. En D5, il ne s'interrompt pas (0,31 ; 0 dans la
+  seconde configuration). Français fluide mais approximatif (« un gros poil
+  d'ourse », « la pluvieuse nuit », « sparks »).
+- **Bruit** (`exps/cache_ecarts/`, étape M) : calme, 0,02 à 0,03.
+
+Écarté : le meilleur bruit avec Muse, mais des décisions figées sur une seule
+action et un MJ aveugle. Ce modèle est entraîné à raisonner avant de répondre,
+et JIDAR lui demande de répondre d'emblée ; c'est inhérent à l'usage.

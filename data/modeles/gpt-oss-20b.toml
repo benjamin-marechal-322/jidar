@@ -1,5 +1,5 @@
-# Fiche du modèle (conception 7.5) : gpt-oss-20b, candidat à l'essai
-# (service-llm.md, § 7) ; réglages repris de Gemma 4 26B A4B, à ajuster. Les chemins sont relatifs au dossier data/.
+# Fiche du modèle (conception 7.5) : gpt-oss-20b, écarté le 27 novembre 2026
+# (service-llm.md, § 7) ; réglages repris de Gemma 4 26B A4B. Les chemins sont relatifs au dossier data/.
 
 [modele]
 nom = "openai/gpt-oss-20b"
@@ -26,8 +26,8 @@ forme_agir = "liste_etat"
 # Mots (ou balises) du transcript repris dans le pré-remplissage.
 unites_prefill = 12
 # Tokeniseur o200k_harmony, dont le découpage soude un saut de ligne à la
-# ponctuation qui le précède : réglage supposé, à confirmer par
-# exps/tokenisation/regle.py (conception 7.3).
+# ponctuation qui le précède (conception 7.3) : 28 prompts conformes sur 28
+# (exps/tokenisation/, travail 340).
 saut_de_ligne = "fin"
 
 [libelles]

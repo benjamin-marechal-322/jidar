@@ -171,6 +171,7 @@ relais ; les mesures passent par le relais.
 | J | Muse Glimmer 30B INT4 W4A16 (`RedHatAI/Muse-Glimmer-30B-INT4`) sur SGLang, cache en bf16 (faite le 24 novembre) | un autre modèle dense aux poids seuls quantifiés, que SGLang charge |
 | K | Ministral 3 14B Instruct (`mistralai/Ministral-3-14B-Instruct-2512`) sur SGLang, poids chargés en bf16, cache en bf16 (faite le 25 novembre) | un dense de la famille Mistral, références pour le français |
 | L | Nemotron 3.5 Lightning 30B-A3B NVFP4 (`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`) sur SGLang, experts en W4A16, cache en bf16, état récurrent en fp32 (faite les 25 et 27 novembre) | un hybride Mamba-2 au contexte très léger |
+| M | gpt-oss-20b (`openai/gpt-oss-20b`) sur SGLang, experts MXFP4 calculés en bf16 (Marlin), cache en bf16 (faite le 27 novembre) | un modèle à experts au contexte très léger |
 | F | Gemma 4 31B QAT W4A16 (Google) sur vLLM (faite le 23 novembre) | un modèle dense aux poids seuls quantifiés est-il calme ? (candidat, `doc/service-llm.md` § 7) |
 | E | Gemma 4 26B A4B en W4A16 (poids en 4 bits, activations en 16 bits) sur vLLM : `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, sinon `GotoAI-Inc/gemma-4-26B-A4B-it-W4A16` | piste pour jidar (décision de Benjamin, 23 novembre) : moins de bruit qu'en NVFP4, dans le même budget de mémoire ? |
 | E | transformers, petit Gemma 4 | la distribution de référence, et le bruit d'une implémentation de référence |
@@ -307,6 +308,9 @@ dans `resultats/` (non commités) ; les sorties complètes dans
 | 25/11 04:53 | 328 | L : idem | récits du modèle (d1, d4, d6) | `20261125-045343-…-l-nemotron-lightning-nvfp4-sglang.json` | étape L, premier serveur |
 | 27/11 16:13 | 332 | L : idem, `no_buffer` (avec `--disable-overlap-schedule`), graphes CUDA | récits du modèle | `20261127-161321-…-l2-nemotron-lightning-nvfp4-sglang-nobuffer.json` | étape L, second serveur |
 | 27/11 16:24 | 334 | L : idem, `--disable-radix-cache`, une requête à la fois | récits du modèle | `…-l3-nemotron-lightning-nvfp4-sglang-sanscache.json` | étape L, contrôle : tout est calculé à froid |
+| 27/11 17:10 | 337 | M : SGLang 0.5.23, gpt-oss-20b, `--moe-runner-backend marlin`, attention `triton` | — | — | `serveur_info.py` : poids 13,9 Go, 247 220 tokens de cache |
+| 27/11 17:14 | 341 | M : idem | — | `textes/gpt-oss-20b/` | récits : le modèle raisonne en anglais (canal « analysis ») ; mesurés tels quels |
+| 27/11 17:16 | 342 | M : idem | récits du modèle (d1, d4, d6) | `20261127-171619-gpt-oss-20b-m-gpt-oss-20b-marlin-sglang.json` | étape M |
 | 24/11 03:03 | 243 à 245 | J : idem | — | `exps/sglang_lot/results/…-032405.json` et précédents | `sglang_lot/bench.py`, 2, 4 et 5 participants (`exps/sglang_lot/README.md`) |
 | 24/11 03:33 | 246, 247 | J, `--swa-full-tokens-ratio 0.35` | — | `exps/sglang_lot/results/20261124-033644.json` | 194 170 tokens globaux, 67 959 de fenêtre ; 5 × 30 000 : 4 lots sur 10 recalculent un tronc |
 | 24/11 03:45 | 248, 249 | J, `--swa-full-tokens-ratio 0.35 --language-model-only` | — | `exps/sglang_lot/results/20261124-034705.json` | poids 17,6 Go, cache 8,9 Go ; 349 403 tokens globaux, 122 291 de fenêtre ; 5 × 30 000 : lots de 268 à 321 ms, aucun recalcul |
@@ -843,6 +847,27 @@ Le participant reprend sans cesse des états et groupe ses requêtes : ce
 serveur est inutilisable pour JIDAR. La partie du travail 326 (décousue)
 s'est jouée sur ces contextes faussés : elle ne dit rien de la qualité du
 modèle.
+
+### Étape M : gpt-oss-20b, sur SGLang (27 novembre 2026)
+
+Experts en MXFP4 calculés avec des activations en bf16 (noyau Marlin ; le noyau
+par défaut sur SM120 quantifie les activations en MXFP8, `triton_kernel` ne
+démarre pas), attention `triton`, cache en bf16. Tous textes réunis :
+
+| Variante | \|Δ\| moyen | p95 | VT moyenne |
+|---|---|---|---|
+| froid-bis | 0,021 | 0,09 | 0,011 |
+| chaud | 0,018 | 0,10 | 0,010 |
+| coupure-64 | 0,028 | 0,13 | 0,013 |
+| coupure-512 | 0,029 | 0,09 | 0,012 |
+| avant-40 | 0,023 | 0,10 | 0,013 |
+| morceaux-40 | 0,030 | 0,14 | 0,013 |
+| charge-chaud | 0,027 | 0,13 | 0,013 |
+
+Lecture : **calme**, du niveau de Muse Glimmer, mieux que Ministral. Le calcul
+à froid n'est pas reproductible au bit près (0,02, sans doute le noyau Marlin),
+mais l'état du cache n'ajoute presque rien à ce bruit de fond, et les écarts
+signés restent nuls aux erreurs près.
 
 ## Où en est-on (24 novembre 2026, 3 h 20) : conclusion
 

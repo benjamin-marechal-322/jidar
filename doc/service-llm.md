@@ -424,6 +424,13 @@ quantifiés)
   en MXFP4, fenêtre glissante de 128 tokens une couche sur deux (cinq
   contextes de 128 000 tokens tiennent sur la carte) ; modèle à raisonnement,
   format de chat propre.
+  **Mesuré le 27 novembre** (SGLang 0.5.23, experts en Marlin avec des
+  activations en bf16 ; `exps/cache_ecarts/` étape M, `exps/qualite_jeu/`) :
+  247 220 tokens de cache ; bruit calme (0,02 à 0,03, comme Muse) ; mais
+  décisions figées (tout le monde lève la main, ou personne n'agit selon les
+  consignes) et MJ qui recommence la soirée au lieu de reprendre Xéna ou de
+  s'adresser à Zorro. **Écarté.** Réponse forcée sur le canal final, sans
+  raisonnement préalable : inhérent à l'usage de JIDAR.
 - **GLM-4.7-Flash** (Z.ai, janvier 2026, MIT) : 30 milliards, 3 actifs ;
   fiche en anglais et chinois.
 - **LFM2-24B-A2B** (Liquid AI) : hybride, 2 milliards actifs, français
@@ -451,7 +458,7 @@ européen de BenchLM.
 quantifiés, qui pourraient tenir à la fois la stabilité et la mémoire
 (Gemma 4 31B et 12B QAT W4A16, sur vLLM ; Ministral 3 14B en FP8) ; puis les
 modèles à experts au contexte le plus léger (Nemotron 3.5 Lightning,
-gpt-oss-20b) ; puis Muse Glimmer 30B (fait : écarté le 25 novembre). Ministral 3 14B (25 novembre) et Nemotron 3.5 Lightning (27 novembre) : faits, écartés. Chacun passe par `exps/cache_ecarts/`
+gpt-oss-20b) ; puis Muse Glimmer 30B (fait : écarté le 25 novembre). Ministral 3 14B (25 novembre), Nemotron 3.5 Lightning et gpt-oss-20b (27 novembre) : faits, écartés. Chacun passe par `exps/cache_ecarts/`
 (bruit), `exps/sglang_lot/` (performance, écrit pour SGLang) et
 `exps/qualite_jeu/` (qualité, par le participant et son adaptateur SGLang) :
 un serveur autre que SGLang demande d'abord un adaptateur.

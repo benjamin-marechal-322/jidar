@@ -48,7 +48,10 @@ Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
 tournent (conception 7.2).
 
-## Essai : gpt-oss-20b
+## Écarté : gpt-oss-20b
+
+Écarté le 27 novembre 2026 pour sa qualité de jeu (`exps/qualite_jeu/README.md`) ;
+bruit calme (`exps/cache_ecarts/`, étape M).
 
 OpenAI : 21 milliards de paramètres, 3,6 actifs ; experts en MXFP4, le reste
 en bf16 ; 24 couches, une sur deux à fenêtre glissante de 128 tokens.
@@ -62,7 +65,7 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
   sglang serve `
     --model-path openai/gpt-oss-20b `
     --attention-backend triton `
-    --moe-runner-backend triton_kernel `
+    --moe-runner-backend marlin `
     --kv-cache-dtype bfloat16 `
     --radix-eviction-policy slru `
     --enable-priority-scheduling `
@@ -75,10 +78,13 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --host 0.0.0.0 --port 30000
 ```
 
-- `--moe-runner-backend triton_kernel` : experts calculés avec des activations
-  en bf16. Par défaut sur les cartes SM120, SGLang 0.5.23 prend le noyau
-  CUTLASS de FlashInfer, qui quantifie les activations en MXFP8 : une source
-  de bruit de plus.
+- `--moe-runner-backend marlin` : experts calculés avec des activations en
+  bf16. Par défaut sur les cartes SM120, SGLang 0.5.23 prend le noyau CUTLASS
+  de FlashInfer, qui quantifie les activations en MXFP8 : une source de bruit
+  de plus. L'autre noyau en bf16, `triton_kernel`, ne tourne pas sur ces
+  cartes : SGLang lui interdit le mode persistant, que la bibliothèque
+  `triton_kernels` de l'image exige pour ces poids (arrêt au démarrage, même
+  sans graphes CUDA du pré-remplissage ; 27 novembre 2026).
 - `--attention-backend triton` : celui que SGLang choisit pour ce modèle sur
   les cartes SM120 (les « sinks » d'attention de gpt-oss).
 - `--kv-cache-dtype bfloat16` : le cache est petit (couches à fenêtre
