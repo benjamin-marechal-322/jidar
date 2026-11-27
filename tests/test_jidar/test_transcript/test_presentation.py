@@ -16,7 +16,13 @@ from jidar.transcript.model import (
     Marker,
     event_prefix,
 )
-from jidar.transcript.presentation import TextFormat, display_name, render_event, render_view
+from jidar.transcript.presentation import (
+    TextFormat,
+    display_name,
+    render_event,
+    render_overview,
+    render_view,
+)
 from test_jidar.test_transcript.helpers import (
     add_spoken,
     extension_content,
@@ -419,3 +425,74 @@ def test_a_locution_without_text_ends_with_a_tag():
     cut.add_locution("charlie")
     cut.end_event(EndCause.TAKE_FLOOR, "denis")
     assert render_view(cut, "alice") == "[Charlie parle] [Denis coupe la parole]"
+
+
+# --- Vue d'ensemble (démos, expériences) -------------------------------------
+
+
+def test_overview_shows_every_annotation_whatever_its_visibility():
+    replica = make_replica()
+    replica.add_silence(23)
+    replica.add_annotation(
+        AnnotationType.ASIDE_REQUEST, "denis", frozenset({"denis", "alice"})
+    )
+    replica.extend_silence(5)
+    assert render_view(replica, "charlie") == "[Silence 2,8 s]"
+    assert render_overview(replica) == (
+        "[Silence 2,3 s] [Denis demande un aparté] [Silence 0,5 s]"
+    )
+
+
+def test_overview_shows_events_whatever_their_visibility():
+    # le contenu d'un aparté, invisible des absents, y figure.
+    members = frozenset({"alice", "benjamin"})
+    replica = make_replica()
+    replica.add_event(EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]})
+    add_spoken(replica, "alice", "Un secret.", visibility=members)
+    replica.add_annotation(AnnotationType.HAND_RAISE, "benjamin", members)
+    replica.add_event(EventType.ASIDE_END, payload={"hands_raised": ["benjamin"]})
+    assert render_overview(replica) == (
+        "[Aparté : MJ Alice, Benjamin]\n[MJ Alice parle] Un secret. "
+        "[Benjamin lève la main]\n[Fin d'aparté]"
+    )
+
+
+def test_overview_renders_no_skip_slot_and_no_missed_hand_change():
+    # les changements de main manqués sont propres à la vue d'un absent.
+    replica = make_replica()
+    replica.add_event(EventType.ASIDE_START, payload={"participants": ["alice", "benjamin"]})
+    replica.skip_event()
+    replica.add_event(EventType.ASIDE_END, payload={"hands_raised": ["benjamin"]})
+    assert render_view(replica, "charlie").endswith("[Benjamin lève la main] [Fin d'aparté]")
+    assert render_overview(replica) == "[Aparté : MJ Alice, Benjamin]\n[Fin d'aparté]"
+    # les notes d'un slot SKIP restent à leur place
+    assert render_overview(replica, notes={(1, 0): ["(note)"]}) == (
+        "[Aparté : MJ Alice, Benjamin]\n(note)\n[Fin d'aparté]"
+    )
+
+
+def test_overview_notes_cut_a_silence_at_their_frontier():
+    # comme une annotation ; à une même frontière, l'annotation d'abord ; une
+    # note au-delà de la fin du silence se rend à sa fin.
+    replica = make_replica()
+    replica.add_silence(20)
+    replica.add_annotation(
+        AnnotationType.HAND_RAISE, "benjamin", replica.all_participant_ids
+    )
+    replica.extend_silence(10)
+    notes = {
+        (0, 11): ["[Charlie pense : Bon.]"],
+        (0, 21): ["[Denis pense : Oui.]"],
+        (0, 99): ["[Charlie pense : Fin.]"],
+    }
+    assert render_overview(replica, notes=notes) == (
+        "[Silence 1,0 s] [Charlie pense : Bon.] [Silence 1,0 s] [Benjamin lève la main] "
+        "[Denis pense : Oui.] [Silence 1,0 s] [Charlie pense : Fin.]"
+    )
+
+
+def test_overview_notes_follow_other_events_and_trail_after_the_last_one():
+    replica = make_replica()
+    add_spoken(replica, "charlie", "Je reste.")
+    notes = {(0, 2): ["(a)"], (5, 0): ["(b)"], (3, 1): ["(c)"]}
+    assert render_overview(replica, notes=notes) == "[Charlie parle] Je reste. (a)\n(c)\n(b)"

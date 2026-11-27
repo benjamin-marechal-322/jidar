@@ -12,8 +12,9 @@ joue la scène :
 - en temps réel avec `--temps-reel` : un fil par LLM, demandes concurrentes,
   priorités par échéance.
 
-À la fin : la vue d'Alice (ce que la table a entendu) et les pensées de
-chaque LLM, que personne d'autre n'a perçues.
+À la fin : la vue d'ensemble de la partie (`render_overview`), que nul
+participant ne perçoit en entier : tous les événements et toutes les
+annotations, et les pensées des LLM, dans les silences où elles ont lieu.
 
 Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
 [--duree 40] [--graine 1] [--temps-reel] [--details]
@@ -24,6 +25,7 @@ import dataclasses
 import json
 import logging
 import random
+import re
 import textwrap
 import threading
 import time
@@ -55,6 +57,9 @@ from jidar.transcript import (
     Marker,
     Participant,
     ParticipantRole,
+    display_name,
+    format_seconds,
+    render_overview,
     render_view,
     silence_ticks,
 )
@@ -211,16 +216,8 @@ def main() -> None:
             until += step
     elapsed = time.monotonic() - started
 
-    print(f"\n=== Ce que la table a entendu (vue d'Alice, {elapsed:.0f} s écoulées) ===\n")
-    for line in render_view(alice.replica, "alice").split("\n"):
-        print(textwrap.fill(line, 100, subsequent_indent="    "))
-    for pid, participant in llms.items():
-        thoughts = participant.thoughts
-        print(f"\n=== Pensées de {pid.capitalize()} ({len(thoughts)}) ===")
-        for thought in thoughts:
-            state = "finie" if thought.closed else "en cours"
-            print(f"- événement {thought.event_index}, frontière {thought.start} ({state}) :"
-                  f" {participant.thought_text(thought).strip()}")
+    print(f"\n=== La partie, vue d'ensemble ({elapsed:.0f} s écoulées) ===\n")
+    print_overview(engine, llms)
 
     if args.prompt:
         print("\n=== Prompt <parler> de Yoko, tel qu'envoyé ===\n")
@@ -321,6 +318,37 @@ def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
             f"appels : {calls}, {service.branches} fins\n    dernière ligne : {last}")
 
 
+def thought_notes(engine: Engine, llms: dict) -> dict:
+    """Les pensées des LLM, en notes de la vue d'ensemble : chacune au
+    marqueur où elle commence (son silence et sa frontière : la copie d'un
+    participant a les index du transcript, conception 2.7), avec sa durée ;
+    « … » quand elle n'est pas finie."""
+    notes: dict = {}
+    for pid, participant in llms.items():
+        name = display_name(engine.transcript, pid)
+        for thought in participant.thoughts:
+            seconds = format_seconds(len(thought.ticks) * SILENCE_TICK_DURATION)
+            text = participant.thought_text(thought).strip()
+            more = "" if thought.closed else " …"
+            notes.setdefault((thought.event_index, thought.start), []).append(
+                f"[{name} pense, {seconds} s : {text}{more}]"
+            )
+    return notes
+
+
+#: Les balises courtes (silences, gestes), que le retour à la ligne ne coupe pas.
+SHORT_TAG = re.compile(r"\[[^\[\]]{1,40}\]")
+
+
+def print_overview(engine: Engine, llms: dict) -> None:
+    """La vue d'ensemble de la partie, pensées comprises, une ligne par
+    événement, repliée à 100 colonnes sans couper une balise courte."""
+    overview = render_overview(engine.transcript, notes=thought_notes(engine, llms))
+    for line in overview.split("\n"):
+        kept = SHORT_TAG.sub(lambda m: m.group().replace(" ", "\0"), line)
+        print(textwrap.fill(kept, 100, subsequent_indent="    ").replace("\0", " "))
+
+
 def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:
     """La table entièrement LLM, en temps virtuel (régime sans humain) ou réel."""
     service = CountingService(service)
@@ -368,12 +396,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
               f"de moins de 0,5 s")
     present = engine.transcript.present
     print(f"(présent : événement {present.event_index}, frontière {present.boundary})\n")
-    for line in render_view(llms["vera"].replica, "vera").split("\n"):
-        print(textwrap.fill(line, 100, subsequent_indent="    "))
-    for pid, participant in llms.items():
-        for thought in participant.thoughts:
-            print(f"\n[{pid} - pensée, événement {thought.event_index}] "
-                  f"{participant.thought_text(thought).strip()}")
+    print_overview(engine, llms)
 
 
 if __name__ == "__main__":

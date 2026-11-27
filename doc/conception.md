@@ -398,6 +398,18 @@ Elle se compose aussi morceau par morceau : `render_event` rend un seul
 prompts s'en sert (7.3), avec `event_prefix` (2.4) pour rendre un
 événement jusqu'à une frontière.
 
+`render_overview(source, fmt, notes)` rend la vue d'ensemble d'une
+conversation, que nul participant ne perçoit en entier (démos,
+expériences) : tous les événements et toutes les annotations, quelle que
+soit leur visibilité, au même format, sans les changements de main
+manqués (propres à la vue d'un absent). `notes` associe des textes rendus
+tels quels à des marqueurs `(index, frontière)` : dans un silence, une
+note le coupe à sa frontière comme une annotation (après les annotations
+de la même frontière ; au-delà de sa fin, à sa fin) ; après tout autre
+événement, elle suit sa ligne ; sur un slot `SKIP`, elle fait sa ligne ;
+au-delà du dernier événement, elle finit la vue. La démo des participants LLM y met leurs pensées
+(`[Zorro pense, 1,2 s : …]`).
+
 Format texte par défaut (`TextFormat`) :
 
 | Élément | Gabarit |

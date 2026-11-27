@@ -40,6 +40,7 @@ from .presentation import (
     format_seconds,
     render_annotation,
     render_event,
+    render_overview,
     render_silence,
     render_view,
 )
@@ -79,6 +80,7 @@ __all__ = [
     "normalize",
     "normalize_chunk",
     "render_annotation",
+    "render_overview",
     "render_silence",
     "render_event",
     "render_view",
