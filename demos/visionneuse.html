@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>JIDAR — visionneuse de partie</title>
+<!--
+  La visionneuse d'une partie enregistrée (conception 8) : ouvrir le fichier
+  écrit par `demos/demo_llm.py --enregistrement` (.json.gz). Page autonome,
+  sans serveur : ouvrir ce fichier dans un navigateur, puis choisir la partie
+  (ou la déposer sur la page).
+-->
+<style>
+  :root {
+    --bg: #fafaf8; --panel: #ffffff; --line: #e3e1dc; --ink: #222; --muted: #888;
+    --accent: #3b5bdb; --chosen: #fff3bf;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); }
+  body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+  header, footer { padding: 6px 10px; background: var(--panel); border-color: var(--line); }
+  header { border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center;
+           flex-wrap: wrap; }
+  footer { border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center;
+           flex-wrap: wrap; }
+  #meta { color: var(--muted); font-size: 12px; }
+  main { display: grid; grid-template-columns: 1fr 1fr 0.75fr; min-height: 0; }
+  .panel { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .panel h2 { margin: 0; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--muted);
+              text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line); }
+  .scroll { overflow-y: auto; padding: 8px 12px; flex: 1; min-height: 0; }
+  .text { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px;
+          line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+  /* un saut de ligne : un espacement plus grand que le retour automatique */
+  .text > div { margin-bottom: 0.55em; min-height: 1.35em; }
+  .tabs button, .who button, footer button {
+    font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 4px;
+    padding: 3px 9px; cursor: pointer; }
+  .tabs button.on { background: var(--ink); color: white; border-color: var(--ink); }
+  .tabs button .dot { display: inline-block; width: 6px; height: 6px; border-radius: 3px;
+                      margin-left: 5px; vertical-align: middle; background: transparent; }
+  .tabs button .dot.has { background: var(--accent); }
+  .who button { border-width: 2px; }
+  .who button.on { color: white; }
+  .tabs, .who { display: flex; gap: 4px; }
+  #empty { color: var(--muted); font-style: italic; }
+  #nav { flex: 1; min-width: 200px; }
+  #where { min-width: 230px; font-variant-numeric: tabular-nums; }
+  .group { display: inline-flex; gap: 2px; align-items: center; }
+  .group span { color: var(--muted); font-size: 12px; margin: 0 3px; }
+  .help { color: var(--muted); font-size: 11px; width: 100%; }
+  table { border-collapse: collapse; width: 100%; margin: 4px 0 12px; }
+  td, th { padding: 2px 6px; text-align: left; font-variant-numeric: tabular-nums; }
+  th { font-weight: 600; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; }
+  tr.chosen td { background: var(--chosen); font-weight: 600; }
+  h3 { font-size: 13px; margin: 10px 0 2px; }
+  .total { color: var(--muted); font-weight: normal; }
+  .tok { display: inline-block; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+         background: #eef1f6; border-radius: 3px; padding: 0 3px; margin: 1px 2px 1px 0;
+         white-space: pre; }
+  .tok.reserve { background: #f3f3f3; color: var(--muted); }
+  .block { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; white-space: pre-wrap;
+           background: #f6f6f3; border-radius: 4px; padding: 4px 6px; margin: 2px 0 8px; }
+  .block .reserve { color: var(--muted); }
+  .note { color: var(--muted); font-size: 12px; }
+  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+          background: rgba(59, 91, 219, .08); border: 3px dashed var(--accent); font-size: 20px; }
+  #drop.on { display: flex; }
+</style>
+</head>
+<body>
+<header>
+  <input type="file" id="file" accept=".gz,.json">
+  <span id="meta">Choisir une partie enregistrée (.json.gz), ou la déposer sur la page.</span>
+  <span class="who" id="who"></span>
+  <span class="tabs" id="tabs">
+    <button data-kind="decision">Décision<span class="dot"></span></button>
+    <button data-kind="thought">Pensée<span class="dot"></span></button>
+    <button data-kind="speech">Parole<span class="dot"></span></button>
+  </span>
+</header>
+<main>
+  <section class="panel"><h2>Vue d'ensemble</h2>
+    <div class="scroll text" id="overview"></div></section>
+  <section class="panel"><h2 id="prompt-title">Prompt</h2>
+    <div class="scroll text" id="prompt"></div></section>
+  <section class="panel"><h2 id="answer-title">Réponse</h2>
+    <div class="scroll" id="answer"></div></section>
+</main>
+<footer>
+  <span class="group"><button id="prev" title="frontière précédente (←)">‹</button>
+    <button id="next" title="frontière suivante (→)">›</button></span>
+  <input type="range" id="nav" min="0" max="0" value="0">
+  <span id="where"></span>
+  <span class="group"><span>interrogé</span>
+    <button id="asked-prev" title="Maj+←">◀</button><button id="asked-next" title="Maj+→">▶</button></span>
+  <span class="group"><span>a agi</span>
+    <button id="acted-prev" title="Ctrl+←">◀</button><button id="acted-next" title="Ctrl+→">▶</button></span>
+  <span class="group"><span>quelqu'un a agi</span>
+    <button id="any-prev" title="Alt+←">◀</button><button id="any-next" title="Alt+→">▶</button></span>
+  <div class="help">← → : frontière ; Maj : interrogé (onglet choisi) ; Ctrl : a fait autre chose
+    que rien ; Alt : quelqu'un a agi ; Début / Fin : première / dernière frontière.</div>
+</footer>
+<div id="drop">Déposer la partie ici</div>
+<script>
+"use strict";
+
+// --- état -------------------------------------------------------------------
+
+let game = null;          // l'enregistrement
+let frontier = 0;         // l'index de la frontière choisie
+let who = null;           // le participant LLM choisi
+let kind = "decision";    // l'onglet : decision, thought, speech
+let buckets = [];         // les morceaux de la vue d'ensemble, par frontière où ils passent
+let byFrontier = {};      // pid -> espèce -> Map(frontière -> index de la sortie)
+let colors = {};          // pid -> [vive, pastel]
+let anyActed = [];        // les frontières où quelqu'un a agi, triées
+const promptCache = new Map();
+
+const HUES = [215, 0, 135, 275, 30, 185, 330, 60, 245, 100];
+const LABELS = {
+  rien: "Ne rien faire", parole: "Prendre la parole", interrompre: "Interrompre",
+  lever_main: "Lever la main", baisser_main: "Baisser la main", penser: "Réfléchir",
+  arreter_penser: "Arrêter de réfléchir", aparte: "Demander un aparté",
+  annuler_aparte: "Annuler la demande d'aparté", arreter_parler: "Arrêter de parler",
+};
+const $ = (id) => document.getElementById(id);
+
+// --- chargement -------------------------------------------------------------
+
+async function load(file) {
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  let stream = file.stream();
+  if (head[0] === 0x1f && head[1] === 0x8b) {
+    stream = stream.pipeThrough(new DecompressionStream("gzip"));
+  }
+  const data = JSON.parse(await new Response(stream).text());
+  if (data.format !== "jidar-partie") throw new Error("pas un enregistrement de partie JIDAR");
+  start(data, file.name);
+}
+
+function start(data, name) {
+  game = data;
+  promptCache.clear();
+  colors = {};
+  game.participants.forEach((p, i) => {
+    const h = HUES[i % HUES.length];
+    colors[p.id] = [`hsl(${h} 70% 34%)`, `hsl(${h} 40% 78%)`];
+  });
+  byFrontier = {};
+  for (const [pid, outputs] of Object.entries(game.llm)) {
+    byFrontier[pid] = {};
+    for (const [k, series] of Object.entries(outputs)) {
+      byFrontier[pid][k] = new Map(series.map((o, i) => [o.frontier, i]));
+    }
+  }
+  const acted = new Set(game.actions || []);
+  for (const outputs of Object.values(game.llm)) {
+    for (const d of outputs.decision) if (d.options[d.action] !== "rien") acted.add(d.frontier);
+  }
+  anyActed = [...acted].sort((a, b) => a - b);
+  const m = game.meta || {};
+  $("meta").textContent = [name, m.modele, m.date, m.graine !== undefined ? `graine ${m.graine}` : "",
+    m.duree ? `${m.duree} s` : ""].filter(Boolean).join(" · ");
+  const llms = game.participants.filter((p) => p.llm);
+  who = llms.length ? llms[0].id : null;
+  $("who").replaceChildren(...llms.map((p) => {
+    const b = document.createElement("button");
+    b.textContent = p.name;
+    b.dataset.pid = p.id;
+    b.style.borderColor = colors[p.id][0];
+    b.style.color = colors[p.id][0];
+    b.onclick = () => { who = p.id; render(); };
+    return b;
+  }));
+  frontier = 0;
+  buildOverview();
+  $("nav").max = game.frontiers.length - 1;
+  go(0);
+}
+
+// --- vue d'ensemble ---------------------------------------------------------
+
+function buildOverview() {
+  const box = $("overview");
+  const lines = [];
+  buckets = Array.from({ length: game.frontiers.length + 2 }, () => []);
+  for (const line of game.overview) {
+    const div = document.createElement("div");
+    for (const [text, pastFrom, author] of line) {
+      const span = document.createElement("span");
+      span.textContent = text;
+      span.dataset.author = author || "";
+      div.appendChild(span);
+      buckets[Math.min(pastFrom, buckets.length - 1)].push(span);
+    }
+    lines.push(div);
+  }
+  box.replaceChildren(...lines);
+  buckets.forEach((spans, f) => spans.forEach((s) => paint(s, f <= frontier)));
+}
+
+function paint(span, past) {
+  const author = span.dataset.author;
+  if (author) span.style.color = colors[author][past ? 0 : 1];
+  else span.style.color = past ? "#222" : "#c4c4c4";
+}
+
+/** Recolore les morceaux qui changent de côté entre deux frontières. */
+function repaint(from, to) {
+  const [lo, hi] = from < to ? [from, to] : [to, from];
+  for (let f = lo + 1; f <= hi; f++) for (const s of buckets[f]) paint(s, f <= to);
+}
+
+/** La limite passé/futur au milieu du panneau : le dernier morceau passé. */
+function centerOverview() {
+  let f = frontier;
+  while (f >= 0 && !buckets[f].length) f--;
+  const box = $("overview");
+  const span = f >= 0 ? buckets[f][buckets[f].length - 1] : null;
+  if (!span) { box.scrollTop = 0; return; }
+  const top = span.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  box.scrollTop = top - box.clientHeight / 2;
+}
+
+// --- prompts ----------------------------------------------------------------
+
+/** Le texte du prompt n° i d'une série : le texte entier le plus proche
+ *  avant lui, puis les différences. */
+function promptText(pid, k, i) {
+  const series = game.llm[pid][k];
+  const key = (j) => `${pid}/${k}/${j}`;
+  let j = i;
+  while (!promptCache.has(key(j)) && !("text" in series[j].prompt)) j--;
+  let text = promptCache.has(key(j)) ? promptCache.get(key(j)) : series[j].prompt.text;
+  for (let n = j + 1; n <= i; n++) {
+    const p = series[n].prompt;
+    if ("text" in p) { text = p.text; continue; }
+    const [startLen, endLen, middle] = p.diff;
+    text = text.slice(0, startLen) + middle + text.slice(text.length - endLen);
+    if (n % 20 === 0) promptCache.set(key(n), text);
+  }
+  promptCache.set(key(i), text);
+  if (promptCache.size > 400) promptCache.delete(promptCache.keys().next().value);
+  return text;
+}
+
+function lines(text) {
+  return text.split("\n").map((line) => {
+    const div = document.createElement("div");
+    div.textContent = line;
+    return div;
+  });
+}
+
+// --- réponses ---------------------------------------------------------------
+
+const fmt = (p) => (p === undefined || isNaN(p) ? "—" : p.toFixed(3).replace(".", ","));
+const visible = (t) => t.replace(/ /g, "·").replace(/\n/g, "↵").replace(/\t/g, "→");
+const piece = (id) => (game.vocabulary[id] !== undefined ? game.vocabulary[id] : `#${id}`);
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function tokens(ids, taken) {
+  const box = el("div");
+  ids.forEach((id, n) => {
+    box.append(el("span", { class: n < taken ? "tok" : "tok reserve", title: `token ${id}` },
+      visible(piece(id))));
+  });
+  return box;
+}
+
+function decisionView(d) {
+  const expected = d.expected.reduce((a, b) => a + b, 0);
+  const box = el("div");
+  box.append(el("h3", {}, "Attendus ", el("span", { class: "total" }, `poids total ${fmt(expected)}`)));
+  const table = el("table", {}, el("tr", {}, el("th", {}, "n°"), el("th", {}, "action"),
+    el("th", {}, "normalisé"), el("th", {}, "corrigé")));
+  d.options.forEach((a, n) => {
+    table.append(el("tr", { class: n === d.action ? "chosen" : "" },
+      el("td", {}, piece(d.digits[n])), el("td", {}, LABELS[a] || a),
+      el("td", { class: "num" }, fmt(expected > 0 ? d.expected[n] / expected : NaN)),
+      el("td", { class: "num" }, fmt(d.corrected[n]))));
+  });
+  box.append(table);
+  const unexpected = Math.max(1 - expected, 0);
+  box.append(el("h3", {}, "Non attendus ",
+    el("span", { class: "total" }, `poids total ${fmt(unexpected)}`)));
+  if (d.others.length) {
+    const others = el("table", {}, el("tr", {}, el("th", {}, "token"), el("th", {}, "normalisé")));
+    for (const [id, p] of d.others) {
+      others.append(el("tr", {}, el("td", {}, el("span", { class: "tok", title: `token ${id}` },
+        visible(piece(id)))), el("td", { class: "num" }, fmt(unexpected > 0 ? p / unexpected : NaN))));
+    }
+    box.append(others);
+    const listed = d.others.reduce((a, [, p]) => a + p, 0);
+    box.append(el("div", { class: "note" },
+      `les ${d.others.length} plus probables : ${fmt(unexpected > 0 ? listed / unexpected : NaN)}`
+      + " du poids non attendu"));
+  }
+  return box;
+}
+
+function generationView(o, k) {
+  const box = el("div");
+  if (k === "thought") {
+    box.append(el("h3", {}, "Ticks ajoutés ",
+      el("span", { class: "total" }, `pensée commencée à la frontière ${o.start}`
+        + (o.finished ? ", finie" : ""))));
+    box.append(el("div", { class: "block" }, o.ticks.join("") || "(rien)"));
+  } else {
+    box.append(el("h3", {}, "Segment ", el("span", { class: "total" }, o.final ? "final" : "")));
+    box.append(el("div", { class: "block" }, o.text || "(vide)"));
+  }
+  box.append(el("h3", {}, "Texte brut ", el("span", { class: "total" }, "repris, puis en réserve")));
+  box.append(el("div", { class: "block" }, o.raw_text,
+    el("span", { class: "reserve" }, o.reserve_text)));
+  box.append(el("h3", {}, "Tokens bruts ",
+    el("span", { class: "total" }, `${o.taken} repris, ${o.raw.length - o.taken} en réserve`)));
+  box.append(tokens(o.raw, o.taken));
+  return box;
+}
+
+// --- affichage --------------------------------------------------------------
+
+function output(pid, k, f) {
+  const i = byFrontier[pid]?.[k]?.get(f);
+  return i === undefined ? null : [i, game.llm[pid][k][i]];
+}
+
+function render() {
+  if (!game) return;
+  const [e, b, t] = game.frontiers[frontier];
+  $("where").textContent = `événement ${e}, frontière ${b} — ${t.toFixed(1).replace(".", ",")} s`
+    + `  (${frontier + 1} / ${game.frontiers.length})`;
+  $("nav").value = frontier;
+  for (const button of $("who").children) {
+    const on = button.dataset.pid === who;
+    button.classList.toggle("on", on);
+    button.style.background = on ? colors[button.dataset.pid][0] : "";
+    button.style.color = on ? "white" : colors[button.dataset.pid][0];
+  }
+  for (const button of $("tabs").children) {
+    button.classList.toggle("on", button.dataset.kind === kind);
+    button.querySelector(".dot").classList.toggle("has",
+      !!who && !!output(who, button.dataset.kind, frontier));
+  }
+  const found = who ? output(who, kind, frontier) : null;
+  const prompt = $("prompt"), answer = $("answer");
+  if (!found) {
+    prompt.replaceChildren(el("div", { id: "empty" }, "Pas interrogé à cette frontière."));
+    answer.replaceChildren();
+  } else {
+    const [i, o] = found;
+    prompt.replaceChildren(...lines(promptText(who, kind, i)));
+    prompt.scrollTop = prompt.scrollHeight;
+    answer.replaceChildren(kind === "decision" ? decisionView(o) : generationView(o, kind));
+  }
+}
+
+function go(f) {
+  if (!game) return;
+  f = Math.max(0, Math.min(game.frontiers.length - 1, f));
+  repaint(frontier, f);
+  frontier = f;
+  render();
+  centerOverview();
+}
+
+// --- sauts -----------------------------------------------------------------
+
+function jump(frontiers, direction) {
+  // frontiers : triées ; la plus proche dans la direction donnée
+  if (direction > 0) {
+    const f = frontiers.find((x) => x > frontier);
+    if (f !== undefined) go(f);
+  } else {
+    for (let n = frontiers.length - 1; n >= 0; n--) if (frontiers[n] < frontier) return go(frontiers[n]);
+  }
+}
+
+function asked() {
+  return who ? [...byFrontier[who][kind].keys()].sort((a, b) => a - b) : [];
+}
+
+function acted() {
+  if (!who) return [];
+  const out = game.llm[who];
+  const f = new Set(out.decision.filter((d) => d.options[d.action] !== "rien").map((d) => d.frontier));
+  for (const k of ["thought", "speech"]) for (const o of out[k]) f.add(o.frontier);
+  return [...f].sort((a, b) => a - b);
+}
+
+// --- commandes -------------------------------------------------------------
+
+$("file").onchange = (ev) => ev.target.files[0] && load(ev.target.files[0]).catch(alert);
+$("nav").oninput = (ev) => go(Number(ev.target.value));
+$("prev").onclick = () => go(frontier - 1);
+$("next").onclick = () => go(frontier + 1);
+$("asked-prev").onclick = () => jump(asked(), -1);
+$("asked-next").onclick = () => jump(asked(), 1);
+$("acted-prev").onclick = () => jump(acted(), -1);
+$("acted-next").onclick = () => jump(acted(), 1);
+$("any-prev").onclick = () => jump(anyActed, -1);
+$("any-next").onclick = () => jump(anyActed, 1);
+for (const button of $("tabs").children) {
+  button.onclick = () => { kind = button.dataset.kind; render(); };
+}
+document.addEventListener("keydown", (ev) => {
+  if (!game || ev.target.tagName === "INPUT" && ev.target.type !== "range") return;
+  const direction = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+  if (direction) {
+    ev.preventDefault();
+    if (ev.shiftKey) jump(asked(), direction);
+    else if (ev.ctrlKey || ev.metaKey) jump(acted(), direction);
+    else if (ev.altKey) jump(anyActed, direction);
+    else go(frontier + direction);
+  } else if (ev.key === "Home") { ev.preventDefault(); go(0); }
+  else if (ev.key === "End") { ev.preventDefault(); go(game.frontiers.length - 1); }
+});
+document.addEventListener("dragover", (ev) => { ev.preventDefault(); $("drop").classList.add("on"); });
+document.addEventListener("dragleave", (ev) => {
+  if (ev.target === $("drop")) $("drop").classList.remove("on");
+});
+document.addEventListener("drop", (ev) => {
+  ev.preventDefault();
+  $("drop").classList.remove("on");
+  const file = ev.dataTransfer.files[0];
+  if (file) load(file).catch(alert);
+});
+</script>
+</body>
+</html>

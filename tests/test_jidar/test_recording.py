@@ -233,6 +233,9 @@ def test_the_recording_of_a_game(sheet, tmp_path):  # noqa: F811
     assert frontiers[-1][:2] == [present.event_index, present.boundary]
     assert frontiers[0] == [0, 1, 0.0] and frontiers[1] == [0, 2, 0.1]
     assert all(a[2] <= b[2] for a, b in zip(frontiers, frontiers[1:]))
+    # quelqu'un agit : Alice prend la parole, puis se tait ; Zorro prend la parole
+    alice = engine.transcript.event(1).duration_ticks
+    assert [frontiers[f][:2] for f in data["actions"]][:3] == [[0, 3], [1, alice], [2, 6]]
     # la vue d'ensemble : le texte, morceau par morceau, jusqu'au présent
     text = "\n".join("".join(span[0] for span in line) for line in data["overview"])
     assert "[MJ Alice parle] Que faites-vous ?" in text

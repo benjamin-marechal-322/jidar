@@ -387,6 +387,7 @@ class GameRecorder:
                 for pid, p in participants.items()
             ],
             "frontiers": frontiers,
+            "actions": self._actions(transcript, index),
             "overview": self._overview(transcript, present, index),
             "llm": {pid: self._outputs(pid, present, index) for pid in self._participants},
             "vocabulary": {str(t): text for t, text in sorted(self._texts.vocabulary.items())},
@@ -415,6 +416,22 @@ class GameRecorder:
                 index[(e, b)] = len(frontiers)
                 frontiers.append([e, b, round(now, 3)])
         return frontiers, index
+
+    @staticmethod
+    def _actions(transcript, index) -> list[int]:
+        """Les frontières où quelqu'un a agi d'une façon que le transcript
+        garde : la fin d'un événement (une prise de parole, une coupure, la
+        fin d'une locution), une annotation (une main levée, une demande
+        d'aparté…)."""
+        actions = set()
+        events = transcript.events
+        for e, event in enumerate(events):
+            if e > 0:
+                actions.add(index[(e - 1, events[e - 1].duration_ticks)])
+            for position in event.annotations:
+                if (e, position + 1) in index:
+                    actions.add(index[(e, position + 1)])
+        return sorted(actions)
 
     def _thoughts(self, present: Marker) -> dict[int, list[ThoughtNote]]:
         """Les pensées des LLM, jusqu'au présent, pour la vue d'ensemble."""
