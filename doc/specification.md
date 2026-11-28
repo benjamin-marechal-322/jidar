@@ -1947,8 +1947,10 @@ Q, R, S_max et S_cible (III.9).
   parti. Le pilotage de la session — attendre que tous soient connectés
   et que le service LLM réponde, pause, arrêt — reste hors du transcript :
   une pause n'est que le présent qui cesse d'avancer. Une partie
-  sauvegardée reprend avec son transcript tel quel, les pensées des
-  participants LLM, et une nouvelle session (Benjamin, 28 novembre 2026).
+  sauvegardée reprend avec son transcript, les pensées des participants
+  LLM, et une nouvelle session (Benjamin, 28 novembre 2026) ; elle reprend
+  à l'instant d'une décision à sa dernière frontière, ou à une frontière
+  choisie : ce qui s'y jouait est rejoué (III.2).
 - Accès aux documents pour un participant humain (II.4).
 - **Pilotage des documents par le protocole** (I.9) — reporté à une
   version ultérieure : le modèle du transcript porte les documents, mais

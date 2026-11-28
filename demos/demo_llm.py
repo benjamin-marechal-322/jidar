@@ -131,7 +131,9 @@ def scripted_alice(resumed_at: Marker | None = None) -> ScriptedReactiveParticip
         HumanScriptStep(Marker(1, 2), act(Action.STOP_SPEAKING)),
     ]
     if resumed_at is not None:
-        steps = [step for step in steps if step.at > resumed_at]
+        # une étape agit à la frontière de son marqueur : à celle de la
+        # reprise, elle est rejouée
+        steps = [step for step in steps if step.at >= resumed_at]
     return ScriptedReactiveParticipant(ReactiveParticipantRelay(), "alice", PEOPLE, steps)
 
 
@@ -147,8 +149,16 @@ def load_resume_arguments(args) -> Resume | None:
     meta = resume.data["meta"]
     if args.fiche is None and meta.get("fiche"):
         args.fiche = str(DATA_DIR / "modeles" / meta["fiche"])
-    args.mj_llm = meta.get("table") == "llm"
+    table_llm = meta.get("table") == "llm"
+    if args.mj_llm and not table_llm:
+        print("  attention : la partie reprise a Alice pour MJ, --mj-llm est ignoré")
+    args.mj_llm = table_llm
     marker = resume.marker
+    last = resume.past.event(len(resume.past) - 1)
+    if not table_llm and last.type is EventType.LOCUTION and last.speaker == "alice":
+        # son script envoie sa réplique d'un coup : elle ne la reprendrait pas
+        raise SystemExit("reprise impossible pendant la réplique scriptée d'Alice : choisir "
+                         "une frontière avant sa prise de parole ou après sa réplique")
     print(f"Reprise de {args.reprise}, frontière {resume.frontier + 1} / "
           f"{len(resume.data['frontiers'])} (événement {marker.event_index}, frontière "
           f"{marker.boundary}), table {'LLM' if args.mj_llm else 'avec Alice'}", flush=True)

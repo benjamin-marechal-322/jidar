@@ -540,7 +540,9 @@ d'un événement y vont par morceaux, d'une annotation à la suivante.
 `encode_operations` / `decode_operations` les écrivent en JSON (les
 énumérations, ensembles, n-uplets, documents et marqueurs sont étiquetés),
 `rebuild` reconstruit le cœur. Elles servent à sauvegarder une partie et à
-la reprendre (4.7, 8).
+la reprendre (4.7, 8). À la reprise, un humain reçoit ainsi des
+`EXTEND_LOCUTION` de plusieurs ticks, pas un seul comme sur la voie
+réactive ordinaire : l'interface de la phase 3 devra les accepter.
 
 ## 3.3 Catalogue d'actions
 
@@ -1231,10 +1233,14 @@ compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
   `ApplyToSpeculative`.
 - **L'état déclaré d'un humain** (II.1) est celui que le transcript
   inscrit : une main levée dans le passé peut être baissée.
+- **La dernière frontière n'est pas réglée** : le marqueur d'anticipation
+  est un tick avant le présent (permis, 4.1). Le premier lot demande donc
+  aux LLM ce qu'ils font à cette frontière, et les requêtes humaines qui
+  s'y présentent attendent leurs réponses (spec III.2).
 - **La suite.** La partie continue par le chemin ordinaire (`_produce`) :
-  le LLM qui parlait demande son segment suivant — sa génération repart du
-  texte inscrit (7.4) ; un humain qui parlait poursuit sa locution ; un
-  silence se prolonge.
+  le LLM qui parlait demande son segment suivant, une fois ce lot réglé —
+  sa génération repart du texte inscrit (7.4) ; un humain qui parlait
+  poursuit sa locution ; un silence se prolonge.
 - **Reprendre à une frontière** d'une partie enregistrée :
   `TranscriptCore.rewind_to(marqueur)` ramène le cœur à l'instant d'une
   décision à cette frontière — sans ce qui la suit ni ce qui s'y joue
@@ -1243,10 +1249,19 @@ compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
   ouvert, et ce qui s'y jouait est rejoué.
 - **Les pensées** d'un participant LLM sont reprises
   (`LlmParticipant.restore_thoughts`) : le texte de chaque tick,
-  retokenisé seul ; une pensée coupée à la frontière de reprise est à
-  finir. Elles ne prennent place qu'au premier appel du moteur : la copie
-  se construit d'abord, et les annotations de son histoire replieraient
-  des pensées déjà là.
+  retokenisé seul. Une pensée du silence de la frontière de reprise y est
+  repliée comme par une troncature : ses ticks jusqu'à la frontière et la
+  fin du mot où elle tombe ; elle est à finir si elle est coupée, ou si
+  elle s'arrêtait à la frontière même (fin du silence, « arrêter de
+  penser » : des actions à rejouer). Les pensées ne prennent place qu'au
+  premier appel du moteur (ou d'un diagnostic) : la copie se construit
+  d'abord, et les annotations de son histoire replieraient des pensées
+  déjà là. Limite : une opération qui arriverait après l'histoire mais
+  avant ce premier appel (un `Ask` annulé avant de commencer, en temps
+  réel) ne les toucherait pas.
+- **Au milieu d'un mot** d'une locution, une reprise laisse un mot
+  inachevé, et la suite commence par une espace : question ouverte, posée
+  à Benjamin le 28 novembre.
 
 # 5. Organisation du code
 
@@ -1838,8 +1853,13 @@ reprendre plusieurs fois au même point, en changeant les consignes, est
 fait pour cela. Le nouvel enregistrement recopie les sorties d'avant la
 frontière de reprise (sauf si le modèle a changé : ses tokens ne seraient
 plus les mêmes) et couvre ainsi toute la partie ; ses frontières d'avant
-gardent leurs index. Dans la table avec Alice, ce qui est passé de son
-script ne se rejoue pas.
+gardent leurs index. Une sortie recopiée a pu déborder la frontière de
+reprise (un segment ou une reprise de pensée qui part avant elle et va
+au-delà) : la visionneuse la montre telle qu'elle était, la suite de la
+partie en diffère. Dans la table avec Alice, ce qui est passé de son
+script ne se rejoue pas — une étape à la frontière de reprise, si — ; une
+reprise pendant sa réplique scriptée est refusée (son script l'envoie
+d'un coup : elle ne la reprendrait pas).
 
 ## 8.6 La visionneuse
 

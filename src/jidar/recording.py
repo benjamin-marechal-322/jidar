@@ -295,7 +295,8 @@ class GameRecorder:
         self._engine = engine
         self._prelude: dict[str, dict[str, list[dict]]] = {}
         self._prelude_vocabulary: dict[str, str] = {}
-        if resume is not None and resume.data["meta"].get("modele") == (meta or {}).get("modele"):
+        model = (meta or {}).get("modele")
+        if resume is not None and model is not None and resume.data["meta"].get("modele") == model:
             self._prelude = {
                 pid: {kind: [o for o in series if o["frontier"] < resume.frontier]
                       for kind, series in outputs.items()}
@@ -634,7 +635,8 @@ def load_resume(path: str | Path, frontier: int | None = None) -> Resume:
     frontiers = data["frontiers"]
     index = len(frontiers) - 1 if frontier is None else frontier
     if not 0 <= index < len(frontiers):
-        raise ValueError(f"frontière {frontier} hors de la partie (0 à {len(frontiers) - 1})")
+        raise ValueError(f"frontière {index + 1} hors de la partie (de 1 à {len(frontiers)}, "
+                         "numérotées comme dans la visionneuse)")
     while True:
         event_index, boundary, _ = frontiers[index]
         marker = Marker(event_index, boundary)
@@ -650,15 +652,23 @@ def load_resume(path: str | Path, frontier: int | None = None) -> Resume:
 
 
 def _thoughts_until(notes, marker: Marker) -> list[tuple[int, int, list[str], bool]]:
-    """Les pensées jusqu'au marqueur : ses ticks à des frontières qu'il ne
-    dépasse pas ; une pensée coupée reste à finir."""
+    """Les pensées jusqu'au marqueur, comme une troncature les replie
+    (`LlmParticipant.apply`, conception 7.4) : une pensée du silence du
+    marqueur garde ses ticks jusqu'à lui (le tick j passe à la frontière
+    start + j + 1), et la fin du mot où il tombe — un tick qui commence
+    par un blanc commence un mot. Elle reste à finir si elle est coupée, ou
+    si elle s'arrêtait au marqueur même : par la fin du silence ou par un
+    « arrêter de penser », des actions à cette frontière, qui sont à
+    rejouer."""
     kept = []
     for event_index, start, ticks, closed in notes:
         if event_index > marker.event_index:
             continue
         if event_index == marker.event_index:
-            count = max(marker.boundary - start, 0)  # le tick j passe à start + j + 1
-            if count < len(ticks):
+            count = min(max(marker.boundary - start, 0), len(ticks))
+            while 0 < count < len(ticks) and not ticks[count][:1].isspace():
+                count += 1
+            if count < len(ticks) or start + len(ticks) == marker.boundary:
                 ticks, closed = ticks[:count], False
         if ticks:
             kept.append((event_index, start, list(ticks), closed))

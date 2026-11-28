@@ -7,6 +7,7 @@ import pytest
 
 from jidar.engine import (
     ApplyToSpeculative,
+    Ask,
     Engine,
     EngineConfig,
     Generate,
@@ -111,7 +112,12 @@ def test_an_llm_speaking_at_the_resumption_goes_on_with_its_locution():
     commands = engine.start()
     replica_ops = [c for c in commands if isinstance(c, ApplyToSpeculative)]
     assert [op.operation.kind.name for op in replica_ops][:2] == ["ADD_SILENCE", "EXTEND_SILENCE"]
-    assert isinstance(commands[-1], Generate) and commands[-1].participant_id == "zorro"
+    # la dernière frontière n'est pas réglée : le premier lot la couvre, et la
+    # suite de la locution attend sa réponse
+    end = engine.transcript.event(1).duration_ticks
+    (ask,) = [c for c in commands if isinstance(c, Ask)]
+    assert (ask.participant_id, ask.event_index, ask.start, ask.end) == ("zorro", 1, end - 1, end)
+    assert not any(isinstance(c, Generate) for c in commands)
     engine2, pilot = resumed(silence_then("zorro", "Je frappe à la porte"),
                              llms=[llm("zorro", segments=[(" Personne ne répond.", True)])])
     pilot.run(until=5.0)
@@ -160,3 +166,19 @@ def test_a_past_must_end_with_a_locution_or_a_silence_in_progress():
     engine, _ = resumed(TranscriptCore(PEOPLE), llms=[llm("zorro")])
     with pytest.raises(ValueError):
         engine.start()
+
+
+def test_the_frontier_of_the_resumption_is_asked_to_the_llms_again():
+    """Reprendre à une frontière rejoue ce qui s'y jouait : la main que Zorro
+    y levait est retirée, et sa décision à cette frontière, redemandée, la
+    relève."""
+    past = TranscriptCore(PEOPLE)
+    past.add_silence(5, visibility=EVERYONE)
+    past.add_annotation(AnnotationType.HAND_RAISE, "zorro", EVERYONE)
+    past.rewind_to(Marker(0, 6))
+    assert past.state.hands_raised == frozenset()
+    zorro = llm("zorro", actions=[(0, 6, Action.RAISE_HAND, {})])
+    engine, pilot = resumed(past, humans=[human("alice")], llms=[zorro])
+    pilot.run(until=2.0)
+    assert engine.transcript.event(0).annotations[5][0].author == "zorro"
+    assert engine.transcript.state.hands_raised == frozenset({"zorro"})

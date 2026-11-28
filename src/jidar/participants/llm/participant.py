@@ -205,14 +205,22 @@ class LlmParticipant:
         annotations replieraient des pensées déjà là (`apply`)."""
         if self._thoughts or self._restored is not None:
             raise RuntimeError("le participant a déjà des pensées")
+        tokens: dict[str, tuple[int, ...]] = {}  # un même tick revient souvent
+
+        def tick(text: str) -> tuple[int, ...]:
+            if text not in tokens:
+                tokens[text] = tuple(self._service.tokenize(text))
+            return tokens[text]
+
         self._restored = [
-            Thought(event_index, start, [tuple(self._service.tokenize(t)) for t in ticks], closed)
+            Thought(event_index, start, [tick(t) for t in ticks], closed)
             for event_index, start, ticks, closed in sorted(thoughts, key=lambda t: t[:2])
             if ticks
         ]
 
     def speech_prompt(self) -> list[int]:
         """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
+        self._install_restored()
         return self._builder.speech(self._replica, self._thoughts)
 
     @property
@@ -426,6 +434,7 @@ class LlmParticipant:
         """La question `<agir>` posée à une frontière — les tokens du prompt —
         et les actions proposées, dans l'ordre des numéros (aussi pour le
         diagnostic et les expériences)."""
+        self._install_restored()
         marker = Marker(event_index, boundary)
         thought = self._thought_at(event_index, boundary)
         thinking = thought is not None

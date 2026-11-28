@@ -493,11 +493,21 @@ def test_a_recorded_game_resumes_at_a_frontier(seed, sheet, tmp_path):  # noqa: 
     assert recording.load_resume(second).frontier == len(new["frontiers"]) - 1
 
 
-def test_thoughts_are_cut_at_the_frontier():
+def test_thoughts_are_cut_at_the_frontier_like_a_truncation():
+    """Coupée à la fin du mot où tombe la frontière, une pensée reste à finir ;
+    une pensée qui s'arrêtait à la frontière même — fin du silence, « arrêter
+    de penser » — aussi : ces actions sont à rejouer."""
     notes = [[0, 2, [" a", " b"], True], [1, 3, [" c", " d", " e"], True], [1, 9, [" f"], True],
              [2, 1, [" g"], False]]
     assert recording._thoughts_until(notes, Marker(1, 5)) == [
         (0, 2, [" a", " b"], True), (1, 3, [" c", " d"], False)]
+    word = [[1, 3, [" Il", " fau", "dr", "ait", " voir"], True]]
+    assert recording._thoughts_until(word, Marker(1, 5)) == [
+        (1, 3, [" Il", " fau", "dr", "ait"], False)]
+    assert recording._thoughts_until([[1, 3, [" c", " d"], True]], Marker(1, 5)) == [
+        (1, 3, [" c", " d"], False)]
+    assert recording._thoughts_until([[1, 3, [" c"], True]], Marker(1, 5)) == [
+        (1, 3, [" c"], True)]
 
 
 def test_an_old_recording_cannot_be_resumed(tmp_path):

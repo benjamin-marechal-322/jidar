@@ -305,7 +305,11 @@ class Engine:
         d'un humain est celui que le transcript inscrit. Le dernier
         événement est une locution ou un silence en cours : la partie
         continue de là — le LLM qui parle poursuit sa locution, un humain la
-        sienne."""
+        sienne. La dernière frontière n'est pas réglée : le marqueur
+        d'anticipation est un tick avant le présent, et le premier lot
+        demande aux LLM ce qu'ils y font (spec III.2) — les requêtes
+        humaines à cette frontière attendent leurs réponses, la suite d'une
+        locution LLM aussi."""
         last = past.event(len(past) - 1) if len(past) else None
         if last is None or last.type not in (EventType.LOCUTION, EventType.SILENCE) or last.end:
             raise ValueError("le passé d'une partie reprise finit par une locution ou un "
@@ -321,7 +325,8 @@ class Engine:
         for participant_id in self._reactive:
             self._declared[participant_id] = frozenset(
                 axis for axis in AXES if participant_id in inscribed(state, axis))
-        self._anticipation = self._end_marker()
+        end = self._end_marker()
+        self._anticipation = Marker(end.event_index, end.boundary - 1)
 
     def handle(self, signal: Input) -> list[Command]:
         """Traite un événement et renvoie les ordres à exécuter. La partie doit
