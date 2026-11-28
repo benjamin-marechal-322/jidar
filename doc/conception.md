@@ -1268,12 +1268,13 @@ compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
   à la frontière ne voit de toute façon que ce qui la précède ; les mots
   suivants sont à rejouer. La suite de la locution repart de la fin du
   mot, avec l'espace de tête ordinaire. La fin du mot vient du transcript
-  enregistré si la locution s'y prolongeait (il est écrit jusqu'à la fin
-  du mot où tombe le présent) ; si elle a été coupée à la frontière, du
-  dernier segment que son locuteur, un LLM, avait généré avant elle —
+  enregistré, écrit jusqu'à la fin du mot où tombe le présent ; d'une
+  locution coupée — à la frontière ou plus loin dans le même mot —, du
+  dernier segment que son locuteur, un LLM, avait généré avant la coupure :
   son texte recanonisé à la suite de ce qui le précédait (`canonical_part`)
-  et confronté à ce qui est inscrit ; le texte d'un humain coupé, lui,
-  n'est pas connu : son mot reste inachevé.
+  et confronté à ce qui est inscrit. Le texte d'un humain coupé, lui,
+  n'est pas connu : son mot reste inachevé (journalisé). Les pensées sont
+  repliées de même, à la fin du mot (ci-dessus).
 
 # 5. Organisation du code
 

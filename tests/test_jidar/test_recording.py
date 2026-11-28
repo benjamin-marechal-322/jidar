@@ -474,9 +474,10 @@ def test_a_recorded_game_resumes_at_a_frontier(seed, sheet, tmp_path):  # noqa: 
         assert last.cuts[: len(kept.cuts)] == kept.cuts
     else:
         assert last == kept
-    for pid, notes in resume.thoughts.items():
+    for pid, notes in resume.thoughts.items():  # au-delà du marqueur : la fin d'un mot
         for event_index, start, ticks, closed in notes:
-            assert (event_index, start + len(ticks)) <= (marker.event_index, marker.boundary)
+            if event_index == marker.event_index:
+                assert not any(t.startswith(" ") for t in ticks[marker.boundary - start:])
 
     second = tmp_path / "suite.json.gz"
     engine2, llms2, recorder2 = random_game(seed + 100, sheet, 8.0, resume=resume, path=second)
@@ -515,7 +516,10 @@ def test_thoughts_are_cut_at_the_frontier_like_a_truncation():
     assert recording._thoughts_until([[1, 3, [" c", " d"], True]], Marker(1, 5)) == [
         (1, 3, [" c", " d"], False)]
     assert recording._thoughts_until([[1, 3, [" c"], True]], Marker(1, 5)) == [
-        (1, 3, [" c"], True)]
+        (1, 3, [" c"], True)]  # finie avant le marqueur
+    # finie après le marqueur, dans le mot où il tombe : repliée, donc à finir
+    assert recording._thoughts_until([[1, 3, [" Il", " fau", "drait"], True]], Marker(1, 5)) == [
+        (1, 3, [" Il", " fau", "drait"], False)]
 
 
 def test_an_old_recording_cannot_be_resumed(tmp_path):
@@ -554,3 +558,23 @@ def test_the_end_of_a_word_cut_off_is_taken_from_the_segment():
     assert word_tail(core, Marker(0, 3)) is None  # sans segment (un humain) : perdue
     wrong = {"frontier": 0, "text": "Bravo"}
     assert word_tail(core, Marker(0, 3), [wrong]) is None
+
+
+def test_the_end_of_a_word_cut_off_further_is_taken_from_the_segment():
+    """Coupée plus loin dans le même mot, la locution n'a qu'un début de mot
+    au-delà du marqueur : la suite est dans le segment."""
+    transcript = Transcript(make_participants())
+    transcript.add_locution("alice", "Bonjour à tous")  # B|onj|our
+    transcript.delete_after(Marker(0, 3))  # « Bonj », coupée en 3
+    transcript.end_event(EndCause.TAKE_FLOOR, "benjamin")
+    core = rebuild(make_participants(), history_operations(transcript))
+    segment = {"frontier": 0, "text": "Bonjour à tous"}
+    assert word_tail(core, Marker(0, 2), [segment]) == ("onjour", (3, 6))
+
+
+def test_the_transcript_is_written_up_to_the_end_of_the_word_of_the_present():
+    transcript = Transcript(make_participants())
+    transcript.add_locution("alice", "Bonjour à tous")
+    assert recording._word_end(transcript, Marker(0, 2)) == Marker(0, 4)
+    assert recording._word_end(transcript, Marker(0, 4)) == Marker(0, 4)
+    assert recording._word_end(transcript, Marker(-1, 0)) == Marker(-1, 0)

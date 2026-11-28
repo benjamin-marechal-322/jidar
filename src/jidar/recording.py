@@ -686,17 +686,23 @@ def _word_tail(core: TranscriptCore, marker: Marker, data: dict, normalizer: Tra
     if event.type is not EventType.LOCUTION:
         return None
     text, cuts = event.text, event.cuts
-    if marker.boundary >= event.duration_ticks:
-        found = _segment_text(event, marker, data, normalizer)
-        if found is None:
-            return None
-        text, cuts = found
+    cut = event.end is not None and event.end.cause is not EndCause.STOP_SPEAKING
+    if cut:  # coupée, peut-être au milieu d'un mot : la suite est dans le segment
+        found = _segment_text(event, Marker(marker.event_index, event.duration_ticks), data,
+                              normalizer)
+        if found is not None:
+            text, cuts = found
     b = marker.boundary
     if b >= len(cuts) or _between_words(text, cuts, b):
+        if cut and b == len(cuts) and text == event.text and text and text[-1] != " ":
+            logger.warning("reprise : la fin du mot de %s, coupée, n'est pas connue",
+                           event.speaker)
         return None
     end = b
     while end < len(cuts) and not _between_words(text, cuts, end):
         end += 1
+    if end == len(cuts) and cut and text == event.text:
+        logger.warning("reprise : la fin du mot de %s, coupée, n'est pas connue", event.speaker)
     base = cuts[b - 1]
     return text[base : cuts[end - 1]], tuple(c - base for c in cuts[b:end])
 
@@ -738,22 +744,23 @@ def _segment_text(event, marker: Marker, data: dict, normalizer: Transcript
 
 def _thoughts_until(notes, marker: Marker) -> list[tuple[int, int, list[str], bool]]:
     """Les pensées jusqu'au marqueur, comme une troncature les replie
-    (`LlmParticipant.apply`, conception 7.4) : une pensée du silence du
-    marqueur garde ses ticks jusqu'à lui (le tick j passe à la frontière
-    start + j + 1), et la fin du mot où il tombe — un tick qui commence
-    par un blanc commence un mot. Elle reste à finir si elle est coupée, ou
-    si elle s'arrêtait au marqueur même : par la fin du silence ou par un
-    « arrêter de penser », des actions à cette frontière, qui sont à
-    rejouer."""
+    (`LlmParticipant._fold`, conception 7.4) : une pensée du silence du
+    marqueur qui l'atteint garde ses ticks jusqu'à lui (le tick j passe à
+    la frontière start + j + 1) et la fin du mot où il tombe — un mot
+    commence à un tick qui commence par une espace ou un saut de ligne, ou
+    après un texte qui finit par une espace (`PromptBuilder.word_end`) —,
+    et elle est à finir : coupée, ou arrêtée au marqueur même (fin du
+    silence, « arrêter de penser » : des actions à rejouer)."""
     kept = []
     for event_index, start, ticks, closed in notes:
         if event_index > marker.event_index:
             continue
         if event_index == marker.event_index:
             count = min(max(marker.boundary - start, 0), len(ticks))
-            while 0 < count < len(ticks) and not ticks[count][:1].isspace():
+            while (0 < count < len(ticks) and not ticks[count].startswith((" ", "\n"))
+                   and not "".join(ticks[:count]).endswith(" ")):
                 count += 1
-            if count < len(ticks) or start + len(ticks) == marker.boundary:
+            if start + len(ticks) >= marker.boundary:
                 ticks, closed = ticks[:count], False
         if ticks:
             kept.append((event_index, start, list(ticks), closed))

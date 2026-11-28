@@ -212,6 +212,20 @@ def test_the_end_of_the_word_is_future_and_diffused_after_the_present():
     assert alice.replica.event(1).text.startswith("Je frappe à la porte")
 
 
+def test_a_human_speaking_goes_on_after_the_end_of_the_word():
+    """Un humain qui parlait : la fin de son mot est diffusée, et son texte
+    suivant se place après elle."""
+    past = silence_then("alice", "Vous arrivez")  # V|ous|·arr|iv|ez
+    present = Marker(1, past.event(1).duration_ticks - 1)  # avant « ez »
+    alice = human("alice", at(1, present.boundary, say(" devant l'auberge.")),
+                  at(1, present.boundary + 4, act(Action.STOP_SPEAKING)))
+    engine, pilot = resumed(past, humans=[alice], present=present)
+    pilot.run(until=5.0)
+    assert engine.transcript.event(1).text == "Vous arrivez devant l'auberge."
+    assert alice.replica.event(1).text == "Vous arrivez devant l'auberge."
+    assert alice.errors == []
+
+
 def test_a_present_outside_the_last_event_is_refused():
     engine = Engine(PEOPLE, speculative_ids=["zorro"], past=silence_then("zorro", "Bonjour"),
                     present=Marker(0, 3))

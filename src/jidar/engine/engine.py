@@ -329,7 +329,7 @@ class Engine:
         for participant_id in self._speculative:
             for operation in history_operations(self._transcript, participant_id):
                 self._outbox.append(ApplyToSpeculative(participant_id, operation))
-        state = self._transcript.state
+        state = self._transcript.state_at(present)
         for participant_id in self._reactive:
             self._declared[participant_id] = frozenset(
                 axis for axis in AXES if participant_id in inscribed(state, axis))
