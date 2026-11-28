@@ -345,7 +345,7 @@ class Engine:
             self._book.annotation_diffused(annotation.author, annotation.type)
         self._forget_held()
         self._book.present_moved(self._transcript)
-        duration = self._tick_duration(event_index, index)
+        duration = self.tick_duration(event_index, index)
         if duration > 0:
             self._wait = self._new_id()
             self._outbox.append(Wait(self._wait, duration))
@@ -360,9 +360,10 @@ class Engine:
             return present.event_index + 1, 0
         return None
 
-    def _tick_duration(self, event_index: int, index: int) -> float:
-        """La durée d'un tick : rien pour un tick d'ouverture (spec I.3),
-        la politique de rythme pour un tick de texte, le pas du silence."""
+    def tick_duration(self, event_index: int, index: int) -> float:
+        """La durée d'un tick du transcript : rien pour un tick d'ouverture
+        (spec I.3), la politique de rythme pour un tick de texte, le pas du
+        silence."""
         event = self._transcript.event(event_index)
         if index == 0:
             return 0.0

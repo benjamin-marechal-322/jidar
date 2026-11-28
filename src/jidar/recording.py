@@ -1,0 +1,491 @@
+"""L'enregistrement d'une partie (conception 8) : tout ce qu'il faut pour la
+revoir frontière par frontière dans la visionneuse (`demos/visionneuse.html`)
+— la vue d'ensemble en morceaux datés, les frontières et leurs instants, et,
+pour chaque participant LLM, ses prompts et les sorties brutes du modèle :
+les décisions `<agir>`, les reprises de ses pensées, les segments de ses
+locutions.
+
+Les participants LLM sont enveloppés (`RecordedParticipant`) : leur trace
+(`LlmParticipant.trace`) est recueillie appel par appel, et celle d'un
+appel annulé est écartée. Ne reste à l'écriture que l'histoire finale : ce
+qui suit une troncature de la copie du participant (l'anticipation jetée)
+est oublié, comme ce qui suit le présent ; d'une même frontière, seule la
+dernière sortie est gardée.
+
+Le gros d'un enregistrement, ce sont les prompts : des dizaines de milliers
+de tokens, à chaque tick, pour chaque participant. Ils sont écrits en texte,
+chacun comme une différence avec le précédent de sa série (même
+participant, même espèce), le texte entier de loin en loin. Leur texte est
+calculé au fil de la partie, sans tout détokeniser : on ne détokenise que
+la fin qui diffère du prompt précédent, depuis un ancrage commun (`_Series`)
+; le calcul est vérifié de loin en loin contre une détokenisation entière.
+"""
+
+import copy
+import gzip
+import json
+import logging
+import queue
+import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from jidar.engine import Engine
+from jidar.inference import InferenceService
+from jidar.participants.llm import LlmParticipant
+from jidar.protocol import (
+    Interruption,
+    LlmSegment,
+    ReplicaOperation,
+    ReplicaOperationKind,
+    RequestCancelled,
+)
+from jidar.transcript import Marker, ThoughtNote, overview_lines
+from jidar.transcript.presentation import display_name
+
+logger = logging.getLogger(__name__)
+
+#: Le format des fichiers, et sa version.
+FORMAT = "jidar-partie"
+VERSION = 1
+
+#: Combien de tokens communs avant la fin qui diffère sont détokenisés avec
+#: elle : un ancrage, pour que le texte de la fin ne dépende pas de son début.
+ANCHOR_TOKENS = 4
+#: Tous les combien de prompts d'une série le calcul du texte est vérifié
+#: contre une détokenisation entière.
+VERIFY_EVERY = 50
+#: Tous les combien de prompts d'une série le texte entier est écrit (plutôt
+#: qu'une différence avec le précédent) : la visionneuse n'a jamais plus de
+#: tant de différences à appliquer.
+KEYFRAME_EVERY = 200
+#: Le texte qui précède ce qu'on détokenise : les tokenizers qui retirent
+#: l'espace de tête du premier token la retirent de lui.
+SENTINEL = "x"
+
+
+def common_prefix(a: Sequence, b: Sequence, chunk: int = 256) -> int:
+    """La longueur du plus long début commun de deux séquences (tokens ou
+    textes), comparées par blocs."""
+    n = min(len(a), len(b))
+    i = 0
+    while i + chunk <= n and a[i : i + chunk] == b[i : i + chunk]:
+        i += chunk
+    while i < n and a[i] == b[i]:
+        i += 1
+    return i
+
+
+def common_suffix(a: str, b: str, limit: int, chunk: int = 256) -> int:
+    """La longueur de la plus longue fin commune de deux textes, au plus
+    `limit` (pour ne pas empiéter sur leur début commun)."""
+    n = min(len(a), len(b), limit)
+    la, lb = len(a), len(b)
+    i = 0
+    while i + chunk <= n and a[la - i - chunk : la - i] == b[lb - i - chunk : lb - i]:
+        i += chunk
+    while i < n and a[la - i - 1] == b[lb - i - 1]:
+        i += 1
+    return i
+
+
+class _Texts:
+    """Les textes de tokens, détokenisés derrière une sentinelle : le texte
+    d'une suite de tokens ne dépend pas de ce qu'elle soit en tête (l'espace
+    de tête d'un tokenizer SentencePiece). Les textes d'un token seul sont
+    gardés en cache."""
+
+    def __init__(self, service: InferenceService):
+        self._service = service
+        self._sentinel = tuple(service.tokenize(SENTINEL))
+        self._head = service.detokenize(self._sentinel)
+        self._pieces: dict[int, str] = {}
+
+    def text(self, tokens: Sequence[int]) -> str:
+        if not tokens:
+            return ""
+        text = self._service.detokenize([*self._sentinel, *tokens])
+        if not text.startswith(self._head):  # la sentinelle s'est soudée : sans elle
+            return self._service.detokenize(tokens)
+        return text[len(self._head) :]
+
+    def piece(self, token: int) -> str:
+        if token not in self._pieces:
+            self._pieces[token] = self.text([token])
+        return self._pieces[token]
+
+    def pieces(self, tokens: Sequence[int]) -> None:
+        for token in tokens:
+            self.piece(token)
+
+    @property
+    def vocabulary(self) -> dict[int, str]:
+        return dict(self._pieces)
+
+
+class _Series:
+    """Les prompts successifs d'une série (un participant, une espèce de
+    sortie) : le texte de chacun, calculé depuis le précédent. On garde le
+    dernier prompt et son texte ; chaque prompt nouveau rend son texte comme
+    `(c, tail)` : les `c` premiers caractères du texte précédent, puis
+    `tail`.
+
+    Le texte vient de la fin qui diffère, détokenisée avec un ancrage de
+    quelques tokens communs, et de ce qui précède l'ancrage dans le texte
+    précédent — trouvé en détokenisant de même la fin du prompt précédent.
+    L'ancrage commence à un token qui commence un caractère : un token
+    seul dont le texte porte un caractère de remplacement (« � ») est un
+    morceau d'octets, on recule devant lui."""
+
+    def __init__(self, service: InferenceService, texts: _Texts):
+        self._service = service
+        self._texts = texts
+        self._tokens: tuple[int, ...] | None = None
+        self._text = ""
+        self._count = 0
+
+    def advance(self, tokens: Sequence[int]) -> tuple[int, str]:
+        tokens = tuple(tokens)
+        previous, before = self._tokens, self._text
+        text = None
+        if previous is not None:
+            anchor = max(common_prefix(previous, tokens) - ANCHOR_TOKENS, 0)
+            while anchor > 0 and "�" in self._texts.piece(tokens[anchor]):
+                anchor -= 1
+            if anchor > 0:
+                old_tail = self._texts.text(previous[anchor:])
+                if before.endswith(old_tail):
+                    text = before[: len(before) - len(old_tail)] + self._texts.text(tokens[anchor:])
+        self._count += 1
+        if text is None or self._count % VERIFY_EVERY == 0:
+            full = self._service.detokenize(tokens)
+            if text is not None and text != full:
+                logger.warning("enregistrement : texte de prompt mal reconstitué (prompt n° %d "
+                               "de sa série), détokenisé en entier", self._count)
+            text = full
+        self._tokens, self._text = tokens, text
+        start = common_prefix(before, text)
+        return start, text[start:]
+
+
+@dataclass
+class _Entry:
+    """Une sortie enregistrée : son espèce, sa frontière, ce qui en est
+    écrit (`data`), et le texte de son prompt par rapport au précédent de sa
+    série (`_Series.advance`). `dropped` : jetée avec l'anticipation."""
+
+    kind: str
+    event_index: int
+    boundary: int
+    data: dict[str, Any]
+    prompt: tuple[int, str]
+    dropped: bool = False
+
+    def after(self, marker: Marker) -> bool:
+        """La sortie est-elle au-delà du marqueur — de ce qui reste après une
+        troncature à ce marqueur, ou de ce qui est diffusé au présent ? Une
+        décision à la frontière même la précède (elle n'en voit que ce qui
+        précède) ; une pensée ou un segment qui part de cette frontière la
+        suit."""
+        if self.event_index != marker.event_index:
+            return self.event_index > marker.event_index
+        if self.kind == "decision":
+            return self.boundary > marker.boundary
+        return self.boundary >= marker.boundary
+
+
+@dataclass
+class _Trace:
+    """Les sorties d'un participant LLM, par espèce, dans l'ordre."""
+
+    entries: list[_Entry] = field(default_factory=list)
+
+
+class RecordedParticipant:
+    """Un participant LLM dont les sorties sont enregistrées : il se donne au
+    pilote à la place du participant (même protocole, `SpeculativeParticipant`).
+    La trace d'un appel n'est remise qu'à sa fin, et pas s'il est annulé ;
+    une troncature de la copie est remise à son tour."""
+
+    def __init__(self, participant: LlmParticipant, recorder: "GameRecorder"):
+        self.participant = participant
+        self.participant_id = participant.participant_id
+        self._recorder = recorder
+        self._records: list[dict] = []
+        participant.trace = self._records.append
+
+    def apply(self, operation: ReplicaOperation) -> None:
+        self.participant.apply(operation)
+        if operation.kind is ReplicaOperationKind.TRUNCATE:
+            self._recorder._submit(("truncate", self.participant_id, operation.data[0]))
+
+    def ask(
+        self, event_index: int, start: int, end: int, request_id: int | None = None
+    ) -> list[Interruption]:
+        return self._call(self.participant.ask, event_index, start, end, request_id=request_id)
+
+    def generate(self, request_id: int | None = None) -> LlmSegment:
+        return self._call(self.participant.generate, request_id=request_id)
+
+    def cancel(self, request_id: int) -> None:
+        self.participant.cancel(request_id)
+
+    def _call(self, method, *args, **kwargs):
+        self._records = []
+        self.participant.trace = self._records.append
+        try:
+            return method(*args, **kwargs)
+        except RequestCancelled:
+            self._records = []
+            raise
+        finally:
+            if self._records:
+                self._recorder._submit(("records", self.participant_id, self._records))
+            self._records = []
+
+
+class GameRecorder:
+    """L'enregistrement d'une partie : `wrap` enveloppe les participants LLM
+    à donner au pilote, `write` écrit l'enregistrement (à tout moment entre
+    deux tours du pilote, et à la fin), `close` arrête son fil.
+
+    Les sorties sont traitées dans un fil à part — le texte des prompts y
+    est calculé, sans retarder les participants —, dans l'ordre où elles
+    arrivent ; `write` attend qu'il ait tout traité. `meta` : ce que
+    l'enregistrement dit de la partie (modèle, fiche, graine…)."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        service: InferenceService,
+        participants: Mapping[str, LlmParticipant],
+        meta: Mapping[str, Any] | None = None,
+    ):
+        self._engine = engine
+        self._service = service
+        self._participants = dict(participants)
+        self.meta = dict(meta or {})
+        self._texts = _Texts(service)
+        self._series: dict[tuple[str, str], _Series] = {}
+        self._traces = {pid: _Trace() for pid in self._participants}
+        self._queue: queue.Queue = queue.Queue()
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._work, name="enregistrement", daemon=True)
+        self._thread.start()
+
+    def wrap(self) -> dict[str, RecordedParticipant]:
+        """Les participants à donner au pilote."""
+        return {pid: RecordedParticipant(p, self) for pid, p in self._participants.items()}
+
+    # --- le fil de traitement ------------------------------------------
+
+    def _submit(self, item: tuple) -> None:
+        self._queue.put(item)
+
+    def _work(self) -> None:
+        while True:
+            item = self._queue.get()
+            try:
+                if item is None:
+                    return
+                if self._error is None:
+                    self._process(item)
+            except BaseException as error:  # remonte à l'écriture
+                self._error = error
+            finally:
+                self._queue.task_done()
+
+    def _process(self, item: tuple) -> None:
+        match item:
+            case ("truncate", pid, marker):
+                for entry in self._traces[pid].entries:
+                    if not entry.dropped and entry.after(marker):
+                        entry.dropped = True
+            case ("records", pid, records):
+                for record in records:
+                    self._traces[pid].entries.append(self._entry(pid, record))
+
+    def _prompt(self, pid: str, kind: str, tokens: Sequence[int]) -> tuple[int, str]:
+        key = (pid, kind)
+        if key not in self._series:
+            self._series[key] = _Series(self._service, self._texts)
+        return self._series[key].advance(tokens)
+
+    def _entry(self, pid: str, record: dict) -> _Entry:
+        texts = self._texts
+        match record["kind"]:
+            case "decision":
+                options = record["options"]
+                digits = record["digits"]
+                scores = record["scores"]
+                others = sorted(((t, p) for t, p in scores.items()
+                                 if t not in digits and p > 0), key=lambda x: -x[1])
+                texts.pieces(digits)
+                texts.pieces([t for t, _ in others])
+                data = {
+                    "options": options,
+                    "digits": digits,
+                    "expected": [record["raw"].get(a, 0.0) for a in options],
+                    "others": [[t, p] for t, p in others],
+                    "corrected": [record["corrected"].get(a, 0.0) for a in options],
+                    "action": options.index(record["action"]),
+                }
+                prompt = self._prompt(pid, "decision", record["prompt"])
+                return _Entry("decision", record["event_index"], record["boundary"], data, prompt)
+            case "thought" | "speech" as kind:
+                raw = record["raw"]
+                start, stop = record["taken"]
+                texts.pieces(raw[start:])
+                data = {
+                    "raw": raw[start:],
+                    "taken": stop - start,
+                    "raw_text": texts.text(raw[start:stop]),
+                    "reserve_text": texts.text(raw[stop:]),
+                }
+                if kind == "thought":
+                    data |= {"start": record["start"], "ticks": record["ticks"],
+                             "finished": record["finished"]}
+                    boundary = record["at"]
+                else:
+                    data |= {"text": record["text"], "final": record["final"]}
+                    boundary = record["boundary"]
+                prompt = self._prompt(pid, kind, (*record["prompt"], *raw[:start]))
+                return _Entry(kind, record["event_index"], boundary, data, prompt)
+        raise ValueError(f"sortie inconnue : {record['kind']!r}")
+
+    def _drain(self) -> None:
+        self._queue.join()
+        if self._error is not None:
+            raise RuntimeError("enregistrement : échec du traitement") from self._error
+
+    def close(self) -> None:
+        """Arrête le fil, après tout ce qui lui a été remis."""
+        self._queue.put(None)
+        self._thread.join()
+
+    # --- l'écriture -----------------------------------------------------
+
+    def build(self) -> dict[str, Any]:
+        """L'enregistrement, tel qu'écrit (en JSON)."""
+        self._drain()
+        engine = self._engine
+        present = engine.transcript.present
+        transcript = copy.deepcopy(engine.transcript)
+        if present.event_index >= 0:
+            transcript.delete_after(present)
+        frontiers, index = self._frontiers(transcript)
+        participants = transcript.participants
+        return {
+            "format": FORMAT,
+            "version": VERSION,
+            "meta": self.meta,
+            "participants": [
+                {"id": pid, "name": display_name(transcript, pid), "role": p.role.value,
+                 "llm": pid in self._participants}
+                for pid, p in participants.items()
+            ],
+            "frontiers": frontiers,
+            "overview": self._overview(transcript, present, index),
+            "llm": {pid: self._outputs(pid, present, index) for pid in self._participants},
+            "vocabulary": {str(t): text for t, text in sorted(self._texts.vocabulary.items())},
+        }
+
+    def write(self, path: str | Path) -> None:
+        """Écrit l'enregistrement (JSON compressé par gzip) : à côté, puis
+        renommé — le fichier est toujours entier."""
+        target = Path(path)
+        staging = target.with_name(target.name + ".tmp")
+        data = json.dumps(self.build(), ensure_ascii=False, separators=(",", ":"))
+        with gzip.open(staging, "wt", encoding="utf-8", compresslevel=6) as out:
+            out.write(data)
+        staging.replace(target)
+
+    def _frontiers(self, transcript) -> tuple[list[list], dict[tuple[int, int], int]]:
+        """Les frontières de la partie jusqu'au présent, dans l'ordre —
+        `[événement, frontière, instant en secondes]`, frontières ≥ 1 : la
+        frontière 0 d'un événement est l'instant de la fin du précédent —, et
+        l'index de chacune."""
+        frontiers, index = [], {}
+        now = 0.0
+        for e, event in enumerate(transcript.events):
+            for b in range(1, event.duration_ticks + 1):
+                now += self._engine.tick_duration(e, b - 1)
+                index[(e, b)] = len(frontiers)
+                frontiers.append([e, b, round(now, 3)])
+        return frontiers, index
+
+    def _thoughts(self, present: Marker) -> dict[int, list[ThoughtNote]]:
+        """Les pensées des LLM, jusqu'au présent, pour la vue d'ensemble."""
+        notes: dict[int, list[ThoughtNote]] = {}
+        for pid, participant in self._participants.items():
+            for thought in participant.thoughts:
+                ticks = tuple(participant.thought_ticks(thought))
+                closed = thought.closed
+                if thought.event_index > present.event_index:
+                    continue
+                if thought.event_index == present.event_index:
+                    kept = max(present.boundary - thought.start, 0)
+                    if kept < len(ticks):
+                        ticks, closed = ticks[:kept], False
+                if ticks:
+                    notes.setdefault(thought.event_index, []).append(
+                        ThoughtNote(pid, thought.start, ticks, closed))
+        return notes
+
+    def _overview(self, transcript, present: Marker, index) -> list[list[list]]:
+        """La vue d'ensemble, en lignes de morceaux `[texte, à partir de
+        quelle frontière il est passé, auteur]`."""
+        events = transcript.events
+
+        def past_from(event: int, boundary: int, strict: bool) -> int:
+            if boundary == 0:  # le même instant que la fin du précédent
+                if event == 0:
+                    return 0
+                event, boundary = event - 1, events[event - 1].duration_ticks
+            position = index.get((event, boundary), len(index))
+            return position + 1 if strict else position
+
+        return [
+            [[span.text, past_from(span.event, span.boundary, span.strict), span.author]
+             for span in line]
+            for line in overview_lines(transcript, thoughts=self._thoughts(present))
+        ]
+
+    def _outputs(self, pid: str, present: Marker, index) -> dict[str, list[dict]]:
+        """Les sorties gardées d'un participant, par espèce : ni jetées, ni
+        au-delà du présent, la dernière de chaque frontière ; le texte de
+        chaque prompt, en entier ou par rapport au précédent écrit."""
+        entries = self._traces[pid].entries
+        kept: dict[tuple[str, int, int], int] = {}
+        for n, entry in enumerate(entries):
+            if not entry.dropped and not entry.after(present) and (
+                (entry.event_index, entry.boundary) in index
+            ):
+                kept[(entry.kind, entry.event_index, entry.boundary)] = n
+        chosen = set(kept.values())
+        outputs: dict[str, list[dict]] = {"decision": [], "thought": [], "speech": []}
+        texts: dict[str, str] = {}
+        written: dict[str, str | None] = {kind: None for kind in outputs}
+        for n, entry in enumerate(entries):
+            c, tail = entry.prompt
+            text = texts.get(entry.kind, "")[:c] + tail
+            texts[entry.kind] = text
+            if n not in chosen:
+                continue
+            series = outputs[entry.kind]
+            previous = written[entry.kind]
+            if previous is None or len(series) % KEYFRAME_EVERY == 0:
+                prompt: dict[str, Any] = {"text": text}
+            else:
+                start = common_prefix(previous, text)
+                end = common_suffix(previous, text, min(len(previous), len(text)) - start)
+                prompt = {"diff": [start, end, text[start : len(text) - end]]}
+            written[entry.kind] = text
+            series.append({
+                "frontier": index[(entry.event_index, entry.boundary)],
+                "prompt": prompt,
+                **entry.data,
+            })
+        return outputs

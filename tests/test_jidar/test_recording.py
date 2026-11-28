@@ -1,0 +1,317 @@
+"""L'enregistrement d'une partie (conception 8), avec le double du service."""
+
+import gzip
+import json
+import logging
+import random
+
+import pytest
+
+from jidar import recording
+from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
+from jidar.inference import FakeInferenceService
+from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant
+from jidar.participants.llm import LlmParticipant
+from jidar.protocol import (
+    Action,
+    ParticipantAction,
+    ParticipantMessage,
+    ParticipantMessageType,
+    ReactiveParticipantRelay,
+    ReplicaOperation,
+    ReplicaOperationKind,
+    RequestCancelled,
+)
+from jidar.recording import GameRecorder, RecordedParticipant, common_prefix, common_suffix
+from jidar.transcript import Marker, render_overview
+from test_jidar.test_engine.helpers import PEOPLE
+from test_jidar.test_engine.test_random_games import WORDS, RandomHuman
+from test_jidar.test_participants.test_llm.helpers import make_participants
+from test_jidar.test_participants.test_llm.test_participant import sheet  # noqa: F401
+
+
+def prompt_texts(series):
+    """Les textes des prompts d'une série, comme la visionneuse les refait :
+    le texte entier, ou une différence avec le précédent."""
+    texts, previous = [], ""
+    for output in series:
+        prompt = output["prompt"]
+        if "text" in prompt:
+            previous = prompt["text"]
+        else:
+            start, end, middle = prompt["diff"]
+            previous = previous[:start] + middle + previous[len(previous) - end:]
+        texts.append(previous)
+    return texts
+
+
+def read(path):
+    with gzip.open(path, "rt", encoding="utf-8") as source:
+        return json.load(source)
+
+
+# --- textes -----------------------------------------------------------------
+
+
+def test_common_prefix_and_suffix():
+    a, b = "x" * 1000 + "abc" + "y" * 600, "x" * 1000 + "abd" + "y" * 600
+    assert common_prefix(a, b) == 1002
+    assert common_prefix((1, 2, 3), (1, 2)) == 2
+    assert common_suffix(a, b, len(a)) == 600
+    assert common_suffix("aaaa", "aaaa", 1) == 1  # pas au-delà de la limite
+
+
+class SentencePieceLike(FakeInferenceService):
+    """Un double dont la détokenisation retire l'espace de tête du texte,
+    comme un tokenizer SentencePiece."""
+
+    def detokenize(self, tokens):
+        return super().detokenize(tokens).removeprefix(" ")
+
+
+def test_a_series_rebuilds_each_text_from_the_previous():
+    service = SentencePieceLike()
+    texts = recording._Texts(service)
+    series = recording._Series(service, texts)
+    one = service.tokenize(" Bonjour à tous, dit Alice.")
+    two = service.tokenize(" Bonjour à tous, dit Zorro en riant.")
+    assert series.advance(one) == (0, "Bonjour à tous, dit Alice.")
+    c, tail = series.advance(two)
+    assert "Bonjour à tous, dit Alice."[:c] + tail == "Bonjour à tous, dit Zorro en riant."
+    assert texts.piece(service.tokenize(" riant.")[0]) == " riant."
+
+
+class Shouting(FakeInferenceService):
+    """Un double dont la détokenisation n'est pas un simple collage : un
+    texte qui finit par « ! » est mis en capitales, d'un bout à l'autre."""
+
+    def detokenize(self, tokens):
+        text = super().detokenize(tokens)
+        return text.upper() if text.endswith("!") else text
+
+
+def test_a_wrong_rebuild_is_caught_by_the_check(monkeypatch, caplog):
+    monkeypatch.setattr(recording, "VERIFY_EVERY", 1)
+    service = Shouting()
+    series = recording._Series(service, recording._Texts(service))
+    series.advance(service.tokenize("a b c d e f"))
+    with caplog.at_level(logging.WARNING, logger="jidar.recording"):
+        c, tail = series.advance(service.tokenize("a b c d e f g !"))
+    assert "a b c d e f"[:c] + tail == "A B C D E F G !"
+    assert "mal reconstitué" in caplog.text
+
+
+# --- les appels ---------------------------------------------------------------
+
+
+class StubParticipant:
+    """Un participant qui trace une sortie par appel, et lève l'annulation
+    sur demande."""
+
+    participant_id = "zorro"
+
+    def __init__(self):
+        self.trace = None
+        self.cancel_next = False
+        self.applied = []
+
+    def ask(self, event_index, start, end, request_id=None):
+        self.trace({"kind": "decision", "event_index": event_index, "boundary": start + 1})
+        if self.cancel_next:
+            raise RequestCancelled()
+        return []
+
+    def apply(self, operation):
+        self.applied.append(operation)
+
+
+class StubRecorder:
+    def __init__(self):
+        self.items = []
+
+    def _submit(self, item):
+        self.items.append(item)
+
+
+def test_the_trace_of_a_cancelled_call_is_dropped():
+    stub, recorder = StubParticipant(), StubRecorder()
+    wrapped = RecordedParticipant(stub, recorder)
+    wrapped.ask(0, 1, 6)
+    stub.cancel_next = True
+    with pytest.raises(RequestCancelled):
+        wrapped.ask(0, 6, 11)
+    truncation = ReplicaOperation(ReplicaOperationKind.TRUNCATE, (Marker(0, 3),))
+    wrapped.apply(truncation)
+    assert recorder.items == [
+        ("records", "zorro", [{"kind": "decision", "event_index": 0, "boundary": 2}]),
+        ("truncate", "zorro", Marker(0, 3)),
+    ]
+    assert stub.applied == [truncation]
+
+
+def test_a_truncation_drops_what_follows_it():
+    entry = recording._Entry
+    decision, speech = entry("decision", 2, 5, {}, (0, "")), entry("speech", 2, 5, {}, (0, ""))
+    assert not decision.after(Marker(2, 5)) and speech.after(Marker(2, 5))
+    assert decision.after(Marker(2, 4)) and not speech.after(Marker(2, 6))
+    assert decision.after(Marker(1, 9)) and not decision.after(Marker(3, 0))
+
+
+def test_prompts_are_written_as_differences_with_keyframes(monkeypatch):
+    """Les différences portent sur la sortie écrite précédente, même si des
+    sorties jetées sont entre elles ; le texte entier revient de loin en
+    loin."""
+    monkeypatch.setattr(recording, "KEYFRAME_EVERY", 2)
+    recorder = GameRecorder.__new__(GameRecorder)
+    texts = ["un deux", "un deux trois", "un trois", "un trois quatre", "zéro"]
+    entries, previous = [], ""
+    for n, text in enumerate(texts):
+        c = common_prefix(previous, text)
+        entries.append(recording._Entry("decision", 0, n + 1, {"n": n}, (c, text[c:]),
+                                        dropped=n == 1))
+        previous = text
+    recorder._traces = {"zorro": recording._Trace(entries)}
+    index = {(0, b): b - 1 for b in range(1, 6)}
+    outputs = recorder._outputs("zorro", Marker(0, 5), index)["decision"]
+    assert [o["n"] for o in outputs] == [0, 2, 3, 4]
+    assert prompt_texts(outputs) == ["un deux", "un trois", "un trois quatre", "zéro"]
+    assert ["text" in o["prompt"] for o in outputs] == [True, False, True, False]
+    assert [o["frontier"] for o in outputs] == [0, 2, 3, 4]
+
+
+# --- une partie -----------------------------------------------------------------
+
+
+def zorro_game(sheet, tmp_path):  # noqa: F811
+    """Alice demande, Zorro répond après un demi-seconde de silence
+    (`test_with_engine`), enregistré."""
+    people = make_participants()
+
+    def scorer(text, candidates):
+        lines = text.split("\n<agir>")[0].split("\n")
+        after_alice = lines[-1] == "[Silence 0,5 s]" and lines[-2].startswith("[MJ Alice")
+        return {"2": 0.9, " bof": 0.1} if after_alice else {"1": 0.9, "Hm": 0.1}
+
+    def generator(text):
+        prefill = text.rsplit("<reponse>\n", 1)[1].rsplit("\n", 1)[-1]
+        full = "[Zorro parle] Je frappe à la porte."
+        return (full[len(prefill):], True) if full.startswith(prefill) else ("", True)
+
+    service = FakeInferenceService(scorer=scorer, generator=generator)
+    zorro = LlmParticipant("zorro", people, service, sheet, "Profil.", rng=random.Random(0))
+    step = HumanScriptStep
+    alice = ScriptedReactiveParticipant(ReactiveParticipantRelay(), "alice", people, [
+        step(Marker(0, 3), ParticipantMessage(ParticipantMessageType.ACTION,
+                                              ParticipantAction(Action.TAKE_FLOOR))),
+        step(Marker(0, 3), ParticipantMessage(ParticipantMessageType.LOCUTION,
+                                              "Que faites-vous ?")),
+        step(Marker(1, 1), ParticipantMessage(ParticipantMessageType.ACTION,
+                                              ParticipantAction(Action.STOP_SPEAKING))),
+    ])
+    engine = Engine(people, reactive_ids=["alice"], speculative_ids=["zorro"],
+                    config=EngineConfig(silence_block=10, lot_size=5),
+                    arbitration=UniformArbitration(0))
+    recorder = GameRecorder(engine, service, {"zorro": zorro}, meta={"graine": 0})
+    pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative=recorder.wrap())
+    pilot.run(until=8.0)
+    path = tmp_path / "partie.json.gz"
+    recorder.write(path)
+    recorder.close()
+    return engine, service, read(path)
+
+
+def test_the_recording_of_a_game(sheet, tmp_path):  # noqa: F811
+    engine, service, data = zorro_game(sheet, tmp_path)
+    assert (data["format"], data["version"], data["meta"]) == ("jidar-partie", 1, {"graine": 0})
+    assert data["participants"] == [
+        {"id": "alice", "name": "MJ Alice", "role": "game_master", "llm": False},
+        {"id": "benjamin", "name": "Benjamin", "role": "player", "llm": False},
+        {"id": "zorro", "name": "Zorro", "role": "player", "llm": True},
+    ]
+    present = engine.transcript.present
+    frontiers = data["frontiers"]
+    assert frontiers[-1][:2] == [present.event_index, present.boundary]
+    assert frontiers[0] == [0, 1, 0.0] and frontiers[1] == [0, 2, 0.1]
+    assert all(a[2] <= b[2] for a, b in zip(frontiers, frontiers[1:]))
+    # la vue d'ensemble : le texte, morceau par morceau, jusqu'au présent
+    text = "\n".join("".join(span[0] for span in line) for line in data["overview"])
+    assert "[MJ Alice parle] Que faites-vous ?" in text
+    assert "[Zorro parle] Je frappe à la porte." in text
+    # jusqu'au présent : le silence en cours n'a pas encore sa durée anticipée
+    whole = render_overview(engine.transcript)
+    assert text.rsplit("\n", 1)[0] == whole.rsplit("\n", 1)[0]
+    assert text.rsplit("\n", 1)[1] < whole.rsplit("\n", 1)[1]
+    zorro_spans = [span for line in data["overview"] for span in line if span[2] == "zorro"]
+    assert zorro_spans and all(0 < span[1] <= len(frontiers) for span in zorro_spans)
+
+    outputs = data["llm"]["zorro"]
+    decisions = outputs["decision"]
+    assert [d["frontier"] for d in decisions] == sorted({d["frontier"] for d in decisions})
+    (spoke,) = [d for d in decisions if d["options"][d["action"]] == "parole"]
+    assert spoke["expected"][:2] == [0.0, 0.9]
+    (bof, p) = spoke["others"][0]
+    assert data["vocabulary"][str(bof)] == " bof" and p == 0.1
+    assert data["vocabulary"][str(spoke["digits"][1])] == "2"
+    texts = prompt_texts(decisions)
+    spoken = texts[decisions.index(spoke)]
+    assert spoken.endswith("<reponse>\n") or "<agir>" in spoken
+    assert "Que faites-vous ?\n[Silence 0,5 s]\n<agir>" in spoken
+    assert all(t.startswith(service.detokenize(service.tokenize("<debut>"))) for t in texts)
+
+    first, second = outputs["speech"]
+    assert (first["text"], first["final"], first["taken"]) == ("Je frappe à", False, 3)
+    assert first["raw_text"] == " Je frappe à" and first["reserve_text"] == " la"
+    assert (second["text"], second["final"]) == (" la porte.", True)
+    assert [data["vocabulary"][str(t)] for t in second["raw"]] == [" la", " porte."]
+    one, two = prompt_texts(outputs["speech"])
+    assert two == one + " Je frappe à"
+    # le premier segment à l'ouverture de la locution, le second après lui
+    (e1, b1, _), (e2, b2, _) = frontiers[first["frontier"]], frontiers[second["frontier"]]
+    assert e1 == e2 and engine.transcript.event(e1).speaker == "zorro"
+    event = engine.transcript.event(e1)
+    assert b1 == 1 and event.text[: event.cuts[b2 - 1]] == "Je frappe à"
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_random_games_rebuild_each_prompt(seed, sheet, monkeypatch, caplog):  # noqa: F811
+    """Le texte de chaque prompt, vérifié à chaque fois contre une
+    détokenisation entière, n'est jamais mal reconstitué ; les sorties
+    gardées vont dans l'ordre des frontières, une par frontière."""
+    monkeypatch.setattr(recording, "VERIFY_EVERY", 1)
+    rng = random.Random(seed)
+
+    def scorer(text, candidates):
+        if rng.random() < 0.85:
+            return {"1": 0.9, " euh": 0.1}
+        return {rng.choice("123456789"): 1.0}
+
+    def generator(text):
+        words = "".join(" " + rng.choice(WORDS) for _ in range(rng.randrange(8)))
+        return words, rng.random() < 0.3
+
+    service = FakeInferenceService(scorer=scorer, generator=generator)
+    llms = {pid: LlmParticipant(pid, PEOPLE, service, sheet, "Profil.",
+                                rng=random.Random(rng.random()))
+            for pid in ["zorro", "yoko"]}
+    humans = [RandomHuman(pid, random.Random(rng.random()), rate=0.04)
+              for pid in ["alice", "benjamin", "charlie"]]
+    engine = Engine(PEOPLE, reactive_ids=[h.participant_id for h in humans],
+                    speculative_ids=list(llms),
+                    config=EngineConfig(silence_block=10, lot_size=5),
+                    arbitration=UniformArbitration(seed))
+    recorder = GameRecorder(engine, service, llms)
+    pilot = VirtualPilot(engine, reactive={h.participant_id: h for h in humans},
+                         speculative=recorder.wrap(),
+                         latencies={pid: rng.choice([0.0, 0.05, 0.3]) for pid in llms})
+    with caplog.at_level(logging.WARNING, logger="jidar.recording"):
+        pilot.run(until=20.0)
+        data = recorder.build()
+    recorder.close()
+    assert "mal reconstitué" not in caplog.text
+    assert data["llm"]["zorro"]["decision"] and data["llm"]["yoko"]["decision"]
+    for pid in llms:
+        for series in data["llm"][pid].values():
+            frontiers = [output["frontier"] for output in series]
+            assert frontiers == sorted(set(frontiers))
+            assert all(0 <= f < len(data["frontiers"]) for f in frontiers)
+            prompt_texts(series)
