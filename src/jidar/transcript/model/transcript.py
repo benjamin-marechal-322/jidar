@@ -381,6 +381,21 @@ class Transcript:
             raise ValueError("le présent ne recule pas")
         self._present = marker
 
+    def load(self, past: TranscriptCore) -> None:
+        """Charge un passé dans un transcript vide (reprise d'une partie,
+        conception 4.7) : une copie du cœur, le présent à sa fin. Le passé a
+        les mêmes participants et pas de slot `SKIP` ; `ValueError` sinon."""
+        if len(self._core):
+            raise ValueError("le transcript n'est pas vide")
+        if past.participants != self._core.participants:
+            raise ValueError("le passé n'a pas les participants de la partie")
+        if any(event.type is EventType.SKIP for event in past.events):
+            raise ValueError("le passé d'une partie n'a pas de slot SKIP")
+        self._core = copy.deepcopy(past)
+        last = len(past) - 1
+        self._present = (Marker(last, past.event(last).duration_ticks) if last >= 0
+                         else Marker(-1, 0))
+
     def core_until(self, marker: Marker) -> TranscriptCore:
         """Une copie du cœur, sans ce qui suit le marqueur (l'enregistrement
         d'une partie s'arrête au présent, conception 8)."""

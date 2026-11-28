@@ -26,6 +26,7 @@ from jidar.protocol import (
     Reply,
     is_valid_seq,
 )
+from jidar.protocol.history import history_operations
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
     AnnotationType,
@@ -38,6 +39,7 @@ from jidar.transcript import (
     PacingPolicy,
     Participant,
     Transcript,
+    TranscriptCore,
     UniformPacing,
 )
 
@@ -56,6 +58,7 @@ from .actions import (
 from .policies import AnticipationPolicy, ArbitrationPolicy, LeadAnticipation, UniformArbitration
 from .requests import RequestBook
 from .signals import (
+    ApplyToSpeculative,
     Ask,
     AskAnswered,
     Cancel,
@@ -224,7 +227,10 @@ class Engine:
         anticipation: AnticipationPolicy | None = None,
         arbitration: ArbitrationPolicy | None = None,
         number_converter: NumberConverter | None = None,
+        past: TranscriptCore | None = None,
     ):
+        """`past` : le passé d'une partie reprise (conception 4.7), que
+        `start` charge au lieu d'ouvrir la partie."""
         self._reactive = tuple(reactive_ids)
         self._speculative = tuple(speculative_ids)
         known = {p.id for p in participants}
@@ -255,6 +261,7 @@ class Engine:
         self._deferred: list[Generate] = []
         self._wait: int | None = None
         self._last_id = 0
+        self._past = past
 
     @property
     def transcript(self) -> Transcript:
@@ -278,13 +285,43 @@ class Engine:
 
     def start(self) -> list[Command]:
         """Ouvre la partie (conception 4.1) : le silence d'ouverture, le présent
-        et le marqueur d'anticipation à (0, 0)."""
+        et le marqueur d'anticipation à (0, 0) ; ou la reprend, s'il y a un
+        passé (`_resume`)."""
         if len(self._transcript):
             raise RuntimeError("la partie est déjà ouverte")
+        if self._past is not None:
+            self._resume(self._past)
+            return self._flush()
         self._open_silence()
         self._transcript.commit_to(Marker(0, 0))
         self._anticipation = Marker(0, 0)
         return self._flush()
+
+    def _resume(self, past: TranscriptCore) -> None:
+        """Reprend une partie (conception 4.7) : le passé devient le
+        transcript, tout entier diffusé — le présent et le marqueur
+        d'anticipation à sa fin, aucune demande en cours. Chaque participant
+        reçoit l'histoire qu'il voit (`history_operations`) ; l'état déclaré
+        d'un humain est celui que le transcript inscrit. Le dernier
+        événement est une locution ou un silence en cours : la partie
+        continue de là — le LLM qui parle poursuit sa locution, un humain la
+        sienne."""
+        last = past.event(len(past) - 1) if len(past) else None
+        if last is None or last.type not in (EventType.LOCUTION, EventType.SILENCE) or last.end:
+            raise ValueError("le passé d'une partie reprise finit par une locution ou un "
+                             "silence en cours")
+        self._transcript.load(past)
+        for participant_id in self._reactive:
+            for operation in history_operations(self._transcript, participant_id):
+                self._send(participant_id, EngineMessageType.OPERATION, operation)
+        for participant_id in self._speculative:
+            for operation in history_operations(self._transcript, participant_id):
+                self._outbox.append(ApplyToSpeculative(participant_id, operation))
+        state = self._transcript.state
+        for participant_id in self._reactive:
+            self._declared[participant_id] = frozenset(
+                axis for axis in AXES if participant_id in inscribed(state, axis))
+        self._anticipation = self._end_marker()
 
     def handle(self, signal: Input) -> list[Command]:
         """Traite un événement et renvoie les ordres à exécuter. La partie doit

@@ -393,6 +393,20 @@ class TranscriptCore:
         event.end = EventEnd(cause, author)
         return event.end
 
+    def rewind_to(self, marker: Marker) -> None:
+        """Ramène le cœur à l'instant d'une décision au marqueur (spec III.2,
+        conception 4.7) : ce qui le suit est supprimé (`delete_after`), et
+        ce qui s'y joue aussi — les annotations qui ferment cette frontière,
+        la fin de l'événement —, qu'une décision à cette frontière ne voit
+        pas : le dernier événement reste ouvert."""
+        self.delete_after(marker)
+        if not self._events or self._events[-1].type is EventType.SKIP:
+            return
+        event = self._events[-1]
+        for annotation in reversed(event.annotations.get(event.duration_ticks - 1, [])[:]):
+            self.remove_annotation(annotation.type, annotation.author)
+        self.remove_end()
+
     def remove_end(self) -> EventEnd | None:
         """Retire la fin du dernier événement, et la renvoie (conception
         2.4) : une coupure à sa frontière de fin la remplace. Rien si la

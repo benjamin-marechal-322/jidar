@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from jidar.protocol import ReplicaOperation, ReplicaOperationKind
+from jidar.protocol.history import event_payload
 from jidar.transcript import (
     Annotation,
     AnnotationType,
@@ -142,19 +143,6 @@ def annotation_operation(annotation: Annotation) -> ReplicaOperation:
             annotation.payload,
         ),
     )
-
-
-def event_payload(event: Event, participant_id: str) -> dict[str, Any]:
-    """Le payload d'un événement d'aparté tel que le reçoit un participant :
-    l'état des mains porté par un ajout n'est transmis qu'au participant
-    ajouté (conception 2.6, 3.2) — un absent l'apprend à la fin de
-    l'aparté."""
-    if (
-        event.type is EventType.ASIDE_ADD_PARTICIPANT
-        and event.payload.get("participant") != participant_id
-    ):
-        return {k: v for k, v in event.payload.items() if k != "hands_raised"}
-    return dict(event.payload)
 
 
 def end_operation(end: EventEnd) -> ReplicaOperation:
