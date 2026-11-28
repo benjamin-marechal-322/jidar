@@ -159,7 +159,13 @@ morceaux datés, et pour chaque LLM ses prompts et les sorties brutes du
 modèle ; `demos/visionneuse.html` la fait revoir frontière par frontière.
 C'est l'outil pour comprendre Gemma et Qwen3.8 et itérer sur les consignes
 et les profils ; le choix entre eux, et la configuration d'essai à passer
-dans `data/`, attendent ces parties.
+dans `data/`, attendent ces parties. Une partie enregistrée se **reprend**
+(conception 4.7, 8.5 ; spec, annexe C) : là où elle s'était arrêtée, ou à
+une frontière choisie dans la visionneuse, pour rejouer un moment suspect,
+consignes et profils changés au besoin. Mesure du même jour
+(`exps/cout_enregistrement/`) : l'enregistrement ne coûte presque rien au
+serveur ; une partie à 5 LLM sur Qwen3.8 reste très lente (10 s de jeu en 20
+minutes, avec les textes de `data/` et leur boucle de coupures).
 
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang

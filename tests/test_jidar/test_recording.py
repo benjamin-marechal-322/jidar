@@ -264,6 +264,7 @@ def test_prompts_are_written_as_differences_with_keyframes(monkeypatch):
         previous = text
     recorder._traces = {"zorro": recording._Trace(entries)}
     recorder._participants = {"zorro": types.SimpleNamespace(thoughts=[])}
+    recorder._prelude = {}
     index = {(0, b): b - 1 for b in range(1, 6)}
     outputs = recorder._outputs("zorro", Marker(0, 5), index, None)["decision"]
     assert [o["n"] for o in outputs] == [0, 2, 3, 4]
@@ -379,6 +380,17 @@ def test_random_games_rebuild_each_prompt(seed, sheet, monkeypatch, caplog):  # 
     détokenisation entière, n'est jamais mal reconstitué ; les sorties
     gardées vont dans l'ordre des frontières, une par frontière."""
     monkeypatch.setattr(recording, "VERIFY_EVERY", 1)
+    with caplog.at_level(logging.WARNING, logger="jidar.recording"):
+        engine, llms, recorder = random_game(seed, sheet, 20.0)
+        data = recorder.build()
+    recorder.close()
+    assert "mal reconstitué" not in caplog.text
+    check_outputs(data, engine, llms)
+
+
+def random_game(seed, sheet, until, resume=None, path=None):  # noqa: F811
+    """Une partie au hasard, enregistrée : trois humains et deux LLM sur le
+    double du service ; reprise d'un enregistrement si `resume`."""
     rng = random.Random(seed)
 
     def scorer(text, candidates):
@@ -394,21 +406,27 @@ def test_random_games_rebuild_each_prompt(seed, sheet, monkeypatch, caplog):  # 
     llms = {pid: LlmParticipant(pid, PEOPLE, service, sheet, "Profil.",
                                 rng=random.Random(rng.random()))
             for pid in ["zorro", "yoko"]}
+    if resume is not None:
+        for pid, participant in llms.items():
+            participant.restore_thoughts(resume.thoughts[pid])
     humans = [RandomHuman(pid, random.Random(rng.random()), rate=0.04)
               for pid in ["alice", "benjamin", "charlie"]]
     engine = Engine(PEOPLE, reactive_ids=[h.participant_id for h in humans],
                     speculative_ids=list(llms),
                     config=EngineConfig(silence_block=10, lot_size=5),
-                    arbitration=UniformArbitration(seed))
-    recorder = GameRecorder(engine, service, llms)
+                    arbitration=UniformArbitration(seed),
+                    past=resume.past if resume else None)
+    recorder = GameRecorder(engine, service, llms, meta={"modele": "faux"}, resume=resume)
     pilot = VirtualPilot(engine, reactive={h.participant_id: h for h in humans},
                          speculative=recorder.wrap(),
                          latencies={pid: rng.choice([0.0, 0.05, 0.3]) for pid in llms})
-    with caplog.at_level(logging.WARNING, logger="jidar.recording"):
-        pilot.run(until=20.0)
-        data = recorder.build()
-    recorder.close()
-    assert "mal reconstitué" not in caplog.text
+    pilot.run(until=until)
+    if path is not None:
+        recorder.write(path)
+    return engine, llms, recorder
+
+
+def check_outputs(data, engine, llms):
     assert data["llm"]["zorro"]["decision"] and data["llm"]["yoko"]["decision"]
     transcript = engine.transcript
     for pid in llms:
@@ -427,3 +445,64 @@ def test_random_games_rebuild_each_prompt(seed, sheet, monkeypatch, caplog):  # 
         for take in data["llm"][pid]["thought"]:
             e, at, _ = data["frontiers"][take["frontier"]]
             assert at < stops[(e, take["start"])]
+
+
+# --- la reprise -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_recorded_game_resumes_at_a_frontier(seed, sheet, tmp_path):  # noqa: F811
+    """La partie reprend à une frontière : le passé est celui qu'une décision
+    à cette frontière voit, les pensées sont coupées là, et le nouvel
+    enregistrement recopie les sorties d'avant."""
+    first = tmp_path / "partie.json.gz"
+    engine, llms, recorder = random_game(seed, sheet, 15.0, path=first)
+    recorder.close()
+    old = recording.read(first)
+    frontier = len(old["frontiers"]) // 2
+    resume = recording.load_resume(first, frontier)
+    marker = resume.marker
+    assert [marker.event_index, marker.boundary] == old["frontiers"][resume.frontier][:2]
+    expected = engine.transcript.core_until(engine.transcript.present)
+    expected.rewind_to(marker)
+    assert resume.past.events == expected.events
+    for pid, notes in resume.thoughts.items():
+        for event_index, start, ticks, closed in notes:
+            assert (event_index, start + len(ticks)) <= (marker.event_index, marker.boundary)
+
+    second = tmp_path / "suite.json.gz"
+    engine2, llms2, recorder2 = random_game(seed + 100, sheet, 8.0, resume=resume, path=second)
+    recorder2.close()
+    new = recording.read(second)
+    n = resume.frontier
+    assert new["frontiers"][:n] == old["frontiers"][:n]
+    assert engine2.transcript.events[: len(resume.past) - 1] == resume.past.events[:-1]
+    for pid in llms:
+        for kind in ("decision", "thought", "speech"):
+            before = [o for o in old["llm"][pid][kind] if o["frontier"] < n]
+            assert new["llm"][pid][kind][: len(before)] == before
+            assert all(o["frontier"] >= n for o in new["llm"][pid][kind][len(before):])
+            prompt_texts(new["llm"][pid][kind])
+    check_outputs(new, engine2, llms2)
+    # les pensées passées restent telles quelles
+    for pid, notes in resume.thoughts.items():
+        before = [tuple(n[:2]) + (n[2], n[3]) for n in notes if n[0] < marker.event_index]
+        after = [(e, s, t, c) for e, s, t, c in new["thoughts"][pid] if e < marker.event_index]
+        assert after == before
+    # sans frontière : la partie continue là où elle s'était arrêtée
+    assert recording.load_resume(second).frontier == len(new["frontiers"]) - 1
+
+
+def test_thoughts_are_cut_at_the_frontier():
+    notes = [[0, 2, [" a", " b"], True], [1, 3, [" c", " d", " e"], True], [1, 9, [" f"], True],
+             [2, 1, [" g"], False]]
+    assert recording._thoughts_until(notes, Marker(1, 5)) == [
+        (0, 2, [" a", " b"], True), (1, 3, [" c", " d"], False)]
+
+
+def test_an_old_recording_cannot_be_resumed(tmp_path):
+    path = tmp_path / "vieux.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as out:
+        json.dump({"format": "jidar-partie", "version": 1, "frontiers": []}, out)
+    with pytest.raises(ValueError, match="d'avant la reprise"):
+        recording.load_resume(path)

@@ -18,6 +18,12 @@ annotations, et les pensées des LLM, dans les silences où elles ont lieu.
 `--vue F` l'écrit aussi dans le fichier F, tenu à jour au fil de la partie
 (toutes les 10 s de jeu en temps virtuel, à la fin en temps réel).
 
+`--reprise F [--frontiere N]` reprend une partie enregistrée (conception
+4.7) : là où elle s'était arrêtée, ou à la frontière N telle que la
+visionneuse la numérote — ce qui s'y joue est rejoué. La fiche et la table
+sont celles de l'enregistrement, sauf `--fiche` ; consignes, profils,
+exposant et graine peuvent changer ; `--duree` compte la suite.
+
 `--enregistrement [F]` enregistre la partie pour la visionneuse
 (`demos/visionneuse.html`, conception 8) : la vue d'ensemble, et pour
 chaque LLM ses prompts et les sorties brutes du modèle, frontière par
@@ -58,7 +64,7 @@ from jidar.protocol import (
     ParticipantMessageType,
     ReactiveParticipantRelay,
 )
-from jidar.recording import GameRecorder
+from jidar.recording import GameRecorder, Resume, load_resume
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
     EndCause,
@@ -116,18 +122,49 @@ def say(text: str) -> ParticipantMessage:
     return ParticipantMessage(ParticipantMessageType.LOCUTION, text)
 
 
-def scripted_alice() -> ScriptedReactiveParticipant:
-    """Alice, MJ humaine scriptée : elle ouvre la scène, puis se tait."""
-    return ScriptedReactiveParticipant(
-        ReactiveParticipantRelay(),
-        "alice",
-        PEOPLE,
-        [
-            HumanScriptStep(Marker(0, 4), act(Action.TAKE_FLOOR)),
-            HumanScriptStep(Marker(0, 4), say(OPENING)),
-            HumanScriptStep(Marker(1, 2), act(Action.STOP_SPEAKING)),
-        ],
-    )
+def scripted_alice(resumed_at: Marker | None = None) -> ScriptedReactiveParticipant:
+    """Alice, MJ humaine scriptée : elle ouvre la scène, puis se tait. Dans
+    une partie reprise, ce qui est passé de son script ne se rejoue pas."""
+    steps = [
+        HumanScriptStep(Marker(0, 4), act(Action.TAKE_FLOOR)),
+        HumanScriptStep(Marker(0, 4), say(OPENING)),
+        HumanScriptStep(Marker(1, 2), act(Action.STOP_SPEAKING)),
+    ]
+    if resumed_at is not None:
+        steps = [step for step in steps if step.at > resumed_at]
+    return ScriptedReactiveParticipant(ReactiveParticipantRelay(), "alice", PEOPLE, steps)
+
+
+def load_resume_arguments(args) -> Resume | None:
+    """La reprise demandée (`--reprise`, `--frontiere`) ; elle donne la fiche
+    (sauf `--fiche`) et la table de la partie."""
+    if not args.reprise:
+        if args.frontiere is not None:
+            raise SystemExit("--frontiere va avec --reprise")
+        return None
+    frontier = None if args.frontiere is None else args.frontiere - 1
+    resume = load_resume(args.reprise, frontier)
+    meta = resume.data["meta"]
+    if args.fiche is None and meta.get("fiche"):
+        args.fiche = str(DATA_DIR / "modeles" / meta["fiche"])
+    args.mj_llm = meta.get("table") == "llm"
+    marker = resume.marker
+    print(f"Reprise de {args.reprise}, frontière {resume.frontier + 1} / "
+          f"{len(resume.data['frontiers'])} (événement {marker.event_index}, frontière "
+          f"{marker.boundary}), table {'LLM' if args.mj_llm else 'avec Alice'}", flush=True)
+    return resume
+
+
+def resumed_past(args, people: list[Participant], llms: dict):
+    """Le passé de la partie reprise, s'il y en a une : ses participants sont
+    ceux de la table, et les LLM retrouvent leurs pensées."""
+    if args.resume is None:
+        return None
+    if args.resume.past.participants != {p.id: p for p in people}:
+        raise SystemExit("la partie reprise n'a pas les participants de cette table")
+    for pid, participant in llms.items():
+        participant.restore_thoughts(args.resume.thoughts.get(pid, []))
+    return args.resume.past
 
 
 def check_server(service: SGLangService, sheet: ModelSheet) -> None:
@@ -151,7 +188,8 @@ def check_server(service: SGLangService, sheet: ModelSheet) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--url", default="http://localhost:30000")
-    parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
+    parser.add_argument("--fiche", default=None,
+                        help="fiche du modèle (sinon celle de la reprise, ou Gemma 4 26B A4B)")
     parser.add_argument("--duree", type=float, default=40.0, help="secondes de jeu")
     parser.add_argument("--graine", type=int, default=1)
     parser.add_argument("--temps-reel", action="store_true")
@@ -176,6 +214,11 @@ def main() -> None:
     parser.add_argument("--enregistrement", nargs="?", const="auto", default="",
                         help="fichier où enregistrer la partie pour la visionneuse (sans nom : "
                              "dans parties/)")
+    parser.add_argument("--reprise", default="",
+                        help="enregistrement d'une partie à reprendre")
+    parser.add_argument("--frontiere", type=int, default=None,
+                        help="avec --reprise : la frontière de reprise, numérotée comme dans "
+                             "la visionneuse (sinon la dernière)")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -183,6 +226,9 @@ def main() -> None:
                         format="%(message)s")
     logging.getLogger("jidar.engine").setLevel(logging.WARNING)
 
+    args.resume = load_resume_arguments(args)
+    if args.fiche is None:
+        args.fiche = str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
     sheet = ModelSheet.load(args.fiche)
     if args.exposant is not None:
         sheet = dataclasses.replace(sheet, exponent=args.exposant)
@@ -208,13 +254,14 @@ def main() -> None:
                             rng=random.Random(rng.random()))
         for pid, name in (("yoko", "Yoko"), ("zorro", "Zorro"))
     }
-    alice = scripted_alice()
+    alice = scripted_alice(args.resume.marker if args.resume else None)
     engine = Engine(
         PEOPLE,
         reactive_ids=["alice"],
         speculative_ids=list(llms),
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(args.graine),
+        past=resumed_past(args, PEOPLE, llms),
     )
     recorder = make_recorder(args, engine, service, sheet, llms)
     speculative = recorder.wrap() if recorder else llms
@@ -274,7 +321,9 @@ def make_recorder(args, engine: Engine, service: SGLangService, sheet: ModelShee
         "exposant": sheet.exponent,
         "forme_agir": sheet.agir_form,
     }
-    return GameRecorder(engine, service, llms, meta)
+    if args.resume is not None:
+        meta["reprise"] = {"de": Path(args.reprise).name, "frontiere": args.resume.frontier + 1}
+    return GameRecorder(engine, service, llms, meta, args.resume)
 
 
 def save_recording(args, recorder: GameRecorder | None, last: bool = False) -> None:
@@ -463,6 +512,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
         speculative_ids=list(llms),
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(args.graine),
+        past=resumed_past(args, LLM_TABLE, llms),
     )
     recorder = make_recorder(args, engine, base, sheet, llms)
     speculative = recorder.wrap() if recorder else llms

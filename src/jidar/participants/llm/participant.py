@@ -155,6 +155,8 @@ class LlmParticipant:
         self._lock = threading.Lock()
         self._call: _Call | None = None  # l'appel en cours
         self._cancelled: set[int] = set()  # demandes annulées avant leur début
+        #: les pensées d'une partie reprise, en attente du premier appel
+        self._restored: list[Thought] | None = None
 
     def _single_token(self, text: str) -> int:
         tokens = self._service.tokenize(text)
@@ -174,8 +176,14 @@ class LlmParticipant:
 
     @property
     def thoughts(self) -> list[Thought]:
-        """Les pensées du participant, dans l'ordre (trace)."""
-        return list(self._thoughts)
+        """Les pensées du participant, dans l'ordre (trace) — celles d'une
+        reprise avant le premier appel."""
+        return list(self._thoughts if self._restored is None else self._restored)
+
+    def _install_restored(self) -> None:
+        """Les pensées d'une reprise prennent place (`restore_thoughts`)."""
+        if self._restored is not None:
+            self._thoughts, self._restored = self._restored, None
 
     def thought_text(self, thought: Thought) -> str:
         """Le texte d'une pensée, tel que gardé (trace) : jusqu'au saut de
@@ -185,6 +193,23 @@ class LlmParticipant:
     def thought_ticks(self, thought: Thought) -> list[str]:
         """Le texte de chaque tick d'une pensée (trace)."""
         return [self._builder.tick_text(tick) for tick in thought.ticks]
+
+    def restore_thoughts(self, thoughts: Sequence[tuple[int, int, Sequence[str], bool]]) -> None:
+        """Reprend les pensées d'une partie sauvegardée (conception 4.7), avant
+        tout appel : `(événement, frontière de début, texte de chaque tick,
+        finie)`. Chaque tick est retokenisé seul — les prompts retokenisent
+        de toute façon le texte d'une pensée en entier (règle de
+        tokenisation, 7.3) ; une pensée pas finie repart d'un flux nouveau.
+        Elles ne prennent place qu'au premier appel : la copie se construit
+        d'abord, de l'histoire que le moteur envoie à la reprise, et ses
+        annotations replieraient des pensées déjà là (`apply`)."""
+        if self._thoughts or self._restored is not None:
+            raise RuntimeError("le participant a déjà des pensées")
+        self._restored = [
+            Thought(event_index, start, [tuple(self._service.tokenize(t)) for t in ticks], closed)
+            for event_index, start, ticks, closed in sorted(thoughts, key=lambda t: t[:2])
+            if ticks
+        ]
 
     def speech_prompt(self) -> list[int]:
         """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
@@ -332,10 +357,12 @@ class LlmParticipant:
     def ask(
         self, event_index: int, start: int, end: int, request_id: int | None = None
     ) -> list[Interruption]:
+        self._install_restored()
         with _Call(self, request_id) as token:
             return self._ask(event_index, start, end, token)
 
     def generate(self, request_id: int | None = None) -> LlmSegment:
+        self._install_restored()
         with _Call(self, request_id) as token:
             return self._generate(token)
 

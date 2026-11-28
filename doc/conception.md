@@ -532,6 +532,16 @@ l'état perçu des autres. Après une troncature, la part gardée d'un
 événement que la copie ne portait pas encore lui est transmise comme un
 ajout.
 
+**L'histoire en opérations** (`protocol/history.py`) : les opérations qui
+reconstruisent un transcript dans un cœur vide, en entier (documents
+compris) ou tel que le voit un participant — même filtrage que ci-dessus,
+sans les documents, que le protocole ne pilote pas encore (6) ; les ticks
+d'un événement y vont par morceaux, d'une annotation à la suivante.
+`encode_operations` / `decode_operations` les écrivent en JSON (les
+énumérations, ensembles, n-uplets, documents et marqueurs sont étiquetés),
+`rebuild` reconstruit le cœur. Elles servent à sauvegarder une partie et à
+la reprendre (4.7, 8).
+
 ## 3.3 Catalogue d'actions
 
 `protocol/action.py` : `Action`, source unique des actions participant →
@@ -1204,6 +1214,40 @@ Le moteur journalise en warning les anomalies (action LLM invalide,
 message d'un participant inconnu), en info les requêtes humaines
 irrecevables, qu'il signale aussi à l'interface (3.4).
 
+## 4.7 Reprise d'une partie
+
+Une partie sauvegardée reprend avec son transcript tel quel, les pensées
+des participants LLM, et une nouvelle session (spec, annexe C). Le moteur ne
+repart pas de son état interne, mais du transcript : il porte tout ce qui
+compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
+
+- **Le passé.** `Engine(…, past=cœur)` : `start()` charge le passé
+  (`Transcript.load`, une copie) au lieu d'ouvrir la partie. Il finit par
+  une locution ou un silence en cours ; sinon, `ValueError`. Le présent et
+  le marqueur d'anticipation sont à sa fin, aucune demande n'est en cours.
+- **Les copies.** Chaque participant reçoit l'histoire qu'il voit
+  (`history_operations`, 3.2), avant tout le reste : un humain par des
+  messages `OPERATION` numérotés depuis 1 (nouvelle session), un LLM par
+  `ApplyToSpeculative`.
+- **L'état déclaré d'un humain** (II.1) est celui que le transcript
+  inscrit : une main levée dans le passé peut être baissée.
+- **La suite.** La partie continue par le chemin ordinaire (`_produce`) :
+  le LLM qui parlait demande son segment suivant — sa génération repart du
+  texte inscrit (7.4) ; un humain qui parlait poursuit sa locution ; un
+  silence se prolonge.
+- **Reprendre à une frontière** d'une partie enregistrée :
+  `TranscriptCore.rewind_to(marqueur)` ramène le cœur à l'instant d'une
+  décision à cette frontière — sans ce qui la suit ni ce qui s'y joue
+  (annotations qui la ferment, fin de l'événement), qu'une décision à
+  cette frontière ne voit pas (spec III.2) : le dernier événement reste
+  ouvert, et ce qui s'y jouait est rejoué.
+- **Les pensées** d'un participant LLM sont reprises
+  (`LlmParticipant.restore_thoughts`) : le texte de chaque tick,
+  retokenisé seul ; une pensée coupée à la frontière de reprise est à
+  finir. Elles ne prennent place qu'au premier appel du moteur : la copie
+  se construit d'abord, et les annotations de son histoire replieraient
+  des pensées déjà là.
+
 # 5. Organisation du code
 
 - `jidar.transcript` — `model/` (`entities.py`, `core.py`, `transcript.py`),
@@ -1214,7 +1258,9 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
   copie), `reactive.py` (les messages de la voie réactive), `sequence.py`
   (la numérotation des messages et leur remise dans l'ordre, spec II.5),
   `relay.py` (le relais et sa file, `BatchQueue`), `speculative.py` (le
-  protocole de la voie spéculative, `LlmSegment`, `Interruption`).
+  protocole de la voie spéculative, `LlmSegment`, `Interruption`),
+  `history.py` (l'histoire d'une partie en opérations, pour la reprendre,
+  4.7).
 - `jidar.participants` — ceux qui jouent : `scripted_human.py` et
   `scripted_llm.py` (les doubles scriptés, 3.6), `llm/` (`actions.py`,
   `prompt.py`, `sheet.py`, `participant.py`, 7).
@@ -1591,6 +1637,9 @@ demande d'action replie les pensées. Une génération peut être annulée sans
 troncature — une coupure à la fin du transcript, à la frontière même où sa
 locution s'arrête : elle n'a pas de pensée à replier. Une demande sans numéro ne peut pas être annulée.
 
+**Reprise** — une partie sauvegardée reprend ses pensées
+(`restore_thoughts`, 4.7).
+
 **Journal des décisions** — pour la mise au point, le participant peut
 remettre chaque décision `<agir>` tirée à une fonction (`decision_journal`) :
 frontière, actions proposées, probabilités brutes et corrigées, action tirée,
@@ -1766,9 +1815,33 @@ la partie est interrompue) :
   segment, ses tokens bruts à partir de ce qu'il reprend, combien il en
   reprend, le texte brut repris et celui de la réserve, et ses ticks ou son
   texte ;
-- `vocabulary` : le texte de chaque token cité.
+- `vocabulary` : le texte de chaque token cité ;
+- `transcript` et `thoughts` : de quoi reprendre la partie (8.5).
 
-## 8.5 La visionneuse
+## 8.5 La reprise
+
+L'enregistrement porte aussi de quoi reprendre la partie (4.7) :
+`transcript`, le transcript jusqu'au présent (ses participants et son
+histoire en opérations, 3.2), et `thoughts`, les pensées de chaque LLM
+(`[événement, début, texte de chaque tick, finie]`). `load_resume(fichier,
+frontière)` en tire la reprise à un index de frontière, la dernière par
+défaut : le passé ramené à l'instant d'une décision à cette frontière
+(`rewind_to`), et les pensées coupées là ; une frontière au bout d'un
+événement d'aparté cède la place à la suivante, l'ouverture du silence créé
+avec lui.
+
+`demo_llm.py --reprise F [--frontiere N]` reprend la partie : là où elle
+s'était arrêtée, ou à la frontière N telle que la visionneuse la numérote
+(index + 1). La fiche et la table sont celles de l'enregistrement, sauf
+`--fiche` ; consignes, profils, exposant et graine peuvent changer —
+reprendre plusieurs fois au même point, en changeant les consignes, est
+fait pour cela. Le nouvel enregistrement recopie les sorties d'avant la
+frontière de reprise (sauf si le modèle a changé : ses tokens ne seraient
+plus les mêmes) et couvre ainsi toute la partie ; ses frontières d'avant
+gardent leurs index. Dans la table avec Alice, ce qui est passé de son
+script ne se rejoue pas.
+
+## 8.6 La visionneuse
 
 Une page autonome, sans serveur : on y ouvre le fichier (ou on le dépose).
 

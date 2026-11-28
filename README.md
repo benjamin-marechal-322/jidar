@@ -60,5 +60,8 @@ des LLM dans les silences où elles ont lieu (`--vue F` l'écrit dans F, tenu à
 jour au fil de la partie). `--enregistrement` enregistre la partie
 (dans `parties/`, hors du dépôt) : ouvrir `demos/visionneuse.html` dans un
 navigateur pour la revoir frontière par frontière, avec les prompts et les
-sorties brutes des LLM (conception 8). Les expériences sont dans
+sorties brutes des LLM (conception 8). `--reprise F [--frontiere N]` reprend
+une partie enregistrée, là où elle s'était arrêtée ou à la frontière N de la
+visionneuse, consignes et profils changés au besoin (conception 4.7, 8.5).
+Les expériences sont dans
 `exps/`, chacune avec son README.

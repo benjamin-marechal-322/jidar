@@ -18,7 +18,7 @@ from jidar.protocol import (
     ReplicaOperationKind,
     RequestCancelled,
 )
-from jidar.transcript import EndCause, EventType, Marker
+from jidar.transcript import AnnotationType, EndCause, EventType, Marker
 
 from .helpers import make_participants, say
 
@@ -198,6 +198,28 @@ def test_a_thought_goes_on_one_token_per_tick_in_the_next_lots(sheet):
     first, second = [c.texts[0] for c in service.calls if c.kind == "generate"]
     assert first.endswith("[Zorro - pensée]")
     assert second == first + " m0 m1 m2 m3"
+
+
+def test_restored_thoughts_go_on_where_they_were(sheet):
+    """Une pensée reprise d'une sauvegarde (conception 4.7) : retokenisée tick
+    par tick, elle se prolonge d'un flux nouveau qui part de son texte."""
+    service, participant = make(sheet, generator=lambda text: (words(20), False))
+    participant.restore_thoughts([(0, 3, [" m0", " m1"], False), (0, 1, [" a"], True)])
+    # la copie se construit ensuite, de l'histoire envoyée à la reprise : une
+    # annotation au milieu d'une pensée ne la replie pas
+    silence(participant, 3)
+    feed(participant, Kind.ADD_ANNOTATION, AnnotationType.HAND_RAISE, "alice",
+         frozenset({"alice", "benjamin", "zorro"}), None, {})
+    feed(participant, Kind.EXTEND_SILENCE, 17)
+    first, thought = participant.thoughts
+    assert (first.start, first.closed) == (1, True)
+    assert (thought.start, thought.stop, thought.closed) == (3, 5, False)
+    participant.ask(0, 5, 8)
+    (call,) = [c for c in service.calls if c.kind == "generate"]
+    assert call.texts[0].endswith("[Zorro - pensée] m0 m1")
+    assert thought.stop >= 8
+    with pytest.raises(RuntimeError):
+        participant.restore_thoughts([])
 
 
 def test_stopping_a_thought_drops_its_later_tokens(sheet):

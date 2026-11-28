@@ -41,7 +41,23 @@ from jidar.protocol import (
     ReplicaOperationKind,
     RequestCancelled,
 )
-from jidar.transcript import EndCause, EventType, Marker, Span, ThoughtNote, overview_lines
+from jidar.protocol.history import (
+    decode_operations,
+    decode_participants,
+    encode_operations,
+    encode_participants,
+    history_operations,
+    rebuild,
+)
+from jidar.transcript import (
+    EndCause,
+    EventType,
+    Marker,
+    Span,
+    ThoughtNote,
+    TranscriptCore,
+    overview_lines,
+)
 from jidar.transcript.overview import OVERVIEW_INDENT
 from jidar.transcript.presentation import display_name
 
@@ -270,8 +286,25 @@ class GameRecorder:
         service: InferenceService,
         participants: Mapping[str, LlmParticipant],
         meta: Mapping[str, Any] | None = None,
+        resume: "Resume | None" = None,
     ):
+        """`resume` : la reprise d'où part la partie (`load_resume`) ; ses
+        sorties d'avant la frontière de reprise sont recopiées, pour que
+        l'enregistrement couvre toute la partie — sauf si le modèle a
+        changé (les tokens ne seraient plus les mêmes)."""
         self._engine = engine
+        self._prelude: dict[str, dict[str, list[dict]]] = {}
+        self._prelude_vocabulary: dict[str, str] = {}
+        if resume is not None and resume.data["meta"].get("modele") == (meta or {}).get("modele"):
+            self._prelude = {
+                pid: {kind: [o for o in series if o["frontier"] < resume.frontier]
+                      for kind, series in outputs.items()}
+                for pid, outputs in resume.data["llm"].items() if pid in participants
+            }
+            self._prelude_vocabulary = dict(resume.data["vocabulary"])
+        elif resume is not None:
+            logger.warning("reprise d'une partie d'un autre modèle : ses sorties ne sont pas "
+                           "recopiées")
         self._service = service
         self._participants = dict(participants)
         self.meta = dict(meta or {})
@@ -396,7 +429,16 @@ class GameRecorder:
             "overview": self._overview(transcript, present, index),
             "llm": {pid: self._outputs(pid, present, index, transcript)
                     for pid in self._participants},
-            "vocabulary": {str(t): text for t, text in sorted(self._texts.vocabulary.items())},
+            "vocabulary": self._prelude_vocabulary | {
+                str(t): text for t, text in sorted(self._texts.vocabulary.items())},
+            # de quoi reprendre la partie (conception 4.7)
+            "transcript": {
+                "participants": encode_participants(participants.values()),
+                "operations": encode_operations(history_operations(transcript)),
+            },
+            "thoughts": {pid: [[t.event_index, t.start, p.thought_ticks(t), t.closed]
+                               for t in p.thoughts]
+                         for pid, p in self._participants.items()},
         }
 
     def write(self, path: str | Path) -> None:
@@ -522,7 +564,9 @@ class GameRecorder:
                     and self._happened(pid, entry, transcript, stops)):
                 kept[(entry.kind, entry.event_index, entry.boundary)] = n
         chosen = set(kept.values())
-        outputs: dict[str, list[dict]] = {"decision": [], "thought": [], "speech": []}
+        prelude = self._prelude.get(pid, {})
+        outputs: dict[str, list[dict]] = {kind: list(prelude.get(kind, []))
+                                          for kind in ("decision", "thought", "speech")}
         texts: dict[str, str] = {}
         written: dict[str, str | None] = {kind: None for kind in outputs}
         for n, entry in enumerate(entries):
@@ -546,3 +590,76 @@ class GameRecorder:
                 **entry.data,
             })
         return outputs
+
+
+# --- la reprise ---------------------------------------------------------------
+
+
+@dataclass
+class Resume:
+    """De quoi reprendre une partie enregistrée (conception 4.7) : son passé,
+    ramené à l'instant d'une décision à la frontière de reprise (son index,
+    `frontier`, et son marqueur), et les pensées des LLM jusque-là
+    (`LlmParticipant.restore_thoughts`) ; `data`, l'enregistrement."""
+
+    past: TranscriptCore
+    thoughts: dict[str, list[tuple[int, int, list[str], bool]]]
+    frontier: int
+    marker: Marker
+    data: dict[str, Any]
+
+
+def read(path: str | Path) -> dict[str, Any]:
+    """Un enregistrement écrit par `GameRecorder.write`."""
+    with gzip.open(path, "rt", encoding="utf-8") as source:
+        data = json.load(source)
+    if data.get("format") != FORMAT:
+        raise ValueError(f"pas un enregistrement de partie : {path}")
+    return data
+
+
+def load_resume(path: str | Path, frontier: int | None = None) -> Resume:
+    """La reprise d'une partie enregistrée à l'index de frontière
+    `frontier` (la dernière par défaut : la partie continue là où elle
+    s'était arrêtée). Le passé n'a que ce qu'une décision à cette frontière
+    voit (`TranscriptCore.rewind_to`) : ce qui s'y joue est à rejouer. Une
+    frontière au bout d'un événement d'aparté cède la place à la suivante,
+    l'ouverture du silence créé avec lui : un passé finit par une locution
+    ou un silence en cours."""
+    data = read(path)
+    if "transcript" not in data:
+        raise ValueError(f"enregistrement sans transcript, d'avant la reprise : {path}")
+    participants = decode_participants(data["transcript"]["participants"])
+    operations = decode_operations(data["transcript"]["operations"])
+    frontiers = data["frontiers"]
+    index = len(frontiers) - 1 if frontier is None else frontier
+    if not 0 <= index < len(frontiers):
+        raise ValueError(f"frontière {frontier} hors de la partie (0 à {len(frontiers) - 1})")
+    while True:
+        event_index, boundary, _ = frontiers[index]
+        marker = Marker(event_index, boundary)
+        past = rebuild(participants, operations)
+        past.rewind_to(marker)
+        if past.event(len(past) - 1).type in (EventType.LOCUTION, EventType.SILENCE):
+            break
+        if index + 1 >= len(frontiers):
+            raise ValueError("la partie finit par un événement d'aparté : rien à reprendre")
+        index += 1
+    thoughts = {pid: _thoughts_until(notes, marker) for pid, notes in data["thoughts"].items()}
+    return Resume(past, thoughts, index, marker, data)
+
+
+def _thoughts_until(notes, marker: Marker) -> list[tuple[int, int, list[str], bool]]:
+    """Les pensées jusqu'au marqueur : ses ticks à des frontières qu'il ne
+    dépasse pas ; une pensée coupée reste à finir."""
+    kept = []
+    for event_index, start, ticks, closed in notes:
+        if event_index > marker.event_index:
+            continue
+        if event_index == marker.event_index:
+            count = max(marker.boundary - start, 0)  # le tick j passe à start + j + 1
+            if count < len(ticks):
+                ticks, closed = ticks[:count], False
+        if ticks:
+            kept.append((event_index, start, list(ticks), closed))
+    return kept
