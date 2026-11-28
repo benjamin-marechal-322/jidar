@@ -57,5 +57,8 @@ uv run python demos/demo_llm.py           # des participants LLM réels (serveur
 (`--help`) jouent aussi une table entièrement LLM. Elle finit par la vue
 d'ensemble de la partie : tous les événements et annotations, et les pensées
 des LLM dans les silences où elles ont lieu (`--vue F` l'écrit dans F, tenu à
-jour au fil de la partie). Les expériences sont dans
+jour au fil de la partie). `--enregistrement` enregistre la partie
+(dans `parties/`, hors du dépôt) : ouvrir `demos/visionneuse.html` dans un
+navigateur pour la revoir frontière par frontière, avec les prompts et les
+sorties brutes des LLM (conception 8). Les expériences sont dans
 `exps/`, chacune avec son README.

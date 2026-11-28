@@ -1220,6 +1220,8 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
   `prompt.py`, `sheet.py`, `participant.py`, 7).
 - `jidar.inference` — `service.py` (l'interface du service d'inférence),
   `fake.py` (son double déterministe), `sglang.py` (l'adaptateur SGLang), 7.
+- `jidar.recording` — l'enregistrement d'une partie pour la visionneuse
+  (8).
 - `jidar.engine` — `engine.py` (le moteur), `actions.py` (règles des
   actions et des gestes), `requests.py` (le suivi des requêtes humaines
   et de leurs réponses, spec II.5), `writer.py` (l'écrivain et la
@@ -1234,7 +1236,9 @@ irrecevables, qu'il signale aussi à l'interface (3.4).
   profil).
 - `demos/` — `demo_transcript.py` (le transcript), `demo_speculation.py`
   et `demo_exchange.py` (le moteur en temps virtuel), `demo_engine.py` (une
-  scène en temps réel), `demo_llm.py` (des LLM réels sur SGLang).
+  scène en temps réel), `demo_llm.py` (des LLM réels sur SGLang),
+  `visionneuse.html` (une partie enregistrée, revue frontière par frontière,
+  8).
 - `exps/` — les expériences, une par dossier avec son README, et le relais
   qui les lance depuis la machine du serveur (`relai.py`).
 - `tests/` — un dossier par paquet ; les tests du moteur sont rangés par
@@ -1588,7 +1592,9 @@ les pensées. Une demande sans numéro ne peut pas être annulée.
 **Journal des décisions** — pour la mise au point, le participant peut
 remettre chaque décision `<agir>` tirée à une fonction (`decision_journal`) :
 frontière, actions proposées, probabilités brutes et corrigées, action tirée,
-tokens du prompt (démo : `--journal-agir`).
+tokens du prompt (démo : `--journal-agir`). Plus complète, sa **trace**
+(`trace`) remet chaque sortie du modèle avec son prompt — décision, reprise
+d'une pensée, segment de locution — pour l'enregistrement d'une partie (8).
 
 **Actions envisageables** (spec I.7, III.4) : « ne rien faire » en tête ;
 prendre la parole (ou commencer un silence, sur sa propre locution) ; aux
@@ -1645,3 +1651,125 @@ note, et l'appel échoue dès l'entrée. Les numéros croissent : une annulation
 notée pour une demande déjà finie est oubliée à la demande suivante. Le
 pilote virtuel n'annule rien en cours. Les participants scriptés ignorent
 `cancel`.
+
+# 8. Enregistrement d'une partie et visionneuse
+
+Pour comprendre le comportement d'un modèle, la démo enregistre la partie
+(`demo_llm.py --enregistrement`), et une page locale la fait revoir
+frontière par frontière (`demos/visionneuse.html`) : la vue d'ensemble
+(2.9), et pour le participant LLM choisi, le prompt et la sortie brute du
+modèle à cette frontière. Code : `jidar.recording`.
+
+## 8.1 Ce qui est recueilli
+
+Le participant LLM remet sa **trace** (7.4) à une fonction : chaque sortie
+du modèle, avec les tokens de son prompt et sa frontière.
+
+- **Décision** à la frontière `b` de l'événement `i` : les actions
+  proposées, les tokens de leurs numéros, le score entier rendu par le
+  service, les probabilités brutes et corrigées, l'action tirée.
+- **Reprise d'une pensée** (une prise de mots entiers dans son flux, 7.4) :
+  ses ticks ajoutés commencent après la frontière `at` de son silence ; le
+  prompt de départ du flux, ses tokens bruts, les bornes de ce qui est
+  repris (avant : déjà repris ; après : en réserve).
+- **Segment de locution**, demandé quand la dernière locution durait `b`
+  ticks : le prompt, les tokens bruts et leurs bornes, le segment rendu.
+
+Pour montrer les tokens non attendus d'une décision, le service rend en
+plus des candidats les tokens les plus probables
+(`SGLangService(top_logprobs=N)`, `top_logprobs_num` de SGLang ; la démo
+en demande 20) ; le participant n'en lit que les numéros.
+
+## 8.2 L'histoire finale
+
+`GameRecorder.wrap` enveloppe les participants LLM qu'on donne au pilote
+(`RecordedParticipant`, même protocole). La trace d'un appel n'est gardée
+qu'à sa fin, et pas s'il est annulé (`RequestCancelled`) : ses effets sur
+les pensées sont défaits (7.4), ses sorties n'ont pas eu lieu. Une
+troncature de la copie (`TRUNCATE`) jette ce qui la suit : une décision
+au-delà de sa frontière, une reprise ou un segment qui part de sa frontière
+ou au-delà. À l'écriture, il en va de même de ce qui suit le présent (le
+futur anticipé, pas encore diffusé). D'une même frontière, la dernière
+sortie gardée l'emporte.
+
+Une sortie gardée a pu n'entrer qu'en partie dans la partie : un segment
+coupé par une prise de parole après ses premiers mots, une pensée repliée
+par une troncature au milieu de ses ticks. La visionneuse la montre telle
+que le modèle l'a produite ; la vue d'ensemble dit ce qui en est resté.
+
+## 8.3 Les prompts en texte
+
+Le gros de l'enregistrement, ce sont les prompts : des dizaines de milliers
+de tokens, à chaque tick, pour chaque participant. Ils sont rangés en
+**séries** (un participant, une espèce de sortie) et écrits en texte,
+chacun comme une différence avec le précédent écrit de sa série — longueur
+du début commun, longueur de la fin commune, texte entre les deux —, le
+texte entier tous les 200 (la visionneuse n'a jamais plus de 200
+différences à appliquer).
+
+Le texte d'un prompt est calculé au fil de la partie, dans un fil à part,
+sans détokeniser le prompt entier : seule la fin qui diffère du prompt
+précédent de la série est détokenisée, avec un ancrage de quatre tokens
+communs ; ce qui précède l'ancrage est pris au texte précédent, en
+détokenisant de même la fin du prompt précédent. Les tokens sont
+détokenisés derrière une sentinelle (le texte « x ») : un tokenizer qui
+retire l'espace de tête du premier token la retire d'elle. L'ancrage
+commence à un token qui commence un caractère (un token seul dont le texte
+porte « � » est un morceau d'octets : on recule). Tous les 50 prompts d'une
+série, le calcul est vérifié contre une détokenisation entière ; un écart
+est signalé, et le texte entier le remplace.
+
+## 8.4 Le fichier
+
+Du JSON compressé par gzip, écrit à côté puis renommé (toujours entier ;
+la démo l'écrit toutes les 10 s de jeu en temps virtuel, à la fin, et si
+la partie est interrompue) :
+
+- `format` (`jidar-partie`), `version`, `meta` (modèle, fiche, consignes,
+  graine…) ;
+- `participants` : identifiant, nom d'affichage, rôle, LLM ou non ;
+- `frontiers` : les frontières jusqu'au présent, dans l'ordre —
+  `[événement, frontière, instant en secondes]`, frontières ≥ 1 (la
+  frontière 0 d'un événement est l'instant de la fin du précédent) ; leur
+  index est la frontière de tout le reste ;
+- `actions` : les frontières où quelqu'un a agi d'une façon que le
+  transcript garde (fin d'un événement, annotation) ;
+- `overview` : la vue d'ensemble jusqu'au présent, en lignes de morceaux
+  `[texte, frontière d'où il est passé, auteur]` (2.9 : dès la frontière
+  pour ce qu'un tick diffuse, à la suivante pour une action à cette
+  frontière) ;
+- `llm` : pour chaque participant LLM, ses sorties par espèce
+  (`decision`, `thought`, `speech`), chacune avec sa frontière et son
+  prompt (`{"text": …}` ou `{"diff": [début, fin, milieu]}`) ; une décision
+  a ses actions, les tokens de leurs numéros, leurs probabilités brutes
+  (`expected`) et corrigées, l'action tirée (son rang) et les autres tokens
+  rendus (`others`, par probabilité décroissante) ; une reprise ou un
+  segment, ses tokens bruts à partir de ce qu'il reprend, combien il en
+  reprend, le texte brut repris et celui de la réserve, et ses ticks ou son
+  texte ;
+- `vocabulary` : le texte de chaque token cité.
+
+## 8.5 La visionneuse
+
+Une page autonome, sans serveur : on y ouvre le fichier (ou on le dépose).
+
+- **À gauche**, la vue d'ensemble entière, toujours là : une couleur par
+  participant, vive pour le passé, pastel pour le futur — le passé tick par
+  tick, une action à la frontière choisie comptant pour le futur (la
+  décision à cette frontière ne la voit pas) ; la limite entre les deux est
+  amenée au milieu du panneau.
+- **Au milieu**, le prompt du participant LLM choisi s'il a été interrogé à
+  cette frontière, rien sinon ; l'ascenseur au plus bas.
+- **À droite**, sa sortie. Pour une décision : le poids total des numéros
+  attendus, puis leurs poids normalisés et corrigés, dans l'ordre des
+  numéros, l'action tirée en évidence ; le poids total des tokens non
+  attendus, et les plus probables, normalisés entre eux. Pour une pensée ou
+  un segment : le texte normalisé, le texte brut (repris, puis la réserve),
+  la liste des tokens bruts.
+- Des onglets (décision, pensée, parole) choisissent la sortie montrée au
+  milieu et à droite ; un bouton par participant LLM, à sa couleur.
+- **En bas**, la frontière (curseur, flèches) et des sauts : à la frontière
+  précédente ou suivante où le participant choisi a été interrogé (onglet
+  en cours), a fait autre chose que rien, ou où quelqu'un a agi.
+- Un saut de ligne marque un espacement plus grand que le retour
+  automatique à la ligne (panneaux de gauche et du milieu).

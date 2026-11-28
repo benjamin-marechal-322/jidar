@@ -153,6 +153,14 @@ la démo à cinq LLM. La démo finit désormais par une vue d'ensemble de la
 partie, pensées comprises (`render_overview`, conception 2.9 ; `--vue F`
 l'écrit au fil de la partie).
 
+Le 28 novembre : **enregistrement des parties et visionneuse** (conception
+8) — la démo enregistre la partie (`--enregistrement`) : vue d'ensemble en
+morceaux datés, et pour chaque LLM ses prompts et les sorties brutes du
+modèle ; `demos/visionneuse.html` la fait revoir frontière par frontière.
+C'est l'outil pour comprendre Gemma et Qwen3.8 et itérer sur les consignes
+et les profils ; le choix entre eux, et la configuration d'essai à passer
+dans `data/`, attendent ces parties.
+
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang
 ni de Gemma 4, mais le bruit de calcul des modèles fortement quantifiés ;
