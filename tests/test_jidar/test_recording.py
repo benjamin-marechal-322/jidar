@@ -4,6 +4,8 @@ import gzip
 import json
 import logging
 import random
+import threading
+import types
 
 import pytest
 
@@ -99,6 +101,21 @@ def test_a_wrong_rebuild_is_caught_by_the_check(monkeypatch, caplog):
         c, tail = series.advance(service.tokenize("a b c d e f g !"))
     assert "a b c d e f"[:c] + tail == "A B C D E F G !"
     assert "mal reconstitué" in caplog.text
+    # la série n'est plus calculée par morceaux : tout est détokenisé
+    calls = []
+    detokenize = service.detokenize
+    service.detokenize = lambda tokens: calls.append(len(tokens)) or detokenize(tokens)
+    series.advance(service.tokenize("a b c d e f g h !"))
+    assert calls == [9]
+
+
+def test_the_first_prompts_of_a_series_are_checked(monkeypatch, caplog):
+    service = Shouting()
+    series = recording._Series(service, recording._Texts(service))
+    series.advance(service.tokenize("a b c d e f"))
+    with caplog.at_level(logging.WARNING, logger="jidar.recording"):
+        series.advance(service.tokenize("a b c d e f g !"))  # le 2e, vérifié d'office
+    assert "mal reconstitué" in caplog.text
 
 
 # --- les appels ---------------------------------------------------------------
@@ -157,6 +174,81 @@ def test_a_truncation_drops_what_follows_it():
     assert decision.after(Marker(1, 9)) and not decision.after(Marker(3, 0))
 
 
+def test_a_real_participant_cancelled_in_its_call_leaves_no_trace(sheet):  # noqa: F811
+    service = FakeInferenceService(scorer=lambda text, candidates: {"1": 1.0})
+    participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                                 rng=random.Random(0))
+    recorder = StubRecorder()
+    wrapped = RecordedParticipant(participant, recorder)
+    wrapped.apply(ReplicaOperation(ReplicaOperationKind.ADD_SILENCE,
+                                   (10, frozenset({"alice", "benjamin", "zorro"}))))
+    wrapped.ask(0, 1, 3, request_id=1)
+    service.gate.clear()
+    failure = []
+
+    def call():
+        try:
+            wrapped.ask(0, 3, 8, request_id=2)
+        except RequestCancelled as error:
+            failure.append(error)
+
+    worker = threading.Thread(target=call)
+    worker.start()
+    assert service.waiting.wait(2)
+    wrapped.cancel(2)
+    worker.join(2)
+    assert failure
+    (item,) = recorder.items
+    assert [r["boundary"] for r in item[2]] == [2, 3]
+
+
+def test_a_thought_take_undone_by_stopping_is_dropped(sheet):  # noqa: F811
+    """Arrêter de penser coupe la pensée sans troncature : la reprise qui
+    partait au-delà n'a pas eu lieu ; celle d'avant, en partie."""
+    def scorer(text, candidates):
+        line = text.split("\n<agir>")[0].rsplit("\n", 1)[-1]
+        return {"4": 1.0} if line in ("[Silence 0,2 s]", "[Zorro - pensée] m0 m1") else {"1": 1.0}
+
+    service = FakeInferenceService(
+        scorer=scorer, generator=lambda text: ("".join(f" m{i}" for i in range(20)), False))
+    participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                                 rng=random.Random(0))
+    recorder = GameRecorder(None, service, {"zorro": participant})
+    (wrapped,) = recorder.wrap().values()
+    wrapped.apply(ReplicaOperation(ReplicaOperationKind.ADD_SILENCE,
+                                   (20, frozenset({"alice", "benjamin", "zorro"}))))
+    wrapped.ask(0, 1, 9)
+    recorder._drain()
+    (thought,) = participant.thoughts
+    assert (thought.start, thought.stop, thought.closed) == (3, 5, True)
+    index = {(0, b): b - 1 for b in range(1, 22)}
+    outputs = recorder._outputs("zorro", Marker(0, 21), index, participant.replica)
+    recorder.close()
+    assert [(t["frontier"], t["ticks"]) for t in outputs["thought"]] == [(2, [" m0", " m1", " m2"])]
+
+
+def test_a_failing_output_is_logged_and_the_recording_goes_on(sheet, caplog):  # noqa: F811
+    service = FakeInferenceService(scorer=lambda text, candidates: {"1": 1.0})
+    participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                                 rng=random.Random(0))
+    broken = types.SimpleNamespace(failing=False, tokenize=service.tokenize)
+    broken.detokenize = lambda tokens: 1 / 0 if broken.failing else service.detokenize(tokens)
+    recorder = GameRecorder(None, broken, {"zorro": participant})
+    (wrapped,) = recorder.wrap().values()
+    wrapped.apply(ReplicaOperation(ReplicaOperationKind.ADD_SILENCE,
+                                   (10, frozenset({"alice", "benjamin", "zorro"}))))
+    broken.failing = True
+    with caplog.at_level(logging.ERROR, logger="jidar.recording"):
+        wrapped.ask(0, 1, 3)
+        recorder._drain()
+    broken.failing = False
+    wrapped.ask(0, 3, 5)
+    recorder._drain()
+    recorder.close()
+    assert "sortie de zorro perdue" in caplog.text
+    assert [e.boundary for e in recorder._traces["zorro"].entries] == [4, 5]
+
+
 def test_prompts_are_written_as_differences_with_keyframes(monkeypatch):
     """Les différences portent sur la sortie écrite précédente, même si des
     sorties jetées sont entre elles ; le texte entier revient de loin en
@@ -171,8 +263,9 @@ def test_prompts_are_written_as_differences_with_keyframes(monkeypatch):
                                         dropped=n == 1))
         previous = text
     recorder._traces = {"zorro": recording._Trace(entries)}
+    recorder._participants = {"zorro": types.SimpleNamespace(thoughts=[])}
     index = {(0, b): b - 1 for b in range(1, 6)}
-    outputs = recorder._outputs("zorro", Marker(0, 5), index)["decision"]
+    outputs = recorder._outputs("zorro", Marker(0, 5), index, None)["decision"]
     assert [o["n"] for o in outputs] == [0, 2, 3, 4]
     assert prompt_texts(outputs) == ["un deux", "un trois", "un trois quatre", "zéro"]
     assert ["text" in o["prompt"] for o in outputs] == [True, False, True, False]
@@ -312,9 +405,20 @@ def test_random_games_rebuild_each_prompt(seed, sheet, monkeypatch, caplog):  # 
     recorder.close()
     assert "mal reconstitué" not in caplog.text
     assert data["llm"]["zorro"]["decision"] and data["llm"]["yoko"]["decision"]
+    transcript = engine.transcript
     for pid in llms:
         for series in data["llm"][pid].values():
             frontiers = [output["frontier"] for output in series]
             assert frontiers == sorted(set(frontiers))
             assert all(0 <= f < len(data["frontiers"]) for f in frontiers)
             prompt_texts(series)
+        # les sorties gardées sont entrées dans la partie, au moins en partie
+        for segment in data["llm"][pid]["speech"]:
+            e, b, _ = data["frontiers"][segment["frontier"]]
+            event = transcript.event(e)
+            assert event.speaker == pid
+            assert b < event.duration_ticks or not segment["text"].strip()
+        stops = {(t.event_index, t.start): t.stop for t in llms[pid].thoughts}
+        for take in data["llm"][pid]["thought"]:
+            e, at, _ = data["frontiers"][take["frontier"]]
+            assert at < stops[(e, take["start"])]

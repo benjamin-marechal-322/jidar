@@ -2,6 +2,7 @@
 validation des actions et le calcul du contenu canonique.
 """
 
+import copy
 from typing import Any
 
 from ..cut_points import cut_points
@@ -379,6 +380,13 @@ class Transcript:
         if marker < self._present:
             raise ValueError("le présent ne recule pas")
         self._present = marker
+
+    def core_until(self, marker: Marker) -> TranscriptCore:
+        """Une copie du cœur, sans ce qui suit le marqueur (l'enregistrement
+        d'une partie s'arrête au présent, conception 8)."""
+        core = copy.deepcopy(self._core)
+        core.delete_after(marker)
+        return core
 
     def delete_after(self, marker: Marker) -> None:
         """Supprime tout ce qui suit le marqueur (conception 2.4) — interruption,

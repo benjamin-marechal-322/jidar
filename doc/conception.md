@@ -1586,8 +1586,10 @@ l'appel, et l'appel lève `RequestCancelled` même si l'annulation est arrivée
 après son dernier appel au service. Une erreur, ou un `Cancelled` qui ne
 vient pas d'une annulation, remonte telle quelle. Une annulation arrivée
 après la fin de l'appel est notée puis oubliée : la réponse est rapportée,
-le moteur l'ignore, et la troncature qui accompagne toute annulation replie
-les pensées. Une demande sans numéro ne peut pas être annulée.
+le moteur l'ignore, et la troncature qui accompagne l'annulation d'une
+demande d'action replie les pensées. Une génération peut être annulée sans
+troncature — une coupure à la fin du transcript, à la frontière même où sa
+locution s'arrête : elle n'a pas de pensée à replier. Une demande sans numéro ne peut pas être annulée.
 
 **Journal des décisions** — pour la mise au point, le participant peut
 remettre chaque décision `<agir>` tirée à une fonction (`decision_journal`) :
@@ -1692,10 +1694,23 @@ ou au-delà. À l'écriture, il en va de même de ce qui suit le présent (le
 futur anticipé, pas encore diffusé). D'une même frontière, la dernière
 sortie gardée l'emporte.
 
+Deux sorties échappent aux troncatures : une génération annulée par une
+coupure à la fin du transcript (7.4) — le segment n'est jamais entré dans
+la locution —, et une reprise de pensée défaite par « arrêter de penser »,
+qui coupe la pensée sans troncature. À l'écriture, chaque sortie est donc
+confrontée à l'état final : un segment n'est gardé que si sa locution s'est
+prolongée au-delà de sa frontière (ou, vide et final, s'il l'a finie) ; une
+reprise, que si sa pensée va au-delà de la sienne.
+
 Une sortie gardée a pu n'entrer qu'en partie dans la partie : un segment
 coupé par une prise de parole après ses premiers mots, une pensée repliée
-par une troncature au milieu de ses ticks. La visionneuse la montre telle
-que le modèle l'a produite ; la vue d'ensemble dit ce qui en est resté.
+par une troncature ou arrêtée au milieu de ses ticks. La visionneuse la
+montre telle que le modèle l'a produite ; la vue d'ensemble dit ce qui en
+est resté.
+
+Une sortie dont le traitement échoue (le serveur ne répond pas à une
+détokenisation) est journalisée et perdue : l'enregistrement n'arrête pas
+la partie.
 
 ## 8.3 Les prompts en texte
 
@@ -1715,9 +1730,10 @@ détokenisant de même la fin du prompt précédent. Les tokens sont
 détokenisés derrière une sentinelle (le texte « x ») : un tokenizer qui
 retire l'espace de tête du premier token la retire d'elle. L'ancrage
 commence à un token qui commence un caractère (un token seul dont le texte
-porte « � » est un morceau d'octets : on recule). Tous les 50 prompts d'une
-série, le calcul est vérifié contre une détokenisation entière ; un écart
-est signalé, et le texte entier le remplace.
+porte « � » est un morceau d'octets : on recule). Les trois premiers prompts
+d'une série, puis un sur 50, sont vérifiés contre une détokenisation
+entière ; un écart est signalé, et la série est désormais détokenisée en
+entier.
 
 ## 8.4 Le fichier
 
@@ -1731,9 +1747,11 @@ la partie est interrompue) :
 - `frontiers` : les frontières jusqu'au présent, dans l'ordre —
   `[événement, frontière, instant en secondes]`, frontières ≥ 1 (la
   frontière 0 d'un événement est l'instant de la fin du précédent) ; leur
-  index est la frontière de tout le reste ;
+  index est la frontière de tout le reste ; l'instant est celui du
+  rythme (la somme des durées des ticks, 2.8), pas l'heure : en temps
+  réel, l'attente d'un segment n'y paraît pas ;
 - `actions` : les frontières où quelqu'un a agi d'une façon que le
-  transcript garde (fin d'un événement, annotation) ;
+  transcript garde (fin d'une locution ou d'un silence, annotation) ;
 - `overview` : la vue d'ensemble jusqu'au présent, en lignes de morceaux
   `[texte, frontière d'où il est passé, auteur]` (2.9 : dès la frontière
   pour ce qu'un tick diffuse, à la suivante pour une action à cette
@@ -1763,7 +1781,7 @@ Une page autonome, sans serveur : on y ouvre le fichier (ou on le dépose).
 - **À droite**, sa sortie. Pour une décision : le poids total des numéros
   attendus, puis leurs poids normalisés et corrigés, dans l'ordre des
   numéros, l'action tirée en évidence ; le poids total des tokens non
-  attendus, et les plus probables, normalisés entre eux. Pour une pensée ou
+  attendus, et les plus probables, rapportés au poids non attendu. Pour une pensée ou
   un segment : le texte normalisé, le texte brut (repris, puis la réserve),
   la liste des tokens bruts.
 - Des onglets (décision, pensée, parole) choisissent la sortie montrée au

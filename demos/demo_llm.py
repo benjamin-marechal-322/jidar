@@ -282,10 +282,19 @@ def save_recording(args, recorder: GameRecorder | None, last: bool = False) -> N
     est."""
     if recorder is None:
         return
-    recorder.write(args.enregistrement)
-    if last:
-        recorder.close()
+    if not last:
+        try:
+            recorder.write(args.enregistrement)
+        except OSError as error:  # le fichier ouvert ailleurs : la partie continue
+            print(f"Enregistrement impossible pour l'instant : {error!r}", flush=True)
+        return
+    try:  # à la fin, ou sur une erreur de la partie : ne pas la masquer
+        recorder.write(args.enregistrement)
         print(f"Partie enregistrée : {args.enregistrement}", flush=True)
+    except Exception as error:
+        print(f"Enregistrement impossible : {error!r}", flush=True)
+    finally:
+        recorder.close()
 
 
 class CountingService:

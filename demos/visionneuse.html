@@ -137,6 +137,7 @@ async function load(file) {
   }
   const data = JSON.parse(await new Response(stream).text());
   if (data.format !== "jidar-partie") throw new Error("pas un enregistrement de partie JIDAR");
+  if (!data.frontiers.length) throw new Error("partie vide : aucune frontière enregistrée");
   start(data, file.name);
 }
 
@@ -242,7 +243,7 @@ function promptText(pid, k, i) {
     if (n % 20 === 0) promptCache.set(key(n), text);
   }
   promptCache.set(key(i), text);
-  if (promptCache.size > 400) promptCache.delete(promptCache.keys().next().value);
+  if (promptCache.size > 60) promptCache.delete(promptCache.keys().next().value);
   return text;
 }
 

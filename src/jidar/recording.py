@@ -21,7 +21,6 @@ la fin qui diffère du prompt précédent, depuis un ancrage commun (`_Series`)
 ; le calcul est vérifié de loin en loin contre une détokenisation entière.
 """
 
-import copy
 import gzip
 import json
 import logging
@@ -42,7 +41,7 @@ from jidar.protocol import (
     ReplicaOperationKind,
     RequestCancelled,
 )
-from jidar.transcript import Marker, ThoughtNote, overview_lines
+from jidar.transcript import EndCause, EventType, Marker, ThoughtNote, overview_lines
 from jidar.transcript.presentation import display_name
 
 logger = logging.getLogger(__name__)
@@ -55,8 +54,9 @@ VERSION = 1
 #: elle : un ancrage, pour que le texte de la fin ne dépende pas de son début.
 ANCHOR_TOKENS = 4
 #: Tous les combien de prompts d'une série le calcul du texte est vérifié
-#: contre une détokenisation entière.
+#: contre une détokenisation entière (et les premiers de chaque série).
 VERIFY_EVERY = 50
+VERIFY_FIRST = 3
 #: Tous les combien de prompts d'une série le texte entier est écrit (plutôt
 #: qu'une différence avec le précédent) : la visionneuse n'a jamais plus de
 #: tant de différences à appliquer.
@@ -137,7 +137,9 @@ class _Series:
     précédent — trouvé en détokenisant de même la fin du prompt précédent.
     L'ancrage commence à un token qui commence un caractère : un token
     seul dont le texte porte un caractère de remplacement (« � ») est un
-    morceau d'octets, on recule devant lui."""
+    morceau d'octets, on recule devant lui. Après un écart à la
+    vérification, la série n'est plus calculée ainsi : chaque prompt est
+    détokenisé en entier."""
 
     def __init__(self, service: InferenceService, texts: _Texts):
         self._service = service
@@ -145,12 +147,13 @@ class _Series:
         self._tokens: tuple[int, ...] | None = None
         self._text = ""
         self._count = 0
+        self._distrusted = False
 
     def advance(self, tokens: Sequence[int]) -> tuple[int, str]:
         tokens = tuple(tokens)
         previous, before = self._tokens, self._text
         text = None
-        if previous is not None:
+        if previous is not None and not self._distrusted:
             anchor = max(common_prefix(previous, tokens) - ANCHOR_TOKENS, 0)
             while anchor > 0 and "�" in self._texts.piece(tokens[anchor]):
                 anchor -= 1
@@ -159,11 +162,13 @@ class _Series:
                 if before.endswith(old_tail):
                     text = before[: len(before) - len(old_tail)] + self._texts.text(tokens[anchor:])
         self._count += 1
-        if text is None or self._count % VERIFY_EVERY == 0:
+        if text is None or self._count <= VERIFY_FIRST or self._count % VERIFY_EVERY == 0:
             full = self._service.detokenize(tokens)
             if text is not None and text != full:
                 logger.warning("enregistrement : texte de prompt mal reconstitué (prompt n° %d "
-                               "de sa série), détokenisé en entier", self._count)
+                               "de sa série) : la série sera détokenisée en entier",
+                               self._count)
+                self._distrusted = True
             text = full
         self._tokens, self._text = tokens, text
         start = common_prefix(before, text)
@@ -253,7 +258,9 @@ class GameRecorder:
 
     Les sorties sont traitées dans un fil à part — le texte des prompts y
     est calculé, sans retarder les participants —, dans l'ordre où elles
-    arrivent ; `write` attend qu'il ait tout traité. `meta` : ce que
+    arrivent ; `write` attend qu'il ait tout traité. Une sortie dont le
+    traitement échoue (le serveur ne répond pas) est journalisée et
+    perdue : l'enregistrement, outil de diagnostic, n'arrête pas la partie. `meta` : ce que
     l'enregistrement dit de la partie (modèle, fiche, graine…)."""
 
     def __init__(
@@ -271,7 +278,6 @@ class GameRecorder:
         self._series: dict[tuple[str, str], _Series] = {}
         self._traces = {pid: _Trace() for pid in self._participants}
         self._queue: queue.Queue = queue.Queue()
-        self._error: BaseException | None = None
         self._thread = threading.Thread(target=self._work, name="enregistrement", daemon=True)
         self._thread.start()
 
@@ -290,10 +296,7 @@ class GameRecorder:
             try:
                 if item is None:
                     return
-                if self._error is None:
-                    self._process(item)
-            except BaseException as error:  # remonte à l'écriture
-                self._error = error
+                self._process(item)
             finally:
                 self._queue.task_done()
 
@@ -305,7 +308,12 @@ class GameRecorder:
                         entry.dropped = True
             case ("records", pid, records):
                 for record in records:
-                    self._traces[pid].entries.append(self._entry(pid, record))
+                    try:
+                        self._traces[pid].entries.append(self._entry(pid, record))
+                    except Exception:
+                        logger.exception("enregistrement : sortie de %s perdue (%s en %d, %d)",
+                                         pid, record.get("kind"), record.get("event_index", -1),
+                                         record.get("boundary", record.get("at", -1)))
 
     def _prompt(self, pid: str, kind: str, tokens: Sequence[int]) -> tuple[int, str]:
         key = (pid, kind)
@@ -357,8 +365,6 @@ class GameRecorder:
 
     def _drain(self) -> None:
         self._queue.join()
-        if self._error is not None:
-            raise RuntimeError("enregistrement : échec du traitement") from self._error
 
     def close(self) -> None:
         """Arrête le fil, après tout ce qui lui a été remis."""
@@ -372,9 +378,7 @@ class GameRecorder:
         self._drain()
         engine = self._engine
         present = engine.transcript.present
-        transcript = copy.deepcopy(engine.transcript)
-        if present.event_index >= 0:
-            transcript.delete_after(present)
+        transcript = engine.transcript.core_until(present)
         frontiers, index = self._frontiers(transcript)
         participants = transcript.participants
         return {
@@ -389,7 +393,8 @@ class GameRecorder:
             "frontiers": frontiers,
             "actions": self._actions(transcript, index),
             "overview": self._overview(transcript, present, index),
-            "llm": {pid: self._outputs(pid, present, index) for pid in self._participants},
+            "llm": {pid: self._outputs(pid, present, index, transcript)
+                    for pid in self._participants},
             "vocabulary": {str(t): text for t, text in sorted(self._texts.vocabulary.items())},
         }
 
@@ -426,7 +431,9 @@ class GameRecorder:
         actions = set()
         events = transcript.events
         for e, event in enumerate(events):
-            if e > 0:
+            # la fin d'un événement d'aparté n'est pas une action : il finit
+            # aussitôt, avec le silence créé avec lui
+            if e > 0 and events[e - 1].type in (EventType.LOCUTION, EventType.SILENCE):
                 actions.add(index[(e - 1, events[e - 1].duration_ticks)])
             for position in event.annotations:
                 if (e, position + 1) in index:
@@ -470,16 +477,42 @@ class GameRecorder:
             for line in overview_lines(transcript, thoughts=self._thoughts(present))
         ]
 
-    def _outputs(self, pid: str, present: Marker, index) -> dict[str, list[dict]]:
+    def _happened(self, pid: str, entry: _Entry, transcript, stops) -> bool:
+        """La sortie est-elle entrée dans la partie, au moins en partie ? Un
+        segment, si sa locution s'est prolongée au-delà de sa frontière — ou,
+        vide, s'il l'a finie ; une reprise de pensée, si sa pensée va
+        au-delà de sa frontière. Ce que les troncatures n'écartent pas :
+        une génération annulée par une coupure à la fin du transcript, sans
+        troncature (conception 7.4), une pensée arrêtée."""
+        match entry.kind:
+            case "speech":
+                if entry.event_index >= len(transcript):
+                    return False
+                event = transcript.event(entry.event_index)
+                if event.type is not EventType.LOCUTION or event.speaker != pid:
+                    return False
+                if entry.boundary < event.duration_ticks:
+                    return True
+                return (entry.data["final"] and not entry.data["text"].strip()
+                        and event.end is not None and event.end.author == pid
+                        and event.end.cause is EndCause.STOP_SPEAKING)
+            case "thought":
+                stop = stops.get((entry.event_index, entry.data["start"]))
+                return stop is not None and entry.boundary < stop
+        return True
+
+    def _outputs(self, pid: str, present: Marker, index, transcript) -> dict[str, list[dict]]:
         """Les sorties gardées d'un participant, par espèce : ni jetées, ni
-        au-delà du présent, la dernière de chaque frontière ; le texte de
-        chaque prompt, en entier ou par rapport au précédent écrit."""
+        au-delà du présent, entrées dans la partie (`_happened`), la dernière
+        de chaque frontière ; le texte de chaque prompt, en entier ou par
+        rapport au précédent écrit."""
         entries = self._traces[pid].entries
+        stops = {(t.event_index, t.start): t.stop for t in self._participants[pid].thoughts}
         kept: dict[tuple[str, int, int], int] = {}
         for n, entry in enumerate(entries):
-            if not entry.dropped and not entry.after(present) and (
-                (entry.event_index, entry.boundary) in index
-            ):
+            if (not entry.dropped and not entry.after(present)
+                    and (entry.event_index, entry.boundary) in index
+                    and self._happened(pid, entry, transcript, stops)):
                 kept[(entry.kind, entry.event_index, entry.boundary)] = n
         chosen = set(kept.values())
         outputs: dict[str, list[dict]] = {"decision": [], "thought": [], "speech": []}
