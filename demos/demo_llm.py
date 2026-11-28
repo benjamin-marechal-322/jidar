@@ -326,14 +326,13 @@ def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
 def thought_notes(llms: dict) -> dict[int, list[ThoughtNote]]:
     """Les pensées des LLM, pour la vue d'ensemble, par index du silence où
     elles ont lieu (la copie d'un participant a les index du transcript,
-    conception 2.7) ; « … » au bout d'une pensée pas finie."""
+    conception 2.7), tick par tick."""
     notes: dict[int, list[ThoughtNote]] = {}
     for pid, participant in llms.items():
         for thought in participant.thoughts:
-            text = participant.thought_text(thought).strip()
             notes.setdefault(thought.event_index, []).append(
-                ThoughtNote(pid, thought.start, thought.stop,
-                            text if thought.closed else f"{text} …")
+                ThoughtNote(pid, thought.start, tuple(participant.thought_ticks(thought)),
+                            thought.closed)
             )
     return notes
 

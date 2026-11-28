@@ -230,7 +230,8 @@ class PromptBuilder:
         une pensée commence souvent par un blanc."""
         return self._thought_raw(thought, count).rstrip(" ")
 
-    def _tick_text(self, tick: tuple[int, ...]) -> str:
+    def tick_text(self, tick: tuple[int, ...]) -> str:
+        """Le texte d'un tick de pensée (ses tokens, gardés en cache)."""
         if tick not in self._tick_texts:
             self._tick_texts[tick] = self._service.detokenize(tick)
         return self._tick_texts[tick]
@@ -243,7 +244,7 @@ class PromptBuilder:
         for j in range(max(count, 0), len(ticks)):
             if j == 0 or self._thought_raw(thought, j).endswith(" "):
                 return j
-            if self._tick_text(ticks[j]).startswith((" ", "\n")):
+            if self.tick_text(ticks[j]).startswith((" ", "\n")):
                 return j
         return len(ticks)
 

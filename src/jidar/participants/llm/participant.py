@@ -162,6 +162,10 @@ class LlmParticipant:
         ligne qui la finit."""
         return thought_text(self._service.detokenize(thought.tokens))
 
+    def thought_ticks(self, thought: Thought) -> list[str]:
+        """Le texte de chaque tick d'une pensée (trace)."""
+        return [self._builder.tick_text(tick) for tick in thought.ticks]
+
     def speech_prompt(self) -> list[int]:
         """Les tokens du prompt `<parler>` à cet instant (diagnostic)."""
         return self._builder.speech(self._replica, self._thoughts)

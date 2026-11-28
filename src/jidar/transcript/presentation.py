@@ -1,6 +1,6 @@
 """Présentation : rendu texte de la copie d'un participant (conception 2.9)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .model import (
@@ -319,98 +319,3 @@ def render_view(
         if event.type is not EventType.SKIP
     )
     return fmt.event_separator.join(text for text in rendered if text)
-
-
-@dataclass(frozen=True)
-class ThoughtNote:
-    """Une pensée, pour la vue d'ensemble (spec III.4) : celle de l'auteur
-    `author`, du silence où elle a lieu, de sa frontière `start` à sa
-    frontière `stop`, de texte `text`."""
-
-    author: str
-    start: int
-    stop: int
-    text: str
-
-
-#: L'indentation des lignes d'un silence dans la vue d'ensemble.
-OVERVIEW_INDENT = "    "
-
-
-def _seconds_at(boundary: int) -> str:
-    """L'instant d'une frontière de silence, depuis son début."""
-    return format_seconds(silence_ticks(boundary) * SILENCE_TICK_DURATION)
-
-
-def _bare(tag: str) -> str:
-    """Une balise sans ses crochets."""
-    return tag.removeprefix("[").removesuffix("]")
-
-
-def _thought_lines(
-    source: Transcript | TranscriptCore, thoughts: Sequence[ThoughtNote]
-) -> list[str]:
-    """Les pensées d'un silence, une ligne chacune, par auteur dans l'ordre
-    de la table puis par début."""
-    order = {pid: rank for rank, pid in enumerate(source.participants)}
-    return [
-        f"{OVERVIEW_INDENT}[{_seconds_at(t.start)} s -> {_seconds_at(t.stop)} s : "
-        f"{display_name(source, t.author)} pense] {t.text}"
-        for t in sorted(thoughts, key=lambda t: (order.get(t.author, len(order)), t.start))
-    ]
-
-
-def _overview_silence(
-    source: Transcript | TranscriptCore,
-    event: Event,
-    fmt: TextFormat,
-    thoughts: Sequence[ThoughtNote],
-) -> str:
-    """Un silence dans la vue d'ensemble : sa durée, puis une ligne par
-    annotation, dans l'ordre, à l'instant de la frontière qu'elle ferme,
-    puis une ligne par pensée. Rien pour un silence de 0 s sans annotation
-    ni pensée."""
-    seconds = silence_ticks(event.duration_ticks) * SILENCE_TICK_DURATION
-    marks = [
-        f"{OVERVIEW_INDENT}[{_seconds_at(boundary)} s : "
-        f"{_bare(_annotation_text(annotation, source, fmt))}]"
-        for boundary, annotations in _closing(event, _everything, 0, event.duration_ticks)
-        for annotation in annotations
-    ]
-    lines = marks + _thought_lines(source, thoughts)
-    if not seconds and not lines:
-        return ""
-    return "\n".join([fmt.silence.format(seconds=format_seconds(seconds)), *lines])
-
-
-def render_overview(
-    source: Transcript | TranscriptCore,
-    fmt: TextFormat = TextFormat(),
-    thoughts: Mapping[int, Sequence[ThoughtNote]] | None = None,
-) -> str:
-    """Vue d'ensemble de la conversation (démos, expériences), que nul
-    participant ne perçoit en entier : tous les événements et toutes les
-    annotations, quelle que soit leur visibilité (contenu des apartés,
-    demandes d'aparté), sans les changements de main manqués, propres à la
-    vue d'un absent ; `thoughts` : les pensées des participants, par index
-    du silence où elles ont lieu. Une locution se rend comme dans les vues
-    (conception 2.9) ; un silence, sur plusieurs lignes : sa durée, puis,
-    en retrait, ses annotations à leur instant et ses pensées, de leur
-    début à leur fin, par auteur. Les pensées d'un autre événement le
-    suivent, celles d'au-delà du dernier finissent la vue. Les slots `SKIP`
-    ne rendent rien, sinon leurs pensées."""
-    remaining = dict(thoughts or {})
-    lines = []
-    for index, event in enumerate(source.events):
-        notes = remaining.pop(index, ())
-        match event.type:
-            case EventType.SILENCE:
-                lines.append(_overview_silence(source, event, fmt, notes))
-            case EventType.SKIP:
-                lines.extend(_thought_lines(source, notes))
-            case _:
-                lines.append(_render_shown(source, event, _everything, fmt, overview=True))
-                lines.extend(_thought_lines(source, notes))
-    for index in sorted(remaining):
-        lines.extend(_thought_lines(source, remaining[index]))
-    return fmt.event_separator.join(line for line in lines if line)

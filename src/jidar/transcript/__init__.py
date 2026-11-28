@@ -27,6 +27,7 @@ from .normalization import (
     normalize,
     normalize_chunk,
 )
+from .overview import Span, ThoughtNote, overview_lines, render_overview
 from .pacing import (
     DEFAULT_LOCUTION_TICK_DURATION,
     SILENCE_TICK_DURATION,
@@ -36,12 +37,10 @@ from .pacing import (
 )
 from .presentation import (
     TextFormat,
-    ThoughtNote,
     display_name,
     format_seconds,
     render_annotation,
     render_event,
-    render_overview,
     render_silence,
     render_view,
 )
@@ -80,11 +79,13 @@ __all__ = [
     "is_word_boundary",
     "normalize",
     "normalize_chunk",
+    "overview_lines",
     "render_annotation",
     "render_overview",
     "render_silence",
     "render_event",
     "render_view",
+    "Span",
     "ThoughtNote",
     "ticks",
     "word_vowel_sound_onsets",

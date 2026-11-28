@@ -398,7 +398,7 @@ Elle se compose aussi morceau par morceau : `render_event` rend un seul
 prompts s'en sert (7.3), avec `event_prefix` (2.4) pour rendre un
 événement jusqu'à une frontière.
 
-`render_overview(source, fmt, thoughts)` rend la vue d'ensemble d'une
+`overview.py` : `render_overview(source, fmt, thoughts)` rend la vue d'ensemble d'une
 conversation, que nul participant ne perçoit en entier (démos,
 expériences) : tous les événements et toutes les annotations, quelle que
 soit leur visibilité, sans les changements de main manqués (propres à la
@@ -417,7 +417,16 @@ où elles ont lieu), par auteur dans l'ordre de la table puis par début :
 ```
 
 Les pensées rattachées à un autre événement le suivent, celles d'au-delà
-du dernier finissent la vue. La démo des participants LLM s'en sert.
+du dernier finissent la vue. Une pensée (`ThoughtNote`) porte un texte par
+tick ; « … » finit une pensée pas finie. `overview_lines` donne la même vue
+en lignes de morceaux datés (`Span`) : le texte, la frontière où il entre
+dans le passé — dès elle pour ce qu'un tick diffuse (un tick de locution
+ou de pensée, l'ouverture d'un événement), au-delà d'elle (`strict`) pour
+une action à cette frontière (une annotation, la fin d'une locution
+coupée), qu'une décision à cette frontière ne voit pas (spec III.2) — et
+l'auteur ; `render_overview` en est la mise bout à bout. La démo des
+participants LLM s'en sert, et la visionneuse en colore les morceaux selon
+la frontière choisie (8).
 
 Format texte par défaut (`TextFormat`) :
 
