@@ -109,7 +109,7 @@ Livrables :
   participant passe par une interface indépendante du serveur et une fiche
   par modèle (`doc/service-llm.md`, § 8).
 
-État (23 novembre 2026) : participant, service et adaptateur SGLang codés
+État (23 novembre 2026, complété le 27) : participant, service et adaptateur SGLang codés
 (conception 7) ; fiche du modèle validée au chargement, token de fin de
 tour vérifié au démarrage sur le serveur. Démo `demos/demo_llm.py` : deux
 joueurs LLM face à une MJ scriptée, ou une table entièrement LLM
@@ -136,6 +136,22 @@ pensée en ticks de tokens générés, annotation à la fin du mot ; spec III.1,
 III.4, III.9 ; conception 7.4). Muse Glimmer 30B, essayé comme serveur
 candidat, est écarté pour sa qualité de jeu ; Gemma 4 26B A4B reste le
 choix provisoire.
+
+Du 25 au 27 novembre, d'autres couples serveur et modèle (`doc/service-llm.md`
+§ 7, `exps/cache_ecarts/` étapes K à P) : Ministral 3 14B, Nemotron 3.5
+Lightning (calcul faux de SGLang 0.5.23 avec le cache ou en lot), gpt-oss-20b
+et Mistral Small 3.1 24B sont écartés. Un cache en NVFP4 multiplie la
+capacité par 3 à 4 pour un bruit modéré, mais SGLang 0.5.23 ne le sert qu'aux
+modèles à attention ordinaire (et calcule faux pour Qwen3.8, hybride).
+**Qwen3.8-27B**, réessayé avec le participant actuel, dans sa version W4A16
+(cache en fp8) : 168 049 tokens, temps réel tenu à deux participants LLM (pas
+à quatre), bruit du même ordre que Gemma, et les meilleures décisions
+mesurées dans la configuration d'essai du 15 novembre (série `coupures`,
+forme `question`, exposant 0,1), où sa parole tient (elle reste vide ou
+coupée avec les textes de `data/`). Le choix entre Gemma et Qwen3.8 attend
+la démo à cinq LLM. La démo finit désormais par une vue d'ensemble de la
+partie, pensées comprises (`render_overview`, conception 2.9 ; `--vue F`
+l'écrit au fil de la partie).
 
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang
