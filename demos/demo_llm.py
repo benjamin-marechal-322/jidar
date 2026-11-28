@@ -30,8 +30,34 @@ chaque LLM ses prompts et les sorties brutes du modèle, frontière par
 frontière. Sans nom de fichier, dans `parties/` (hors du dépôt). Écrit comme
 la vue, et aussi si la partie est interrompue.
 
-Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
-[--duree 40] [--graine 1] [--temps-reel] [--details]
+Exécution : uv run python demos/demo_llm.py [options] (`--help` pour toutes).
+Exemples, serveur lancé (`doc/serveurs.md`) :
+
+- deux joueurs LLM face à Alice, 40 s de jeu, sur Gemma (la fiche par
+  défaut) :
+  `uv run python demos/demo_llm.py`
+- la table entièrement LLM sur Qwen3.8 W4A16, 5 minutes, vue d'ensemble
+  tenue à jour et partie enregistrée (dans `parties/`) :
+  `uv run python demos/demo_llm.py --mj-llm --fiche data/modeles/qwen3.8-27b-int4.toml
+  --duree 300 --vue vue.txt --enregistrement`
+- la même avec la configuration d'essai du 15 novembre (série `coupures`,
+  forme `question`, exposant 0,1) et d'autres profils :
+  `uv run python demos/demo_llm.py --mj-llm --consignes
+  exps/qualite_jeu/variantes/consignes_v2_coupures15.md --forme-agir question
+  --exposant 0.1 --profils mes-profils.md --enregistrement`
+- reprendre une partie enregistrée là où elle s'était arrêtée, 60 s de plus,
+  en enregistrant la suite (la fiche et la table sont celles de la partie) :
+  `uv run python demos/demo_llm.py --reprise parties/20261128-191500-qwen3.8-27b-int4.json.gz
+  --duree 60 --enregistrement`
+- rejouer un moment suspect : reprendre à la frontière 421 (le numéro de la
+  visionneuse, « 421 / 717 »), avec une autre graine ou d'autres consignes :
+  `uv run python demos/demo_llm.py --reprise parties/X.json.gz --frontiere 421
+  --graine 7 --duree 20 --enregistrement parties/X-421-g7.json.gz`
+- en temps réel, chaque décision `<agir>` tirée affichée :
+  `uv run python demos/demo_llm.py --temps-reel --details`
+
+Une partie enregistrée se revoit en ouvrant `demos/visionneuse.html` dans un
+navigateur, puis en y choisissant le fichier.
 """
 
 import argparse
