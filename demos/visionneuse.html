@@ -72,8 +72,10 @@
 </head>
 <body>
 <header>
-  <input type="file" id="file" accept=".gz,.json">
-  <span id="meta">Choisir une partie enregistrée (.json.gz), ou la déposer sur la page.</span>
+  <button id="open" title="ouvrir une partie enregistrée (O)">Ouvrir…</button>
+  <button id="reload" title="relire le fichier, là où l'on en est (R)" disabled>Recharger</button>
+  <input type="file" id="file" accept=".gz,.json" hidden>
+  <span id="meta">Ouvrir une partie enregistrée (.json.gz), ou la déposer sur la page.</span>
   <span class="who" id="who"></span>
   <span class="tabs" id="tabs">
     <button data-kind="decision">Décision<span class="dot"></span></button>
@@ -100,7 +102,7 @@
     <button id="acted-prev" title="Ctrl+←">◀</button><button id="acted-next" title="Ctrl+→">▶</button></span>
   <span class="group"><span>quelqu'un a agi</span>
     <button id="any-prev" title="Alt+←">◀</button><button id="any-next" title="Alt+→">▶</button></span>
-  <div class="help">← → : frontière ; Maj : interrogé (onglet choisi) ; Ctrl : a fait autre chose
+  <div class="help">O : ouvrir ; R : recharger (la démo réécrit la partie au fil du jeu) ; ← → : frontière ; Maj : interrogé (onglet choisi) ; Ctrl : a fait autre chose
     que rien ; Alt : quelqu'un a agi ; Début / Fin : première / dernière frontière ; un clic
     dans la vue d'ensemble : la frontière la plus proche.</div>
 </footer>
@@ -134,7 +136,45 @@ const $ = (id) => document.getElementById(id);
 
 // --- chargement -------------------------------------------------------------
 
-async function load(file) {
+/** D'où vient la partie : le fichier choisi, et, si le navigateur le
+ *  permet (Chrome, Edge), sa poignée — elle relit le fichier tel qu'il est
+ *  sur le disque, quand la démo l'a réécrit. */
+let source = { handle: null, file: null };
+
+async function open() {
+  if (window.showOpenFilePicker) {
+    let handles;
+    try {
+      handles = await window.showOpenFilePicker({
+        types: [{ description: "Partie JIDAR", accept: { "application/gzip": [".gz", ".json"] } }],
+      });
+    } catch (error) {
+      if (error.name === "AbortError") return;  // choix annulé
+      throw error;
+    }
+    source = { handle: handles[0], file: null };
+    return load(await handles[0].getFile());
+  }
+  $("file").click();  // sans poignée : le choix ordinaire
+}
+
+/** Relit la partie en gardant la frontière, le participant et l'onglet ; à la
+ *  dernière frontière, on suit la fin de la partie. */
+async function reload() {
+  if (!game) return;
+  const keep = { frontier, who, kind, atEnd: frontier === game.frontiers.length - 1 };
+  let file = source.file;
+  if (source.handle) file = await source.handle.getFile();
+  try {
+    await load(file, keep);
+  } catch (error) {
+    if (source.handle) throw error;
+    // un fichier choisi sans poignée ne se relit pas une fois réécrit
+    throw new Error("Le fichier a changé et ce navigateur ne sait pas le relire : le rouvrir.");
+  }
+}
+
+async function load(file, keep = null) {
   const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   let stream = file.stream();
   if (head[0] === 0x1f && head[1] === 0x8b) {
@@ -143,10 +183,12 @@ async function load(file) {
   const data = JSON.parse(await new Response(stream).text());
   if (data.format !== "jidar-partie") throw new Error("pas un enregistrement de partie JIDAR");
   if (!data.frontiers.length) throw new Error("partie vide : aucune frontière enregistrée");
-  start(data, file.name);
+  if (!source.handle) source.file = file;
+  $("reload").disabled = false;
+  start(data, file.name, keep);
 }
 
-function start(data, name) {
+function start(data, name, keep = null) {
   game = data;
   promptCache.clear();
   colors = {};
@@ -170,7 +212,8 @@ function start(data, name) {
   $("meta").textContent = [name, m.modele, m.date, m.graine !== undefined ? `graine ${m.graine}` : "",
     m.duree ? `${m.duree} s` : ""].filter(Boolean).join(" · ");
   const llms = game.participants.filter((p) => p.llm);
-  who = llms.length ? llms[0].id : null;
+  who = keep && llms.some((p) => p.id === keep.who) ? keep.who : llms.length ? llms[0].id : null;
+  if (keep) kind = keep.kind;
   $("who").replaceChildren(...llms.map((p) => {
     const b = document.createElement("button");
     b.textContent = p.name;
@@ -183,7 +226,8 @@ function start(data, name) {
   frontier = 0;
   buildOverview();
   $("nav").max = game.frontiers.length - 1;
-  go(0);
+  const last = game.frontiers.length - 1;
+  go(keep ? (keep.atEnd ? last : Math.min(keep.frontier, last)) : 0);
 }
 
 // --- vue d'ensemble ---------------------------------------------------------
@@ -464,7 +508,13 @@ function acted() {
 
 // --- commandes -------------------------------------------------------------
 
-$("file").onchange = (ev) => ev.target.files[0] && load(ev.target.files[0]).catch(alert);
+$("file").onchange = (ev) => {
+  if (!ev.target.files[0]) return;
+  source = { handle: null, file: null };
+  load(ev.target.files[0]).catch(alert);
+};
+$("open").onclick = () => open().catch(alert);
+$("reload").onclick = () => reload().catch(alert);
 $("nav").oninput = (ev) => go(Number(ev.target.value));
 $("overview").addEventListener("click", clickOverview);
 $("prev").onclick = () => go(frontier - 1);
@@ -479,7 +529,9 @@ for (const button of $("tabs").children) {
   button.onclick = () => { kind = button.dataset.kind; render(); };
 }
 document.addEventListener("keydown", (ev) => {
-  if (!game || ev.target.tagName === "INPUT" && ev.target.type !== "range") return;
+  if (ev.target.tagName === "INPUT" && ev.target.type !== "range") return;
+  if (ev.key === "o" || ev.key === "O") { open().catch(alert); return; }
+  if (!game) return;
   const direction = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
   if (direction) {
     ev.preventDefault();
@@ -487,18 +539,24 @@ document.addEventListener("keydown", (ev) => {
     else if (ev.ctrlKey || ev.metaKey) jump(acted(), direction);
     else if (ev.altKey) jump(anyActed, direction);
     else go(frontier + direction);
-  } else if (ev.key === "Home") { ev.preventDefault(); go(0); }
+  } else if (ev.key === "r" || ev.key === "R") { reload().catch(alert); }
+  else if (ev.key === "Home") { ev.preventDefault(); go(0); }
   else if (ev.key === "End") { ev.preventDefault(); go(game.frontiers.length - 1); }
 });
 document.addEventListener("dragover", (ev) => { ev.preventDefault(); $("drop").classList.add("on"); });
 document.addEventListener("dragleave", (ev) => {
   if (ev.target === $("drop")) $("drop").classList.remove("on");
 });
-document.addEventListener("drop", (ev) => {
+document.addEventListener("drop", async (ev) => {
   ev.preventDefault();
   $("drop").classList.remove("on");
+  const item = ev.dataTransfer.items[0];
   const file = ev.dataTransfer.files[0];
-  if (file) load(file).catch(alert);
+  if (!file) return;
+  // la poignée du fichier déposé, si le navigateur la donne : il se relira
+  const handle = item && item.getAsFileSystemHandle ? await item.getAsFileSystemHandle() : null;
+  source = { handle: handle && handle.kind === "file" ? handle : null, file: null };
+  load(file).catch(alert);
 });
 </script>
 </body>

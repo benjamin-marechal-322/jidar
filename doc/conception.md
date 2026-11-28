@@ -1879,6 +1879,11 @@ d'un coup : elle ne la reprendrait pas).
 ## 8.6 La visionneuse
 
 Une page autonome, sans serveur : on y ouvre le fichier (ou on le dépose).
+« Recharger » (R) le relit pendant que la démo le réécrit, en gardant la
+frontière, le participant et l'onglet — à la dernière frontière, on suit la
+fin de la partie. Il faut pour cela la poignée du fichier (API File System
+Access : Chrome, Edge), que la page demande à l'ouverture ; ailleurs, un
+fichier réécrit est à rouvrir.
 
 - **À gauche**, la vue d'ensemble entière, toujours là : une couleur par
   participant, vive pour le passé, pastel pour le futur — le passé tick par
