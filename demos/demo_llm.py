@@ -18,6 +18,12 @@ annotations, et les pensées des LLM, dans les silences où elles ont lieu.
 `--vue F` l'écrit aussi dans le fichier F, tenu à jour au fil de la partie
 (toutes les 10 s de jeu en temps virtuel, à la fin en temps réel).
 
+`--enregistrement [F]` enregistre la partie pour la visionneuse
+(`demos/visionneuse.html`, conception 8) : la vue d'ensemble, et pour
+chaque LLM ses prompts et les sorties brutes du modèle, frontière par
+frontière. Sans nom de fichier, dans `parties/` (hors du dépôt). Écrit comme
+la vue, et aussi si la partie est interrompue.
+
 Exécution : uv run python demos/demo_llm.py [--url http://localhost:30000]
 [--duree 40] [--graine 1] [--temps-reel] [--details]
 """
@@ -52,6 +58,7 @@ from jidar.protocol import (
     ParticipantMessageType,
     ReactiveParticipantRelay,
 )
+from jidar.recording import GameRecorder
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
     EndCause,
@@ -87,6 +94,12 @@ OPENING = (
     "Sanglier Roux. La porte est fermée, une lanterne se balance au-dessus. Que "
     "faites-vous ?"
 )
+
+#: Combien des tokens les plus probables l'enregistrement garde à chaque
+#: décision, en plus des numéros.
+TOP_LOGPROBS = 20
+#: Le dossier des enregistrements sans nom de fichier.
+RECORDINGS_DIR = Path(__file__).resolve().parent.parent / "parties"
 
 PRIORITY_FLAGS = (
     "enable_priority_scheduling",
@@ -160,6 +173,9 @@ def main() -> None:
                              "décisions <agir> vont aussi au journal")
     parser.add_argument("--vue", default="",
                         help="fichier où écrire la vue d'ensemble, tenu à jour au fil de la partie")
+    parser.add_argument("--enregistrement", nargs="?", const="auto", default="",
+                        help="fichier où enregistrer la partie pour la visionneuse (sans nom : "
+                             "dans parties/)")
     parser.add_argument("--prompt", action="store_true",
                         help="affiche à la fin le prompt <parler> de Yoko")
     args = parser.parse_args()
@@ -174,8 +190,13 @@ def main() -> None:
         sheet = dataclasses.replace(sheet, agir_form=args.forme_agir)
     if args.consignes:
         sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
-    service = SGLangService(args.url, priority=True)
+    service = SGLangService(args.url, priority=True,
+                            top_logprobs=TOP_LOGPROBS if args.enregistrement else 0)
     check_server(service, sheet)
+    if args.enregistrement == "auto":
+        RECORDINGS_DIR.mkdir(exist_ok=True)
+        name = f"{time.strftime('%Y%m%d-%H%M%S')}-{Path(args.fiche).stem}.json.gz"
+        args.enregistrement = str(RECORDINGS_DIR / name)
 
     rng = random.Random(args.graine)
     if args.mj_llm:
@@ -195,29 +216,35 @@ def main() -> None:
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(args.graine),
     )
+    recorder = make_recorder(args, engine, service, sheet, llms)
+    speculative = recorder.wrap() if recorder else llms
 
     started = time.monotonic()
-    if args.temps_reel:
-        pilot = RealTimePilot(engine, relays={"alice": alice.relay}, speculative=llms)
-        stop = threading.Event()
-        pump = threading.Thread(target=alice.run, args=(stop,))
-        pump.start()
-        try:
-            pilot.run(args.duree)
-        finally:
-            stop.set()
-            pump.join()
-    else:
-        pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative=llms,
-                             parallel=True)
-        step = 10.0
-        until = step
-        while until <= args.duree:
-            pilot.run(until=until)
-            print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées",
-                  flush=True)
-            write_overview(args.vue, engine, llms, until)
-            until += step
+    try:
+        if args.temps_reel:
+            pilot = RealTimePilot(engine, relays={"alice": alice.relay}, speculative=speculative)
+            stop = threading.Event()
+            pump = threading.Thread(target=alice.run, args=(stop,))
+            pump.start()
+            try:
+                pilot.run(args.duree)
+            finally:
+                stop.set()
+                pump.join()
+        else:
+            pilot = VirtualPilot(engine, reactive={"alice": alice}, speculative=speculative,
+                                 parallel=True)
+            step = 10.0
+            until = step
+            while until <= args.duree:
+                pilot.run(until=until)
+                print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées",
+                      flush=True)
+                write_overview(args.vue, engine, llms, until)
+                save_recording(args, recorder)
+                until += step
+    finally:
+        save_recording(args, recorder, last=True)
     elapsed = time.monotonic() - started
 
     print(f"\n=== La partie, vue d'ensemble ({elapsed:.0f} s écoulées) ===\n")
@@ -227,6 +254,38 @@ def main() -> None:
     if args.prompt:
         print("\n=== Prompt <parler> de Yoko, tel qu'envoyé ===\n")
         print(service.detokenize(llms["yoko"].speech_prompt()))
+
+
+def make_recorder(args, engine: Engine, service: SGLangService, sheet: ModelSheet,
+                  llms: dict) -> GameRecorder | None:
+    """L'enregistrement de la partie, si demandé (`--enregistrement`)."""
+    if not args.enregistrement:
+        return None
+    meta = {
+        "date": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "modele": sheet.model,
+        "fiche": Path(args.fiche).name,
+        "consignes": Path(sheet.consignes).name,
+        "profils": Path(args.profils).name,
+        "graine": args.graine,
+        "duree": args.duree,
+        "temps_reel": args.temps_reel,
+        "table": "llm" if args.mj_llm else "alice",
+        "exposant": sheet.exponent,
+        "forme_agir": sheet.agir_form,
+    }
+    return GameRecorder(engine, service, llms, meta)
+
+
+def save_recording(args, recorder: GameRecorder | None, last: bool = False) -> None:
+    """Écrit l'enregistrement ; à la fin (`last`), arrête son fil et dit où il
+    est."""
+    if recorder is None:
+        return
+    recorder.write(args.enregistrement)
+    if last:
+        recorder.close()
+        print(f"Partie enregistrée : {args.enregistrement}", flush=True)
 
 
 class CountingService:
@@ -374,6 +433,7 @@ def write_overview(path: str, engine: Engine, llms: dict, game_seconds: float) -
 
 def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.Random) -> None:
     """La table entièrement LLM, en temps virtuel (régime sans humain) ou réel."""
+    base = service
     service = CountingService(service)
     journal = open(args.journal, "w", encoding="utf-8") if args.journal else None
     lock = threading.Lock()
@@ -395,18 +455,24 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(args.graine),
     )
+    recorder = make_recorder(args, engine, base, sheet, llms)
+    speculative = recorder.wrap() if recorder else llms
     started = time.monotonic()
-    if args.temps_reel:
-        RealTimePilot(engine, speculative=llms).run(args.duree)
-    else:
-        pilot = VirtualPilot(engine, speculative=llms, parallel=True)
-        until = 10.0
-        while until <= args.duree:
-            pilot.run(until=until)
-            print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées : "
-                  f"{progress(engine, llms, service)}", flush=True)
-            write_overview(args.vue, engine, llms, until)
-            until += 10.0
+    try:
+        if args.temps_reel:
+            RealTimePilot(engine, speculative=speculative).run(args.duree)
+        else:
+            pilot = VirtualPilot(engine, speculative=speculative, parallel=True)
+            until = 10.0
+            while until <= args.duree:
+                pilot.run(until=until)
+                print(f"… {until:.0f} s de jeu, {time.monotonic() - started:.0f} s écoulées : "
+                      f"{progress(engine, llms, service)}", flush=True)
+                write_overview(args.vue, engine, llms, until)
+                save_recording(args, recorder)
+                until += 10.0
+    finally:
+        save_recording(args, recorder, last=True)
     print(f"\n=== La partie ({time.monotonic() - started:.0f} s écoulées) ===\n")
     events = engine.transcript.events
     silences = sorted(silence_ticks(e.duration_ticks) * SILENCE_TICK_DURATION for e in events
