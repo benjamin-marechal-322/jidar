@@ -33,6 +33,7 @@
           line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
   /* un saut de ligne : un espacement plus grand que le retour automatique */
   .text > div { margin-bottom: 0.55em; min-height: 1.35em; }
+  #overview { cursor: pointer; }
   .tabs button, .who button, footer button {
     font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 4px;
     padding: 3px 9px; cursor: pointer; }
@@ -100,7 +101,8 @@
   <span class="group"><span>quelqu'un a agi</span>
     <button id="any-prev" title="Alt+←">◀</button><button id="any-next" title="Alt+→">▶</button></span>
   <div class="help">← → : frontière ; Maj : interrogé (onglet choisi) ; Ctrl : a fait autre chose
-    que rien ; Alt : quelqu'un a agi ; Début / Fin : première / dernière frontière.</div>
+    que rien ; Alt : quelqu'un a agi ; Début / Fin : première / dernière frontière ; un clic
+    dans la vue d'ensemble : la frontière la plus proche.</div>
 </footer>
 <div id="drop">Déposer la partie ici</div>
 <script>
@@ -193,6 +195,7 @@ function buildOverview() {
       const span = document.createElement("span");
       span.textContent = text;
       span.dataset.author = author || "";
+      span.dataset.f = pastFrom;
       div.appendChild(span);
       buckets[Math.min(pastFrom, buckets.length - 1)].push(span);
     }
@@ -212,6 +215,33 @@ function paint(span, past) {
 function repaint(from, to) {
   const [lo, hi] = from < to ? [from, to] : [to, from];
   for (let f = lo + 1; f <= hi; f++) for (const s of buckets[f]) paint(s, f <= to);
+}
+
+/** Un clic dans la vue d'ensemble amène la frontière au plus près du point
+ *  cliqué : un morceau est le texte entre la frontière qui le précède et
+ *  celle d'où il est passé ; la moitié où tombe le clic choisit l'une ou
+ *  l'autre. */
+function clickOverview(ev) {
+  if (!game || !window.getSelection().isCollapsed) return;  // une sélection de texte
+  let node = null, offset = 0;
+  if (document.caretPositionFromPoint) {
+    const caret = document.caretPositionFromPoint(ev.clientX, ev.clientY);
+    if (caret) { node = caret.offsetNode; offset = caret.offset; }
+  } else if (document.caretRangeFromPoint) {
+    const range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
+    if (range) { node = range.startContainer; offset = range.startOffset; }
+  }
+  let span = node && (node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
+  if (!span || span.tagName !== "SPAN" || !span.dataset.f) {
+    // à côté du texte : le dernier morceau de la ligne
+    const line = ev.target.closest("#overview > div");
+    span = line && line.lastElementChild;
+    if (!span) return;
+    offset = span.textContent.length;
+  }
+  const f = Number(span.dataset.f);
+  // la limite est sous le curseur : pas de défilement
+  go(offset * 2 < span.textContent.length ? f - 1 : f, false);
 }
 
 /** La limite passé/futur au milieu du panneau : le dernier morceau passé. */
@@ -367,13 +397,13 @@ function render() {
   }
 }
 
-function go(f) {
+function go(f, center = true) {
   if (!game) return;
   f = Math.max(0, Math.min(game.frontiers.length - 1, f));
   repaint(frontier, f);
   frontier = f;
   render();
-  centerOverview();
+  if (center) centerOverview();
 }
 
 // --- sauts -----------------------------------------------------------------
@@ -404,6 +434,7 @@ function acted() {
 
 $("file").onchange = (ev) => ev.target.files[0] && load(ev.target.files[0]).catch(alert);
 $("nav").oninput = (ev) => go(Number(ev.target.value));
+$("overview").addEventListener("click", clickOverview);
 $("prev").onclick = () => go(frontier - 1);
 $("next").onclick = () => go(frontier + 1);
 $("asked-prev").onclick = () => jump(asked(), -1);

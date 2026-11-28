@@ -1775,7 +1775,9 @@ Une page autonome, sans serveur : on y ouvre le fichier (ou on le dépose).
   participant, vive pour le passé, pastel pour le futur — le passé tick par
   tick, une action à la frontière choisie comptant pour le futur (la
   décision à cette frontière ne la voit pas) ; la limite entre les deux est
-  amenée au milieu du panneau.
+  amenée au milieu du panneau. Un clic y amène la frontière la plus proche
+  du point cliqué (la moitié du morceau où il tombe choisit la frontière
+  qui le précède ou celle qui le suit), sans faire défiler le panneau.
 - **Au milieu**, le prompt du participant LLM choisi s'il a été interrogé à
   cette frontière, rien sinon ; l'ascenseur au plus bas.
 - **À droite**, sa sortie. Pour une décision : le poids total des numéros
