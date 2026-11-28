@@ -41,7 +41,8 @@ from jidar.protocol import (
     ReplicaOperationKind,
     RequestCancelled,
 )
-from jidar.transcript import EndCause, EventType, Marker, ThoughtNote, overview_lines
+from jidar.transcript import EndCause, EventType, Marker, Span, ThoughtNote, overview_lines
+from jidar.transcript.overview import OVERVIEW_INDENT
 from jidar.transcript.presentation import display_name
 
 logger = logging.getLogger(__name__)
@@ -460,7 +461,10 @@ class GameRecorder:
 
     def _overview(self, transcript, present: Marker, index) -> list[list[list]]:
         """La vue d'ensemble, en lignes de morceaux `[texte, à partir de
-        quelle frontière il est passé, auteur]`."""
+        quelle frontière il est passé, auteur]` ; l'en-tête d'un silence
+        (`[Silence 1,6 s]`) porte en plus l'index de son événement : la
+        visionneuse y montre le temps écoulé quand la frontière est dans ce
+        silence."""
         events = transcript.events
 
         def past_from(event: int, boundary: int, strict: bool) -> int:
@@ -471,11 +475,14 @@ class GameRecorder:
             position = index.get((event, boundary), len(index))
             return position + 1 if strict else position
 
-        return [
-            [[span.text, past_from(span.event, span.boundary, span.strict), span.author]
-             for span in line]
-            for line in overview_lines(transcript, thoughts=self._thoughts(present))
-        ]
+        def piece(span: Span) -> list:
+            out = [span.text, past_from(span.event, span.boundary, span.strict), span.author]
+            header = (events[span.event].type is EventType.SILENCE and span.boundary == 1
+                      and not span.strict and not span.text.startswith(OVERVIEW_INDENT))
+            return [*out, span.event] if header else out
+
+        return [[piece(span) for span in line]
+                for line in overview_lines(transcript, thoughts=self._thoughts(present))]
 
     def _happened(self, pid: str, entry: _Entry, transcript, stops) -> bool:
         """La sortie est-elle entrée dans la partie, au moins en partie ? Un

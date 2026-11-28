@@ -1755,7 +1755,8 @@ la partie est interrompue) :
 - `overview` : la vue d'ensemble jusqu'au présent, en lignes de morceaux
   `[texte, frontière d'où il est passé, auteur]` (2.9 : dès la frontière
   pour ce qu'un tick diffuse, à la suivante pour une action à cette
-  frontière) ;
+  frontière) ; l'en-tête d'un silence porte en plus l'index de son
+  événement ;
 - `llm` : pour chaque participant LLM, ses sorties par espèce
   (`decision`, `thought`, `speech`), chacune avec sa frontière et son
   prompt (`{"text": …}` ou `{"diff": [début, fin, milieu]}`) ; une décision
@@ -1778,6 +1779,8 @@ Une page autonome, sans serveur : on y ouvre le fichier (ou on le dépose).
   amenée au milieu du panneau. Un clic y amène la frontière la plus proche
   du point cliqué (la moitié du morceau où il tombe choisit la frontière
   qui le précède ou celle qui le suit), sans faire défiler le panneau.
+  Seule exception au texte stable : quand la frontière est dans un silence,
+  son en-tête dit aussi le temps écoulé (`[Silence 0,9 s / 1,6 s]`).
 - **Au milieu**, le prompt du participant LLM choisi s'il a été interrogé à
   cette frontière, rien sinon ; l'ascenseur au plus bas.
 - **À droite**, sa sortie. Pour une décision : le poids total des numéros

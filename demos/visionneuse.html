@@ -118,6 +118,9 @@ let buckets = [];         // les morceaux de la vue d'ensemble, par frontière o
 let byFrontier = {};      // pid -> espèce -> Map(frontière -> index de la sortie)
 let colors = {};          // pid -> [vive, pastel]
 let anyActed = [];        // les frontières où quelqu'un a agi, triées
+let silences = new Map(); // événement -> en-tête de son silence (morceau, texte)
+let eventSpan = new Map(); // événement -> [index de sa première frontière, de sa dernière]
+let shownSilence = null;  // le silence dont l'en-tête montre le temps écoulé
 const promptCache = new Map();
 
 const HUES = [215, 0, 135, 275, 30, 185, 330, 60, 245, 100];
@@ -187,15 +190,23 @@ function start(data, name) {
 
 function buildOverview() {
   const box = $("overview");
+  silences = new Map();
+  shownSilence = null;
+  eventSpan = new Map();
+  game.frontiers.forEach(([e], i) => {
+    const range = eventSpan.get(e);
+    if (range) range[1] = i; else eventSpan.set(e, [i, i]);
+  });
   const lines = [];
   buckets = Array.from({ length: game.frontiers.length + 2 }, () => []);
   for (const line of game.overview) {
     const div = document.createElement("div");
-    for (const [text, pastFrom, author] of line) {
+    for (const [text, pastFrom, author, silence] of line) {
       const span = document.createElement("span");
       span.textContent = text;
       span.dataset.author = author || "";
       span.dataset.f = pastFrom;
+      if (silence !== undefined) silences.set(silence, { span, text });
       div.appendChild(span);
       buckets[Math.min(pastFrom, buckets.length - 1)].push(span);
     }
@@ -209,6 +220,26 @@ function paint(span, past) {
   const author = span.dataset.author;
   if (author) span.style.color = colors[author][past ? 0 : 1];
   else span.style.color = past ? "#222" : "#c4c4c4";
+}
+
+/** L'en-tête du silence en cours, s'il y en a un : le temps écoulé à la
+ *  frontière choisie, puis la durée du silence (`[Silence 0,9 s / 1,6 s]`) ;
+ *  les autres silences gardent leur durée seule. */
+function showSilence() {
+  const e = game.frontiers[frontier][0];
+  if (shownSilence !== null && shownSilence !== e) {
+    const old = silences.get(shownSilence);
+    old.span.textContent = old.text;
+    shownSilence = null;
+  }
+  const header = silences.get(e);
+  if (!header) return;
+  const first = eventSpan.get(e)[0];
+  const at = (i) => game.frontiers[i][2];
+  // le tick d'ouverture n'a pas de durée : la première frontière est l'instant 0
+  const elapsed = (at(frontier) - at(first)).toFixed(1).replace(".", ",");
+  header.span.textContent = header.text.replace(/([\d,]+) s\]$/, `${elapsed} s / $1 s]`);
+  shownSilence = e;
 }
 
 /** Recolore les morceaux qui changent de côté entre deux frontières. */
@@ -402,6 +433,7 @@ function go(f, center = true) {
   f = Math.max(0, Math.min(game.frontiers.length - 1, f));
   repaint(frontier, f);
   frontier = f;
+  showSilence();
   render();
   if (center) centerOverview();
 }

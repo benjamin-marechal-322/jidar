@@ -337,6 +337,11 @@ def test_the_recording_of_a_game(sheet, tmp_path):  # noqa: F811
     whole = render_overview(engine.transcript)
     assert text.rsplit("\n", 1)[0] == whole.rsplit("\n", 1)[0]
     assert text.rsplit("\n", 1)[1] < whole.rsplit("\n", 1)[1]
+    # l'en-tête d'un silence porte l'index de son événement
+    headers = [line[0] for line in data["overview"] if len(line[0]) == 4]
+    assert [h[0] for h in headers][:2] == ["[Silence 0,2 s]", "[Silence 0,5 s]"]
+    assert [h[3] for h in headers][:2] == [0, 2]
+    assert all(len(span) == 3 for line in data["overview"] for span in line[1:])
     zorro_spans = [span for line in data["overview"] for span in line if span[2] == "zorro"]
     assert zorro_spans and all(0 < span[1] <= len(frontiers) for span in zorro_spans)
 
