@@ -578,6 +578,15 @@ modèles sans fenêtre glissante ni « sinks » (ni Gemma, ni Muse, ni gpt-oss),
 et il a fallu un correctif pour Ministral. Il rouvre la question de la
 capacité pour les modèles denses à attention ordinaire.
 
+Défauts de SGLang 0.5.23 relevés du 25 au 27 novembre, à signaler au projet
+plus tard (décision de Benjamin, 28 novembre) : le test `if not True:` qui
+devait désactiver les additions atomiques des noyaux Marlin
+(`marlin_utils.py`) ; le chargement des échelles du cache en NVFP4, qui
+cherche les couches un niveau trop haut pour les modèles Mistral 3
+(`exps/cache_ecarts/correctif_fp4.py`) ; le cache en NVFP4, qui calcule faux
+pour Qwen3.8 (hybride) ; les états Mamba-2 de Nemotron, faux repris du cache
+ou en lot (`exps/cache_ecarts/`, étapes L, N et P).
+
 Observations annexes, non expliquées :
 
 - Une fois, en fp8, une charge de huit générations a changé durablement le
