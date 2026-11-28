@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from jidar.engine import Engine
+from jidar.engine.actions import next_word_boundary
 from jidar.inference import InferenceService
 from jidar.participants.llm import LlmParticipant
 from jidar.protocol import (
@@ -55,6 +56,7 @@ from jidar.transcript import (
     Marker,
     Span,
     ThoughtNote,
+    Transcript,
     TranscriptCore,
     overview_lines,
 )
@@ -432,10 +434,12 @@ class GameRecorder:
                     for pid in self._participants},
             "vocabulary": self._prelude_vocabulary | {
                 str(t): text for t, text in sorted(self._texts.vocabulary.items())},
-            # de quoi reprendre la partie (conception 4.7)
+            # de quoi reprendre la partie (conception 4.7) : le transcript
+            # jusqu'à la fin du mot où tombe le présent
             "transcript": {
                 "participants": encode_participants(participants.values()),
-                "operations": encode_operations(history_operations(transcript)),
+                "operations": encode_operations(history_operations(
+                    engine.transcript.core_until(_word_end(engine.transcript, present)))),
             },
             "thoughts": {pid: [[t.event_index, t.start, p.thought_ticks(t), t.closed]
                                for t in p.thoughts]
@@ -600,7 +604,8 @@ class GameRecorder:
 class Resume:
     """De quoi reprendre une partie enregistrée (conception 4.7) : son passé,
     ramené à l'instant d'une décision à la frontière de reprise (son index,
-    `frontier`, et son marqueur), et les pensées des LLM jusque-là
+    `frontier`, et son marqueur, le présent de la reprise) — avec, après
+    lui, la fin du mot en cours —, et les pensées des LLM jusque-là
     (`LlmParticipant.restore_thoughts`) ; `data`, l'enregistrement."""
 
     past: TranscriptCore
@@ -637,18 +642,98 @@ def load_resume(path: str | Path, frontier: int | None = None) -> Resume:
     if not 0 <= index < len(frontiers):
         raise ValueError(f"frontière {index + 1} hors de la partie (de 1 à {len(frontiers)}, "
                          "numérotées comme dans la visionneuse)")
+    normalizer = Transcript(participants)  # le contenu canonique d'un segment
     while True:
         event_index, boundary, _ = frontiers[index]
         marker = Marker(event_index, boundary)
         past = rebuild(participants, operations)
+        tail = _word_tail(past, marker, data, normalizer)
         past.rewind_to(marker)
         if past.event(len(past) - 1).type in (EventType.LOCUTION, EventType.SILENCE):
+            if tail is not None:
+                past.extend_locution(*tail)
             break
         if index + 1 >= len(frontiers):
             raise ValueError("la partie finit par un événement d'aparté : rien à reprendre")
         index += 1
     thoughts = {pid: _thoughts_until(notes, marker) for pid, notes in data["thoughts"].items()}
     return Resume(past, thoughts, index, marker, data)
+
+
+def _word_end(transcript: Transcript, marker: Marker) -> Marker:
+    """La fin du mot où tombe le marqueur, dans une locution ; le marqueur
+    lui-même ailleurs, ou entre deux mots."""
+    if marker.event_index < 0:
+        return marker
+    event = transcript.event(marker.event_index)
+    if event.type is not EventType.LOCUTION or marker.boundary < 1:
+        return marker
+    return Marker(marker.event_index, next_word_boundary(event, marker.boundary))
+
+
+def _word_tail(core: TranscriptCore, marker: Marker, data: dict, normalizer: Transcript
+               ) -> tuple[str, tuple[int, ...]] | None:
+    """La fin du mot où tombe le marqueur dans une locution — ce qui est déjà
+    dit au-delà de lui, que la reprise garde (conception 4.7) —, en contenu
+    canonique `(texte, bornes des ticks)` ; rien entre deux mots. Elle est
+    dans le transcript enregistré si la locution se prolongeait ; si elle a
+    été coupée au marqueur, dans le dernier segment généré avant lui par
+    son locuteur, un LLM (son texte, recanonisé à la suite de ce qui le
+    précédait) ; sinon, elle est perdue (le texte d'un humain coupé)."""
+    if marker.event_index >= len(core) or marker.boundary < 1:
+        return None
+    event = core.event(marker.event_index)
+    if event.type is not EventType.LOCUTION:
+        return None
+    text, cuts = event.text, event.cuts
+    if marker.boundary >= event.duration_ticks:
+        found = _segment_text(event, marker, data, normalizer)
+        if found is None:
+            return None
+        text, cuts = found
+    b = marker.boundary
+    if b >= len(cuts) or _between_words(text, cuts, b):
+        return None
+    end = b
+    while end < len(cuts) and not _between_words(text, cuts, end):
+        end += 1
+    base = cuts[b - 1]
+    return text[base : cuts[end - 1]], tuple(c - base for c in cuts[b:end])
+
+
+def _between_words(text: str, cuts: Sequence[int], boundary: int) -> bool:
+    """La frontière d'une locution est-elle entre deux mots
+    (`is_word_boundary`), son texte et ses bornes donnés ?"""
+    position = cuts[boundary - 1]
+    return position in (0, len(text)) or text[position] == " "
+
+
+def _segment_text(event, marker: Marker, data: dict, normalizer: Transcript
+                  ) -> tuple[str, tuple[int, ...]] | None:
+    """Le texte et les bornes d'une locution coupée au marqueur, prolongée du
+    dernier segment que son locuteur avait généré avant lui ; rien s'il n'y
+    en a pas, ou s'il ne s'accorde pas avec ce qui est inscrit."""
+    if event.end is None:
+        return None
+    frontiers = data["frontiers"]
+    segments = [o for o in data["llm"].get(event.speaker, {}).get("speech", [])
+                if frontiers[o["frontier"]][0] == marker.event_index
+                and frontiers[o["frontier"]][1] < marker.boundary and o["text"].strip()]
+    if not segments:
+        return None
+    start = frontiers[segments[-1]["frontier"]][1]
+    prefix = event.text[: event.cuts[start - 1]]
+    try:
+        part, part_cuts = normalizer.canonical_part(segments[-1]["text"], prefix)
+    except ValueError:
+        return None
+    text = prefix + part
+    cuts = (*event.cuts[:start], *(len(prefix) + c for c in part_cuts))
+    if not text.startswith(event.text) or cuts[: len(event.cuts)] != event.cuts:
+        logger.warning("reprise : le segment de %s ne s'accorde pas avec sa locution",
+                       event.speaker)
+        return None
+    return text, cuts
 
 
 def _thoughts_until(notes, marker: Marker) -> list[tuple[int, int, list[str], bool]]:

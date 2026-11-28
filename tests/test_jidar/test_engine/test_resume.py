@@ -40,7 +40,7 @@ from test_jidar.test_engine.test_random_games import (
 from test_jidar.test_transcript.helpers import add_spoken
 
 
-def resumed(past, humans=(), llms=(), seed=0, latencies=None):
+def resumed(past, humans=(), llms=(), seed=0, latencies=None, present=None):
     engine = Engine(
         PEOPLE,
         reactive_ids=[h.participant_id for h in humans],
@@ -48,6 +48,7 @@ def resumed(past, humans=(), llms=(), seed=0, latencies=None):
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(seed),
         past=past,
+        present=present,
     )
     pilot = VirtualPilot(engine, reactive={h.participant_id: h for h in humans},
                          speculative={m.participant_id: m for m in llms}, latencies=latencies)
@@ -182,3 +183,37 @@ def test_the_frontier_of_the_resumption_is_asked_to_the_llms_again():
     pilot.run(until=2.0)
     assert engine.transcript.event(0).annotations[5][0].author == "zorro"
     assert engine.transcript.state.hands_raised == frozenset({"zorro"})
+
+
+def test_the_end_of_the_word_is_future_and_diffused_after_the_present():
+    """Un présent au milieu d'un mot : la fin du mot est du futur anticipé —
+    un LLM la reçoit, un humain la recevra tick par tick —, et la suite de
+    la locution repart après elle."""
+    past = silence_then("zorro", "Je frappe à la porte")
+    event = past.event(1)
+    present = Marker(1, event.duration_ticks - 1)  # avant le dernier tick de « porte »
+    alice = human("alice")
+    zorro = llm("zorro", segments=[(" Personne ne répond.", True)])
+    engine, pilot = resumed(past, humans=[alice], llms=[zorro], present=present)
+    commands = engine.start()
+    assert engine.transcript.present == present
+    sent = [c.message.data for c in commands if isinstance(c, SendToReactive)]
+    assert sum(len(op.data[1]) for op in sent if op.kind.name == "EXTEND_LOCUTION") == (
+        present.boundary - 1)
+    told = [c.operation for c in commands if isinstance(c, ApplyToSpeculative)]
+    assert sum(len(op.data[1]) for op in told if op.kind.name == "EXTEND_LOCUTION") == (
+        event.duration_ticks - 1)
+    alice = human("alice")
+    engine2, pilot = resumed(silence_then("zorro", "Je frappe à la porte"), humans=[alice],
+                             llms=[llm("zorro", segments=[(" Personne ne répond.", True)])],
+                             present=present)
+    pilot.run(until=5.0)
+    assert engine2.transcript.event(1).text == "Je frappe à la porte Personne ne répond."
+    assert alice.replica.event(1).text.startswith("Je frappe à la porte")
+
+
+def test_a_present_outside_the_last_event_is_refused():
+    engine = Engine(PEOPLE, speculative_ids=["zorro"], past=silence_then("zorro", "Bonjour"),
+                    present=Marker(0, 3))
+    with pytest.raises(ValueError):
+        engine.start()

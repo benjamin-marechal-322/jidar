@@ -272,6 +272,7 @@ def main() -> None:
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(args.graine),
         past=resumed_past(args, PEOPLE, llms),
+        present=args.resume.marker if args.resume else None,
     )
     recorder = make_recorder(args, engine, service, sheet, llms)
     speculative = recorder.wrap() if recorder else llms
@@ -523,6 +524,7 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
         config=EngineConfig(silence_block=10, lot_size=5),
         arbitration=UniformArbitration(args.graine),
         past=resumed_past(args, LLM_TABLE, llms),
+        present=args.resume.marker if args.resume else None,
     )
     recorder = make_recorder(args, engine, base, sheet, llms)
     speculative = recorder.wrap() if recorder else llms

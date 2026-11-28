@@ -381,20 +381,26 @@ class Transcript:
             raise ValueError("le présent ne recule pas")
         self._present = marker
 
-    def load(self, past: TranscriptCore) -> None:
+    def load(self, past: TranscriptCore, present: Marker | None = None) -> None:
         """Charge un passé dans un transcript vide (reprise d'une partie,
-        conception 4.7) : une copie du cœur, le présent à sa fin. Le passé a
-        les mêmes participants et pas de slot `SKIP` ; `ValueError` sinon."""
+        conception 4.7) : une copie du cœur, le présent au marqueur donné —
+        dans le dernier événement, après son tick d'ouverture ; ce qui le
+        suit est du futur anticipé (la fin du mot en cours) — ou à sa fin.
+        Le passé a les mêmes participants et pas de slot `SKIP` ;
+        `ValueError` sinon."""
         if len(self._core):
             raise ValueError("le transcript n'est pas vide")
         if past.participants != self._core.participants:
             raise ValueError("le passé n'a pas les participants de la partie")
         if any(event.type is EventType.SKIP for event in past.events):
             raise ValueError("le passé d'une partie n'a pas de slot SKIP")
-        self._core = copy.deepcopy(past)
         last = len(past) - 1
-        self._present = (Marker(last, past.event(last).duration_ticks) if last >= 0
-                         else Marker(-1, 0))
+        end = Marker(last, past.event(last).duration_ticks) if last >= 0 else Marker(-1, 0)
+        if present is not None and not (present.event_index == last
+                                        and 1 <= present.boundary <= end.boundary):
+            raise ValueError(f"présent hors du dernier événement du passé : {present}")
+        self._core = copy.deepcopy(past)
+        self._present = present or end
 
     def core_until(self, marker: Marker) -> TranscriptCore:
         """Une copie du cœur, sans ce qui suit le marqueur (l'enregistrement

@@ -24,8 +24,9 @@ from jidar.protocol import (
     ReplicaOperationKind,
     RequestCancelled,
 )
+from jidar.protocol.history import history_operations, rebuild
 from jidar.recording import GameRecorder, RecordedParticipant, common_prefix, common_suffix
-from jidar.transcript import Marker, render_overview
+from jidar.transcript import EndCause, EventType, Marker, Transcript, render_overview
 from test_jidar.test_engine.helpers import PEOPLE
 from test_jidar.test_engine.test_random_games import WORDS, RandomHuman
 from test_jidar.test_participants.test_llm.helpers import make_participants
@@ -415,7 +416,8 @@ def random_game(seed, sheet, until, resume=None, path=None):  # noqa: F811
                     speculative_ids=list(llms),
                     config=EngineConfig(silence_block=10, lot_size=5),
                     arbitration=UniformArbitration(seed),
-                    past=resume.past if resume else None)
+                    past=resume.past if resume else None,
+                    present=resume.marker if resume else None)
     recorder = GameRecorder(engine, service, llms, meta={"modele": "faux"}, resume=resume)
     pilot = VirtualPilot(engine, reactive={h.participant_id: h for h in humans},
                          speculative=recorder.wrap(),
@@ -465,7 +467,13 @@ def test_a_recorded_game_resumes_at_a_frontier(seed, sheet, tmp_path):  # noqa: 
     assert [marker.event_index, marker.boundary] == old["frontiers"][resume.frontier][:2]
     expected = engine.transcript.core_until(engine.transcript.present)
     expected.rewind_to(marker)
-    assert resume.past.events == expected.events
+    assert resume.past.events[:-1] == expected.events[:-1]
+    last, kept = resume.past.event(len(resume.past) - 1), expected.event(len(expected) - 1)
+    if last.type is EventType.LOCUTION:  # au milieu d'un mot : sa fin est gardée
+        assert last.text.startswith(kept.text) and " " not in last.text[len(kept.text):]
+        assert last.cuts[: len(kept.cuts)] == kept.cuts
+    else:
+        assert last == kept
     for pid, notes in resume.thoughts.items():
         for event_index, start, ticks, closed in notes:
             assert (event_index, start + len(ticks)) <= (marker.event_index, marker.boundary)
@@ -516,3 +524,33 @@ def test_an_old_recording_cannot_be_resumed(tmp_path):
         json.dump({"format": "jidar-partie", "version": 1, "frontiers": []}, out)
     with pytest.raises(ValueError, match="d'avant la reprise"):
         recording.load_resume(path)
+
+
+def word_tail(core, marker, speech=()):
+    data = {"frontiers": [[0, b, 0.0] for b in range(1, 40)],
+            "llm": {"alice": {"speech": list(speech)}}}
+    return recording._word_tail(core, marker, data, Transcript(make_participants()))
+
+
+def test_the_end_of_the_word_is_kept_when_the_locution_went_on():
+    transcript = Transcript(make_participants())
+    transcript.add_locution("alice", "Bonjour à tous")  # B|onj|our|·à|·t|ous
+    core = rebuild(make_participants(), history_operations(transcript))
+    assert word_tail(core, Marker(0, 2)) == ("onjour", (3, 6))
+    assert word_tail(core, Marker(0, 4)) is None  # entre deux mots
+    assert word_tail(core, Marker(0, 6)) == ("ous", (3,))
+
+
+def test_the_end_of_a_word_cut_off_is_taken_from_the_segment():
+    """Coupée au milieu d'un mot, une locution LLM retrouve la fin du mot
+    dans le segment généré, recanonisé à la suite de ce qui le précédait."""
+    transcript = Transcript(make_participants())
+    transcript.add_locution("alice", "Bonjour à tous")
+    transcript.delete_after(Marker(0, 3))  # « Bonj »
+    transcript.end_event(EndCause.TAKE_FLOOR, "benjamin")
+    core = rebuild(make_participants(), history_operations(transcript))
+    segment = {"frontier": 0, "text": "Bonjour à tous"}
+    assert word_tail(core, Marker(0, 3), [segment]) == ("our", (3,))
+    assert word_tail(core, Marker(0, 3)) is None  # sans segment (un humain) : perdue
+    wrong = {"frontier": 0, "text": "Bravo"}
+    assert word_tail(core, Marker(0, 3), [wrong]) is None

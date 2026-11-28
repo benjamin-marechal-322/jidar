@@ -1223,14 +1223,17 @@ des participants LLM, et une nouvelle session (spec, annexe C). Le moteur ne
 repart pas de son état interne, mais du transcript : il porte tout ce qui
 compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
 
-- **Le passé.** `Engine(…, past=cœur)` : `start()` charge le passé
-  (`Transcript.load`, une copie) au lieu d'ouvrir la partie. Il finit par
-  une locution ou un silence en cours ; sinon, `ValueError`. Le présent et
-  le marqueur d'anticipation sont à sa fin, aucune demande n'est en cours.
+- **Le passé.** `Engine(…, past=cœur, present=marqueur)` : `start()`
+  charge le passé (`Transcript.load`, une copie) au lieu d'ouvrir la
+  partie. Il finit par une locution ou un silence en cours ; sinon,
+  `ValueError`. Le présent est au marqueur donné, dans le dernier
+  événement — ce qui le suit est du futur anticipé : la fin du mot en
+  cours —, ou à la fin du passé ; aucune demande n'est en cours.
 - **Les copies.** Chaque participant reçoit l'histoire qu'il voit
-  (`history_operations`, 3.2), avant tout le reste : un humain par des
-  messages `OPERATION` numérotés depuis 1 (nouvelle session), un LLM par
-  `ApplyToSpeculative`.
+  (`history_operations`, 3.2), avant tout le reste : un humain jusqu'au
+  présent, par des messages `OPERATION` numérotés depuis 1 (nouvelle
+  session) — la suite lui sera diffusée tick par tick ; un LLM futur
+  anticipé compris, par `ApplyToSpeculative`.
 - **L'état déclaré d'un humain** (II.1) est celui que le transcript
   inscrit : une main levée dans le passé peut être baissée.
 - **La dernière frontière n'est pas réglée** : le marqueur d'anticipation
@@ -1259,9 +1262,18 @@ compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
   déjà là. Limite : une opération qui arriverait après l'histoire mais
   avant ce premier appel (un `Ask` annulé avant de commencer, en temps
   réel) ne les toucherait pas.
-- **Au milieu d'un mot** d'une locution, une reprise laisse un mot
-  inachevé, et la suite commence par une espace : question ouverte, posée
-  à Benjamin le 28 novembre.
+- **Au milieu d'un mot** d'une locution (spec I.4 : un morceau ne finit pas
+  sur un mot incomplet), la reprise garde la fin de ce mot, et elle seule,
+  comme futur anticipé (décision de Benjamin du 28 novembre) : une décision
+  à la frontière ne voit de toute façon que ce qui la précède ; les mots
+  suivants sont à rejouer. La suite de la locution repart de la fin du
+  mot, avec l'espace de tête ordinaire. La fin du mot vient du transcript
+  enregistré si la locution s'y prolongeait (il est écrit jusqu'à la fin
+  du mot où tombe le présent) ; si elle a été coupée à la frontière, du
+  dernier segment que son locuteur, un LLM, avait généré avant elle —
+  son texte recanonisé à la suite de ce qui le précédait (`canonical_part`)
+  et confronté à ce qui est inscrit ; le texte d'un humain coupé, lui,
+  n'est pas connu : son mot reste inachevé.
 
 # 5. Organisation du code
 
@@ -1836,12 +1848,14 @@ la partie est interrompue) :
 ## 8.5 La reprise
 
 L'enregistrement porte aussi de quoi reprendre la partie (4.7) :
-`transcript`, le transcript jusqu'au présent (ses participants et son
-histoire en opérations, 3.2), et `thoughts`, les pensées de chaque LLM
+`transcript`, le transcript jusqu'au présent — prolongé jusqu'à la fin du
+mot où il tombe (4.7) — (ses participants et son histoire en opérations,
+3.2), et `thoughts`, les pensées de chaque LLM
 (`[événement, début, texte de chaque tick, finie]`). `load_resume(fichier,
 frontière)` en tire la reprise à un index de frontière, la dernière par
 défaut : le passé ramené à l'instant d'une décision à cette frontière
-(`rewind_to`), et les pensées coupées là ; une frontière au bout d'un
+(`rewind_to`), avec la fin du mot en cours (4.7), et les pensées coupées
+là ; une frontière au bout d'un
 événement d'aparté cède la place à la suivante, l'ouverture du silence créé
 avec lui.
 

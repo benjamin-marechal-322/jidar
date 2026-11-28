@@ -228,9 +228,12 @@ class Engine:
         arbitration: ArbitrationPolicy | None = None,
         number_converter: NumberConverter | None = None,
         past: TranscriptCore | None = None,
+        present: Marker | None = None,
     ):
         """`past` : le passé d'une partie reprise (conception 4.7), que
-        `start` charge au lieu d'ouvrir la partie."""
+        `start` charge au lieu d'ouvrir la partie ; `present` : son présent,
+        sa fin par défaut — avant elle, ce qui le suit est du futur
+        anticipé (la fin du mot en cours)."""
         self._reactive = tuple(reactive_ids)
         self._speculative = tuple(speculative_ids)
         known = {p.id for p in participants}
@@ -262,6 +265,7 @@ class Engine:
         self._wait: int | None = None
         self._last_id = 0
         self._past = past
+        self._past_present = present
 
     @property
     def transcript(self) -> Transcript:
@@ -299,9 +303,11 @@ class Engine:
 
     def _resume(self, past: TranscriptCore) -> None:
         """Reprend une partie (conception 4.7) : le passé devient le
-        transcript, tout entier diffusé — le présent et le marqueur
-        d'anticipation à sa fin, aucune demande en cours. Chaque participant
-        reçoit l'histoire qu'il voit (`history_operations`) ; l'état déclaré
+        transcript, diffusé jusqu'au présent donné — sa fin par défaut ; ce
+        qui le suit, la fin du mot en cours, est du futur anticipé —, aucune
+        demande en cours. Chaque participant reçoit l'histoire qu'il voit
+        (`history_operations`), un humain jusqu'au présent, un LLM futur
+        anticipé compris ; l'état déclaré
         d'un humain est celui que le transcript inscrit. Le dernier
         événement est une locution ou un silence en cours : la partie
         continue de là — le LLM qui parle poursuit sa locution, un humain la
@@ -314,9 +320,11 @@ class Engine:
         if last is None or last.type not in (EventType.LOCUTION, EventType.SILENCE) or last.end:
             raise ValueError("le passé d'une partie reprise finit par une locution ou un "
                              "silence en cours")
-        self._transcript.load(past)
+        self._transcript.load(past, self._past_present)
+        present = self._transcript.present
+        diffused = self._transcript.core_until(present)
         for participant_id in self._reactive:
-            for operation in history_operations(self._transcript, participant_id):
+            for operation in history_operations(diffused, participant_id):
                 self._send(participant_id, EngineMessageType.OPERATION, operation)
         for participant_id in self._speculative:
             for operation in history_operations(self._transcript, participant_id):
@@ -325,8 +333,7 @@ class Engine:
         for participant_id in self._reactive:
             self._declared[participant_id] = frozenset(
                 axis for axis in AXES if participant_id in inscribed(state, axis))
-        end = self._end_marker()
-        self._anticipation = Marker(end.event_index, end.boundary - 1)
+        self._anticipation = Marker(present.event_index, present.boundary - 1)
 
     def handle(self, signal: Input) -> list[Command]:
         """Traite un événement et renvoie les ordres à exécuter. La partie doit

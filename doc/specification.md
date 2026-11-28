@@ -1950,7 +1950,9 @@ Q, R, S_max et S_cible (III.9).
   sauvegardée reprend avec son transcript, les pensées des participants
   LLM, et une nouvelle session (Benjamin, 28 novembre 2026) ; elle reprend
   à l'instant d'une décision à sa dernière frontière, ou à une frontière
-  choisie : ce qui s'y jouait est rejoué (III.2).
+  choisie : ce qui s'y jouait est rejoué (III.2) ; une locution coupée par
+  la reprise au milieu d'un mot garde la fin de ce mot, s'il est connu
+  (I.4), et repart de là.
 - Accès aux documents pour un participant humain (II.4).
 - **Pilotage des documents par le protocole** (I.9) — reporté à une
   version ultérieure : le modèle du transcript porte les documents, mais
