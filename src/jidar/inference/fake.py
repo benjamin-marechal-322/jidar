@@ -23,7 +23,8 @@ from .service import (
 _TOKEN = re.compile(r"\s*\S+|\s+")
 
 #: Probabilités des candidats, d'après le texte complet (contexte et fin) et
-#: les textes des candidats.
+#: les textes des candidats ; d'autres textes rendus sont des tokens hors
+#: candidats, ajoutés au score (les plus probables d'un vrai service).
 Scorer = Callable[[str, list[str]], dict[str, float]]
 
 #: La réponse entière et la fin de tour, d'après le texte du contexte ; une
@@ -164,7 +165,11 @@ class FakeInferenceService:
         results = []
         for text in texts:
             probabilities = self.scorer(text, names)
-            results.append({c: probabilities.get(n, 0.0) for c, n in zip(candidates, names)})
+            score = {c: probabilities.get(n, 0.0) for c, n in zip(candidates, names)}
+            for name, p in probabilities.items():
+                if name not in names:
+                    score[self._id(name)] = p
+            results.append(score)
         return results
 
     def generate(

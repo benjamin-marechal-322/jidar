@@ -99,6 +99,13 @@ def test_fake_score_gives_candidate_probabilities_per_branch():
     assert service.calls[0].texts == ("tronc A", "tronc B")
 
 
+def test_fake_score_adds_the_other_tokens_given_by_the_scorer():
+    service = FakeInferenceService(scorer=lambda text, candidates: {"1": 0.5, " oui": 0.25})
+    (one,) = service.tokenize("1")
+    (result,) = service.score(service.context([]), [[]], [one], None, CancelToken())
+    assert result == {one: 0.5, service.tokenize(" oui")[0]: 0.25}
+
+
 def test_fake_generate_truncates_to_max_tokens():
     service = FakeInferenceService(generator=lambda text: (" un deux trois", True))
     context = service.context(service.tokenize("début"))

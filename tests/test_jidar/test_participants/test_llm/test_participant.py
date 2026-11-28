@@ -485,6 +485,68 @@ def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
     assert "[Silence 0,2 s]\n<agir> Zorro, à cet instant (silence depuis 0,2 s) :" in text
 
 
+def test_the_trace_gives_each_decision_with_its_whole_score(sheet):
+    """Les tokens hors candidats que rend le service sont tracés, mais
+    n'entrent pas dans la décision."""
+    def scorer(text, candidates):
+        line = before_question(text)
+        return {"2": 0.6, "1": 0.3, "Bonjour": 0.1} if line == "[Silence 0,2 s]" else {"1": 1.0}
+    service, participant = make(sheet, scorer=scorer)
+    records = []
+    participant.trace = records.append
+    silence(participant, 3)
+    assert participant.ask(0, 1, 4) == [Interruption(boundary=3, kind=Action.TAKE_FLOOR)]
+    assert [(r["kind"], r["event_index"], r["boundary"], r["action"]) for r in records] == [
+        ("decision", 0, 2, "rien"), ("decision", 0, 3, "parole"),
+    ]
+    record = records[1]
+    assert record["options"] == ["rien", "parole", "lever_main", "penser", "aparte"]
+    assert record["digits"] == participant.action_tokens[:5]
+    assert record["scores"][service.tokenize("Bonjour")[0]] == 0.1
+    assert record["raw"] == {"rien": 0.3, "parole": 0.6, "lever_main": 0.0, "penser": 0.0,
+                             "aparte": 0.0}
+    assert record["corrected"]["parole"] == pytest.approx(2 / 3)
+    assert "[Silence 0,2 s]\n<agir>" in service.detokenize(record["prompt"])
+
+
+def test_the_trace_gives_each_take_of_a_thought(sheet):
+    service, participant = make(
+        sheet, scorer=choose([("[Silence 0,2 s]", "4")]),
+        generator=lambda text: (words(20), False),
+    )
+    records = []
+    participant.trace = records.append
+    silence(participant, 20)
+    participant.ask(0, 1, 6)
+    participant.ask(0, 6, 10)
+    first, second = [r for r in records if r["kind"] == "thought"]
+    assert (first["start"], first["at"], first["ticks"]) == (3, 3, [" m0", " m1", " m2"])
+    assert (first["taken"], len(first["raw"]), first["finished"]) == ((0, 3), 4, False)
+    assert service.detokenize(first["prompt"]).endswith("[Zorro - pensée]")
+    assert (second["at"], second["ticks"], second["taken"]) == (
+        6, [" m3", " m4", " m5", " m6"], (3, 7))
+    assert second["prompt"] == first["prompt"]
+    assert service.detokenize(second["raw"]) == words(8)
+
+
+def test_the_trace_gives_each_speech_segment(sheet):
+    service, participant = make(sheet, generator=lambda text: (" un deux trois quatre cinq", True))
+    records = []
+    participant.trace = records.append
+    silence(participant, 10)
+    take_floor(participant)
+    participant.generate()
+    feed(participant, Kind.EXTEND_LOCUTION, "un deux trois", (3, 8, 13))
+    participant.generate()
+    first, second = records
+    assert (first["kind"], first["event_index"], first["boundary"]) == ("speech", 1, 1)
+    assert (first["text"], first["final"], first["taken"]) == ("un deux trois", False, (0, 3))
+    assert service.detokenize(first["raw"]) == " un deux trois quatre"
+    assert (second["event_index"], second["boundary"]) == (1, 4)
+    assert (second["text"], second["final"], second["taken"]) == (" quatre cinq", True, (3, 5))
+    assert second["prompt"] == first["prompt"]
+
+
 def test_the_first_segment_of_the_opened_locution_has_no_leading_space(sheet):
     """Le moteur ouvre la locution (vide) avant de demander le premier
     segment (conception 7.4)."""

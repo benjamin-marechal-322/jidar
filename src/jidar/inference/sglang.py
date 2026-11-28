@@ -138,6 +138,25 @@ def _logprobs(meta: dict, what: str) -> dict[int, float | None]:
     return logprobs
 
 
+def _top_logprobs(meta: dict, what: str) -> dict[int, float]:
+    """Les log-probabilités des tokens les plus probables au premier token
+    produit (`top_logprobs_num`) ; un token sans probabilité est omis."""
+    items = _field(_field(meta, "output_top_logprobs", what), 0, what)
+    if not isinstance(items, list):
+        raise _unexpected(what, meta)
+    logprobs: dict[int, float] = {}
+    for item in items:
+        logprob, token_id = _field(item, 0, what), _field(item, 1, what)
+        valid = logprob is None or (
+            _is_number(logprob) and math.isfinite(logprob) and logprob <= _LOGPROB_SLACK
+        )
+        if not valid or type(token_id) is not int:
+            raise _unexpected(what, meta)
+        if logprob is not None:
+            logprobs[token_id] = logprob
+    return logprobs
+
+
 def _finish(meta: dict, what: str) -> tuple[str | None, Any]:
     """La fin rapportée d'un résultat : son espèce (`stop`, `length`, `abort`…)
     et le token rencontré (`matched`) ; `(None, None)` si le serveur n'en
@@ -157,9 +176,18 @@ class SGLangService:
     """Service d'inférence sur un serveur SGLang (API native)."""
 
     def __init__(
-        self, url: str = "http://localhost:30000", timeout: float = 600, priority: bool = True
+        self,
+        url: str = "http://localhost:30000",
+        timeout: float = 600,
+        priority: bool = True,
+        top_logprobs: int = 0,
     ):
-        """`url` : `http://hôte[:port]`, sans chemin ; `ValueError` sinon."""
+        """`url` : `http://hôte[:port]`, sans chemin ; `ValueError` sinon.
+        `top_logprobs` : combien des tokens les plus probables `score` rend
+        en plus des candidats (pour l'enregistrement d'une partie,
+        conception 8)."""
+        if top_logprobs < 0:
+            raise ValueError(f"top_logprobs négatif : {top_logprobs}")
         parsed = urlparse(url)
         try:
             port = parsed.port
@@ -183,6 +211,7 @@ class SGLangService:
         self._port = port or 80
         self._timeout = timeout
         self._priority = priority
+        self._top_logprobs = top_logprobs
         self._tokens = TokenCache(self._tokenize_remote)
         #: les tokens spéciaux du gabarit que le serveur ne reconnaît pas écrits
         #: en texte (Mistral), et l'expression qui les trouve (`tokenize`)
@@ -540,6 +569,8 @@ class SGLangService:
             "rid": rids,
             **self._priority_field(deadline),
         }
+        if self._top_logprobs:
+            body["top_logprobs_num"] = self._top_logprobs
         out = self._post_generate(body, rids, token)
         results = out if isinstance(out, list) else [out]
         if len(results) != len(branches):
@@ -555,10 +586,14 @@ class SGLangService:
             logprobs = _logprobs(meta, "évaluation")
             if any(c not in logprobs for c in candidates):
                 raise _unexpected("évaluation : candidat absent", meta)
-            scores.append({
+            score = {
                 c: 0.0 if logprobs[c] is None else min(math.exp(logprobs[c]), 1.0)
                 for c in candidates
-            })
+            }
+            if self._top_logprobs:
+                for t, logprob in _top_logprobs(meta, "évaluation").items():
+                    score.setdefault(t, min(math.exp(logprob), 1.0))
+            scores.append(score)
         return scores
 
     def generate(

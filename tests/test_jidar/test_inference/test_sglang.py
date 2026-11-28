@@ -159,7 +159,12 @@ class Server:
         # la probabilité de « 1 » dépend du dernier token d'entrée
         p = {10: 0.75, 11: 0.5}.get(ids[-1], 0.1)
         items = [[math.log(p), 7, None], [math.log(1 - p), 8, None], [None, 9, None]]
-        return {"text": "1", "meta_info": {"output_token_ids_logprobs": [items]}}
+        meta = {"output_token_ids_logprobs": [items]}
+        if "top_logprobs_num" in body:
+            # les plus probables : un candidat (déjà évalué), un token hors candidats
+            top = [[math.log(p), 7, None], [math.log(0.05), 12, None], [None, 13, None]]
+            meta["output_top_logprobs"] = [top[: body["top_logprobs_num"]]]
+        return {"text": "1", "meta_info": meta}
 
     def generate(self, body):
         n = body["sampling_params"]["max_new_tokens"]
@@ -416,6 +421,36 @@ def test_score_is_one_grouped_request_with_priority(server):
     assert body["token_ids_logprob"] == [7, 8, 9]
     assert len(set(body["rid"])) == 2
     assert body["priority"] < SGLangService(server.url)._priority_field((3, 5))["priority"]
+
+
+def test_score_adds_the_most_probable_tokens_when_asked(server):
+    service = SGLangService(server.url, top_logprobs=3)
+    scores = service.score(service.context([1]), [[10]], [7, 8, 9], None, CancelToken())
+    assert scores[0] == pytest.approx({7: 0.75, 8: 0.25, 9: 0.0, 12: 0.05})
+    assert generations(server)[0]["top_logprobs_num"] == 3
+
+
+def test_score_asks_no_extra_tokens_by_default(server):
+    service = SGLangService(server.url)
+    service.score(service.context([1]), [[10]], [7, 8, 9], None, CancelToken())
+    assert "top_logprobs_num" not in generations(server)[0]
+
+
+def test_a_negative_top_logprobs_is_refused():
+    with pytest.raises(ValueError):
+        SGLangService(top_logprobs=-1)
+
+
+def test_score_fails_on_malformed_top_logprobs(server):
+    service = SGLangService(server.url, top_logprobs=2)
+    base = server.score
+    def broken(ids, body):
+        result = base(ids, body)
+        result["meta_info"]["output_top_logprobs"] = [[[0.5, 12, None]]]  # log-probabilité > 0
+        return result
+    server.score = broken
+    with pytest.raises(SGLangError):
+        service.score(service.context([1]), [[10]], [7], None, CancelToken())
 
 
 def test_without_priority_no_priority_is_sent(server):

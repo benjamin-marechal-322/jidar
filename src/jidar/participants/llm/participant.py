@@ -98,6 +98,26 @@ class LlmParticipant:
         #: point) : un dictionnaire avec le marqueur, les actions proposées, leurs
         #: probabilités brutes et corrigées, l'action tirée et les tokens du prompt.
         self.decision_journal: Callable[[dict], None] | None = None
+        #: Si renseigné, reçoit chaque sortie du modèle, avec son prompt (pour
+        #: l'enregistrement d'une partie, conception 8) ; un dictionnaire dont
+        #: `kind` dit l'espèce :
+        #: - `decision` — une question `<agir>` à la frontière `boundary` de
+        #:   l'événement `event_index` : `options` (les actions proposées, dans
+        #:   l'ordre des numéros), `digits` (leurs tokens), `scores` (le score
+        #:   entier rendu par le service, autres tokens compris), `raw`,
+        #:   `corrected`, `action`, `prompt` ;
+        #: - `thought` — une reprise du flux d'une pensée commencée à `start` :
+        #:   ses ticks ajoutés (`ticks`, leurs textes) commencent après la
+        #:   frontière `at` ; `prompt` (le prompt de départ du flux), `raw`
+        #:   (ses tokens générés), `taken` (les bornes des tokens repris),
+        #:   `finished` ;
+        #: - `speech` — un segment de locution demandé quand la dernière
+        #:   locution, d'indice `event_index`, durait `boundary` ticks :
+        #:   `prompt`, `raw`, `taken` comme pour une pensée, `text` (le segment
+        #:   rendu) et `final`.
+        #: Les sorties d'une demande annulée en font partie : à l'appelant de
+        #: les écarter.
+        self.trace: Callable[[dict], None] | None = None
         self._service = service
         self._sheet = sheet
         self._rng = rng or random.Random()
@@ -445,6 +465,19 @@ class LlmParticipant:
                 "action": action.value,
                 "prompt": list(prompt),
             })
+        if self.trace is not None:
+            self.trace({
+                "kind": "decision",
+                "event_index": event_index,
+                "boundary": boundary,
+                "options": [a.value for a in options],
+                "digits": self._digits[: len(options)],
+                "scores": dict(score),
+                "raw": {a.value: p for a, p in raw.items()},
+                "corrected": {a.value: p for a, p in distribution.items()},
+                "action": action.value,
+                "prompt": tuple(prompt),
+            })
         return action
 
     def _think(self, thought: Thought, end: int, deadline, token: CancelToken) -> None:
@@ -466,6 +499,7 @@ class LlmParticipant:
             if not stream.final:
                 extend(self._service, self._texts, stream, size, self._sheet.sampling,
                        self._charset, deadline, token)
+            taken, at = stream.taken, thought.stop
             tokens, finished = take(self._texts, stream)
             if tokens and "\n" in self._texts.text(tokens[-1]):
                 # le saut de ligne finit la pensée sans en faire partie : le token
@@ -473,11 +507,24 @@ class LlmParticipant:
                 before = self._texts.text(tokens[-1]).split("\n", 1)[0]
                 tokens = [*tokens[:-1],
                           *(self._service.tokenize(before) if before.strip() else ())]
-            thought.ticks += self._texts.ticks(tokens)
+            ticks = self._texts.ticks(tokens)
+            thought.ticks += ticks
             if not finished and stream.pending >= limit:
                 logger.warning("%s : pas de fin de mot dans la réserve, fin de pensée",
                                self._participant_id)
                 finished = True
+            if self.trace is not None:
+                self.trace({
+                    "kind": "thought",
+                    "event_index": thought.event_index,
+                    "start": thought.start,
+                    "at": at,
+                    "ticks": [self._builder.tick_text(tick) for tick in ticks],
+                    "prompt": stream.prompt,
+                    "raw": list(stream.raw),
+                    "taken": (taken, stream.taken),
+                    "finished": finished,
+                })
             if finished:
                 thought.closed = True
                 thought.stream = None
@@ -540,6 +587,7 @@ class LlmParticipant:
         size = self._sheet.segment_tokens
         limit = self._sheet.reserve_factor * size
         start = len(stream.raw)
+        taken = stream.taken
         text = ""
         while True:
             if not stream.final:
@@ -559,16 +607,29 @@ class LlmParticipant:
         text = text.rstrip(SEPARATORS)
         text = text.lstrip(SEPARATORS) if opening else text
         if not text.strip(SEPARATORS):
-            return LlmSegment("", True)
-        if not opening:  # une seule espace devant la suite
-            text = " " + text.lstrip(SEPARATORS)
-        if not final:
-            # la version d'entrée : une opération arrivée pendant la génération,
-            # sans laquelle elle a été faite, invalide le flux
-            stream.version = version
-            self._speech = stream
-            self._inscribed = False
-        return LlmSegment(text, final)
+            segment = LlmSegment("", True)
+        else:
+            if not opening:  # une seule espace devant la suite
+                text = " " + text.lstrip(SEPARATORS)
+            segment = LlmSegment(text, final)
+            if not final:
+                # la version d'entrée : une opération arrivée pendant la génération,
+                # sans laquelle elle a été faite, invalide le flux
+                stream.version = version
+                self._speech = stream
+                self._inscribed = False
+        if self.trace is not None:
+            self.trace({
+                "kind": "speech",
+                "event_index": deadline[0],
+                "boundary": deadline[1],
+                "prompt": stream.prompt,
+                "raw": list(stream.raw),
+                "taken": (taken, stream.taken),
+                "text": segment.text,
+                "final": segment.final,
+            })
+        return segment
 
 
 class _Call:

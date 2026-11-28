@@ -199,7 +199,9 @@ class InferenceService(Protocol):
     ) -> list[dict[int, float]]:
         """Pour chaque fin (tokens ajoutés au contexte), la probabilité de
         chaque token candidat au premier token de la réponse ; une seule
-        requête pour toutes les fins."""
+        requête pour toutes les fins. Le service peut y ajouter d'autres
+        tokens (les plus probables, pour l'enregistrement d'une partie) :
+        l'appelant ne lit que les candidats."""
         ...
 
     def generate(
