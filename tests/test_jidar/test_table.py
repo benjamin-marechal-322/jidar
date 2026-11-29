@@ -1,0 +1,61 @@
+"""La table entièrement LLM, jouée en temps virtuel sur le double du service
+(conception 9)."""
+
+import itertools
+import random
+
+from jidar import recording
+from jidar.inference import FakeInferenceService
+from jidar.participants.llm import DATA_DIR, ModelSheet
+from jidar.table import LLM_TABLE, STEP, play_table, table_participants
+
+GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
+SCENARIO = DATA_DIR / "scenarios" / "train-de-minuit.md"
+
+
+def service(seed=0):
+    rng = random.Random(seed)
+
+    def scorer(text, candidates):
+        return {"1": 0.9} if rng.random() < 0.9 else {rng.choice("2345"): 1.0}
+
+    def generator(text):
+        return "".join([" bonjour", " à", " tous."][: rng.randrange(1, 4)]), True
+
+    return FakeInferenceService(scorer=scorer, generator=generator)
+
+
+def test_the_game_master_knows_the_scenario_and_the_players_do_not():
+    sheet = ModelSheet.load(GEMMA)
+    fake = service()
+    llms = table_participants(fake, sheet, SCENARIO, 1)
+    assert list(llms) == [p.id for p in LLM_TABLE]
+    vera = fake.detokenize(llms["vera"].speech_prompt())
+    yoko = fake.detokenize(llms["yoko"].speech_prompt())
+    assert "Le Train de minuit" not in vera  # l'en-tête du fichier n'est pas donné
+    assert "Ferdinand" in vera and "Ferdinand" not in yoko
+
+
+def test_a_game_is_played_for_its_duration_and_recorded(tmp_path):
+    sheet = ModelSheet.load(GEMMA, DATA_DIR / "reglages" / "essai-c15.toml")
+    path = tmp_path / "partie.json.gz"
+    game = play_table(service(), sheet, SCENARIO, 4.0, seed=3, recording=path,
+                      meta={"candidat": "C1"})
+    assert (game.game_seconds, game.stopped) == (4.0, False)
+    assert game.engine.transcript.present.event_index >= 0
+    assert game.overview().startswith("[")
+    data = recording.read(path)
+    meta = data["meta"]
+    assert (meta["candidat"], meta["scenario"], meta["graine"]) == ("C1", SCENARIO.name, 3)
+    assert (meta["arretee"], meta["duree_atteinte"]) == (False, 4.0)
+    assert meta["reglages"]["question"]["forme"] == "question"
+
+
+def test_a_game_too_slow_in_real_time_is_stopped():
+    sheet = ModelSheet.load(GEMMA)
+    ticks = itertools.count(0, 7)  # chaque lecture de l'horloge : 7 s de plus
+    steps = []
+    game = play_table(service(), sheet, SCENARIO, 60.0, wall_limit=20.0,
+                      clock=lambda: next(ticks), on_step=lambda t, w: steps.append((t, w)))
+    assert game.stopped and game.game_seconds == 3 * STEP
+    assert steps == [(STEP, 7), (2 * STEP, 14), (3 * STEP, 21)]

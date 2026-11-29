@@ -97,6 +97,7 @@ from jidar.protocol import (
     ReactiveParticipantRelay,
 )
 from jidar.recording import GameRecorder, Resume, load_resume
+from jidar.table import LLM_TABLE, thought_notes
 from jidar.transcript import (
     SILENCE_TICK_DURATION,
     EndCause,
@@ -104,7 +105,6 @@ from jidar.transcript import (
     Marker,
     Participant,
     ParticipantRole,
-    ThoughtNote,
     render_overview,
     render_view,
     silence_ticks,
@@ -116,14 +116,7 @@ PEOPLE = [
     Participant("zorro", "Zorro", ParticipantRole.PLAYER),
 ]
 
-#: La table entièrement LLM (`--mj-llm`) : Vera mène le Sanglier Roux.
-LLM_TABLE = [
-    Participant("vera", "Vera", ParticipantRole.GAME_MASTER),
-    Participant("yoko", "Yoko", ParticipantRole.PLAYER),
-    Participant("zorro", "Zorro", ParticipantRole.PLAYER),
-    Participant("xena", "Xéna", ParticipantRole.PLAYER),
-    Participant("walter", "Walter", ParticipantRole.PLAYER),
-]
+#: La table entièrement LLM (`--mj-llm`, `jidar.table`) : Vera mène le Sanglier Roux.
 SCENARIO = DATA_DIR / "scenarios" / "sanglier-roux.md"
 
 OPENING = (
@@ -487,20 +480,6 @@ def progress(engine: Engine, llms: dict, service: "CountingService") -> str:
                       for k in service.counts)
     return (f"{len(transcript)} événements, {cuts} coupures, {thinking} pensées ouvertes ; "
             f"appels : {calls}, {service.branches} fins\n    dernière ligne : {last}")
-
-
-def thought_notes(llms: dict) -> dict[int, list[ThoughtNote]]:
-    """Les pensées des LLM, pour la vue d'ensemble, par index du silence où
-    elles ont lieu (la copie d'un participant a les index du transcript,
-    conception 2.7), tick par tick."""
-    notes: dict[int, list[ThoughtNote]] = {}
-    for pid, participant in llms.items():
-        for thought in participant.thoughts:
-            notes.setdefault(thought.event_index, []).append(
-                ThoughtNote(pid, thought.start, tuple(participant.thought_ticks(thought)),
-                            thought.closed)
-            )
-    return notes
 
 
 #: Les balises courtes (silences, gestes), que le retour à la ligne ne coupe pas.
