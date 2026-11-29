@@ -7,10 +7,13 @@ import random
 
 import pytest
 
-from jidar.inference import FakeInferenceService
+import jidar.optimisation.boucle as boucle
+from jidar.inference import FakeInferenceService, ServerUnreachable
 from jidar.optimisation.boucle import Config, Optimisation, seed_candidate, seed_intention
 from jidar.optimisation.criteres import KEYS
+from jidar.optimisation.evaluation import GameResult
 from jidar.optimisation.generateur import candidate_text
+from jidar.optimisation.juge import Verdict
 from jidar.participants.llm import DATA_DIR
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
@@ -99,6 +102,71 @@ def test_a_failed_game_is_noted_and_the_run_goes_on(tmp_path):
     games = run.evaluation("g00-defaut").games
     assert "partie en échec" in games[0].verdict.error and not games[1].verdict.error
     assert "partie en échec" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
+
+
+def test_a_dead_server_stops_the_run_and_the_game_is_replayed_on_resume(tmp_path,
+                                                                         monkeypatch):
+    """Le serveur meurt au milieu d'une partie : la boucle s'arrête sans
+    noter la partie en cours ; à la reprise, la partie est jouée."""
+    server = Server()
+    run = Optimisation.open(tmp_path, server.fake, config(), log=lambda text: None)
+    real = boucle.play_and_judge
+
+    def flaky(service, *args, **kwargs):
+        flaky.calls += 1
+        if flaky.calls > 1:
+            raise ServerUnreachable("POST /generate : serveur injoignable")
+        return real(service, *args, **kwargs)
+
+    flaky.calls = 0
+    monkeypatch.setattr(boucle, "play_and_judge", flaky)
+    run.run(0, [DEFAULT])
+    # seule la première partie est jouée et jugée ; la seconde n'est pas inscrite
+    games = run.evaluation("g00-defaut").games
+    assert [g.scenario for g in games] == [SCENARIOS[0].name]
+    assert not games[0].verdict.error
+    assert server.counts["juge"] == 1
+    assert "serveur injoignable" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
+
+    # le serveur revient : la reprise joue la partie manquante
+    monkeypatch.undo()
+    again = Optimisation.open(tmp_path, server.fake, log=lambda text: None)
+    again.run(0, [DEFAULT])
+    games = again.evaluation("g00-defaut").games
+    assert [g.scenario for g in games] == [s.name for s in SCENARIOS]
+    assert not any(g.verdict.error for g in games)
+    assert server.counts["juge"] == 2
+
+
+def test_a_game_noted_in_failure_is_replayed_on_resume(tmp_path):
+    """Une partie inscrite en échec (panne du serveur, défaut corrigé depuis)
+    est rejouée à la reprise et remplacée ; une partie échouée au juge ne
+    l'est pas."""
+    server = Server()
+    run = Optimisation.open(tmp_path, server.fake, config(), log=lambda text: None)
+    run.run(0, [DEFAULT])
+    assert server.counts["juge"] == 2
+
+    # l'état d'un dossier après une panne : une partie en échec, une jugée
+    # d'un juge illisible
+    results = [
+        GameResult(SCENARIOS[0].name, 1, 0.0, 1.0, True,
+                   Verdict(error="partie en échec : SGLangError('POST /detokenize : "
+                                 "serveur injoignable ou réponse coupée')")),
+        GameResult(SCENARIOS[1].name, 2, 2.0, 3.0, False,
+                   Verdict(error="réponse du juge sans « criteres »")),
+    ]
+    path = tmp_path / "candidats" / "g00-defaut" / "evaluation.json"
+    path.write_text(json.dumps([g.to_json() for g in results], ensure_ascii=False),
+                    encoding="utf-8")
+
+    again = Optimisation.open(tmp_path, server.fake, log=lambda text: None)
+    again.run(0, [DEFAULT])
+    games = again.evaluation("g00-defaut").games
+    assert [g.scenario for g in games] == [s.name for s in SCENARIOS]
+    assert not games[0].verdict.error  # rejouée et jugée à la place de l'échec
+    assert games[1].verdict.error == "réponse du juge sans « criteres »"
+    assert server.counts["juge"] == 3
 
 
 class Stubborn(Server):

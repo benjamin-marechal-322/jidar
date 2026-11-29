@@ -9,7 +9,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from jidar.inference import Cancelled, CancelToken, Sampling, SGLangError, SGLangService
+from jidar.inference import (
+    Cancelled,
+    CancelToken,
+    Sampling,
+    ServerUnreachable,
+    SGLangError,
+    SGLangService,
+)
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
          "§SYSTEME§", "§UTILISATEUR§", "§REPONSE§", "Consignes.", "Bonjour.", "Bonjour",
@@ -599,10 +606,20 @@ def test_a_missing_field_is_an_sglang_error(server):
         service.score(service.context([1]), [[10]], [7], None, CancelToken())
 
 
-def test_a_server_that_hangs_up_is_an_sglang_error(server):
+def test_a_server_that_hangs_up_is_unreachable(server):
+    """Un serveur qui raccroche est injoignable : une sous-classe dédiée,
+    pour que la boucle d'optimisation sache s'arrêter."""
     server.override["/tokenize"] = None
-    with pytest.raises(SGLangError, match="injoignable"):
+    with pytest.raises(ServerUnreachable, match="injoignable"):
         SGLangService(server.url).tokenize(" a")
+
+
+def test_an_unexpected_answer_stays_a_plain_sglang_error(server):
+    server.override["/generate"] = (200, b'{"text": "1"}')
+    service = SGLangService(server.url)
+    with pytest.raises(SGLangError) as excinfo:
+        service.score(service.context([1]), [[10]], [7], None, CancelToken())
+    assert not isinstance(excinfo.value, ServerUnreachable)
 
 
 def test_the_url_is_plain_http_without_a_path(server):

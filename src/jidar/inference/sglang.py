@@ -24,8 +24,9 @@ chaque requête ; le serveur retrouve le préfixe dans son cache.
   modèle, et une contrainte interdit tout autre token spécial
   (`exps/sglang_verifs/`).
 
-Une réponse inattendue du serveur, ou un serveur injoignable, lève
-`SGLangError`. Bibliothèque standard seulement.
+Une réponse inattendue du serveur lève `SGLangError`, un serveur
+injoignable (connexion refusée ou coupée avant la réponse) lève
+`ServerUnreachable`, sa sous-classe. Bibliothèque standard seulement.
 """
 
 import http.client
@@ -93,7 +94,12 @@ def _written_opening(answered: str, sentinels: tuple[str, str, str]) -> str:
 
 class SGLangError(RuntimeError):
     """Une erreur du serveur : rapportée par lui, réponse inattendue, ou
-    serveur injoignable."""
+    serveur injoignable (`ServerUnreachable`)."""
+
+
+class ServerUnreachable(SGLangError):
+    """Le serveur n'a pas pu être atteint : connexion refusée, ou coupée
+    avant la réponse — il est mort, ou l'écoute n'est plus la sienne."""
 
 
 def _field(value: Any, key: str | int, what: str) -> Any:
@@ -251,7 +257,7 @@ class SGLangService:
                 response = conn.getresponse()
                 payload = response.read()
             except (OSError, http.client.HTTPException) as error:
-                raise SGLangError(
+                raise ServerUnreachable(
                     f"{method} {path} : serveur injoignable ou réponse coupée : {error!r}"
                 ) from error
             if response.status >= 400:

@@ -1451,7 +1451,9 @@ le token de fin de tour (une fin sur le dernier token permis peut être
 rapportée en fin `length`).
 
 Une réponse inattendue (lot incomplet, réponse qui n'est pas du JSON, champ
-absent) ou un serveur injoignable lèvent `SGLangError`, sans rien corriger.
+absent) lève `SGLangError`, sans rien corriger ; un serveur injoignable —
+connexion refusée, ou coupée avant la réponse — lève `ServerUnreachable`, sa
+sous-classe, pour que la boucle d'optimisation (9.5) sache s'arrêter.
 L'URL est `http://hôte[:port]`, sans chemin. Priorités sans préemption,
 annulation et fin de tour vérifiées sur la machine de Benjamin
 (`exps/sglang_priorite/`, `exps/sglang_verifs/`).
@@ -2047,4 +2049,9 @@ brutes du modèle dans `generations/gNN/`, `resume.md` (le classement et le
 carnet), `journal.txt` — : relancer la même commande reprend où l'on en
 était. Les candidats se nomment `gNN-MM` ; un candidat en cours d'écriture
 est dans `gNN-MM.essai`, renommé une fois validé. Une partie qui lève une
-exception est notée en échec et la boucle continue.
+exception est notée en échec (`verdict.error` commençant par « partie en
+échec ») et la boucle continue, sauf `ServerUnreachable` (7.2) : le serveur
+est mort, la boucle s'arrête proprement — une ligne dans le journal — sans
+noter la partie en cours. À la reprise, les parties notées en échec — panne
+du serveur, défaut de code corrigé depuis — sont rejouées et leur résultat
+remplace l'échec ; les autres parties tiennent.

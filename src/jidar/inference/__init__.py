@@ -15,7 +15,7 @@ from .service import (
     TokenCache,
     deadline_priority,
 )
-from .sglang import SGLangError, SGLangService
+from .sglang import ServerUnreachable, SGLangError, SGLangService
 
 __all__ = [
     "BACKGROUND_PRIORITY",
@@ -32,6 +32,7 @@ __all__ = [
     "SGLangError",
     "SGLangService",
     "Sampling",
+    "ServerUnreachable",
     "TokenCache",
     "deadline_priority",
 ]

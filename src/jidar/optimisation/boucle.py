@@ -4,7 +4,10 @@ des meilleurs ; chacun joué sur les mêmes scénarios et jugé ; le carnet
 d'enseignements récrit après chaque génération.
 
 Tout l'état est dans le dossier de l'optimisation, écrit au fur et à mesure :
-une optimisation interrompue reprend où elle en était.
+une optimisation interrompue reprend où elle en était. Une panne du serveur
+l'arrête proprement, sans noter la partie en cours ; à la reprise, les parties
+notées en échec — panne du serveur, défaut de code corrigé depuis — sont
+rejouées, leur résultat remplace l'échec.
 
     config.json            le cadre : fiche, scénarios, durées, effectifs
     carnet.md              le carnet d'enseignements courant
@@ -25,7 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from jidar.inference import InferenceService, Sampling
+from jidar.inference import InferenceService, Sampling, ServerUnreachable
 from jidar.participants.llm import ModelSheet
 
 from .candidat import Candidate, check
@@ -49,6 +52,12 @@ GENERATOR_SAMPLING = Sampling(temperature=1.0, top_p=0.95)
 GENERATOR_TOKENS = 12000
 NOTEBOOK_SAMPLING = Sampling(temperature=0.7)
 NOTEBOOK_TOKENS = 2500
+FAILED_PREFIX = "partie en échec"
+
+
+def _failed(game: GameResult) -> bool:
+    """Une partie notée en échec : panne du serveur, défaut de code."""
+    return game.verdict.error.startswith(FAILED_PREFIX)
 
 
 @dataclass
@@ -199,16 +208,20 @@ class Optimisation:
             self.log(f"candidat de départ {candidate.name} ({path})")
 
     def evaluate(self, name: str) -> Evaluation:
-        """Joue et fait juger les parties du candidat qui ne le sont pas encore."""
+        """Joue et fait juger les parties du candidat qui ne le sont pas
+        encore. Une partie notée en échec (panne du serveur, défaut de code
+        corrigé depuis) est rejouée : son résultat remplace l'échec, les
+        autres parties tiennent. Un serveur injoignable arrête la boucle
+        sans noter la partie en cours (conception 9.5)."""
         folder = self.candidates_dir / name
         path = folder / "evaluation.json"
         evaluation = self.evaluation(name)
-        done = {game.scenario for game in evaluation.games}
         sheet = check(folder, self.fiche)
         (folder / "parties").mkdir(exist_ok=True)
         duration = self.config.duration
+        games = {game.scenario: game for game in evaluation.games if not _failed(game)}
         for index, scenario in enumerate(self.scenarios, start=1):
-            if scenario.name in done:
+            if scenario.name in games:
                 continue
             started = self.clock()
             try:
@@ -217,12 +230,15 @@ class Optimisation:
                     self.config.factor * duration, self.judge_ask,
                     recording=folder / "parties" / f"{scenario.stem}.json.gz",
                     meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
+            except ServerUnreachable:
+                raise  # le serveur est mort : la boucle s'arrête, la partie n'est pas notée
             except Exception as error:  # une partie en échec ne doit pas arrêter la nuit
                 self.log(f"{name} / {scenario.stem} : partie en échec\n"
                          + traceback.format_exc())
                 result = GameResult(scenario.name, index, 0.0, self.clock() - started, True,
-                                    Verdict(error=f"partie en échec : {error!r}"))
-            evaluation.games.append(result)
+                                    Verdict(error=f"{FAILED_PREFIX} : {error!r}"))
+            games[scenario.name] = result
+            evaluation.games = [games[s.name] for s in self.scenarios if s.name in games]
             _write_json(path, evaluation.to_json())
             verdict = result.verdict
             judged = (f"impression {verdict.overall}" if not verdict.error
@@ -333,16 +349,24 @@ class Optimisation:
 
     def run(self, generations: int, seeds: list[Path]) -> None:
         """Mène l'optimisation jusqu'à la génération `generations` comprise (0 :
-        les seuls candidats de départ), en reprenant où elle en était."""
+        les seuls candidats de départ), en reprenant où elle en était. Un
+        serveur injoignable l'arrête proprement : une ligne dans le journal,
+        puis la même commande, après la reprise du serveur, reprend (conception
+        9.5)."""
         self.seed(seeds)
         if not self.names(0):
             raise ValueError("aucun candidat de départ")
         for generation in range(generations + 1):
-            if generation > 0:
-                self.generate(generation)
-            for name in self.names(generation):
-                self.evaluate(name)
-            self.update_notebook(generation)
+            try:
+                if generation > 0:
+                    self.generate(generation)
+                for name in self.names(generation):
+                    self.evaluate(name)
+                self.update_notebook(generation)
+            except ServerUnreachable:
+                self.log("serveur injoignable : arrêt ; relancer le serveur, "
+                         "puis la même commande pour reprendre")
+                return
             (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
             self.log(f"génération {generation} terminée")
 
