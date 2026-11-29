@@ -37,7 +37,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "exps" / "qualite_jeu")]
 import discipline  # noqa: E402
 
 from jidar.inference import SGLangService  # noqa: E402
-from jidar.participants.llm import DATA_DIR, ModelSheet  # noqa: E402
+from jidar.participants.llm import DATA_DIR, DEFAULT_SETTINGS, ModelSheet  # noqa: E402
 
 
 def post(url: str, path: str, body: dict):
@@ -83,16 +83,16 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:30000")
     parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
     parser.add_argument("--consignes", default="")
-    parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"))
-    parser.add_argument("--forme-agir", default=None)
+    parser.add_argument("--profils", default="")
+    parser.add_argument("--reglages", default=str(DEFAULT_SETTINGS))
     parser.add_argument("--seule", default="", help="préfixe d'une situation (D1…)")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    sheet = ModelSheet.load(args.fiche)
+    sheet = ModelSheet.load(args.fiche, args.reglages)
     if args.consignes:
         sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
-    if args.forme_agir:
-        sheet = dataclasses.replace(sheet, agir_form=args.forme_agir)
+    if args.profils:
+        sheet = dataclasses.replace(sheet, profiles=Path(args.profils).resolve())
     service = SGLangService(args.url)
     tokenize = service.tokenize
     print(f"Fiche : {Path(args.fiche).name} ; consignes : {sheet.consignes.name} ; "
@@ -103,7 +103,7 @@ def main() -> None:
             continue
         for pid in situation.asked:
             person = next(p for p in discipline.PEOPLE if p.id == pid)
-            llm = discipline.make(person, service, sheet, Path(args.profils), 1)
+            llm = discipline.make(person, service, sheet, sheet.profiles, 1)
             operations = situation.operations
             for operation in operations(pid) if callable(operations) else operations:
                 llm.apply(operation)

@@ -1,29 +1,53 @@
-"""Fiche du modèle et textes des prompts (conception 7.5)."""
+"""Fiche du modèle, réglages de jeu et textes des prompts (conception 7.5)."""
 
 import dataclasses
 import re
 
 import pytest
 
+from jidar.participants.llm.actions import EXPONENT_KEYS, LABEL_KEYS, QUESTION_LABELS
 from jidar.participants.llm.sheet import (
     DATA_DIR,
+    DEFAULT_SETTINGS,
     NOTES_TITLE,
     ModelSheet,
     game_master_profile,
     sections,
 )
 
+GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 
-def test_the_repository_sheet_and_texts_load():
-    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
-    assert sheet.consignes.exists()
+
+def test_the_repository_sheet_settings_and_texts_load():
+    sheet = ModelSheet.load(GEMMA)
+    assert sheet.consignes.exists() and sheet.profiles == DATA_DIR / "profils.md"
     player, game_master = sheet.system_text(False), sheet.system_text(True)
     assert "Ton participant est un joueur." in player
     assert "Ton participant est le maître du jeu" in game_master
     assert "Ton participant est un joueur." not in game_master
-    assert {"Yoko", "Zorro", "Vera", "Xéna", "Walter"} <= set(sections(DATA_DIR / "profils.md"))
+    assert {"Yoko", "Zorro", "Vera", "Xéna", "Walter"} <= set(sections(sheet.profiles))
     assert sheet.end_token is None  # déduit du gabarit
     assert sheet.reply_suffix is None  # le prompt de génération, tel quel
+    assert set(sheet.labels) == set(LABEL_KEYS) and set(sheet.exponents) == set(EXPONENT_KEYS)
+    assert (sheet.segment_tokens, sheet.thought_tokens, sheet.reserve_factor) == (16, 16, 8)
+
+
+@pytest.mark.parametrize("name", ["defaut", "essai-c15", "variante-ben01"])
+def test_every_settings_file_of_the_repository_loads(name):
+    sheet = ModelSheet.load(GEMMA, DATA_DIR / "reglages" / f"{name}.toml")
+    assert sheet.profiles.exists()
+
+
+def test_the_settings_of_the_trial_ask_a_question_with_small_exponents():
+    sheet = ModelSheet.load(GEMMA, DATA_DIR / "reglages" / "essai-c15.toml")
+    assert sheet.agir_form == "question"
+    assert set(sheet.exponents.values()) == {0.1}
+    assert sheet.labels["rien_ecoute"] == QUESTION_LABELS["rien_ecoute"]
+
+
+def test_every_model_sheet_of_the_repository_loads():
+    for path in sorted((DATA_DIR / "modeles").glob("*.toml")):
+        ModelSheet.load(path)
 
 
 def test_the_muse_glimmer_sheet_declares_the_reply_suffix():
@@ -31,7 +55,7 @@ def test_the_muse_glimmer_sheet_declares_the_reply_suffix():
     assert sheet.reply_suffix == " to=user<|message|>"
     assert sheet.template_options == {}
     assert sheet.newline == "fin"
-    gemma = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    gemma = ModelSheet.load(GEMMA)
     assert gemma.newline == "debut"
     # la même contrainte, le saut de ligne en plus
     assert sheet.constraint == gemma.constraint.replace("]*", "\\n]*")
@@ -39,18 +63,13 @@ def test_the_muse_glimmer_sheet_declares_the_reply_suffix():
     assert not re.fullmatch(gemma.constraint, "Bon.\nSuite")
 
 
-def test_an_unknown_newline_setting_is_refused():
-    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
-    with pytest.raises(ValueError, match="saut de ligne"):
-        dataclasses.replace(sheet, newline="milieu")
-
-
-def test_the_sheet_may_declare_the_end_token(tmp_path):
-    text = (DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml").read_text(encoding="utf-8")
-    text = text.replace("[modele]\n", '[modele]\nfin_de_tour = "<|return|>"\n')
-    path = tmp_path / "fiche.toml"
-    path.write_text(text, encoding="utf-8")
-    assert ModelSheet.load(path).end_token == "<|return|>"
+def test_the_game_settings_are_given_back_complete():
+    sheet = ModelSheet.load(GEMMA)
+    settings = sheet.game_settings()
+    assert set(settings) == {"textes", "question", "libelles", "exposants", "tirage",
+                             "generation"}
+    assert settings["tirage"] == {"temperature": 1.0, "top_k": 64, "top_p": 1.0}
+    assert settings["textes"]["profils"] == str(DATA_DIR / "profils.md")
 
 
 def test_the_game_master_profile_carries_the_scenario(tmp_path):
@@ -73,80 +92,103 @@ def test_unwrap_keeps_fenced_blocks_as_they_are():
     )
 
 
-def sheet_with(tmp_path, old, new):
-    """La fiche du dépôt, une ligne remplacée, écrite à côté."""
-    text = (DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml").read_text(encoding="utf-8")
-    assert old in text
-    path = tmp_path / "fiche.toml"
-    path.write_text(text.replace(old, new), encoding="utf-8")
+def written(tmp_path, source, old, new, name):
+    """Un fichier du dépôt, une ligne remplacée, écrit à côté ; les chemins
+    des réglages restent ceux du dépôt."""
+    text = source.read_text(encoding="utf-8")
+    assert old in text, old
+    text = text.replace(old, new).replace('"../', f'"{DATA_DIR}/')
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
     return path
 
 
 @pytest.mark.parametrize("old, new, message", [
+    ('nom = "nvidia', 'name = "nvidia', "clé inconnue"),
+    ('nom = "nvidia/Gemma-4-26B-A4B-NVFP4"', 'nom = ""', "sans nom"),
+    ("[generation]", "[generations]", "section inconnue"),
+    ("contrainte = ", "contrainte = \"\"\ncontraint = ", "clé inconnue"),
+    ("gabarit = {", 'saut_de_ligne = "milieu"\ngabarit = {', "saut de ligne"),
+])
+def test_a_wrong_model_sheet_is_refused_with_its_name(tmp_path, old, new, message):
+    path = written(tmp_path, GEMMA, old, new, "fiche.toml")
+    with pytest.raises(ValueError, match=message) as caught:
+        ModelSheet.load(path)
+    assert f"fiche {path}" in str(caught.value)
+
+
+@pytest.mark.parametrize("old, new, message", [
     ("temperature = 1.0", "temperatur = 0.3", "clé inconnue : \\[tirage\\] temperatur"),
-    ("[decision]", "[decisions]", "section inconnue"),
+    ("[exposants]", "[exposant]", "section inconnue"),
     ('penser = "', 'pensr = "', "clé inconnue : \\[libelles\\] pensr"),
     ("top_k = 64", 'top_k = "64"', "valeur invalide"),
-    ('nom = "nvidia', 'name = "nvidia', "clé inconnue"),
-    ("exposant = 1.0", "exposant = -1.0", "exposant"),
-    ("exposant = 1.0", "exposant = 0", "exposant"),
+    ("parole_coupe = 1.0", "parole_coupe = 1.5", "exposant hors de"),
+    ("parole_coupe = 1.0", "parole_coupe = 0", "exposant hors de"),
+    ("parole_coupe = 1.0", "parole_coupe = nan", "non finie"),
+    ("parole_coupe = 1.0\n", "", "obligatoire absente : \\[exposants\\] parole_coupe"),
+    ('rien_ecoute = "Ne rien faire"\n', "", "obligatoire absente : \\[libelles\\] rien_ecoute"),
+    ('consignes = "../consignes/v2.md"\n', "", "obligatoire absente : \\[textes\\] consignes"),
     ("tokens_par_segment = 16", "tokens_par_segment = 0", "tokens par segment"),
-    ("tokens_par_segment = 16", "tokens_par_segment = 16\ntokens_par_pensee = 0",
-     "tokens par pensée"),
-    ("tokens_par_segment = 16", "tokens_par_segment = 16\nfacteur_reserve = 0",
-     "facteur de réserve"),
+    ("tokens_par_pensee = 16", "tokens_par_pensee = 0", "tokens par pensée"),
     ("unites_prefill = 12", "unites_prefill = 0", "pré-remplissage"),
-    ('forme_agir = "liste_etat"', 'forme_agir = "liste"', "forme"),
+    ('forme = "liste_etat"', 'forme = "liste"', "forme"),
     ("temperature = 1.0", "temperature = -0.5", "température"),
-    ("temperature = 1.0", "temperature = nan", "non finie"),
     ("temperature = 1.0", "temperature = inf", "non finie"),
-    ("exposant = 1.0", "exposant = inf", "non finie"),
+    ("top_p = 1.0", "top_p = 1.5", "top-p"),
     ('sections_joueur = ["Tronc commun", "Section joueur"]',
      'sections_joueur = ["Tronc commun", 3]', "des noms attendus"),
     ('sections_joueur = ["Tronc commun", "Section joueur"]',
      'sections_joueur = ["Inconnue"]', "sections absentes de v2.md"),
-    ('consignes = "consignes/v2.md"', 'consignes = "consignes/absentes.md"', "illisibles"),
-    ('sections_joueur = ["Tronc commun", "Section joueur"]', "sections_joueur = []",
-     "sections de consignes vide"),
-    ('nom = "nvidia/Gemma-4-26B-A4B-NVFP4"', 'nom = ""', "sans nom"),
+    ('consignes = "../consignes/v2.md"', 'consignes = "../consignes/absentes.md"', "illisibles"),
+    ('profils = "../profils.md"', 'profils = "../absents.md"', "profils illisibles"),
     ('penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"',
      'penser = ""', "libellé d'action vide"),
 ])
-def test_a_wrong_sheet_is_refused_with_its_name(tmp_path, old, new, message):
-    path = sheet_with(tmp_path, old, new)
+def test_wrong_settings_are_refused_with_their_name(tmp_path, old, new, message):
+    path = written(tmp_path, DEFAULT_SETTINGS, old, new, "reglages.toml")
     with pytest.raises(ValueError, match=message) as caught:
-        ModelSheet.load(path)
-    assert str(path) in str(caught.value)
+        ModelSheet.load(GEMMA, path)
+    assert f"réglages {path}" in str(caught.value)
 
 
-def test_the_thought_size_and_the_reserve_factor_are_read(tmp_path):
-    """Par défaut, une pensée se génère par autant de tokens qu'un segment, et
-    la réserve s'arrête à 8 fois ce nombre."""
-    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
-    assert (sheet.thought_tokens, sheet.reserve_factor) == (None, 8)
-    path = sheet_with(tmp_path, "tokens_par_segment = 16",
-                      "tokens_par_segment = 16\ntokens_par_pensee = 6\nfacteur_reserve = 3")
-    sheet = ModelSheet.load(path)
-    assert (sheet.thought_tokens, sheet.reserve_factor) == (6, 3)
-
-
-def test_a_missing_required_key_is_refused(tmp_path):
-    path = sheet_with(tmp_path, 'consignes = "consignes/v2.md"\n', "")
-    with pytest.raises(ValueError, match="obligatoire absente : \\[prompts\\] consignes"):
-        ModelSheet.load(path)
+def test_the_settings_paths_are_relative_to_their_file(tmp_path):
+    (tmp_path / "textes").mkdir()
+    for name in ("v2.md", "profils.md"):
+        source = DATA_DIR / ("consignes/v2.md" if name == "v2.md" else "profils.md")
+        (tmp_path / "textes" / name).write_text(source.read_text(encoding="utf-8"),
+                                                encoding="utf-8")
+    text = DEFAULT_SETTINGS.read_text(encoding="utf-8")
+    text = text.replace("../consignes/v2.md", "textes/v2.md").replace("../profils.md",
+                                                                       "textes/profils.md")
+    (tmp_path / "reglages.toml").write_text(text, encoding="utf-8")
+    sheet = ModelSheet.load(GEMMA, tmp_path / "reglages.toml")
+    assert sheet.consignes == tmp_path / "textes" / "v2.md"
 
 
 def test_a_replaced_value_is_checked_too():
-    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    sheet = ModelSheet.load(GEMMA)
     with pytest.raises(ValueError, match="exposant"):
-        dataclasses.replace(sheet, exponent=-1.0)
+        dataclasses.replace(sheet, exponents=sheet.exponents | {"lever_main": 2.0})
+    with pytest.raises(ValueError, match="exposants : il faut"):
+        dataclasses.replace(sheet, exponents={"lever_main": 1.0})
+    with pytest.raises(ValueError, match="libellés : il faut"):
+        dataclasses.replace(sheet, labels={"penser": "Penser"})
 
 
 def test_an_empty_constraint_or_end_token_is_refused():
-    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    sheet = ModelSheet.load(GEMMA)
     with pytest.raises(ValueError, match="contrainte"):
         dataclasses.replace(sheet, constraint="")
     with pytest.raises(ValueError, match="fin de tour"):
         dataclasses.replace(sheet, end_token="")
     with pytest.raises(ValueError, match="suite d'ouverture"):
         dataclasses.replace(sheet, reply_suffix="")
+
+
+def test_without_labels_or_exponents_the_code_defaults_are_those_of_the_form():
+    sheet = ModelSheet.load(GEMMA)
+    built = ModelSheet(model="m", template_options={}, consignes=sheet.consignes,
+                       player_sections=("Tronc commun",), game_master_sections=("Tronc commun",),
+                       agir_form="question")
+    assert built.labels == QUESTION_LABELS
+    assert set(built.exponents.values()) == {1.0}

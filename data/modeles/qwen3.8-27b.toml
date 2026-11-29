@@ -2,7 +2,8 @@
 # novembre 2026 avec le participant actuel (service-llm.md, § 7) ; réglages
 # repris de Gemma 4 26B A4B, pour comparer (le 12 novembre, avec l'ancien
 # format, un exposant de 2 à 4 donnait des délais plausibles).
-# Les chemins sont relatifs au dossier data/.
+# Les réglages de jeu — consignes, profils, libellés, exposants, tirage,
+# tokens par génération — sont à part (data/reglages/, conception 7.5).
 
 [modele]
 nom = "nvidia/Qwen3.8-27B-NVFP4"
@@ -11,40 +12,11 @@ nom = "nvidia/Qwen3.8-27B-NVFP4"
 # lequel le modèle clôt aussitôt une réponse pré-remplie (exps/qualite_jeu/,
 # 13 novembre).
 gabarit = { enable_thinking = false }
-# Le token de fin de tour se déduit du gabarit (son seul token spécial après
-# une réponse) ; sinon, le déclarer.
-
-[prompts]
-consignes = "consignes/v2.md"
-# Sections des consignes, dans l'ordre, selon le rôle du participant.
-sections_joueur = ["Tronc commun", "Section joueur"]
-sections_mj = ["Tronc commun", "Section MJ"]
-forme_agir = "liste_etat"
-# Mots (ou balises) du transcript repris dans le pré-remplissage.
-unites_prefill = 12
 # Saut de ligne en fin du mot qui précède (conception 7.3) : 33 prompts
 # conformes sur 33 (exps/tokenisation/, travail 363).
 saut_de_ligne = "fin"
 
-[libelles]
-# Libellés d'actions remplacés (les autres : valeurs par défaut du participant).
-penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"
-
-[tirage]
-temperature = 1.0
-top_k = 64
+[generation]
 # Jeu de caractères autorisé en génération : ni crochets, ni chevrons, ni
 # symboles, ni chiffres ; apostrophes et guillemets typographiques permis.
 contrainte = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ’‘“”]*"
-
-[decision]
-# Exposant correctif k (spec III.2) : p'(ne rien faire) = p(ne rien faire)^k.
-exposant = 1.0
-
-[generation]
-# Tokens demandés par génération de parole (spec III.1).
-tokens_par_segment = 16
-# Facultatifs (conception 7.4) : tokens_par_pensee, les tokens demandés par
-# génération de pensée (ceux d'un segment par défaut) ; facteur_reserve (8 par
-# défaut) : au-delà de ce multiple des tokens d'une génération, en réserve sans
-# fin de mot, la locution ou la pensée s'arrête.

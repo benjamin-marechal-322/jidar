@@ -21,8 +21,14 @@ annotations, et les pensées des LLM, dans les silences où elles ont lieu.
 `--reprise F [--frontiere N]` reprend une partie enregistrée (conception
 4.7) : là où elle s'était arrêtée, ou à la frontière N telle que la
 visionneuse la numérote — ce qui s'y joue est rejoué. La fiche et la table
-sont celles de l'enregistrement, sauf `--fiche` ; consignes, profils,
-exposant et graine peuvent changer ; `--duree` compte la suite.
+sont celles de l'enregistrement, sauf `--fiche`, ses réglages aussi s'ils sont
+encore là, sauf `--reglages` ; consignes, profils et graine peuvent changer ;
+`--duree` compte la suite.
+
+`--reglages F` : les réglages de jeu (conception 7.5) — consignes, profils,
+forme de la question, libellés et exposants des actions, tirage — dans un
+fichier complet (`data/reglages/defaut.toml` par défaut) ; `--consignes` et
+`--profils` remplacent les leurs.
 
 `--enregistrement [F]` enregistre la partie pour la visionneuse
 (`demos/visionneuse.html`, conception 8) : la vue d'ensemble, et pour
@@ -41,10 +47,9 @@ Exemples, serveur lancé (`doc/serveurs.md`) :
   `uv run python demos/demo_llm.py --mj-llm --fiche data/modeles/qwen3.8-27b-int4.toml
   --duree 300 --vue vue.txt --enregistrement`
 - la même avec la configuration d'essai du 15 novembre (série `coupures`,
-  forme `question`, exposant 0,1) et d'autres profils :
-  `uv run python demos/demo_llm.py --mj-llm --consignes
-  exps/qualite_jeu/variantes/consignes_v2_coupures15.md --forme-agir question
-  --exposant 0.1 --profils mes-profils.md --enregistrement`
+  forme `question`, exposants 0,1) et d'autres profils :
+  `uv run python demos/demo_llm.py --mj-llm --reglages data/reglages/essai-c15.toml
+  --profils mes-profils.md --enregistrement`
 - reprendre une partie enregistrée là où elle s'était arrêtée, 60 s de plus,
   en enregistrant la suite (la fiche et la table sont celles de la partie) :
   `uv run python demos/demo_llm.py --reprise parties/20261128-191500-qwen3.8-27b-int4.json.gz
@@ -78,6 +83,7 @@ from jidar.inference import SGLangService
 from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant
 from jidar.participants.llm import (
     DATA_DIR,
+    DEFAULT_SETTINGS,
     LlmParticipant,
     ModelSheet,
     game_master_profile,
@@ -175,6 +181,8 @@ def load_resume_arguments(args) -> Resume | None:
     meta = resume.data["meta"]
     if args.fiche is None and meta.get("fiche"):
         args.fiche = str(DATA_DIR / "modeles" / meta["fiche"])
+    if args.reglages is None and Path(meta.get("reglages_fichier", "")).is_file():
+        args.reglages = meta["reglages_fichier"]
     table_llm = meta.get("table") == "llm"
     if args.mj_llm and not table_llm:
         print("  attention : la partie reprise a Alice pour MJ, --mj-llm est ignoré")
@@ -233,13 +241,13 @@ def main() -> None:
     parser.add_argument("--mj-llm", action="store_true",
                         help="table entièrement LLM : Vera (MJ), Yoko, Zorro, Xéna, Walter, "
                              "sur le scénario du Sanglier Roux")
-    parser.add_argument("--exposant", type=float, default=None,
-                        help="exposant de p(rien) (sinon la fiche) ; < 1 allonge les silences")
-    parser.add_argument("--forme-agir", default=None, choices=["liste_etat", "question"],
-                        help="forme de la question d'action (sinon la fiche)")
-    parser.add_argument("--consignes", default="", help="fichier de consignes (sinon la fiche)")
-    parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"),
-                        help="fichier des profils")
+    parser.add_argument("--reglages", default=None,
+                        help="réglages de jeu (sinon ceux de la reprise, ou "
+                             "data/reglages/defaut.toml)")
+    parser.add_argument("--consignes", default="",
+                        help="fichier de consignes (sinon celui des réglages)")
+    parser.add_argument("--profils", default="",
+                        help="fichier des profils (sinon celui des réglages)")
     parser.add_argument("--journal", default="",
                         help="table LLM : fichier JSONL où écrire chaque prompt de génération")
     parser.add_argument("--journal-agir", default="",
@@ -265,13 +273,13 @@ def main() -> None:
     args.resume = load_resume_arguments(args)
     if args.fiche is None:
         args.fiche = str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
-    sheet = ModelSheet.load(args.fiche)
-    if args.exposant is not None:
-        sheet = dataclasses.replace(sheet, exponent=args.exposant)
-    if args.forme_agir is not None:
-        sheet = dataclasses.replace(sheet, agir_form=args.forme_agir)
+    if args.reglages is None:
+        args.reglages = str(DEFAULT_SETTINGS)
+    sheet = ModelSheet.load(args.fiche, args.reglages)
     if args.consignes:
         sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
+    if args.profils:
+        sheet = dataclasses.replace(sheet, profiles=Path(args.profils).resolve())
     service = SGLangService(args.url, priority=True,
                             top_logprobs=TOP_LOGPROBS if args.enregistrement else 0)
     check_server(service, sheet)
@@ -286,7 +294,7 @@ def main() -> None:
         return
     llms = {
         pid: LlmParticipant(pid, PEOPLE, service, sheet,
-                            profile_text(name, Path(args.profils)),
+                            profile_text(name, sheet.profiles),
                             rng=random.Random(rng.random()))
         for pid, name in (("yoko", "Yoko"), ("zorro", "Zorro"))
     }
@@ -350,13 +358,17 @@ def make_recorder(args, engine: Engine, service: SGLangService, sheet: ModelShee
         "modele": sheet.model,
         "fiche": Path(args.fiche).name,
         "consignes": Path(sheet.consignes).name,
-        "profils": Path(args.profils).name,
+        "profils": Path(sheet.profiles).name,
         "graine": args.graine,
         "duree": args.duree,
         "temps_reel": args.temps_reel,
         "table": "llm" if args.mj_llm else "alice",
-        "exposant": sheet.exponent,
-        "forme_agir": sheet.agir_form,
+        # les réglages en entier, textes compris : la partie dit avec quoi elle
+        # a été jouée
+        "reglages_fichier": str(Path(args.reglages).resolve()),
+        "reglages": sheet.game_settings(),
+        "textes": {"consignes": sheet.consignes.read_text(encoding="utf-8"),
+                   "profils": sheet.profiles.read_text(encoding="utf-8")},
     }
     if args.resume is not None:
         meta["reprise"] = {"de": Path(args.reprise).name, "frontiere": args.resume.frontier + 1}
@@ -535,9 +547,9 @@ def play_llm_table(args, service: SGLangService, sheet: ModelSheet, rng: random.
     llms = {}
     for person in LLM_TABLE:
         if person.role is ParticipantRole.GAME_MASTER:
-            profile = game_master_profile(person.name, SCENARIO, Path(args.profils))
+            profile = game_master_profile(person.name, SCENARIO, sheet.profiles)
         else:
-            profile = profile_text(person.name, Path(args.profils))
+            profile = profile_text(person.name, sheet.profiles)
         seen = JournalService(service, person.id, journal, lock) if journal else service
         llms[person.id] = LlmParticipant(person.id, LLM_TABLE, seen, sheet, profile,
                                          rng=random.Random(rng.random()))

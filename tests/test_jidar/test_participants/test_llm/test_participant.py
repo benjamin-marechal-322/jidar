@@ -8,7 +8,7 @@ import threading
 import pytest
 
 from jidar.inference import Cancelled, FakeInferenceService, Generation
-from jidar.participants.llm.actions import LlmAction, possible_actions
+from jidar.participants.llm.actions import EXPONENT_KEYS, LlmAction, possible_actions
 from jidar.participants.llm.participant import LlmParticipant, corrected
 from jidar.participants.llm.sheet import ModelSheet
 from jidar.protocol import (
@@ -85,16 +85,32 @@ def choose(rules):
 # --- tirage -----------------------------------------------------------------
 
 
-def test_correction_renormalizes_then_raises_nothing_to_the_exponent():
+def test_correction_renormalizes_then_corrects_each_action():
+    """Spec III.2 : p'(a) = 1 − (1 − p(a))^k_a sur les probabilités
+    renormalisées, « ne rien faire » prenant le reste."""
     raw = {LlmAction.NOTHING: 0.25, LlmAction.TAKE_FLOOR: 0.15, LlmAction.RAISE_HAND: 0.1}
-    same = corrected(raw, 1.0)
+    same = corrected(raw, {})
     assert same[LlmAction.NOTHING] == pytest.approx(0.5)
     assert same[LlmAction.TAKE_FLOOR] == pytest.approx(0.3)
-    squared = corrected(raw, 2.0)
-    assert squared[LlmAction.NOTHING] == pytest.approx(0.25)
-    assert squared[LlmAction.TAKE_FLOOR] == pytest.approx(0.75 * 0.6)
-    assert squared[LlmAction.RAISE_HAND] == pytest.approx(0.75 * 0.4)
-    assert corrected({LlmAction.NOTHING: 0.0}, 2.0) == {LlmAction.NOTHING: 1.0}
+    slowed = corrected(raw, {LlmAction.TAKE_FLOOR: 0.5, LlmAction.RAISE_HAND: 1.0})
+    assert slowed[LlmAction.TAKE_FLOOR] == pytest.approx(1 - 0.7 ** 0.5)
+    assert slowed[LlmAction.RAISE_HAND] == pytest.approx(0.2)
+    assert slowed[LlmAction.NOTHING] == pytest.approx(1 - (1 - 0.7 ** 0.5) - 0.2)
+    assert list(slowed)[0] is LlmAction.NOTHING
+    assert corrected({LlmAction.NOTHING: 0.0}, {}) == {LlmAction.NOTHING: 1.0}
+
+
+def test_taking_the_floor_has_its_exponent_in_a_silence_and_another_to_cut(sheet):
+    """L'exposant de « prendre la parole » est celui de sa situation : dans
+    un silence, ou en coupant quelqu'un."""
+    exponents = dict.fromkeys(EXPONENT_KEYS, 1.0) | {"parole_silence": 0.5, "parole_coupe": 0.1}
+    _, participant = make(dataclasses.replace(sheet, exponents=exponents))
+    say(participant.replica, "alice", "Bonjour à tous")
+    raw = {LlmAction.NOTHING: 0.5, LlmAction.TAKE_FLOOR: 0.5}
+    assert participant.correct(0, 3, raw)[LlmAction.TAKE_FLOOR] == pytest.approx(1 - 0.5 ** 0.1)
+    participant.replica.end_event(EndCause.STOP_SPEAKING, "alice")
+    participant.replica.add_silence(5)
+    assert participant.correct(1, 3, raw)[LlmAction.TAKE_FLOOR] == pytest.approx(1 - 0.5 ** 0.5)
 
 
 def test_possible_actions_follow_the_moment(sheet):

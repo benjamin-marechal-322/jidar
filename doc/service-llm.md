@@ -499,10 +499,10 @@ toucher ni au moteur, ni au participant LLM.
   (SGLang d'abord).
 - **Fiche par modèle**, en données : modèle servi, options du gabarit de chat
   (raisonnement désactivé), token de fin de tour s'il ne se déduit pas du
-  gabarit, variante de consignes, forme de
-  `<agir>`, libellés des actions, réglages de tirage, exposant correctif,
-  contrainte de caractères. Les consignes peuvent différer d'un modèle à
-  l'autre.
+  gabarit, contrainte de caractères. À part, des **réglages de jeu**
+  complets (depuis le 29 novembre, conception 7.5) : consignes, profils,
+  forme de `<agir>`, libellés et exposants correctifs des actions, réglages
+  de tirage. Les réglages peuvent différer d'un modèle à l'autre.
 - **Textes des prompts hors du code** (consignes, profils), comme dans
   l'expérience.
 - **Expériences rejouables** pour tout nouveau candidat : `exps/sglang_lot`

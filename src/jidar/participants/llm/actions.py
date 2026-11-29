@@ -48,16 +48,54 @@ CATALOG: dict[LlmAction, Action] = {
     LlmAction.CANCEL_ASIDE_REQUEST: Action.CANCEL_ASIDE_REQUEST,
 }
 
-_LABELS = {
-    LlmAction.NOTHING: "Ne rien faire",
-    LlmAction.TAKE_FLOOR: "Prendre la parole",
-    LlmAction.RAISE_HAND: "Lever la main",
-    LlmAction.LOWER_HAND: "Baisser la main",
-    LlmAction.START_SILENCE: "T'interrompre (commencer un silence)",
-    LlmAction.THINK: "Te mettre à réfléchir en silence",
-    LlmAction.STOP_THINKING: "Arrêter de réfléchir",
-    LlmAction.REQUEST_ASIDE: "Demander un aparté au MJ",
-    LlmAction.CANCEL_ASIDE_REQUEST: "Annuler ta demande d'aparté",
+#: Les situations d'une action dans la question `<agir>` : les clés de ses
+#: libellés et de ses exposants (réglages de jeu, conception 7.5). « Ne rien
+#: faire » se dit selon ce qui dure (parler, écouter, réfléchir, le silence),
+#: prendre la parole selon qu'on coupe quelqu'un ou non ; `{autre}`, dans un
+#: libellé, est le nom de celui qui parle.
+LABEL_KEYS = (
+    "rien_parle", "rien_ecoute", "rien_pense", "rien_silence",
+    "parole_silence", "parole_coupe",
+    "lever_main", "baisser_main", "interrompre", "penser", "arreter_penser",
+    "aparte", "annuler_aparte",
+)
+#: Les situations des actions autres que « ne rien faire », clés des exposants.
+EXPONENT_KEYS = tuple(key for key in LABEL_KEYS if not key.startswith("rien_"))
+
+#: Les libellés de la forme `liste_etat`, avant les réglages de jeu.
+LIST_LABELS = {
+    "rien_parle": "Ne rien faire (continuer à parler)",
+    "rien_ecoute": "Ne rien faire",
+    "rien_pense": "Ne rien faire (continuer à réfléchir)",
+    "rien_silence": "Ne rien faire",
+    "parole_silence": "Prendre la parole",
+    "parole_coupe": "Prendre la parole (tu coupes {autre})",
+    "lever_main": "Lever la main",
+    "baisser_main": "Baisser la main",
+    "interrompre": "T'interrompre (commencer un silence)",
+    "penser": "Te mettre à réfléchir en silence",
+    "arreter_penser": "Arrêter de réfléchir",
+    "aparte": "Demander un aparté au MJ",
+    "annuler_aparte": "Annuler ta demande d'aparté",
+}
+
+#: Les libellés de la forme `question` : chaque action est faite
+#: « immédiatement », et ne rien faire dit ce qui dure (l'occasion d'agir
+#: revient au dixième suivant).
+QUESTION_LABELS = {
+    "rien_parle": "Ne rien faire (continuer à parler, au moins une syllabe de plus)",
+    "rien_ecoute": "Ne rien faire (écouter {autre}, au moins une syllabe de plus)",
+    "rien_pense": "Ne rien faire (continuer à réfléchir, au moins 0,1 s de plus)",
+    "rien_silence": "Ne rien faire (laisser durer le silence au moins 0,1 s de plus)",
+    "parole_silence": "Prendre la parole immédiatement",
+    "parole_coupe": "Prendre la parole immédiatement (tu coupes {autre})",
+    "lever_main": "Lever la main immédiatement",
+    "baisser_main": "Baisser la main immédiatement",
+    "interrompre": "T'interrompre immédiatement (commencer un silence)",
+    "penser": "Te mettre immédiatement à réfléchir en silence",
+    "arreter_penser": "Arrêter immédiatement de réfléchir",
+    "aparte": "Demander immédiatement un aparté au MJ",
+    "annuler_aparte": "Annuler immédiatement ta demande d'aparté",
 }
 
 
@@ -100,18 +138,23 @@ def possible_actions(
     return actions
 
 
-#: Forme `question` : chaque action est faite « immédiatement », et ne rien
-#: faire dit ce qui dure (l'occasion d'agir revient au dixième suivant).
-_QUESTION_LABELS = {
-    LlmAction.TAKE_FLOOR: "Prendre la parole immédiatement",
-    LlmAction.RAISE_HAND: "Lever la main immédiatement",
-    LlmAction.LOWER_HAND: "Baisser la main immédiatement",
-    LlmAction.START_SILENCE: "T'interrompre immédiatement (commencer un silence)",
-    LlmAction.THINK: "Te mettre immédiatement à réfléchir en silence",
-    LlmAction.STOP_THINKING: "Arrêter immédiatement de réfléchir",
-    LlmAction.REQUEST_ASIDE: "Demander immédiatement un aparté au MJ",
-    LlmAction.CANCEL_ASIDE_REQUEST: "Annuler immédiatement ta demande d'aparté",
-}
+def situation_key(
+    action: LlmAction, replica: TranscriptCore, me: str, marker: Marker, thinking: bool
+) -> str:
+    """La situation d'une action à une frontière (`LABEL_KEYS`) : « ne rien
+    faire » selon ce qui dure — sa propre parole, celle d'un autre, sa
+    pensée, le silence —, prendre la parole selon qu'on coupe quelqu'un ; les
+    autres actions, leur nom."""
+    event = replica.event(marker.event_index)
+    other = event.type is EventType.LOCUTION and event.speaker != me
+    match action:
+        case LlmAction.NOTHING:
+            if event.type is EventType.LOCUTION:
+                return "rien_ecoute" if other else "rien_parle"
+            return "rien_pense" if thinking else "rien_silence"
+        case LlmAction.TAKE_FLOOR:
+            return "parole_coupe" if other else "parole_silence"
+    return action.value
 
 
 def label(
@@ -120,43 +163,16 @@ def label(
     me: str,
     marker: Marker,
     thinking: bool,
-    overrides: dict[str, str],
-    form: str = "liste_etat",
+    labels: dict[str, str],
 ) -> str:
-    """Le libellé d'une action dans la liste numérotée ; la fiche peut le
-    remplacer (`overrides`, par valeur d'action)."""
-    if action.value in overrides:
-        return overrides[action.value]
+    """Le libellé d'une action dans la liste numérotée : celui de sa situation
+    (`situation_key`) dans les réglages, `{autre}` remplacé par le nom de
+    celui qui parle."""
+    text = labels[situation_key(action, replica, me, marker, thinking)]
     event = replica.event(marker.event_index)
-    speaking = event.type is EventType.LOCUTION
-    if form == "question":
-        return _question_label(action, replica, me, event, thinking)
-    if action is LlmAction.NOTHING:
-        if speaking and event.speaker == me:
-            return "Ne rien faire (continuer à parler)"
-        if thinking:
-            return "Ne rien faire (continuer à réfléchir)"
-    if action is LlmAction.TAKE_FLOOR and speaking and event.speaker != me:
-        return f"Prendre la parole (tu coupes {display_name(replica, event.speaker)})"
-    return _LABELS[action]
-
-
-def _question_label(
-    action: LlmAction, replica: TranscriptCore, me: str, event: Event, thinking: bool
-) -> str:
-    speaking = event.type is EventType.LOCUTION
-    other = display_name(replica, event.speaker) if speaking and event.speaker != me else None
-    if action is LlmAction.NOTHING:
-        if speaking and other is None:
-            return "Ne rien faire (continuer à parler, au moins une syllabe de plus)"
-        if other is not None:
-            return f"Ne rien faire (écouter {other}, au moins une syllabe de plus)"
-        if thinking:
-            return "Ne rien faire (continuer à réfléchir, au moins 0,1 s de plus)"
-        return "Ne rien faire (laisser durer le silence au moins 0,1 s de plus)"
-    if action is LlmAction.TAKE_FLOOR and other is not None:
-        return f"Prendre la parole immédiatement (tu coupes {other})"
-    return _QUESTION_LABELS[action]
+    if event.type is EventType.LOCUTION and event.speaker != me:
+        text = text.replace("{autre}", display_name(replica, event.speaker))
+    return text
 
 
 def situation(replica: TranscriptCore, me: str, marker: Marker, thinking: bool) -> str:

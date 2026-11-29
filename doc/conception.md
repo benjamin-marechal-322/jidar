@@ -1346,7 +1346,8 @@ touche ni au moteur, ni au participant LLM.
 ## 7.1 Trois couches
 
 - **`LlmParticipant`** — implémente `SpeculativeParticipant` (3.5). Il tient
-  sa copie, le profil du participant, la fiche du modèle (7.5) et ses
+  sa copie, le profil du participant, la fiche du modèle et les réglages de
+  jeu (7.5) et ses
   pensées ; il construit les questions, tire les actions (spec III.2) et
   découpe les segments.
 - **`PromptBuilder`** — transforme copie, consignes, profil et tâche en
@@ -1453,7 +1454,7 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
 ## 7.3 Construction des prompts (forme A)
 
 - **Messages** (`doc/service-llm.md`, § 3) : système = consignes génériques
-  (fichier désigné par la fiche) ; utilisateur = profil du participant, la
+  (fichier désigné par les réglages de jeu) ; utilisateur = profil du participant, la
   ligne « Transcript de la partie, jusqu'à l'instant présent : », le
   transcript, la balise de tâche ; assistant = pré-remplissage éventuel.
 - **Gabarit découvert, pas réécrit.** Au démarrage, le service rend une
@@ -1533,14 +1534,15 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
   les annotations de cette frontière, 3.5), un retour à
   la ligne, puis `<agir> {nom}, à cet instant ({état}) :`, la liste numérotée
   des actions possibles à cette frontière (spec I.7) et « Réponds par un
-  seul chiffre. » (forme `liste_etat` ; d'autres formes selon la fiche).
+  seul chiffre. » (forme `liste_etat` ; l'autre forme, et les libellés, selon
+  les réglages de jeu).
   L'état dit qui parle, si c'est en plein mot, ou depuis combien de temps
   dure le silence (« silence depuis 2,3 s »).
 - **Génération** : le transcript finit par la locution (ou la pensée) en
   cours, au moins son en-tête `[{nom} parle]`, suivie du marqueur
   `<ta parole>` (`<ta pensée>`) ; puis la balise `<parler> {nom}` (ou
   `<penser> {nom}`). La réponse est pré-remplie avec les derniers mots ou
-  balises du transcript (douze, fiche), à travers les lignes, retours à la
+  balises du transcript (douze, réglages de jeu), à travers les lignes, retours à la
   ligne gardés. Elle commence par un mot et finit à la fin du transcript, sans
   espace finale (les tokens portent l'espace qui les précède). Une parole
   générée — parole ou pensée — commence obligatoirement par une espace
@@ -1559,11 +1561,12 @@ répondre :
 2. `score` avec tous les chiffres pour candidats ; garder les numéros des
    actions possibles, renormaliser (la masse tombée ailleurs est un
    indicateur de diagnostic) ;
-3. corriger le **moment** d'agir, pas le choix de l'action (spec III.2) :
-   avec h = 1 − p(rien) et q(a) = p(a) / h pour a ≠ rien, l'exposant k de la
-   fiche donne 1 − h' = (1 − h)^k, puis p'(rien) = 1 − h' et
-   p'(a) = h' · q(a) ; autrement dit p'(rien) = p(rien)^k, les autres actions
-   se partageant le reste dans leurs proportions. Puis tirer frontière par
+3. corriger la fréquence de chaque action (spec III.2) : p'(a) =
+   1 − (1 − p(a))^k pour chaque action autre que « ne rien faire », k étant
+   l'exposant de sa situation dans les réglages de jeu (`situation_key` :
+   `parole_silence` ou `parole_coupe` pour prendre la parole, le nom de
+   l'action pour les autres) ; « ne rien faire » prend le reste
+   (`LlmParticipant.correct`, `corrected`). Puis tirer frontière par
    frontière, dans l'ordre ;
 4. à la première action tirée :
    - une action du catalogue (I.7) : la renvoyer (`Interruption`) ; le lot
@@ -1598,7 +1601,7 @@ répondre :
 **Génération continue** (`stream.py`, spec III.1, III.4). Une locution, une
 pensée ont chacune leur **flux** : le prompt de départ P0, les tokens bruts
 générés depuis, et combien en sont repris. Chaque génération demande N
-tokens (P pour une pensée, fiche) à la suite de P0 **et de tous les tokens
+tokens (P pour une pensée, réglages de jeu) à la suite de P0 **et de tous les tokens
 bruts**, tels quels : le modèle répond comme d'un seul tenant, et le cache
 du serveur sert à plein. On reprend jusqu'à la dernière frontière entre mots
 (un blanc finit un token ou commence le suivant) ; le mot qui suit attend en
@@ -1696,26 +1699,55 @@ fin du silence
 (une coupure) arrête la pensée à cette fin, finie : ce qui en était généré
 au-delà n'a pas lieu.
 
-## 7.5 Fiche du modèle
+## 7.5 Fiche du modèle et réglages de jeu
 
-Un fichier TOML par modèle, en données (`data/modeles/`) ; les textes sont
-des fichiers à part, hors du code : consignes (`data/consignes/`, une
-section par partie, choisies selon le rôle), profils (`data/profils.md`).
-Une section ou une clé inconnue, une clé obligatoire absente, une valeur du
-mauvais type, non finie ou hors de ses bornes (exposant ≤ 0, par exemple),
-une section de consignes absente du fichier sont refusées au chargement.
+Deux fichiers TOML, en données : la **fiche du modèle** (`data/modeles/`),
+ce qui est propre au modèle servi, et les **réglages de jeu**
+(`data/reglages/`), tout ce qui règle la table et s'optimise ;
+`ModelSheet.load(fiche, réglages)` les réunit (`data/reglages/defaut.toml`
+par défaut). Les textes sont des fichiers à part, hors du code : consignes
+(`data/consignes/`, une section par partie, choisies selon le rôle),
+profils (`data/profils.md`). Une section ou une clé inconnue, une clé
+obligatoire absente, une valeur du mauvais type, non finie ou hors de ses
+bornes, une section de consignes absente du fichier sont refusées au
+chargement, l'erreur nommant le fichier fautif.
 
-- modèle servi, options du gabarit de chat (raisonnement désactivé), token
-  de fin de tour s'il ne se déduit pas du gabarit (7.2), suite d'ouverture
-  si le prompt de génération du gabarit ne suffit pas (7.3, Muse Glimmer) ;
-- fichier de consignes ; forme de `<agir>` ; libellés des actions (« penser »
-  en réflexion longue pour Gemma) ;
-- réglages de tirage (température, top-k, top-p), contrainte de caractères ;
-- `saut_de_ligne` (section `[prompts]`) : `debut` (défaut) ou `fin`, le
+**La fiche du modèle :**
+
+- `[modele]` : modèle servi, options du gabarit de chat (raisonnement
+  désactivé), token de fin de tour s'il ne se déduit pas du gabarit (7.2),
+  suite d'ouverture si le prompt de génération du gabarit ne suffit pas
+  (7.3, Muse Glimmer), `saut_de_ligne` : `debut` (défaut) ou `fin`, le
   morceau auquel va le saut de ligne en tokenisant mot par mot (7.3) ;
-- section `[generation]` : N (`tokens_par_segment`), P (`tokens_par_pensee`,
-  N par défaut), R (`facteur_reserve`, 8 par défaut ; 7.4) ;
-- exposant correctif k (spec III.2, 7.4).
+- `[generation]` : la contrainte de caractères, R (`facteur_reserve`, 8 par
+  défaut ; 7.4).
+
+**Les réglages de jeu**, complets — chaque clé est obligatoire, sans
+valeur par défaut (un candidat de l'optimisation les écrit en entier) ;
+leurs chemins sont relatifs à leur fichier :
+
+- `[textes]` : consignes et leurs sections par rôle, profils ;
+- `[question]` : forme de `<agir>` (`liste_etat` ou `question`), unités du
+  pré-remplissage ;
+- `[libelles]` : le libellé de chaque action par situation (13 clés,
+  `LABEL_KEYS`) — « ne rien faire » quand on parle, qu'on écoute
+  (`{autre}` : le nom de celui qui parle), qu'on réfléchit, dans un
+  silence ; prendre la parole dans un silence ou en coupant ; les autres
+  actions ;
+- `[exposants]` : l'exposant correctif de chaque action par situation,
+  dans ]0, 1] (9 clés, `EXPONENT_KEYS` ; spec III.2, 7.4) ;
+- `[tirage]` : température, top-k (0 : sans), top-p (1 : sans) ;
+- `[generation]` : N (`tokens_par_segment`), P (`tokens_par_pensee`).
+
+Les réglages du dépôt : `defaut.toml` (consignes v2, profils, forme
+`liste_etat` ; les libellés et l'exposant de l'ancienne fiche),
+`essai-c15.toml` (la configuration d'essai du 15 novembre ; exposants à
+0,1, l'équivalent de l'ancien exposant global 0,1 pour des actions peu
+probables), `variante-ben01.toml` (les variantes de Benjamin). Construit
+dans le code (tests), un `ModelSheet` sans libellés prend ceux de sa forme
+(`LIST_LABELS`, `QUESTION_LABELS`), sans exposants des exposants à 1.
+`game_settings()` rend les réglages de jeu en entier : un enregistrement
+les garde avec les textes des consignes et des profils (8.4).
 
 ## 7.6 Changement du protocole moteur ↔ participant
 
@@ -1818,8 +1850,9 @@ Du JSON compressé par gzip, écrit à côté puis renommé (toujours entier ;
 la démo l'écrit toutes les 10 s de jeu en temps virtuel, à la fin, et si
 la partie est interrompue) :
 
-- `format` (`jidar-partie`), `version`, `meta` (modèle, fiche, consignes,
-  graine…) ;
+- `format` (`jidar-partie`), `version`, `meta` (modèle, fiche, graine, les
+  réglages de jeu en entier et leur fichier, les textes des consignes et des
+  profils…) ;
 - `participants` : identifiant, nom d'affichage, rôle, LLM ou non ;
 - `frontiers` : les frontières jusqu'au présent, dans l'ordre —
   `[événement, frontière, instant en secondes]`, frontières ≥ 1 (la
@@ -1863,7 +1896,8 @@ avec lui.
 `demo_llm.py --reprise F [--frontiere N]` reprend la partie : là où elle
 s'était arrêtée, ou à la frontière N telle que la visionneuse la numérote
 (index + 1). La fiche et la table sont celles de l'enregistrement, sauf
-`--fiche` ; consignes, profils, exposant et graine peuvent changer —
+`--fiche`, ses réglages de jeu aussi s'ils sont encore là, sauf
+`--reglages` ; réglages, consignes, profils et graine peuvent changer —
 reprendre plusieurs fois au même point, en changeant les consignes, est
 fait pour cela. Le nouvel enregistrement recopie les sorties d'avant la
 frontière de reprise (sauf si le modèle a changé : ses tokens ne seraient

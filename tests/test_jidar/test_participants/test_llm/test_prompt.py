@@ -5,7 +5,7 @@ import re
 import pytest
 
 from jidar.inference import FAKE_SKELETON, FakeInferenceService
-from jidar.participants.llm.actions import label, possible_actions
+from jidar.participants.llm.actions import QUESTION_LABELS, label, possible_actions
 from jidar.participants.llm.prompt import PromptBuilder, Thought, table_line, thought_text
 from jidar.transcript import AnnotationType, EndCause, Marker
 
@@ -343,7 +343,7 @@ QUESTION_HEAD = (
 
 def question_labels(replica, marker, thinking=False):
     options = possible_actions(replica, "zorro", marker, thinking)
-    return [label(a, replica, "zorro", marker, thinking, {}, "question") for a in options]
+    return [label(a, replica, "zorro", marker, thinking, QUESTION_LABELS) for a in options]
 
 
 def test_question_form_closes_the_transcript_and_asks_what_happens_now():

@@ -14,7 +14,7 @@ Serveur lancé (`doc/serveurs.md`), depuis la racine du dépôt :
 
 ```
 python exps/tokenisation/espaces.py [--url http://localhost:30000]
-python exps/tokenisation/jonction.py --fiche data/modeles/muse-glimmer-30b.toml [--consignes …] [--profils …] [--forme-agir question] [--seule D6]
+python exps/tokenisation/jonction.py --fiche data/modeles/muse-glimmer-30b.toml [--consignes …] [--profils …] [--reglages data/reglages/essai-c15.toml] [--seule D6]
 ```
 
 ## Ce qui est mesuré

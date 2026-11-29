@@ -543,7 +543,9 @@ review) : les chiffres ci-dessous valent pour le format de l'époque.
 
 - **Parties** : `demos/demo_llm.py --mj-llm --duree 90 --graine N`, avec
   `--consignes`, `--profils`, `--exposant` (sinon celui de la fiche),
-  `--forme-agir question|liste_etat`. `--journal F.jsonl` écrit chaque prompt
+  `--forme-agir question|liste_etat` — options de l'époque ; depuis le 29
+  novembre, la forme, les libellés et les exposants (par action) sont dans
+  un fichier de réglages de jeu, `--reglages` (conception 7.5). `--journal F.jsonl` écrit chaque prompt
   de génération et le texte produit ; `--journal-agir vera,xena` y ajoute les
   décisions `<agir>` de ces participants (probabilités brutes et corrigées,
   action tirée, prompt complet quand l'action n'est pas « rien »). La démo

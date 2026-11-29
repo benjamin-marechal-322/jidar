@@ -29,7 +29,7 @@ from jidar.transcript import (
     display_name,
 )
 
-from .actions import CATALOG, LlmAction, label, possible_actions, situation
+from .actions import CATALOG, LlmAction, label, possible_actions, situation, situation_key
 from .prompt import PromptBuilder, Thought, table_line, thought_text
 from .sheet import ModelSheet
 from .stream import SEPARATORS, Stream, TokenTexts, extend, take
@@ -40,21 +40,24 @@ logger = logging.getLogger(__name__)
 _LOW_MASS = 0.5
 
 
-def corrected(probabilities: dict[LlmAction, float], exponent: float) -> dict[LlmAction, float]:
-    """La distribution renormalisée sur les actions envisageables, puis corrigée
-    sur le moment d'agir (spec III.2) : p'(rien) = p(rien)^k, les autres
-    actions se partageant le reste dans leurs proportions."""
+def corrected(
+    probabilities: dict[LlmAction, float], exponents: dict[LlmAction, float]
+) -> dict[LlmAction, float]:
+    """La distribution renormalisée sur les actions envisageables, puis
+    corrigée action par action (spec III.2) : p'(a) = 1 − (1 − p(a))^k_a pour
+    chaque action autre que « ne rien faire » — l'exposant k_a, dans ]0, 1],
+    est celui de sa situation (réglages de jeu) ; il ramène sa fréquence à
+    l'échelle du tick —, « ne rien faire » prenant le reste. Une action sans
+    exposant garde sa probabilité."""
     total = sum(probabilities.values())
     if total <= 0:
         return {LlmAction.NOTHING: 1.0}
-    nothing = probabilities.get(LlmAction.NOTHING, 0.0) / total
-    acting = 1 - nothing
-    new_nothing = nothing**exponent
-    out = {LlmAction.NOTHING: new_nothing}
-    for action, p in probabilities.items():
-        if action is not LlmAction.NOTHING:
-            out[action] = (1 - new_nothing) * (p / total) / acting if acting > 0 else 0.0
-    return out
+    out = {
+        action: 1 - (1 - p / total) ** exponents.get(action, 1.0)
+        for action, p in probabilities.items() if action is not LlmAction.NOTHING
+    }
+    nothing = max(1 - sum(out.values()), 0.0)
+    return {LlmAction.NOTHING: nothing, **out} if LlmAction.NOTHING in probabilities else out
 
 
 def draw(distribution: dict[LlmAction, float], rng: random.Random) -> LlmAction:
@@ -445,8 +448,7 @@ class LlmParticipant:
             != boundary - thought.start)
         options = possible_actions(self._replica, me, marker, thinking, inside)
         labels = [
-            label(a, self._replica, me, marker, thinking, self._sheet.labels,
-                  self._sheet.agir_form)
+            label(a, self._replica, me, marker, thinking, self._sheet.labels)
             for a in options
         ]
         state = situation(self._replica, me, marker, thinking)
@@ -474,6 +476,20 @@ class LlmParticipant:
                 self._participant_id, event_index, boundary, mass,
             )
 
+    def correct(
+        self, event_index: int, boundary: int, raw: dict[LlmAction, float]
+    ) -> dict[LlmAction, float]:
+        """La distribution corrigée d'une décision à la frontière (`corrected`),
+        l'exposant de chaque action selon sa situation (aussi pour les
+        expériences)."""
+        marker = Marker(event_index, boundary)
+        me = self._participant_id
+        exponents = {
+            action: self._sheet.exponents[situation_key(action, self._replica, me, marker, False)]
+            for action in raw if action is not LlmAction.NOTHING
+        }
+        return corrected(raw, exponents)
+
     def _decide(
         self,
         event_index: int,
@@ -484,7 +500,7 @@ class LlmParticipant:
     ) -> LlmAction:
         raw = {action: score.get(self._digits[n], 0.0) for n, action in enumerate(options)}
         mass = sum(raw.values())
-        distribution = corrected(raw, self._sheet.exponent)
+        distribution = self.correct(event_index, boundary, raw)
         action = draw(distribution, self._rng)
         logger.debug(
             "%s (%d, %d) : %s (masse des numéros possibles %.2f) -> %s",

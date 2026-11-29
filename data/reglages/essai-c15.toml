@@ -1,0 +1,62 @@
+# La configuration d'essai du 15 novembre (exps/qualite_jeu/, « Vers une table à
+# 5 LLM qui se tient ») : série « coupures » n° 15, forme « question ».
+# Réglages de jeu (conception 7.5) : tout ce qui règle la table, complet —
+# chaque clé est obligatoire. Les chemins sont relatifs à ce fichier.
+
+[textes]
+consignes = "../../exps/qualite_jeu/variantes/consignes_v2_coupures15.md"
+# Sections des consignes, dans l'ordre, selon le rôle du participant.
+sections_joueur = ["Tronc commun", "Section joueur"]
+sections_mj = ["Tronc commun", "Section MJ"]
+profils = "../profils.md"
+
+[question]
+# Forme de la question <agir> : « liste_etat » ou « question » (conception 7.3).
+forme = "question"
+# Mots (ou balises) du transcript repris dans le pré-remplissage.
+unites_prefill = 12
+
+[libelles]
+# Le libellé de chaque action, par situation ; {autre} : le nom de celui qui
+# parle. « Ne rien faire » quand on parle, qu'on écoute, qu'on réfléchit, dans
+# un silence ; prendre la parole dans un silence, ou en coupant quelqu'un.
+rien_parle = "Ne rien faire (continuer à parler, au moins une syllabe de plus)"
+rien_ecoute = "Ne rien faire (écouter {autre}, au moins une syllabe de plus)"
+rien_pense = "Ne rien faire (continuer à réfléchir, au moins 0,1 s de plus)"
+rien_silence = "Ne rien faire (laisser durer le silence au moins 0,1 s de plus)"
+parole_silence = "Prendre la parole immédiatement"
+parole_coupe = "Prendre la parole immédiatement (tu coupes {autre})"
+lever_main = "Lever la main immédiatement"
+baisser_main = "Baisser la main immédiatement"
+interrompre = "T'interrompre immédiatement (commencer un silence)"
+penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"
+arreter_penser = "Arrêter immédiatement de réfléchir"
+aparte = "Demander immédiatement un aparté au MJ"
+annuler_aparte = "Annuler immédiatement ta demande d'aparté"
+
+[exposants]
+# Exposant correctif de chaque action, par situation, dans ]0, 1] (spec III.2) :
+# p'(a) = 1 − (1 − p(a))^k, « ne rien faire » prenant le reste ; 1 : sans
+# correction.
+# Ici 0,1 partout : l'équivalent, pour des actions peu probables, de
+# l'ancien exposant global 0,1 sur « ne rien faire » (p'(rien) = p(rien)^0,1).
+parole_silence = 0.1
+parole_coupe = 0.1
+lever_main = 0.1
+baisser_main = 0.1
+interrompre = 0.1
+penser = 0.1
+arreter_penser = 0.1
+aparte = 0.1
+annuler_aparte = 0.1
+
+[tirage]
+temperature = 1.0
+# 0 : sans top-k ; 1.0 : sans top-p.
+top_k = 64
+top_p = 1.0
+
+[generation]
+# Tokens demandés par génération de parole (spec III.1) et de pensée (III.4).
+tokens_par_segment = 16
+tokens_par_pensee = 16

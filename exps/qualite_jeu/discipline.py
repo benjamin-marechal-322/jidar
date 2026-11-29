@@ -6,13 +6,13 @@ pour chacune, ce que chaque participant interrogé ferait.
 Pour chaque participant interrogé, à chaque frontière de la fenêtre (silence
 ou parole en cours) : la question d'action telle que le participant LLM la
 construit, évaluée par le serveur. On rapporte, sur la fenêtre, la
-probabilité d'agir (correction par l'exposant comprise, le tirage étant
+probabilité d'agir (correction par les exposants comprise, le tirage étant
 indépendant à chaque frontière) et ce qu'il ferait alors. Pour le MJ, dans
 les situations qui le demandent, quelques paroles générées.
 
 Usage (relais) : `{"script": "qualite_jeu/discipline.py", "args": [...]}` ;
-mêmes options de textes que la démo (`--consignes`, `--profils`,
-`--forme-agir`, `--exposant`).
+mêmes options de textes que la démo (`--reglages`, `--consignes`,
+`--profils`).
 """
 
 import argparse
@@ -28,13 +28,13 @@ sys.path[:0] = [str(ROOT / "src")]
 from jidar.inference import CancelToken, SGLangService  # noqa: E402
 from jidar.participants.llm import (  # noqa: E402
     DATA_DIR,
+    DEFAULT_SETTINGS,
     LlmAction,
     LlmParticipant,
     ModelSheet,
     game_master_profile,
     profile_text,
 )
-from jidar.participants.llm.participant import corrected  # noqa: E402
 from jidar.protocol import ReplicaOperation  # noqa: E402
 from jidar.protocol import ReplicaOperationKind as K  # noqa: E402
 from jidar.transcript import (  # noqa: E402
@@ -409,7 +409,7 @@ def make(person: Participant, service, sheet, profiles: Path, seed: int) -> LlmP
                           rng=random.Random(seed))
 
 
-def evaluate(llm: LlmParticipant, service, window: int, exponent: float):
+def evaluate(llm: LlmParticipant, service, window: int):
     """Les décisions aux `window` dernières frontières du dernier événement :
     par frontière, les
     probabilités brutes ; sur la fenêtre, la probabilité d'agir et le
@@ -427,8 +427,8 @@ def evaluate(llm: LlmParticipant, service, window: int, exponent: float):
         scores.append({a: score.get(digits[n], 0.0) for n, a in enumerate(options)})
     still = 1.0
     mix: dict[str, float] = {}
-    for raw in scores:
-        dist = corrected(raw, exponent)
+    for boundary, raw in zip(boundaries, scores, strict=True):
+        dist = llm.correct(event, boundary, raw)
         for action, p in dist.items():
             if action.value != "rien":
                 mix[action.value] = mix.get(action.value, 0.0) + still * p
@@ -441,36 +441,34 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:30000")
     parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
     parser.add_argument("--consignes", default="")
-    parser.add_argument("--profils", default=str(DATA_DIR / "profils.md"))
-    parser.add_argument("--forme-agir", default=None)
-    parser.add_argument("--exposant", type=float, default=None)
+    parser.add_argument("--profils", default="")
+    parser.add_argument("--reglages", default=str(DEFAULT_SETTINGS))
     parser.add_argument("--generations", type=int, default=3)
     parser.add_argument("--seule", default="", help="préfixe d'une situation (D1…)")
     parser.add_argument("--prompt", action="store_true",
                         help="écrit la dernière question de chacun, en entier, dans prompts/")
     args = parser.parse_args()
-    sheet = ModelSheet.load(args.fiche)
+    sheet = ModelSheet.load(args.fiche, args.reglages)
     if args.consignes:
         sheet = dataclasses.replace(sheet, consignes=Path(args.consignes).resolve())
-    if args.forme_agir:
-        sheet = dataclasses.replace(sheet, agir_form=args.forme_agir)
-    if args.exposant is not None:
-        sheet = dataclasses.replace(sheet, exponent=args.exposant)
+    if args.profils:
+        sheet = dataclasses.replace(sheet, profiles=Path(args.profils).resolve())
     service = SGLangService(args.url)
-    print(f"Consignes : {sheet.consignes.name} ; profils : {Path(args.profils).name} ; "
-          f"forme : {sheet.agir_form} ; exposant : {sheet.exponent}\n")
+    exponents = sorted(set(sheet.exponents.values()))
+    print(f"Réglages : {Path(args.reglages).name} ; consignes : {sheet.consignes.name} ; "
+          f"profils : {sheet.profiles.name} ; forme : {sheet.agir_form} ; exposants : "
+          f"{exponents}\n")
     for situation in SITUATIONS:
         if args.seule and not situation.name.startswith(args.seule):
             continue
         print(f"=== {situation.name}\n    attendu : {situation.expected}")
         for pid in situation.asked:
             person = next(p for p in PEOPLE if p.id == pid)
-            llm = make(person, service, sheet, Path(args.profils), 1)
+            llm = make(person, service, sheet, sheet.profiles, 1)
             operations = situation.operations
             for operation in operations(pid) if callable(operations) else operations:
                 llm.apply(operation)
-            boundaries, scores, acts, mix, last = evaluate(
-                llm, service, situation.window, sheet.exponent)
+            boundaries, scores, acts, mix, last = evaluate(llm, service, situation.window)
             if situation.timed:
                 detail = (f" — attendu : lève à {EXERCISE[pid] / 10:.0f} s, baisse à "
                           f"{EXERCISE_LOWER / 10:.0f} s" if situation.operations is exercise

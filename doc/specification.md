@@ -1037,15 +1037,19 @@ plutôt qu'un participant qui ne se prononce qu'une fois. Le modèle qui
 produit ces distributions doit disposer, dans son contexte, du rythme
 auquel ces tirages ont lieu, afin de produire des probabilités calibrées à
 cette granularité. Un paramètre correctif ajuste empiriquement l'effet de
-la fréquence des ticks sur le taux d'action global, sans changer le
-mécanisme (III.9, Annexe C). Il corrige le moment d'agir, pas le choix de
-l'action : les probabilités sont d'abord renormalisées sur les actions
-envisageables, puis la probabilité de ne pas agir est élevée à un exposant
-k, p'(ne pas agir) = p(ne pas agir)^k, les autres actions se partageant le
-reste dans leurs proportions. Autrement dit, si le modèle répond comme si
-on lui demandait d'agir dans un horizon plus long que le tick, k ramène sa
-probabilité à l'échelle du tick (avec k = 0,1, dix tirages successifs
-redonnent la probabilité d'origine).
+la fréquence des ticks sur le taux d'action, sans changer le mécanisme
+(III.9, Annexe C) : un exposant k_a, dans ]0, 1], pour chaque action et
+chaque situation — « prendre la parole » dans un silence et en coupant
+quelqu'un ont chacune le leur. Les probabilités sont d'abord renormalisées
+sur les actions envisageables ; puis chaque action autre que « ne pas
+agir » devient p'(a) = 1 − (1 − p(a))^k_a, et « ne pas agir » prend le
+reste, p'(ne pas agir) = 1 − Σ p'(a). Autrement dit, si le modèle répond
+comme si on lui demandait d'agir dans un horizon plus long que le tick,
+k_a ramène la probabilité de l'action à l'échelle du tick (avec k_a = 0,1,
+dix tirages successifs redonnent la probabilité d'origine) ; k_a = 1 la
+laisse telle quelle. Un exposant ne fait que freiner son action : il règle
+sa fréquence, celles des autres n'en dépendent pas (Benjamin, 29 novembre
+2026).
 
 **Intégrité causale.** Le participant reçoit le lot en entier, et souvent
 la suite : il lui appartient de décider de son action à chaque frontière
@@ -1693,7 +1697,7 @@ contexte), ce qui exclut de les fusionner en un seul :
   rebuild (III.6), exprimée soit en tokens, soit en proportion de S_max.
 
 N et M gouvernent le compromis entre latence perçue par les humains et
-débit de génération — M gouverne en outre, via le paramètre correctif
+débit de génération — M gouverne en outre, via les exposants correctifs
 évoqué en III.2, le taux d'action LLM perçu à longueur de lot égale. P
 gouverne un compromis voisin mais distinct, propre aux processus continus
 de la mémoire et de la connaissance : un P trop grand laisse s'accumuler un
@@ -1923,11 +1927,11 @@ Q, R, S_max et S_cible (III.9).
   s'alimenter naturellement), et sous quelle forme — avec ou sans les
   incrustations de nœuds telles qu'elles étaient au moment où elles ont eu
   lieu (III.6).
-- Valeurs de N, M, P, Q, R, S_max et S_cible (III.9), et du paramètre
-  correctif d'exposant sur les probabilités d'action LLM (III.2) — à
-  déterminer empiriquement ; pour ce dernier, reste également à trancher
-  s'il doit être global ou propre à chaque participant (un trait de
-  personnalité impulsif ou réservé pouvant justifier une valeur par
+- Valeurs de N, M, P, Q, R, S_max et S_cible (III.9), et des exposants
+  correctifs par action sur les probabilités d'action LLM (III.2) — à
+  déterminer empiriquement ; pour ces derniers, reste également à trancher
+  s'ils doivent être communs ou propres à chaque participant (un trait de
+  personnalité impulsif ou réservé pouvant justifier des valeurs par
   participant).
 - Durée par défaut d'un tick de locution (I.3) : un tick correspondant à
   peu près à une syllabe, 0,1 s est probablement trop court.

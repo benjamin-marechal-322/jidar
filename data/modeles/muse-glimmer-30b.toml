@@ -1,7 +1,9 @@
 # Fiche du modèle (conception 7.5) : Muse Glimmer 30B en INT4 W4A16, candidat
 # mesuré le 24 novembre 2026 (service-llm.md, § 7 ; serveurs.md, « Candidat »).
 # Réglages repris de Gemma 4 26B A4B, pour comparer ; à valider dans
-# exps/qualite_jeu/. Les chemins sont relatifs au dossier data/.
+# exps/qualite_jeu/.
+# Les réglages de jeu — consignes, profils, libellés, exposants, tirage,
+# tokens par génération — sont à part (data/reglages/, conception 7.5).
 
 [modele]
 nom = "RedHatAI/Muse-Glimmer-30B-INT4"
@@ -13,43 +15,13 @@ gabarit = {}
 # que le gabarit écrit devant une réponse, qui fait répondre directement ;
 # l'adaptateur vérifie que le gabarit l'écrit bien ainsi (conception 7.3).
 suite_ouverture = " to=user<|message|>"
-# Le token de fin de tour se déduit du gabarit (son seul token spécial après
-# une réponse).
-
-[prompts]
-consignes = "consignes/v2.md"
-# Sections des consignes, dans l'ordre, selon le rôle du participant.
-sections_joueur = ["Tronc commun", "Section joueur"]
-sections_mj = ["Tronc commun", "Section MJ"]
-forme_agir = "liste_etat"
-# Mots (ou balises) du transcript repris dans le pré-remplissage.
-unites_prefill = 12
 # Le tokeniseur soude un saut de ligne à la ponctuation qui le précède
 # (« ?\n », « ]\n ») : en tokenisant mot par mot, le saut de ligne finit le
 # mot qui précède (conception 7.3 ; exps/tokenisation/).
 saut_de_ligne = "fin"
 
-[libelles]
-# Libellés d'actions remplacés (les autres : valeurs par défaut du participant).
-penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"
-
-[tirage]
-# Les valeurs de Gemma, à régler pour ce modèle.
-temperature = 1.0
-top_k = 64
+[generation]
 # Jeu de caractères autorisé en génération : ni crochets, ni chevrons, ni
 # symboles, ni chiffres ; apostrophes et guillemets typographiques permis ; le
 # saut de ligne aussi, qui finit la locution ou la pensée (la suite est ignorée).
 contrainte = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ’‘“”\\n]*"
-
-[decision]
-# Exposant correctif k (spec III.2) : p'(ne rien faire) = p(ne rien faire)^k.
-exposant = 1.0
-
-[generation]
-# Tokens demandés par génération de parole (spec III.1).
-tokens_par_segment = 16
-# Facultatifs (conception 7.4) : tokens_par_pensee, les tokens demandés par
-# génération de pensée (ceux d'un segment par défaut) ; facteur_reserve (8 par
-# défaut) : au-delà de ce multiple des tokens d'une génération, en réserve sans
-# fin de mot, la locution ou la pensée s'arrête.

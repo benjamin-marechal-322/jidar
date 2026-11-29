@@ -1,0 +1,60 @@
+# Les variantes ben01 de Benjamin (exps/qualite_jeu/variantes/), reprises de sa
+# fiche gemma-4-26b-a4b_ben01.toml du 28 novembre.
+# Réglages de jeu (conception 7.5) : tout ce qui règle la table, complet —
+# chaque clé est obligatoire. Les chemins sont relatifs à ce fichier.
+
+[textes]
+consignes = "../../exps/qualite_jeu/variantes/consignes_ben01.md"
+# Sections des consignes, dans l'ordre, selon le rôle du participant.
+sections_joueur = ["Tronc commun", "Section joueur"]
+sections_mj = ["Tronc commun", "Section MJ"]
+profils = "../../exps/qualite_jeu/variantes/profils_ben01.md"
+
+[question]
+# Forme de la question <agir> : « liste_etat » ou « question » (conception 7.3).
+forme = "liste_etat"
+# Mots (ou balises) du transcript repris dans le pré-remplissage.
+unites_prefill = 12
+
+[libelles]
+# Le libellé de chaque action, par situation ; {autre} : le nom de celui qui
+# parle. « Ne rien faire » quand on parle, qu'on écoute, qu'on réfléchit, dans
+# un silence ; prendre la parole dans un silence, ou en coupant quelqu'un.
+rien_parle = "Ne rien faire (continuer à parler)"
+rien_ecoute = "Ne rien faire"
+rien_pense = "Ne rien faire (continuer à réfléchir)"
+rien_silence = "Ne rien faire"
+parole_silence = "Prendre la parole"
+parole_coupe = "Prendre la parole (tu coupes {autre})"
+lever_main = "Lever la main"
+baisser_main = "Baisser la main"
+interrompre = "T'interrompre (commencer un silence)"
+penser = "Commencer à réfléchir pendant ce silence"
+arreter_penser = "Arrêter de réfléchir"
+aparte = "Demander un aparté au MJ"
+annuler_aparte = "Annuler ta demande d'aparté"
+
+[exposants]
+# Exposant correctif de chaque action, par situation, dans ]0, 1] (spec III.2) :
+# p'(a) = 1 − (1 − p(a))^k, « ne rien faire » prenant le reste ; 1 : sans
+# correction.
+parole_silence = 1.0
+parole_coupe = 1.0
+lever_main = 1.0
+baisser_main = 1.0
+interrompre = 1.0
+penser = 1.0
+arreter_penser = 1.0
+aparte = 1.0
+annuler_aparte = 1.0
+
+[tirage]
+temperature = 1.0
+# 0 : sans top-k ; 1.0 : sans top-p.
+top_k = 64
+top_p = 1.0
+
+[generation]
+# Tokens demandés par génération de parole (spec III.1) et de pensée (III.4).
+tokens_par_segment = 16
+tokens_par_pensee = 16

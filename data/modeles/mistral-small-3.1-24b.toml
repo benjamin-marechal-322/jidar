@@ -1,47 +1,20 @@
 # Fiche du modèle (conception 7.5) : Mistral Small 3.1 24B Instruct, poids en
 # 4 bits (W4A16, Red Hat), candidat à l'essai avec un cache en NVFP4
-# (service-llm.md, § 7 et 9) ; réglages repris de Gemma 4 26B A4B, à ajuster. Les chemins sont relatifs au dossier data/.
+# (service-llm.md, § 7 et 9) ; réglages repris de Gemma 4 26B A4B, à ajuster.
+# Les réglages de jeu — consignes, profils, libellés, exposants, tirage,
+# tokens par génération — sont à part (data/reglages/, conception 7.5).
 
 [modele]
 nom = "RedHatAI/Mistral-Small-3.1-24B-Instruct-2503-quantized.w4a16"
 # Options du gabarit de chat, passées au serveur pour le découvrir : la
 # variante Instruct ne raisonne pas, aucune option.
 gabarit = {}
-# Le token de fin de tour se déduit du gabarit (son seul token spécial après
-# une réponse) ; sinon, le déclarer.
-
-[prompts]
-consignes = "consignes/v2.md"
-# Sections des consignes, dans l'ordre, selon le rôle du participant.
-sections_joueur = ["Tronc commun", "Section joueur"]
-sections_mj = ["Tronc commun", "Section MJ"]
-forme_agir = "liste_etat"
-# Mots (ou balises) du transcript repris dans le pré-remplissage.
-unites_prefill = 12
 # Le tokeniseur (tekken, comme Ministral) soude un saut de ligne à la
 # ponctuation qui le précède (« ?\n ») : réglage repris de Ministral, à
 # confirmer par exps/tokenisation/regle.py (conception 7.3).
 saut_de_ligne = "fin"
 
-[libelles]
-# Libellés d'actions remplacés (les autres : valeurs par défaut du participant).
-penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"
-
-[tirage]
-temperature = 1.0
-top_k = 64
+[generation]
 # Jeu de caractères autorisé en génération : ni crochets, ni chevrons, ni
 # symboles, ni chiffres ; apostrophes et guillemets typographiques permis.
 contrainte = "[A-Za-zÀ-ÖØ-öø-ÿŒœ .,;:!?'\"«»\\-–—…()  ’‘“”]*"
-
-[decision]
-# Exposant correctif k (spec III.2) : p'(ne rien faire) = p(ne rien faire)^k.
-exposant = 1.0
-
-[generation]
-# Tokens demandés par génération de parole (spec III.1).
-tokens_par_segment = 16
-# Facultatifs (conception 7.4) : tokens_par_pensee, les tokens demandés par
-# génération de pensée (ceux d'un segment par défaut) ; facteur_reserve (8 par
-# défaut) : au-delà de ce multiple des tokens d'une génération, en réserve sans
-# fin de mot, la locution ou la pensée s'arrête.

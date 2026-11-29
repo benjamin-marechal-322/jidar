@@ -30,7 +30,10 @@ qu'un point, sauf mention.
 Toutes visent la table à 5 LLM (Vera MJ, Yoko, Zorro, Xéna, Walter, scénario
 du Sanglier Roux). À partir de `coupures5`, elles supposent la forme de
 question `question` (`--forme-agir question`) ; les essais ont été faits
-avec l'exposant 0,1 (`--exposant 0.1`) à partir de `coupures3`.
+avec l'exposant 0,1 (`--exposant 0.1`) à partir de `coupures3`. Depuis le
+29 novembre, ces options sont des réglages de jeu : la configuration
+`coupures15` est `data/reglages/essai-c15.toml` (exposants par action à 0,1,
+l'équivalent de l'ancien exposant global pour des actions peu probables).
 Les noms courts `coupuresN` désignent `consignes_v2_coupuresN.md`.
 
 | Fichier | Ce qui change | Pourquoi, et ce qu'on a vu |
