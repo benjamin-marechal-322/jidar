@@ -1,0 +1,74 @@
+"""Le juge et le classement des candidats (conception 9)."""
+
+import json
+
+import pytest
+
+from jidar.optimisation.criteres import KEYS
+from jidar.optimisation.juge import judge, parse, system_text, user_text
+from jidar.optimisation.selection import (
+    axis_scores,
+    criterion_means,
+    dominates,
+    fronts,
+    ranking,
+)
+
+
+def verdict_json(score=3, overall=3, **special):
+    criteria = {key: {"note": special.get(key, score), "pourquoi": "parce que"} for key in KEYS}
+    return json.dumps({"rapport": "Un rapport.", "criteres": criteria, "impression": overall})
+
+
+def test_the_judge_knows_the_criteria_and_the_game():
+    assert all(key in system_text() for key in KEYS)
+    text = user_text("Le scénario.", "[Yoko parle] Bonjour.", 63.0, 120.0, stopped=True)
+    assert "arrêtée à 63 s" in text and "Le scénario." in text and "Zorro" in text
+
+
+def test_a_verdict_is_read_with_its_unjudged_criteria():
+    verdict = parse("Voici : " + verdict_json(4, pensees=None) + " fin")
+    assert verdict.scores["fluidite"] == 4 and verdict.scores["pensees"] is None
+    assert (verdict.report, verdict.overall, verdict.error) == ("Un rapport.", 3, "")
+
+
+@pytest.mark.parametrize("answer, message", [
+    ("pas de JSON", "pas d'objet"),
+    ('{"criteres": {}}', "absents"),
+    (verdict_json(6), "hors de 1 à 5"),
+    (verdict_json(True), "hors de 1 à 5"),
+])
+def test_an_unreadable_verdict_is_refused(answer, message):
+    with pytest.raises(ValueError, match=message):
+        parse(answer)
+
+
+def test_the_judge_asks_again_then_gives_up_with_the_error():
+    asked = []
+
+    def ask(system, user):
+        asked.append(user)
+        return "rien" if len(asked) == 1 else verdict_json(2)
+    assert judge(ask, "s", "o", 10, 10, False).scores["rythme"] == 2
+    assert "illisible" in asked[1]
+    verdict = judge(lambda s, u: "rien", "s", "o", 10, 10, False)
+    assert verdict.error and not verdict.scores
+
+
+def test_means_ignore_unjudged_criteria_and_axes_average_theirs():
+    rows = [dict.fromkeys(KEYS, 2) | {"pensees": None}, dict.fromkeys(KEYS, 4)]
+    means = criterion_means(rows)
+    assert means["fluidite"] == 3 and means["pensees"] == 4
+    assert axis_scores(means)["langue"] == pytest.approx(10 / 3)
+    assert criterion_means([])["fluidite"] is None
+
+
+def test_pareto_fronts_keep_candidates_better_each_on_an_axis():
+    a = {"tours": 4, "mj": 2, "joueurs": 3, "langue": 3}
+    b = {"tours": 2, "mj": 4, "joueurs": 3, "langue": 3}
+    c = {"tours": 2, "mj": 2, "joueurs": 3, "langue": 3}
+    d = {"tours": None, "mj": 2, "joueurs": 3, "langue": 3}
+    assert dominates(a, c) and not dominates(a, b) and not dominates(c, c)
+    assert dominates(c, d)  # un axe non jugé compte pour 1
+    assert fronts({"a": a, "b": b, "c": c, "d": d}) == [["a", "b"], ["c"], ["d"]]
+    assert ranking({"a": a, "b": b, "c": c}, {"a": 2, "b": 4, "c": 5}) == ["b", "a", "c"]

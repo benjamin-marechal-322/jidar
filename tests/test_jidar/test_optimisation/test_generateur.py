@@ -1,0 +1,122 @@
+"""Le générateur de candidats et le carnet d'enseignements (conception 9)."""
+
+import pytest
+
+from jidar.optimisation.candidat import Candidate
+from jidar.optimisation.criteres import KEYS
+from jidar.optimisation.evaluation import Evaluation, GameResult
+from jidar.optimisation.generateur import (
+    Shown,
+    candidate_text,
+    frame_problems,
+    generate,
+    notebook_text,
+    parse,
+    parse_notebook,
+    task_text,
+    user_text,
+)
+from jidar.optimisation.juge import Verdict
+from jidar.participants.llm import DATA_DIR
+
+GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
+
+
+def seed():
+    return Candidate.from_settings("g00-defaut", "Les réglages par défaut.",
+                                   DATA_DIR / "reglages" / "defaut.toml")
+
+
+def evaluation(score=3, stopped=False):
+    verdict = Verdict("Ça coupe beaucoup.", dict.fromkeys(KEYS, score), {}, score)
+    return Evaluation([GameResult("train-de-minuit.md", 1, 63.0, 240.0, stopped, verdict),
+                       GameResult("pont.md", 2, 0.0, 1.0, True, Verdict(error="illisible"))])
+
+
+def test_the_task_describes_everything_a_candidate_holds():
+    task = task_text(3, 120, 2)
+    for text in ("Tronc commun", "<agir>", "liste_etat", "rien_ecoute", "tokens_par_pensee",
+                 "Walter", "mj_laisse", "3 parties de 120 secondes", "=== PROFIL XÉNA ===",
+                 "{autre}"):
+        assert text in task, text
+
+
+def test_a_candidate_reads_back_from_its_own_text():
+    candidate = seed()
+    again = parse(candidate_text(candidate), "g01-01", ["g00-defaut"], 1)
+    assert again.consignes == candidate.consignes and again.profils == candidate.profils
+    assert again.settings == candidate.settings
+    assert (again.name, again.parents, again.generation) == ("g01-01", ["g00-defaut"], 1)
+
+
+def test_markers_are_read_without_accents_or_case_and_settings_unfenced():
+    text = candidate_text(seed()).replace("=== PROFIL XÉNA ===", "==== Profil Xena ====")
+    start = text.index("=== REGLAGES ===\n") + len("=== REGLAGES ===\n")
+    end = text.index("=== TRONC COMMUN ===")
+    text = text[:start] + "```toml\n" + text[start:end].strip() + "\n```\n" + text[end:]
+    assert parse(text, "c", [], 1).profils["Xéna"] == seed().profils["Xéna"]
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda t: t.replace("=== FIN ===", ""), "inachevée"),
+    (lambda t: t.replace("=== SECTION MJ ===", "=== SECTION MJS ==="), "SECTION MJ"),
+    (lambda t: t.replace("top_k = 64", "top_k = 500"), "top_k = 500"),
+    (lambda t: t.replace("top_k = 64", "top_k = 6.5"), "entier"),
+    (lambda t: t.replace("[tirage]", "[tirages]"), "sections"),
+    (lambda t: t.replace('rien_silence = "Ne rien faire"', 'rien_silence = "Écouter {autre}"'),
+     "rien_silence"),
+    (lambda t: t.replace("forme = \"liste_etat\"", "forme = \"libre\""), "forme"),
+    (lambda t: t.replace(t[t.index("=== PROFIL WALTER ===") + 22:t.index("=== FIN")],
+                         "Posé et curieux.\n"), "Walter"),
+    (lambda t: t.replace("[question]", "[question"), "TOML"),
+])
+def test_an_answer_out_of_format_or_frame_is_refused(change, message):
+    with pytest.raises(ValueError, match=message):
+        parse(change(candidate_text(seed())), "c", [], 1)
+
+
+def test_frame_problems_lists_every_fault():
+    settings = seed().settings
+    settings["generation"]["tokens_par_segment"] = 100
+    settings["exposants"]["penser"] = 0.001
+    problems = frame_problems(settings)
+    assert len(problems) == 2
+
+
+def test_the_generator_is_asked_again_with_the_error(tmp_path):
+    answers = ["n'importe quoi", candidate_text(seed())]
+    prompts = []
+
+    def ask(system, user):
+        prompts.append(user)
+        return answers[len(prompts) - 1]
+    candidate, errors = generate(ask, "tâche", "demande", "g01-01", ["g00-defaut"], 1,
+                                 tmp_path / "c", GEMMA)
+    assert candidate is not None and len(errors) == 1
+    assert "refusée" in prompts[1] and errors[0] in prompts[1]
+    assert (tmp_path / "c" / "reglages.toml").exists()
+    candidate, errors = generate(lambda s, u: "rien", "t", "d", "x", [], 1, tmp_path / "d",
+                                 GEMMA)
+    assert candidate is None and len(errors) == 2
+
+
+def test_the_prompt_shows_the_best_with_their_reports_and_what_is_proposed():
+    best = seed()
+    other = seed()
+    other.name, other.intention = "g01-01", "Moins de coupures."
+    text = user_text("g01-02", "- un point", [Shown(best, evaluation(4, stopped=True), 1)], 5,
+                     [other], 120)
+    assert "- un point" in text and "rang 1" in text and "parmi 5" in text
+    assert "arrêtée à 63 s de jeu sur 120" in text and "Ça coupe beaucoup." in text
+    assert "non jugée (illisible)" in text
+    assert "g01-01 : Moins de coupures." in text and "Écris le candidat g01-02" in text
+    assert "=== SECTION MJ ===" in text
+    assert "(vide" in user_text("c", "", [], 0, [], 120)
+
+
+def test_the_notebook_is_rewritten_from_the_results():
+    text = notebook_text(2, [(seed(), evaluation(), 1)], "", 120)
+    assert "génération 2" in text and "Les réglages par défaut." in text
+    assert parse_notebook("Voici :\n- un\n  - deux\nfin") == "- un\n- deux"
+    with pytest.raises(ValueError):
+        parse_notebook("rien")

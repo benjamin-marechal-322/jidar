@@ -1,0 +1,513 @@
+"""Le générateur (conception 9) : le modèle du serveur reçoit la description
+complète de la tâche, le carnet d'enseignements, les meilleurs candidats
+évalués — textes, réglages, notes et rapports — et les intentions déjà
+proposées à cette génération ; il écrit un candidat complet. Puis il récrit
+le carnet d'après les résultats de la génération."""
+
+import re
+import tomllib
+import unicodedata
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from jidar.participants.llm.actions import EXPONENT_KEYS, LABEL_KEYS
+from jidar.participants.llm.prompt import FORMS
+
+from .cadre import briefs_text
+from .candidat import CONSIGNES_SECTIONS, PROFILE_NAMES, Candidate, check, dump_toml
+from .criteres import AXES, CRITERIA, OVERALL
+from .evaluation import Evaluation
+
+#: Les sections des réglages d'un candidat, et leurs clés.
+SETTINGS_KEYS = {
+    "question": ("forme", "unites_prefill"),
+    "libelles": LABEL_KEYS,
+    "exposants": EXPONENT_KEYS,
+    "tirage": ("temperature", "top_k", "top_p"),
+    "generation": ("tokens_par_segment", "tokens_par_pensee"),
+}
+#: Les bornes du cadre de l'optimisation, plus étroites que celles du code :
+#: au-delà, une partie devient trop lente ou dégénère.
+BOUNDS = {
+    ("question", "unites_prefill"): (4, 30),
+    ("tirage", "temperature"): (0.3, 1.5),
+    ("tirage", "top_k"): (0, 200),
+    ("tirage", "top_p"): (0.5, 1.0),
+    ("generation", "tokens_par_segment"): (4, 48),
+    ("generation", "tokens_par_pensee"): (4, 48),
+    **{("exposants", key): (0.01, 1.0) for key in EXPONENT_KEYS},
+}
+#: Les libellés où `{autre}` a un sens : quelqu'un d'autre parle.
+OTHER_LABELS = ("rien_ecoute", "parole_coupe")
+LABEL_LENGTH = 120
+
+#: Les marqueurs de la réponse du générateur, dans l'ordre.
+MARKERS = ("INTENTION", "REGLAGES", *(s.upper() for s in CONSIGNES_SECTIONS),
+           *(f"PROFIL {name.upper()}" for name in PROFILE_NAMES), "FIN")
+
+TRANSCRIPT_EXAMPLE = """\
+[MJ Vera parle] La porte grince. Derrière, une odeur de cire et de poussière. Que faites-vous ?
+[Silence 1,4 s] [Walter lève la main] [Silence 0,3 s]
+[Xéna parle] J'entre la première, la lanterne levée, et je
+[Yoko - pensée] Elle fonce encore… Je voudrais savoir qui habitait là.
+[Xéna parle] regarde s'il y a [Yoko coupe la parole]
+[Yoko parle] Attends ! On ne sait même pas à qui est cette maison."""
+
+LIST_FORM_EXAMPLE = """\
+…fin du transcript…
+Main levée : Walter.
+<agir> Yoko, à cet instant (Xéna est en train de parler) :
+1. Ne rien faire
+2. Prendre la parole (tu coupes Xéna)
+3. Lever la main
+4. Demander un aparté au MJ
+Réponds par un seul chiffre."""
+
+QUESTION_FORM_EXAMPLE = """\
+…fin du transcript…
+</transcript>
+
+Instant présent : Silence depuis 1,4 s.
+Main levée : Walter.
+
+Que fait Yoko à cet instant précis ?
+1. Ne rien faire
+2. Prendre la parole
+3. Lever la main
+4. Te mettre à réfléchir en silence
+5. Demander un aparté au MJ
+Réponds par un seul chiffre."""
+
+SETTINGS_DOC = """\
+[question]
+# La forme de la question <agir> : "liste_etat" ou "question" (voir plus haut).
+forme = "liste_etat"
+# Le nombre de mots (ou de balises) du transcript repris au début de la
+# réponse <parler> ou <penser>, pour que le modèle continue au bon endroit ;
+# de 4 à 30.
+unites_prefill = 12
+
+[libelles]
+# Le texte de chaque action dans la liste numérotée de <agir>, selon la
+# situation. {autre} (seulement dans rien_ecoute et parole_coupe) est
+# remplacé par le nom de celui qui parle. Au plus 120 caractères chacun.
+rien_parle = "…"      # ne rien faire, quand ton participant parle (il continue)
+rien_ecoute = "…"     # ne rien faire, quand un autre parle (il écoute)
+rien_pense = "…"      # ne rien faire, quand il réfléchit (il continue)
+rien_silence = "…"    # ne rien faire, dans un silence où il ne réfléchit pas
+parole_silence = "…"  # prendre la parole dans un silence
+parole_coupe = "…"    # prendre la parole quand un autre parle : il le coupe
+lever_main = "…"
+baisser_main = "…"
+interrompre = "…"     # quand il parle : s'arrêter net, un silence commence
+penser = "…"          # dans un silence : se mettre à réfléchir
+arreter_penser = "…"
+aparte = "…"          # (joueurs) demander un aparté au MJ
+annuler_aparte = "…"
+
+[exposants]
+# Pour chaque action sauf « ne rien faire » : un exposant k, de 0.01 à 1.
+# La probabilité p que le modèle donne à l'action devient 1 - (1 - p)^k,
+# « ne rien faire » prenant le reste. k = 1 : sans correction ; k < 1 rend
+# l'action plus rare (k = 0.1 divise à peu près par dix une petite
+# probabilité). Mêmes clés que les libellés hors « rien ».
+parole_silence = 1.0
+parole_coupe = 1.0
+lever_main = 1.0
+baisser_main = 1.0
+interrompre = 1.0
+penser = 1.0
+arreter_penser = 1.0
+aparte = 1.0
+annuler_aparte = 1.0
+
+[tirage]
+# Le tirage des tokens de <parler> et de <penser> (pas de <agir>).
+temperature = 1.0   # de 0.3 à 1.5
+top_k = 64          # 0 : sans top-k ; sinon de 1 à 200
+top_p = 1.0         # de 0.5 à 1.0 ; 1.0 : sans top-p
+
+[generation]
+# Les tokens demandés par morceau de parole et de pensée, de 4 à 48 : de
+# grands morceaux font moins d'appels, mais la parole est écrite plus loin
+# en avance (elle reste coupable syllabe par syllabe) et une pensée dure
+# d'autant plus longtemps.
+tokens_par_segment = 16
+tokens_par_pensee = 16"""
+
+TASK = """\
+Tu conçois des réglages pour JIDAR, un logiciel de jeu de rôle sur table où des IA \
+jouent à l'oral et en direct, avec ou sans humains. Ton travail : proposer un candidat — \
+des consignes, des profils et des réglages — qui fasse jouer au mieux une table de cinq IA, \
+en apprenant des évaluations des candidats précédents.
+
+## Comment joue un participant IA
+
+Chaque participant IA est un modèle de langage — le même que toi — interrogé sans cesse \
+pendant la partie. À chaque appel, il reçoit :
+- un message système : les consignes, c'est-à-dire la section « Tronc commun » suivie de \
+celle de son rôle, « Section joueur » ou « Section MJ » ;
+- un message utilisateur : son profil (pour la MJ, suivi du scénario sous le titre « Tes \
+notes de MJ, que toi seul connais : »), puis le transcript de la partie jusqu'à l'instant \
+présent, puis une tâche.
+
+Le transcript, tel que le voit Yoko :
+```
+{transcript}
+```
+La parole s'écoule une syllabe à la fois, une dizaine par seconde ; le transcript s'arrête \
+toujours à l'instant présent, parfois au milieu d'un mot. Les pensées d'un participant ne \
+figurent que dans son propre transcript.
+
+Les trois tâches :
+- `<agir>` : à chaque syllabe prononcée et à chaque dixième de seconde de silence — une \
+dizaine de fois par seconde —, chaque participant est interrogé sur ce qu'il fait à cet \
+instant, parmi une liste numérotée d'actions possibles (prendre la parole, lever ou baisser \
+la main, s'interrompre, se mettre à réfléchir ou arrêter, demander un aparté ou y renoncer, \
+ne rien faire). Le modèle ne répond pas vraiment : on lit la probabilité qu'il donne à \
+chaque numéro, on la corrige par l'exposant de l'action (réglages), puis on tire l'action au \
+hasard. Comme la question revient dix fois par seconde, une action à 5 % par question \
+arrive en moyenne en deux secondes : « ne rien faire » doit avoir presque toute la \
+probabilité, sauf au moment juste. Les coupures en boucle, les mains levées sans fin, les \
+silences interminables viennent de là.
+- `<parler>` : quand le participant a la parole, il écrit ce qu'il dit, par morceaux de \
+quelques tokens ; sa réponse commence par les derniers mots du transcript, déjà écrits pour \
+lui. Pendant qu'il parle, tous restent interrogés par `<agir>` : on peut le couper, il peut \
+s'interrompre ; il garde la parole jusqu'à la fin de sa réplique.
+- `<penser>` : quand il s'est mis à réfléchir, pendant un silence, il écrit sa pensée, \
+que lui seul entend ; il ne parle pas pendant ce temps.
+
+La question `<agir>` a deux formes (réglage `question.forme`). « liste_etat » :
+```
+{list_form}
+```
+« question » : le transcript est clos par une balise, l'instant présent est dit en clair :
+```
+{question_form}
+```
+Les libellés des actions sont des réglages ; la liste ne montre que les actions possibles \
+à cet instant, et « ne rien faire » est toujours la première.
+
+## Ce qu'est un candidat
+
+1. **Les consignes**, communes à tous les participants : trois sections, « Tronc commun », \
+« Section joueur », « Section MJ ». Rien de propre à un participant ni à une partie. Elles \
+expliquent au modèle sa situation, le transcript, les tâches, la conduite à la table, le \
+rôle de joueur ou de MJ — avec les mots, la longueur et la manière que tu choisis.
+2. **Les profils**, un par participant : Vera (la MJ), Yoko, Zorro, Xéna et Walter. Chacun \
+dit au modèle qui il anime (son nom) et décrit ce participant à la table, jamais une partie \
+(ni personnage, ni scénario). Le tempérament de chacun est fixé ; tu en écris le profil \
+librement, dans ce cadre :
+{briefs}
+Tous les participants savent qu'ils sont des IA, comme toute la table ; leur profil ne leur \
+prête aucune vie hors de la table.
+3. **Les réglages**, complets — chaque clé est obligatoire, aucune n'a de valeur par défaut :
+```toml
+{settings}
+```
+
+Mise en forme des textes : paragraphes séparés par une ligne vide ; listes avec « - » ; \
+sous-titres avec « ### » ; extraits de transcript entre deux lignes « ``` ». Hors de ces \
+extraits, une ligne qui ne commence ni par « - » ni par « # » prolonge la précédente : pas \
+de listes numérotées, pas de lignes « --- », pas de titres « ## ».
+
+## L'évaluation
+
+Chaque candidat joue {games} parties de {duration} secondes de jeu, chacune sur un scénario \
+différent, les mêmes pour tous les candidats et avec le même hasard. Une partie dont le \
+temps de calcul dépasse {factor} fois sa durée est arrêtée et jugée sur ce qu'elle montre : \
+ce qui multiplie les appels au modèle — par exemple, des coupures en cascade — se paie. \
+Un juge, le même modèle, lit le transcript avec les pensées ; il connaît le scénario et les \
+tempéraments. Il note chaque critère de 1 à 5, ou « non évaluable », avec un court rapport, \
+et donne une impression d'ensemble : {overall}
+
+Les critères, par axe :
+{criteria}
+
+Les candidats sont classés par fronts de Pareto sur les quatre axes (la moyenne de leurs \
+critères), puis, dans un front, par impression d'ensemble.
+
+## Ta réponse
+
+Le candidat complet, dans ce format exact, chaque marqueur seul sur sa ligne, sans rien \
+avant le premier ni après le dernier :
+```
+=== INTENTION ===
+Deux à cinq phrases : ce que tu changes par rapport aux candidats dont tu pars, et ce que \
+tu en attends.
+=== REGLAGES ===
+Le TOML des cinq sections [question], [libelles], [exposants], [tirage], [generation].
+=== TRONC COMMUN ===
+=== SECTION JOUEUR ===
+=== SECTION MJ ===
+=== PROFIL VERA ===
+=== PROFIL YOKO ===
+=== PROFIL ZORRO ===
+=== PROFIL XÉNA ===
+=== PROFIL WALTER ===
+=== FIN ===
+```
+chaque marqueur suivi du texte de sa partie, sans le titre de la section."""
+
+USER = """\
+## Le carnet d'enseignements
+
+{carnet}
+
+## Les meilleurs candidats évalués
+
+Du mieux classé au moins bien classé, parmi {total} candidats évalués.
+
+{shown}
+
+## Déjà proposé à cette génération
+
+{proposed}
+
+## Ta tâche
+
+Écris le candidat {name}, nouveau et complet. Tu peux partir d'un des candidats ci-dessus \
+et le modifier, en combiner plusieurs, ou tenter autre chose. D'un candidat à l'autre d'une \
+génération, varie les approches : certains affinent les meilleurs, d'autres tentent une \
+idée neuve ; ne refais pas ce qui est déjà proposé. Fais des changements assez nets pour \
+qu'ils se voient à l'évaluation, et dis dans l'intention lesquels, et ce que tu en attends."""
+
+NOTEBOOK_USER = """\
+## Le carnet d'enseignements actuel
+
+{carnet}
+
+## Les résultats de la génération {generation}
+
+{results}
+
+## Ta tâche
+
+Récris le carnet d'enseignements de l'optimisation, d'après ces résultats : ce qui marche, \
+ce qui ne marche pas — en citant les candidats qui le montrent —, et les pistes qui restent \
+à essayer. Garde ce qui reste vrai, corrige ce que les résultats contredisent, fusionne les \
+redites. Au plus {points} points, un par ligne, commençant par « - ». Réponds par le carnet \
+seul."""
+
+EMPTY_NOTEBOOK = "(vide : rien n'a encore été évalué)"
+NOTEBOOK_POINTS = 20
+
+
+def _number(value: float | None) -> str:
+    return "non évalué" if value is None else f"{value:.1f}".replace(".", ",")
+
+
+def task_text(games: int, duration: float, factor: float) -> str:
+    """Le message système du générateur : la tâche, complète."""
+    criteria = "\n".join(
+        f"- {name} ({axis}) :\n" + "\n".join(f"  - {c.key} — {c.text}" for c in CRITERIA
+                                             if c.axis == axis)
+        for axis, name in AXES.items())
+    return TASK.format(transcript=TRANSCRIPT_EXAMPLE, list_form=LIST_FORM_EXAMPLE,
+                       question_form=QUESTION_FORM_EXAMPLE, briefs=briefs_text(),
+                       settings=SETTINGS_DOC, games=games, duration=f"{duration:.0f}",
+                       factor=f"{factor:g}".replace(".", ","), overall=OVERALL,
+                       criteria=criteria)
+
+
+def candidate_text(candidate: Candidate) -> str:
+    """Un candidat dans le format de la réponse du générateur."""
+    parts = [("INTENTION", candidate.intention), ("REGLAGES", dump_toml(candidate.settings))]
+    parts += [(key.upper(), candidate.consignes[key]) for key in CONSIGNES_SECTIONS]
+    parts += [(f"PROFIL {key.upper()}", candidate.profils[key]) for key in PROFILE_NAMES]
+    return "\n".join(f"=== {marker} ===\n{text.strip()}" for marker, text in parts) \
+        + "\n=== FIN ==="
+
+
+def evaluation_text(evaluation: Evaluation, duration: float) -> str:
+    """Les notes et les rapports d'un candidat évalué."""
+    axes = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.axes().items())
+    means = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.means().items())
+    lines = [f"Notes par axe : {axes} — impression d'ensemble {_number(evaluation.overall())}",
+             f"Notes par critère : {means}", "Parties :"]
+    for game in evaluation.games:
+        reached = (f"arrêtée à {game.game_seconds:.0f} s de jeu sur {duration:.0f}, trop lente"
+                   if game.stopped else f"{game.game_seconds:.0f} s de jeu")
+        if game.verdict.error:
+            lines.append(f"- {game.scenario} ({reached}) : non jugée ({game.verdict.error})")
+        else:
+            lines.append(f"- {game.scenario} ({reached}), impression "
+                         f"{_number(game.verdict.overall)} : {game.verdict.report}")
+    return "\n".join(lines)
+
+
+@dataclass
+class Shown:
+    """Un candidat montré au générateur : lui, son évaluation, son rang."""
+
+    candidate: Candidate
+    evaluation: Evaluation
+    rank: int
+
+
+def user_text(name: str, carnet: str, shown: Sequence[Shown], total: int,
+              proposed: Sequence[Candidate], duration: float) -> str:
+    """Le message utilisateur du générateur, pour le candidat `name`."""
+    blocks = []
+    for item in shown:
+        c = item.candidate
+        blocks.append(f"### {c.name} — rang {item.rank}, génération {c.generation}\n\n"
+                      f"{evaluation_text(item.evaluation, duration)}\n\nSon texte complet :\n\n"
+                      f"{candidate_text(c)}")
+    done = "\n".join(f"- {c.name} : {c.intention}" for c in proposed) or "(rien encore)"
+    return USER.format(carnet=carnet.strip() or EMPTY_NOTEBOOK, total=total,
+                       shown="\n\n".join(blocks) or "(aucun)", proposed=done, name=name)
+
+
+def _key(marker: str) -> str:
+    """Un marqueur sans accents, en majuscules, espaces réduits."""
+    plain = unicodedata.normalize("NFKD", marker)
+    plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
+    return " ".join(plain.upper().split())
+
+
+_MARKER = re.compile(r"^[ \t]*={3,}[ \t]*(.+?)[ \t]*={3,}[ \t]*$", re.M)
+
+
+def _unfence(text: str) -> str:
+    """Le texte sans la clôture « ``` » qui l'entoure, s'il en a une."""
+    found = re.fullmatch(r"\s*```[a-z]*\n(.*?)\n```\s*", text, re.S)
+    return found.group(1) if found else text
+
+
+def frame_problems(settings: dict[str, Any]) -> list[str]:
+    """Ce qui sort du cadre de l'optimisation dans des réglages : sections et
+    clés, types, bornes, libellés."""
+    problems = []
+    if set(settings) != set(SETTINGS_KEYS):
+        return [f"il faut exactement les sections {list(SETTINGS_KEYS)}, "
+                f"pas {list(settings)}"]
+    for section, keys in SETTINGS_KEYS.items():
+        found = settings[section]
+        if not isinstance(found, dict) or set(found) != set(keys):
+            got = list(found) if isinstance(found, dict) else found
+            problems.append(f"[{section}] : il faut exactement les clés {list(keys)}, "
+                            f"pas {got}")
+    if problems:
+        return problems
+    for (section, key), (low, high) in BOUNDS.items():
+        value = settings[section][key]
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            problems.append(f"{section}.{key} : un nombre attendu, pas {value!r}")
+        elif not low <= value <= high:
+            problems.append(f"{section}.{key} = {value} : hors de [{low}, {high}]")
+    for key in ("unites_prefill",):
+        if not isinstance(settings["question"][key], int):
+            problems.append(f"question.{key} : un entier attendu")
+    for key in ("tokens_par_segment", "tokens_par_pensee"):
+        if not isinstance(settings["generation"][key], int):
+            problems.append(f"generation.{key} : un entier attendu")
+    if not isinstance(settings["tirage"]["top_k"], int):
+        problems.append("tirage.top_k : un entier attendu")
+    if settings["question"]["forme"] not in FORMS:
+        problems.append(f"question.forme : {list(FORMS)} attendu")
+    for key, text in settings["libelles"].items():
+        if not isinstance(text, str) or not text.strip():
+            problems.append(f"libelles.{key} : un texte non vide attendu")
+            continue
+        if len(text) > LABEL_LENGTH:
+            problems.append(f"libelles.{key} : plus de {LABEL_LENGTH} caractères")
+        rest = text.replace("{autre}", "") if key in OTHER_LABELS else text
+        if "{" in rest or "}" in rest or "\n" in text:
+            problems.append(f"libelles.{key} : accolades ou saut de ligne interdits"
+                            + ("" if key in OTHER_LABELS else " ({autre} n'a pas de sens ici)"))
+    return problems
+
+
+def parse(answer: str, name: str, parents: list[str], generation: int) -> Candidate:
+    """Le candidat écrit par le générateur ; `ValueError` si la réponse sort
+    du format ou du cadre."""
+    found = list(_MARKER.finditer(answer))
+    parts: dict[str, str] = {}
+    for here, after in zip(found, [*found[1:], None]):
+        key = _key(here.group(1))
+        end = after.start() if after else len(answer)
+        if key in parts:
+            raise ValueError(f"marqueur en double : === {key} ===")
+        parts[key] = answer[here.end():end].strip()
+    expected = [_key(m) for m in MARKERS]
+    missing = [m for m in expected if m not in parts]
+    if missing:
+        hint = " (réponse inachevée ?)" if missing == ["FIN"] else ""
+        raise ValueError(f"marqueurs absents : {missing}{hint}")
+    extra = [m for m in parts if m not in expected]
+    if extra:
+        raise ValueError(f"marqueurs inconnus : {extra}")
+    empty = [m for m in expected[:-1] if not parts[m]]
+    if empty:
+        raise ValueError(f"parties vides : {empty}")
+    try:
+        settings = tomllib.loads(_unfence(parts["REGLAGES"]))
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"réglages : TOML invalide : {error}") from None
+    problems = frame_problems(settings)
+    if problems:
+        raise ValueError("réglages : " + " ; ".join(problems))
+    consignes = {key: parts[_key(key)] for key in CONSIGNES_SECTIONS}
+    profils = {key: parts[_key(f"PROFIL {key}")] for key in PROFILE_NAMES}
+    for key, text in profils.items():
+        if key not in text:
+            raise ValueError(f"le profil de {key} ne dit pas son nom")
+    return Candidate(name, " ".join(parts["INTENTION"].split()), consignes, profils, settings,
+                     list(parents), generation)
+
+
+def generate(
+    ask: Callable[[str, str], str],
+    task: str,
+    user: str,
+    name: str,
+    parents: list[str],
+    generation: int,
+    folder: Path,
+    fiche: Path,
+    attempts: int = 2,
+) -> tuple[Candidate | None, list[str]]:
+    """Un candidat écrit par le générateur, validé — écrit dans `folder` et
+    chargé avec la fiche du modèle — ; une réponse fautive est redemandée,
+    l'erreur en tête. Rend le candidat (None après `attempts` échecs) et les
+    erreurs rencontrées."""
+    errors: list[str] = []
+    for _ in range(attempts):
+        prompt = user if not errors else (
+            f"{user}\n\n(Ta réponse précédente a été refusée : {errors[-1]}. Récris le "
+            f"candidat en entier, dans le format demandé.)")
+        try:
+            candidate = parse(ask(task, prompt), name, parents, generation)
+            candidate.write(folder)
+            check(folder, fiche)
+            return candidate, errors
+        except ValueError as problem:
+            errors.append(str(problem))
+    return None, errors
+
+
+def notebook_text(generation: int, results: Sequence[tuple[Candidate, Evaluation, int]],
+                  carnet: str, duration: float, points: int = NOTEBOOK_POINTS) -> str:
+    """Le message utilisateur de la mise à jour du carnet : chaque candidat de
+    la génération, son intention, ses parents, son rang, ses notes."""
+    blocks = []
+    for candidate, evaluation, rank in results:
+        parents = ", ".join(candidate.parents) or "aucun"
+        blocks.append(f"### {candidate.name} — rang {rank} (parents : {parents})\n\n"
+                      f"Intention : {candidate.intention}\n\n"
+                      f"{evaluation_text(evaluation, duration)}")
+    return NOTEBOOK_USER.format(carnet=carnet.strip() or EMPTY_NOTEBOOK, generation=generation,
+                                results="\n\n".join(blocks), points=points)
+
+
+def parse_notebook(answer: str, points: int = NOTEBOOK_POINTS) -> str:
+    """Le carnet récrit : ses lignes « - », au plus `points` ; `ValueError`
+    s'il n'y en a aucune."""
+    lines = [line.strip() for line in answer.split("\n") if line.strip().startswith("- ")]
+    if not lines:
+        raise ValueError("carnet sans aucun point « - »")
+    return "\n".join(lines[:points])
+

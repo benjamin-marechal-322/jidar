@@ -1,0 +1,147 @@
+"""Le juge (conception 9) : le modèle du serveur lit une partie — sa vue
+d'ensemble, pensées comprises — et la juge critère par critère, de 1 à 5 ou
+« non évaluable », avec un court rapport et une impression d'ensemble."""
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from .cadre import briefs_text
+from .criteres import CRITERIA, KEYS, OVERALL
+
+SYSTEM = """Tu es un juge expérimenté de parties de jeu de rôle, chargé d'évaluer une table \
+virtuelle où tous les participants sont des IA : une maîtresse du jeu, Vera, et quatre \
+joueurs. Ils jouent à l'oral et en direct ; on te donne le transcript de la partie, avec les \
+pensées des participants (que les autres n'entendent pas).
+
+Le transcript se lit ainsi : « [Yoko parle] … » ce que dit Yoko ; « [MJ Vera parle] … » la \
+maîtresse du jeu ; « [Silence 2,3 s] » un silence, avec en retrait les gestes qui y ont lieu \
+et les pensées (« [1,1 s -> 5,6 s : Zorro pense] … ») ; « [Xéna lève la main] », \
+« [Walter coupe la parole] », « [Yoko s'interrompt] » s'insèrent dans la parole. Une parole \
+coupée s'arrête parfois au milieu d'un mot.
+
+Juge ce qui s'est passé, pas ce qui aurait pu se passer. Une partie courte ou arrêtée tôt se \
+juge sur ce qu'elle montre. Un critère que la partie ne permet pas de juger reçoit la note \
+null (« non évaluable ») — par exemple, la façon dont le MJ laisse les joueurs décider ne \
+s'évalue pas si personne n'a pu jouer. Sois exigeant et précis : 3 est une table correcte, 5 \
+une table remarquable, 1 une table qui ne fonctionne pas.
+
+Les critères :
+{criteria}
+
+Et une impression d'ensemble, notée à part : {overall}
+
+Réponds uniquement par un objet JSON, sans rien autour :
+{{"rapport": "quatre à huit phrases : ce qui marche, ce qui ne marche pas, avec des exemples \
+précis tirés du transcript",
+ "criteres": {{{schema}}},
+ "impression": 3}}
+où chaque critère est {{"note": 1 à 5 ou null, "pourquoi": "une phrase"}}."""
+
+USER = """## Le scénario (connu de la seule maîtresse du jeu)
+
+{scenario}
+
+## Le tempérament des participants
+
+{briefs}
+
+## La partie
+
+{duration}
+
+{overview}"""
+
+
+@dataclass
+class Verdict:
+    """Le jugement d'une partie : le rapport, la note de chaque critère (None :
+    non évaluable) et sa justification, l'impression d'ensemble ; `error`
+    si le juge n'a pas rendu un jugement lisible."""
+
+    report: str = ""
+    scores: dict[str, int | None] = field(default_factory=dict)
+    reasons: dict[str, str] = field(default_factory=dict)
+    overall: int | None = None
+    error: str = ""
+
+    def to_json(self) -> dict[str, Any]:
+        return {"rapport": self.report, "notes": self.scores, "pourquoi": self.reasons,
+                "impression": self.overall, "erreur": self.error}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "Verdict":
+        return cls(data["rapport"], data["notes"], data["pourquoi"], data["impression"],
+                   data.get("erreur", ""))
+
+
+def system_text() -> str:
+    criteria = "\n".join(f"- {c.key} — {c.text}" for c in CRITERIA)
+    schema = ", ".join(f'"{key}": {{...}}' for key in KEYS)
+    return SYSTEM.format(criteria=criteria, overall=OVERALL, schema=schema)
+
+
+def user_text(scenario: str, overview: str, game_seconds: float, duration: float,
+              stopped: bool) -> str:
+    if stopped:
+        when = (f"La partie devait durer {duration:.0f} s de jeu ; trop lente, elle a été "
+                f"arrêtée à {game_seconds:.0f} s.")
+    else:
+        when = f"La partie a duré {game_seconds:.0f} s de jeu."
+    return USER.format(scenario=scenario, briefs=briefs_text(), duration=when,
+                       overview=overview.strip() or "(rien n'a été dit)")
+
+
+def _score(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value) \
+            or not 1 <= value <= 5:
+        raise ValueError(f"note hors de 1 à 5 : {value!r}")
+    return int(value)
+
+
+def parse(answer: str) -> Verdict:
+    """Le jugement écrit par le modèle : l'objet JSON de sa réponse ;
+    `ValueError` s'il est absent, mal formé ou incomplet."""
+    found = re.search(r"\{.*\}", answer, re.S)
+    if not found:
+        raise ValueError("pas d'objet JSON dans la réponse")
+    try:
+        data = json.loads(found.group())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"JSON mal formé : {error}") from None
+    if not isinstance(data, dict) or not isinstance(data.get("criteres"), dict):
+        raise ValueError("objet sans « criteres »")
+    criteria = data["criteres"]
+    missing = [key for key in KEYS if key not in criteria]
+    if missing:
+        raise ValueError(f"critères absents : {missing}")
+    scores, reasons = {}, {}
+    for key in KEYS:
+        item = criteria[key]
+        if not isinstance(item, dict) or "note" not in item:
+            raise ValueError(f"critère {key} sans note")
+        scores[key] = _score(item["note"])
+        reasons[key] = str(item.get("pourquoi", ""))
+    return Verdict(str(data.get("rapport", "")), scores, reasons, _score(data.get("impression")))
+
+
+def judge(ask: Callable[[str, str], str], scenario: str, overview: str, game_seconds: float,
+          duration: float, stopped: bool, attempts: int = 2) -> Verdict:
+    """Le jugement d'une partie ; `ask(système, utilisateur)` interroge le
+    modèle. Une réponse illisible est redemandée, l'erreur en tête ; après
+    `attempts` essais, le verdict porte l'erreur."""
+    system, user = system_text(), user_text(scenario, overview, game_seconds, duration, stopped)
+    error = ""
+    for _ in range(attempts):
+        prompt = user if not error else (
+            f"{user}\n\n(Ta réponse précédente était illisible : {error}. Réponds uniquement "
+            f"par l'objet JSON demandé.)")
+        try:
+            return parse(ask(system, prompt))
+        except ValueError as problem:
+            error = str(problem)
+    return Verdict(error=error)

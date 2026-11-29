@@ -1,0 +1,44 @@
+[textes]
+consignes = "consignes.md"
+sections_joueur = ["Tronc commun", "Section joueur"]
+sections_mj = ["Tronc commun", "Section MJ"]
+profils = "profils.md"
+
+[question]
+forme = "question"
+unites_prefill = 12
+
+[libelles]
+rien_parle = "Ne rien faire : continuer à parler"
+rien_ecoute = "Ne rien faire : écouter {autre}"
+rien_pense = "Ne rien faire : continuer à réfléchir"
+rien_silence = "Ne rien faire : laisser durer le silence"
+parole_silence = "Prendre la parole maintenant"
+parole_coupe = "Couper la parole à {autre} (règle 4.3 : rare)"
+lever_main = "Lever la main maintenant"
+baisser_main = "Baisser la main maintenant"
+interrompre = "S'interrompre maintenant"
+penser = "Commencer à réfléchir en silence (règle 3.5)"
+arreter_penser = "Arrêter de réfléchir maintenant"
+aparte = "Demander un aparté au MJ"
+annuler_aparte = "Annuler la demande d'aparté"
+
+[exposants]
+parole_silence = 0.3
+parole_coupe = 0.08
+lever_main = 0.3
+baisser_main = 0.6
+interrompre = 0.2
+penser = 0.15
+arreter_penser = 0.5
+aparte = 0.1
+annuler_aparte = 0.5
+
+[tirage]
+temperature = 0.8
+top_k = 40
+top_p = 1.0
+
+[generation]
+tokens_par_segment = 16
+tokens_par_pensee = 12

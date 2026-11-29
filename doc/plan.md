@@ -167,6 +167,17 @@ consignes et profils changés au besoin. Mesure du même jour
 serveur ; une partie à 5 LLM sur Qwen3.8 reste très lente (10 s de jeu en 20
 minutes, avec les textes de `data/` et leur boucle de coupures).
 
+Le 29 novembre : **optimisation des réglages de jeu par le modèle**
+(conception 9, `exps/optimisation/`). Préalables : un exposant correctif par
+action et par situation (spec III.2), des réglages de jeu complets dans un
+fichier à part de la fiche du modèle (conception 7.5), cinq scénarios et la
+table LLM en bibliothèque (`jidar.table`). Puis la boucle : des candidats de
+départ — six variantes de styles éloignés et les réglages existants —, et à
+chaque génération des candidats écrits par le modèle au vu des meilleurs,
+joués sur les mêmes scénarios, jugés par le modèle critère par critère,
+classés par fronts de Pareto ; un carnet d'enseignements récrit à chaque
+génération. Reste à la lancer sur Gemma.
+
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang
 ni de Gemma 4, mais le bruit de calcul des modèles fortement quantifiés ;

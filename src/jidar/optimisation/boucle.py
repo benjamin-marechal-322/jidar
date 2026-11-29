@@ -1,0 +1,359 @@
+"""La boucle d'optimisation (conception 9) : des candidats de départ, puis,
+génération après génération, des candidats écrits par le générateur au vu
+des meilleurs ; chacun joué sur les mêmes scénarios et jugé ; le carnet
+d'enseignements récrit après chaque génération.
+
+Tout l'état est dans le dossier de l'optimisation, écrit au fur et à mesure :
+une optimisation interrompue reprend où elle en était.
+
+    config.json            le cadre : fiche, scénarios, durées, effectifs
+    carnet.md              le carnet d'enseignements courant
+    carnets/gNN.md         le carnet après la génération NN
+    candidats/<nom>/       un candidat (candidat.py), son evaluation.json et
+                           l'enregistrement de ses parties (parties/)
+    generations/gNN/       les réponses brutes du générateur et du carnet
+    resume.md              le classement, récrit après chaque génération
+    journal.txt            le journal
+"""
+
+import json
+import shutil
+import time
+import traceback
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from jidar.inference import InferenceService, Sampling
+from jidar.participants.llm import ModelSheet
+
+from .candidat import Candidate, check
+from .chat import chat
+from .criteres import AXES
+from .evaluation import Evaluation, GameResult, play_and_judge
+from .generateur import (
+    Shown,
+    generate,
+    notebook_text,
+    parse_notebook,
+    task_text,
+    user_text,
+)
+from .juge import Verdict
+from .selection import fronts, ranking
+
+JUDGE_SAMPLING = Sampling(temperature=0.3)
+JUDGE_TOKENS = 3000
+GENERATOR_SAMPLING = Sampling(temperature=1.0, top_p=0.95)
+GENERATOR_TOKENS = 12000
+NOTEBOOK_SAMPLING = Sampling(temperature=0.7)
+NOTEBOOK_TOKENS = 2500
+
+
+@dataclass
+class Config:
+    """Le cadre d'une optimisation, fixé à sa création : la fiche du modèle,
+    les scénarios (une partie chacun, graine = son rang à partir de 1), la
+    durée de jeu d'une partie, le facteur de sa borne en temps réel, le
+    nombre de candidats par génération et celui des meilleurs montrés au
+    générateur."""
+
+    fiche: str
+    scenarios: list[str]
+    duration: float = 120.0
+    factor: float = 2.0
+    candidates: int = 6
+    best: int = 3
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "Config":
+        return cls(**data)
+
+
+def _read_json(path: Path, default: Any) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    temporary.replace(path)
+
+
+def seed_intention(path: Path) -> str:
+    """L'intention d'un candidat de départ tiré d'un fichier de réglages : le
+    premier paragraphe de commentaires du fichier."""
+    lines = []
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line.startswith("#"):
+            break
+        lines.append(line.lstrip("# ").strip())
+    return " ".join(line for line in lines if line) or f"Les réglages de {path.name}."
+
+
+def seed_candidate(path: Path) -> Candidate:
+    """Un candidat de départ : un dossier de candidat, ou un fichier de
+    réglages de jeu ; nommé d'après lui, de génération 0."""
+    if path.is_dir():
+        candidate = Candidate.read(path)
+    else:
+        candidate = Candidate.from_settings(path.stem, seed_intention(path), path)
+    candidate.name, candidate.generation, candidate.parents = f"g00-{path.stem}", 0, []
+    return candidate
+
+
+def generation_of(name: str) -> int:
+    return int(name[1:3])
+
+
+class Optimisation:
+    """Une optimisation, dans son dossier."""
+
+    def __init__(self, folder: Path, config: Config, service: InferenceService,
+                 log: Callable[[str], None] = print,
+                 clock: Callable[[], float] = time.monotonic):
+        self.folder = folder
+        self.config = config
+        self.service = service
+        self.clock = clock
+        self._log = log
+        self.fiche = Path(config.fiche)
+        self.scenarios = [Path(s) for s in config.scenarios]
+        self.sheet = ModelSheet.load(self.fiche)
+        folder.mkdir(parents=True, exist_ok=True)
+        _write_json(folder / "config.json", config.to_json())
+
+    @classmethod
+    def open(cls, folder: Path, service: InferenceService, config: Config | None = None,
+             **options) -> "Optimisation":
+        """L'optimisation du dossier : son cadre enregistré s'il y en a un
+        (`config` doit alors être None ou le même), sinon `config`."""
+        stored = _read_json(folder / "config.json", None)
+        if stored is not None:
+            if config is not None and config.to_json() != stored:
+                raise ValueError(f"{folder} : une optimisation d'un autre cadre s'y trouve")
+            config = Config.from_json(stored)
+        if config is None:
+            raise ValueError(f"{folder} : pas d'optimisation, et pas de cadre pour en créer une")
+        return cls(folder, config, service, **options)
+
+    def log(self, text: str) -> None:
+        stamp = time.strftime("%H:%M:%S")
+        with (self.folder / "journal.txt").open("a", encoding="utf-8") as journal:
+            journal.write(f"{stamp} {text}\n")
+        self._log(f"{stamp} {text}")
+
+    # --- les candidats et leurs évaluations ---
+
+    @property
+    def candidates_dir(self) -> Path:
+        return self.folder / "candidats"
+
+    def names(self, generation: int | None = None) -> list[str]:
+        """Les candidats écrits, d'une génération ou de toutes."""
+        if not self.candidates_dir.exists():
+            return []
+        found = sorted(p.name for p in self.candidates_dir.iterdir()
+                       if (p / "candidat.json").exists() and not p.name.endswith(".essai"))
+        return [n for n in found if generation is None or generation_of(n) == generation]
+
+    def candidate(self, name: str) -> Candidate:
+        return Candidate.read(self.candidates_dir / name)
+
+    def evaluation(self, name: str) -> Evaluation:
+        path = self.candidates_dir / name / "evaluation.json"
+        return Evaluation.from_json(_read_json(path, []))
+
+    def evaluated(self, until: int | None = None) -> dict[str, Evaluation]:
+        """Les candidats dont toutes les parties sont jouées, des générations
+        antérieures à `until` (toutes s'il est None)."""
+        out = {}
+        for name in self.names():
+            if until is not None and generation_of(name) >= until:
+                continue
+            evaluation = self.evaluation(name)
+            if len(evaluation.games) == len(self.scenarios):
+                out[name] = evaluation
+        return out
+
+    def ranked(self, evaluations: Mapping[str, Evaluation]) -> list[str]:
+        return ranking({n: e.axes() for n, e in evaluations.items()},
+                       {n: e.overall() for n, e in evaluations.items()})
+
+    # --- les étapes ---
+
+    def seed(self, paths: list[Path]) -> None:
+        """Écrit les candidats de départ qui ne le sont pas encore."""
+        for path in paths:
+            candidate = seed_candidate(path)
+            folder = self.candidates_dir / candidate.name
+            if (folder / "candidat.json").exists():
+                continue
+            candidate.write(folder)
+            check(folder, self.fiche)
+            self.log(f"candidat de départ {candidate.name} ({path})")
+
+    def evaluate(self, name: str) -> Evaluation:
+        """Joue et fait juger les parties du candidat qui ne le sont pas encore."""
+        folder = self.candidates_dir / name
+        path = folder / "evaluation.json"
+        evaluation = self.evaluation(name)
+        done = {game.scenario for game in evaluation.games}
+        sheet = check(folder, self.fiche)
+        (folder / "parties").mkdir(exist_ok=True)
+        duration = self.config.duration
+        for index, scenario in enumerate(self.scenarios, start=1):
+            if scenario.name in done:
+                continue
+            started = self.clock()
+            try:
+                result = play_and_judge(
+                    self.service, sheet, scenario, index, duration,
+                    self.config.factor * duration, self.judge_ask,
+                    recording=folder / "parties" / f"{scenario.stem}.json.gz",
+                    meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
+            except Exception as error:  # une partie en échec ne doit pas arrêter la nuit
+                self.log(f"{name} / {scenario.stem} : partie en échec\n"
+                         + traceback.format_exc())
+                result = GameResult(scenario.name, index, 0.0, self.clock() - started, True,
+                                    Verdict(error=f"partie en échec : {error!r}"))
+            evaluation.games.append(result)
+            _write_json(path, evaluation.to_json())
+            verdict = result.verdict
+            judged = (f"impression {verdict.overall}" if not verdict.error
+                      else f"non jugée : {verdict.error}")
+            self.log(f"{name} / {scenario.stem} : {result.game_seconds:.0f} s de jeu en "
+                     f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}, "
+                     f"{judged} ({self.clock() - started:.0f} s en tout)")
+        return evaluation
+
+    def judge_ask(self, system: str, user: str) -> str:
+        return chat(self.service, self.sheet, system, user, JUDGE_TOKENS, JUDGE_SAMPLING)
+
+    def _asker(self, folder: Path, stem: str, tokens: int,
+               sampling: Sampling) -> Callable[[str, str], str]:
+        """Un interrogateur qui garde chaque réponse brute dans `folder`."""
+        count = 0
+
+        def ask(system: str, user: str) -> str:
+            nonlocal count
+            count += 1
+            answer = chat(self.service, self.sheet, system, user, tokens, sampling)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{stem}-{count}.txt").write_text(answer, encoding="utf-8")
+            return answer
+        return ask
+
+    def generate(self, generation: int) -> None:
+        """Écrit les candidats de la génération qui ne le sont pas encore, au vu
+        des meilleurs candidats des générations précédentes."""
+        evaluations = self.evaluated(until=generation)
+        order = self.ranked(evaluations)
+        shown = [Shown(self.candidate(n), evaluations[n], order.index(n) + 1)
+                 for n in order[: self.config.best]]
+        parents = [item.candidate.name for item in shown]
+        task = task_text(len(self.scenarios), self.config.duration, self.config.factor)
+        carnet = self.notebook()
+        answers = self.folder / "generations" / f"g{generation:02d}"
+        for index in range(1, self.config.candidates + 1):
+            name = f"g{generation:02d}-{index:02d}"
+            if (self.candidates_dir / name / "candidat.json").exists():
+                continue
+            proposed = [self.candidate(n) for n in self.names(generation)]
+            user = user_text(name, carnet, shown, len(order), proposed, self.config.duration)
+            trial = self.candidates_dir / f"{name}.essai"
+            started = self.clock()
+            candidate, errors = generate(
+                self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING), task, user,
+                name, parents, generation, trial, self.fiche)
+            for error in errors:
+                self.log(f"{name} : réponse refusée : {error}")
+            if candidate is None:
+                shutil.rmtree(trial, ignore_errors=True)
+                self.log(f"{name} : abandonné")
+                continue
+            trial.rename(self.candidates_dir / name)
+            self.log(f"{name} écrit en {self.clock() - started:.0f} s : {candidate.intention}")
+
+    def notebook(self) -> str:
+        path = self.folder / "carnet.md"
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def update_notebook(self, generation: int) -> None:
+        """Récrit le carnet d'après les résultats de la génération, une fois."""
+        done = self.folder / "carnets" / f"g{generation:02d}.md"
+        if done.exists():
+            return
+        evaluations = self.evaluated()
+        order = self.ranked(evaluations)
+        results = [(self.candidate(n), evaluations[n], order.index(n) + 1)
+                   for n in order if generation_of(n) == generation]
+        carnet = self.notebook()
+        if results:
+            user = notebook_text(generation, results, carnet, self.config.duration)
+            ask = self._asker(self.folder / "generations" / f"g{generation:02d}", "carnet",
+                              NOTEBOOK_TOKENS, NOTEBOOK_SAMPLING)
+            task = task_text(len(self.scenarios), self.config.duration, self.config.factor)
+            try:
+                carnet = parse_notebook(ask(task, user))
+            except ValueError as error:
+                self.log(f"carnet de la génération {generation} : gardé tel quel ({error})")
+        done.parent.mkdir(parents=True, exist_ok=True)
+        done.write_text(carnet, encoding="utf-8")
+        (self.folder / "carnet.md").write_text(carnet, encoding="utf-8")
+        self.log(f"carnet récrit après la génération {generation}")
+
+    def summary(self) -> str:
+        """Le classement de tous les candidats évalués, en markdown."""
+        evaluations = self.evaluated()
+        scores = {n: e.axes() for n, e in evaluations.items()}
+        front_of = {n: i for i, front in enumerate(fronts(scores), start=1) for n in front}
+        rows = ["| rang | candidat | front | " + " | ".join(AXES) + " | impression | arrêtées "
+                "| intention |", "|" + " --- |" * (len(AXES) + 6)]
+        for rank, name in enumerate(self.ranked(evaluations), start=1):
+            evaluation = evaluations[name]
+            axes = " | ".join("–" if v is None else f"{v:.2f}" for v in scores[name].values())
+            overall = evaluation.overall()
+            stopped = sum(game.stopped for game in evaluation.games)
+            intention = self.candidate(name).intention
+            short = intention if len(intention) <= 140 else intention[:139] + "…"
+            rows.append(f"| {rank} | {name} | {front_of[name]} | {axes} | "
+                        f"{'–' if overall is None else f'{overall:.2f}'} | {stopped} | "
+                        f"{short.replace('|', '/')} |")
+        return ("# Optimisation — classement\n\n" + "\n".join(rows)
+                + "\n\n## Carnet d'enseignements\n\n" + (self.notebook() or "(vide)") + "\n")
+
+    def run(self, generations: int, seeds: list[Path]) -> None:
+        """Mène l'optimisation jusqu'à la génération `generations` comprise (0 :
+        les seuls candidats de départ), en reprenant où elle en était."""
+        self.seed(seeds)
+        if not self.names(0):
+            raise ValueError("aucun candidat de départ")
+        for generation in range(generations + 1):
+            if generation > 0:
+                self.generate(generation)
+            for name in self.names(generation):
+                self.evaluate(name)
+            self.update_notebook(generation)
+            (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
+            self.log(f"génération {generation} terminée")
+
+
+def seed_paths(paths: list[Path]) -> list[Path]:
+    """Les départs désignés par des chemins : un fichier de réglages ou un
+    dossier de candidat est un départ ; un autre dossier en contient, dans
+    l'ordre des noms."""
+    out = []
+    for path in paths:
+        if path.is_dir() and not (path / "candidat.json").exists():
+            out += sorted(p for p in path.iterdir()
+                          if (p.is_dir() and (p / "candidat.json").exists())
+                          or p.suffix == ".toml")
+        else:
+            out.append(path)
+    return out

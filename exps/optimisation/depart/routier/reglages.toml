@@ -1,0 +1,44 @@
+[textes]
+consignes = "consignes.md"
+sections_joueur = ["Tronc commun", "Section joueur"]
+sections_mj = ["Tronc commun", "Section MJ"]
+profils = "profils.md"
+
+[question]
+forme = "liste_etat"
+unites_prefill = 12
+
+[libelles]
+rien_parle = "Rien de neuf : je continue ma phrase"
+rien_ecoute = "Rien de neuf : j'écoute {autre}"
+rien_pense = "Rien de neuf : je continue à gamberger"
+rien_silence = "Rien de neuf : je laisse le silence"
+parole_silence = "Je me lance, je parle"
+parole_coupe = "Je coupe {autre} et je parle"
+lever_main = "Je lève la main"
+baisser_main = "Je baisse la main"
+interrompre = "Je m'arrête net"
+penser = "Je réfléchis un moment dans mon coin"
+arreter_penser = "J'arrête de réfléchir"
+aparte = "Je demande un aparté à la MJ"
+annuler_aparte = "J'annule mon aparté"
+
+[exposants]
+parole_silence = 0.6
+parole_coupe = 0.25
+lever_main = 0.6
+baisser_main = 0.8
+interrompre = 0.4
+penser = 0.4
+arreter_penser = 0.8
+aparte = 0.4
+annuler_aparte = 0.8
+
+[tirage]
+temperature = 1.0
+top_k = 80
+top_p = 0.97
+
+[generation]
+tokens_par_segment = 20
+tokens_par_pensee = 14

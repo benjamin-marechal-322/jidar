@@ -1,0 +1,101 @@
+"""La boucle d'optimisation, sur le double du service (conception 9) : des
+candidats de départ, une génération écrite par le générateur, chacun joué et
+jugé, le carnet récrit, et la reprise d'une optimisation interrompue."""
+
+import json
+import random
+
+import pytest
+
+from jidar.inference import FakeInferenceService
+from jidar.optimisation.boucle import Config, Optimisation, seed_candidate, seed_intention
+from jidar.optimisation.criteres import KEYS
+from jidar.optimisation.generateur import candidate_text
+from jidar.participants.llm import DATA_DIR
+
+GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
+DEFAULT = DATA_DIR / "reglages" / "defaut.toml"
+SCENARIOS = [DATA_DIR / "scenarios" / "train-de-minuit.md",
+             DATA_DIR / "scenarios" / "station-thalassa.md"]
+
+
+class Server:
+    """Le double du serveur : la table, le juge, le générateur, le carnet."""
+
+    def __init__(self):
+        self.rng = random.Random(0)
+        self.counts = {"juge": 0, "generateur": 0, "carnet": 0}
+        self.fake = FakeInferenceService(scorer=self.score, generator=self.answer)
+
+    def score(self, text, candidates):
+        return {"1": 0.9} if self.rng.random() < 0.9 else {self.rng.choice("2345"): 1.0}
+
+    def answer(self, text):
+        if "Tu es un juge expérimenté" in text:
+            self.counts["juge"] += 1
+            criteria = {key: {"note": 3, "pourquoi": "."} for key in KEYS}
+            return json.dumps({"rapport": "Correct.", "criteres": criteria,
+                               "impression": 3}), True
+        if "Écris le candidat" in text:
+            self.counts["generateur"] += 1
+            candidate = seed_candidate(DEFAULT)
+            candidate.intention = f"Essai {self.counts['generateur']}."
+            return candidate_text(candidate), True
+        if "Récris le carnet" in text:
+            self.counts["carnet"] += 1
+            return f"- leçon {self.counts['carnet']}", True
+        return " bonjour à tous.", True
+
+
+def config(scenarios=SCENARIOS):
+    return Config(str(GEMMA), [str(s) for s in scenarios], duration=2.0, candidates=2, best=1)
+
+
+def test_a_seed_is_named_after_its_file_with_its_first_comments_as_intention():
+    candidate = seed_candidate(DEFAULT)
+    assert (candidate.name, candidate.generation) == ("g00-defaut", 0)
+    assert seed_intention(DEFAULT).startswith("Réglages par défaut : ceux de data/")
+
+
+def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path):
+    server = Server()
+    run = Optimisation.open(tmp_path, server.fake, config(), log=lambda text: None)
+    run.run(1, [DEFAULT])
+    assert run.names(0) == ["g00-defaut"] and run.names(1) == ["g01-01", "g01-02"]
+    assert server.counts == {"juge": 6, "generateur": 2, "carnet": 2}
+    g01 = run.candidate("g01-02")
+    assert (g01.parents, g01.intention) == (["g00-defaut"], "Essai 2.")
+    evaluation = run.evaluation("g01-01")
+    assert [g.scenario for g in evaluation.games] == [s.name for s in SCENARIOS]
+    assert [g.seed for g in evaluation.games] == [1, 2]
+    assert (tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa.json.gz").exists()
+    assert (tmp_path / "carnet.md").read_text(encoding="utf-8") == "- leçon 2"
+    assert (tmp_path / "generations" / "g01" / "g01-01-1.txt").exists()
+    summary = (tmp_path / "resume.md").read_text(encoding="utf-8")
+    assert "| g01-02 |" in summary and "- leçon 2" in summary
+
+    # interrompue au milieu d'une évaluation : seule la partie manquante est jouée
+    path = tmp_path / "candidats" / "g01-02" / "evaluation.json"
+    games = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(games[:1]), encoding="utf-8")
+    (tmp_path / "carnets" / "g01.md").unlink()
+    again = Optimisation.open(tmp_path, server.fake, log=lambda text: None)
+    again.run(1, [DEFAULT])
+    assert server.counts == {"juge": 7, "generateur": 2, "carnet": 3}
+
+
+def test_an_optimisation_of_another_frame_is_refused(tmp_path):
+    Optimisation.open(tmp_path, Server().fake, config(), log=lambda text: None)
+    with pytest.raises(ValueError, match="autre cadre"):
+        Optimisation.open(tmp_path, Server().fake, config(SCENARIOS[:1]))
+
+
+def test_a_failed_game_is_noted_and_the_run_goes_on(tmp_path):
+    server = Server()
+    run = Optimisation.open(tmp_path, server.fake,
+                            config([tmp_path / "absent.md", SCENARIOS[0]]),
+                            log=lambda text: None)
+    run.run(0, [DEFAULT])
+    games = run.evaluation("g00-defaut").games
+    assert "partie en échec" in games[0].verdict.error and not games[1].verdict.error
+    assert "partie en échec" in (tmp_path / "journal.txt").read_text(encoding="utf-8")

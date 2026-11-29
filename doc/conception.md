@@ -1296,6 +1296,11 @@ compte pour la suite — mains levées, demandes d'aparté, aparté en cours.
   `fake.py` (son double déterministe), `sglang.py` (l'adaptateur SGLang), 7.
 - `jidar.recording` — l'enregistrement d'une partie pour la visionneuse
   (8).
+- `jidar.table` — une table entièrement LLM jouée en temps virtuel, bornée
+  en temps réel (9.1).
+- `jidar.optimisation` — l'optimisation des réglages de jeu par le modèle
+  (9) : `criteres.py`, `cadre.py`, `candidat.py`, `chat.py`, `juge.py`,
+  `selection.py`, `evaluation.py`, `generateur.py`, `boucle.py`.
 - `jidar.engine` — `engine.py` (le moteur), `actions.py` (règles des
   actions et des gestes), `requests.py` (le suivi des requêtes humaines
   et de leurs réponses, spec II.5), `writer.py` (l'écrivain et la
@@ -1943,3 +1948,102 @@ fichier réécrit est à rouvrir.
   en cours), a fait autre chose que rien, ou où quelqu'un a agi.
 - Un saut de ligne marque un espacement plus grand que le retour
   automatique à la ligne (panneaux de gauche et du milieu).
+
+# 9. Optimisation des réglages de jeu par le modèle
+
+Le modèle du serveur optimise lui-même les consignes, les profils et les
+réglages de jeu de la table LLM (`jidar.optimisation`), en alternant
+génération et évaluation. Rien ne se mesure : un juge LLM lit les parties.
+Le script est `exps/optimisation/optimiser.py` ; Benjamin le lance, sans le
+relais.
+
+## 9.1 La table et le cadre
+
+`jidar.table` joue une partie entièrement LLM en temps virtuel : Vera mène,
+Yoko, Zorro, Xéna et Walter jouent, sur un scénario de `data/scenarios/`
+donné à la seule MJ (à la suite de son profil, provisoirement : spec I.9).
+La partie dure une durée de jeu fixée ; une borne en temps réel, contrôlée
+toutes les demi-secondes de jeu, l'arrête plus tôt si elle est trop lente
+(`TableGame.stopped`). Elle est enregistrée (8), pour la visionneuse.
+
+Le cadre fixe de l'optimisation : la table, le **tempérament** de chaque
+participant (une ligne, `cadre.BRIEFS`), les scénarios, la durée de jeu
+(120 s par défaut) et la borne en temps réel (deux fois la durée).
+
+## 9.2 Les candidats
+
+Un candidat (`candidat.Candidate`) : trois sections de consignes (« Tronc
+commun », « Section joueur », « Section MJ »), un profil par participant
+— écrit librement, dans le cadre du tempérament —, des réglages de jeu
+complets hors `[textes]` (7.5), et une **intention** : ce qu'il essaie, et
+pourquoi. Il s'écrit dans un dossier (`consignes.md`, `profils.md`,
+`reglages.toml`, `candidat.json`) et se charge comme n'importe quels
+réglages ; `check` le charge avec la fiche du modèle. Le générateur n'a pas
+conscience de valeurs par défaut : il écrit toujours des réglages complets,
+dans des bornes plus étroites que celles du code (`generateur.BOUNDS`).
+
+Les candidats de départ (génération 0) : six variantes écrites pour
+l'optimisation, de styles volontairement éloignés
+(`exps/optimisation/depart/`), et les réglages existants de
+`data/reglages/`.
+
+## 9.3 L'évaluation
+
+Chaque candidat joue une partie par scénario, les mêmes pour tous, avec la
+même graine pour un scénario donné (son rang). Le juge (`juge.py`) — le même
+modèle, par `chat.py` — reçoit le scénario, les tempéraments, la vue
+d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte ; il
+rend un objet JSON : un court rapport, une note de 1 à 5 ou « non
+évaluable » (null) pour chacun des treize critères (`criteres.py`), avec une
+phrase de justification, et une impression d'ensemble (« aurait-on envie de
+jouer à cette table ? »). Une réponse illisible est redemandée une fois ;
+une partie non jugée, ou en échec, ne compte pas dans les notes.
+
+Les critères se regroupent en quatre **axes** : les tours de parole, le
+MJ, les joueurs, la langue et le contenu. La note d'un critère est sa
+moyenne sur les parties qui l'ont jugé ; celle d'un axe, la moyenne de ses
+critères. Le classement (`selection.py`) : fronts de Pareto successifs sur
+les axes (un axe non jugé compte pour 1), puis, dans un front, impression
+d'ensemble et moyenne des axes, décroissantes.
+
+## 9.4 La génération
+
+Pour chaque candidat d'une génération, un appel au modèle (`generateur.py`).
+Le message système décrit toute la tâche : comment joue un participant (les
+messages, le transcript, les trois tâches, la correction par les exposants
+et ce qu'elle implique à dix questions par seconde), les deux formes de la
+question `<agir>`, ce qu'est un candidat, chaque clé des réglages avec son
+sens et ses bornes, la mise en forme des textes (lignes recollées au
+chargement), l'évaluation et ses critères, et le format de la réponse. Le
+message utilisateur donne le **carnet d'enseignements**, les meilleurs
+candidats évalués des générations précédentes (trois par défaut) — leurs
+notes, le rapport de chaque partie, leur texte complet dans le format de la
+réponse —, et les intentions déjà proposées à cette génération, pour varier
+les approches.
+
+La réponse suit des marqueurs (`=== INTENTION ===`, `=== REGLAGES ===`, une
+section de consignes ou un profil par marqueur, `=== FIN ===` pour s'assurer
+qu'elle est complète), lus sans égard aux accents ni à la casse. Elle est
+refusée si un marqueur manque, si le TOML est invalide, si les réglages
+sortent du cadre (sections et clés exactes, types, bornes, `{autre}` hors
+des libellés où quelqu'un d'autre parle), si un profil ne nomme pas son
+participant, ou si le candidat écrit ne se charge pas ; elle est alors
+redemandée une fois, l'erreur en tête, puis abandonnée.
+
+Après l'évaluation d'une génération, le modèle récrit le **carnet** (vingt
+points au plus) d'après les intentions, les notes et les rapports de ses
+candidats : ce qui marche, ce qui ne marche pas, les pistes à essayer.
+
+## 9.5 La boucle et son dossier
+
+`boucle.Optimisation` mène les générations 0 à N : écrire les départs, puis
+pour chaque génération écrire les candidats manquants, jouer et faire juger
+les parties manquantes, récrire le carnet, récrire le classement. Tout est
+écrit au fur et à mesure dans le dossier de l'optimisation — `config.json`
+(le cadre, fixé à la création), `carnet.md` et `carnets/gNN.md`,
+`candidats/<nom>/` avec `evaluation.json` et `parties/`, les réponses
+brutes du modèle dans `generations/gNN/`, `resume.md` (le classement et le
+carnet), `journal.txt` — : relancer la même commande reprend où l'on en
+était. Les candidats se nomment `gNN-MM` ; un candidat en cours d'écriture
+est dans `gNN-MM.essai`, renommé une fois validé. Une partie qui lève une
+exception est notée en échec et la boucle continue.

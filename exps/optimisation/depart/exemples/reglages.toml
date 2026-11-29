@@ -1,0 +1,44 @@
+[textes]
+consignes = "consignes.md"
+sections_joueur = ["Tronc commun", "Section joueur"]
+sections_mj = ["Tronc commun", "Section MJ"]
+profils = "profils.md"
+
+[question]
+forme = "question"
+unites_prefill = 12
+
+[libelles]
+rien_parle = "Ne rien faire (continuer à parler)"
+rien_ecoute = "Ne rien faire (écouter {autre})"
+rien_pense = "Ne rien faire (continuer à réfléchir)"
+rien_silence = "Ne rien faire (le silence continue)"
+parole_silence = "Prendre la parole"
+parole_coupe = "Prendre la parole (tu coupes {autre})"
+lever_main = "Lever la main"
+baisser_main = "Baisser la main"
+interrompre = "T'interrompre (laisser un silence)"
+penser = "Te mettre à réfléchir en silence quelques secondes"
+arreter_penser = "Arrêter de réfléchir"
+aparte = "Demander un aparté au MJ"
+annuler_aparte = "Annuler ta demande d'aparté"
+
+[exposants]
+parole_silence = 0.5
+parole_coupe = 0.15
+lever_main = 0.5
+baisser_main = 0.8
+interrompre = 0.25
+penser = 0.25
+arreter_penser = 0.7
+aparte = 0.3
+annuler_aparte = 0.7
+
+[tirage]
+temperature = 1.0
+top_k = 64
+top_p = 1.0
+
+[generation]
+tokens_par_segment = 16
+tokens_par_pensee = 16

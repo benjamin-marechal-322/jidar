@@ -1,0 +1,83 @@
+"""Optimise les consignes, les profils et les réglages de jeu de la table LLM
+par le modèle du serveur lui-même (conception 9) : des candidats de départ,
+puis des générations de candidats écrits par le modèle au vu des meilleurs,
+chacun joué sur les mêmes scénarios et jugé par le modèle.
+
+Usage (serveur lancé, voir doc/serveurs.md) :
+
+    uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resultats/essai1
+    uv run python exps/optimisation/optimiser.py --dossier … --generations 3
+
+Une optimisation interrompue (Ctrl-C, panne) reprend où elle en était : on
+relance la même commande. Son cadre (fiche, scénarios, durée, effectifs) est
+fixé à sa création ; `--generations` peut croître d'une reprise à l'autre.
+Le classement est dans `resume.md`, le journal dans `journal.txt` ; chaque
+partie est enregistrée, pour la visionneuse (`demos/visionneuse.html`).
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from jidar.inference import SGLangService
+from jidar.optimisation.boucle import Config, Optimisation, seed_paths
+from jidar.participants.llm import DATA_DIR
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_SCENARIOS = ["train-de-minuit", "station-thalassa", "pont-des-corbeaux"]
+#: Les départs : les variantes écrites pour l'optimisation, et les réglages
+#: existants.
+DEFAULT_SEEDS = [HERE / "depart", *(DATA_DIR / "reglages" / f"{name}.toml"
+                                    for name in ("defaut", "essai-c15", "variante-ben01"))]
+#: Les tokens les plus probables demandés à chaque évaluation, pour la
+#: visionneuse (conception 8).
+TOP_LOGPROBS = 20
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--url", default="http://localhost:30000")
+    parser.add_argument("--dossier", required=True, help="le dossier de l'optimisation")
+    parser.add_argument("--generations", type=int, default=2,
+                        help="la dernière génération à mener (0 : les seuls départs)")
+    parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
+    parser.add_argument("--scenarios", default=",".join(DEFAULT_SCENARIOS),
+                        help="noms de data/scenarios/, séparés par des virgules")
+    parser.add_argument("--duree", type=float, default=120.0, help="secondes de jeu par partie")
+    parser.add_argument("--facteur", type=float, default=2.0,
+                        help="borne en temps réel d'une partie, en multiple de sa durée")
+    parser.add_argument("--candidats", type=int, default=6, help="candidats par génération")
+    parser.add_argument("--meilleurs", type=int, default=3,
+                        help="meilleurs candidats montrés au générateur")
+    parser.add_argument("--depart", nargs="+", default=[str(p) for p in DEFAULT_SEEDS],
+                        help="les candidats de départ : fichiers de réglages, dossiers de "
+                             "candidats, ou dossiers qui en contiennent")
+    args = parser.parse_args()
+
+    folder = Path(args.dossier).resolve()
+    scenarios = [str((DATA_DIR / "scenarios" / f"{name.strip()}.md").resolve())
+                 for name in args.scenarios.split(",") if name.strip()]
+    config = Config(str(Path(args.fiche).resolve()), scenarios, args.duree, args.facteur,
+                    args.candidats, args.meilleurs)
+    service = SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)
+    model = service.server_info().get("model_path", "?")
+    stored = (folder / "config.json").exists()
+    try:
+        run = Optimisation.open(folder, service, None if stored else config)
+    except ValueError as error:
+        sys.exit(str(error))
+    if stored and config.to_json() != run.config.to_json():
+        print("attention : optimisation existante, son cadre enregistré est gardé")
+    if model != run.sheet.model:
+        print(f"attention : le serveur sert {model}, la fiche décrit {run.sheet.model}")
+    seeds = seed_paths([Path(p) for p in args.depart])
+    run.log(f"optimisation {folder.name} : jusqu'à la génération {args.generations}, "
+            f"{len(seeds)} départs, serveur {model}")
+    try:
+        run.run(args.generations, seeds)
+    except KeyboardInterrupt:
+        run.log("interrompue : relancer la même commande pour reprendre")
+
+
+if __name__ == "__main__":
+    main()
