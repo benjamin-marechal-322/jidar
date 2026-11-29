@@ -62,6 +62,12 @@ options et une recommandation argumentée, puis attendre la décision.
   règles E, F, W, I).
 - **Tests** : déterministes ; les scénarios du moteur se jouent avec le
   pilote en temps virtuel ; chaque cas de `doc/moteur-cas.md` est un test.
+- **GPU** : la carte est occupée par ninfer (Qwen, sur lequel Claude
+  tourne) : Claude ne lance jamais SGLang ni aucun test avec un vrai
+  serveur LLM. Un test en conditions réelles se fait sur demande :
+  Benjamin coupe ninfer, lance le serveur, exécute la commande demandée,
+  attend, coupe le serveur, relance ninfer et rapporte le résultat
+  (`doc/serveurs.md`).
 - **Personnages** des tests et des démos : Alice (MJ), Benjamin, Charlie,
   Denis et Émilie sont humains ; Zorro, Yoko, Xéna, Walter et Vera sont des
   LLM (initiales en début d'alphabet pour les humains, en fin pour les LLM).

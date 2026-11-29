@@ -16,7 +16,12 @@ les mesures sont ailleurs : `doc/service-llm.md` (attentes et choix),
    est supprimé à l'arrêt (`--rm`) ; le modèle téléchargé reste.
 
 Un seul serveur à la fois : ils écoutent tous sur le port 30000 et occupent
-toute la carte.
+toute la carte. Et la carte est occupée en permanence par ninfer (Qwen, le
+serveur sur lequel tourne Claude) : **Claude ne lance jamais ces serveurs ni
+aucun test avec un vrai LLM** — sa suite de tests est déterministe, sur
+doubles. Un test en conditions réelles : Benjamin coupe ninfer, lance le
+serveur, exécute la commande demandée, attend, coupe le serveur, relance
+ninfer et rapporte le résultat.
 
 ## Le serveur de référence : Gemma 4 26B A4B
 
