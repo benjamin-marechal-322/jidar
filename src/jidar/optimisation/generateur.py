@@ -453,7 +453,7 @@ def parse(answer: str, name: str, parents: list[str], generation: int) -> Candid
     consignes = {key: parts[_key(key)] for key in CONSIGNES_SECTIONS}
     profils = {key: parts[_key(f"PROFIL {key}")] for key in PROFILE_NAMES}
     for key, text in profils.items():
-        if key not in text:
+        if _key(key) not in _key(text):
             raise ValueError(f"le profil de {key} ne dit pas son nom")
     return Candidate(name, " ".join(parts["INTENTION"].split()), consignes, profils, settings,
                      list(parents), generation)

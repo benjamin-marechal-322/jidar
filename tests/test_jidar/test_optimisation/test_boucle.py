@@ -99,3 +99,25 @@ def test_a_failed_game_is_noted_and_the_run_goes_on(tmp_path):
     games = run.evaluation("g00-defaut").games
     assert "partie en échec" in games[0].verdict.error and not games[1].verdict.error
     assert "partie en échec" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
+
+
+class Stubborn(Server):
+    """Un générateur qui ne répond jamais dans le format."""
+
+    def answer(self, text):
+        if "Écris le candidat" in text:
+            self.counts["generateur"] += 1
+            return "Je propose de mieux faire.", True
+        return super().answer(text)
+
+
+def test_an_abandoned_candidate_is_not_tried_again_on_resume(tmp_path):
+    server = Stubborn()
+    run = Optimisation.open(tmp_path, server.fake, config(SCENARIOS[:1]), log=lambda text: None)
+    run.run(1, [DEFAULT])
+    assert run.names(1) == [] and server.counts["generateur"] == 4  # deux essais chacun
+    assert not list((tmp_path / "candidats").glob("*.essai"))
+    assert "marqueurs absents" in (tmp_path / "generations" / "g01" / "g01-01.abandon").read_text(
+        encoding="utf-8")
+    Optimisation.open(tmp_path, server.fake, log=lambda text: None).run(1, [DEFAULT])
+    assert server.counts["generateur"] == 4

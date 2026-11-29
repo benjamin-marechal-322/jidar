@@ -2028,7 +2028,8 @@ refusée si un marqueur manque, si le TOML est invalide, si les réglages
 sortent du cadre (sections et clés exactes, types, bornes, `{autre}` hors
 des libellés où quelqu'un d'autre parle), si un profil ne nomme pas son
 participant, ou si le candidat écrit ne se charge pas ; elle est alors
-redemandée une fois, l'erreur en tête, puis abandonnée.
+redemandée une fois, l'erreur en tête, puis le candidat est abandonné (pour
+de bon : une reprise ne le retente pas).
 
 Après l'évaluation d'une génération, le modèle récrit le **carnet** (vingt
 points au plus) d'après les intentions, les notes et les rapports de ses

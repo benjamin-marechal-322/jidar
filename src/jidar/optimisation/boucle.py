@@ -262,7 +262,8 @@ class Optimisation:
         answers = self.folder / "generations" / f"g{generation:02d}"
         for index in range(1, self.config.candidates + 1):
             name = f"g{generation:02d}-{index:02d}"
-            if (self.candidates_dir / name / "candidat.json").exists():
+            abandoned = answers / f"{name}.abandon"
+            if (self.candidates_dir / name / "candidat.json").exists() or abandoned.exists():
                 continue
             proposed = [self.candidate(n) for n in self.names(generation)]
             user = user_text(name, carnet, shown, len(order), proposed, self.config.duration)
@@ -273,8 +274,10 @@ class Optimisation:
                 name, parents, generation, trial, self.fiche)
             for error in errors:
                 self.log(f"{name} : réponse refusée : {error}")
-            if candidate is None:
+            if candidate is None:  # abandonné, pour de bon : une reprise ne le retente pas
                 shutil.rmtree(trial, ignore_errors=True)
+                answers.mkdir(parents=True, exist_ok=True)
+                abandoned.write_text("\n".join(errors), encoding="utf-8")
                 self.log(f"{name} : abandonné")
                 continue
             trial.rename(self.candidates_dir / name)
