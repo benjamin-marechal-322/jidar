@@ -616,7 +616,8 @@ class LlmParticipant:
         (fin de tour, saut de ligne — ce qui le suit est ignoré), ou faute de
         fin de mot dans la réserve. Le premier segment — sa locution, que le
         moteur a ouverte, n'a pas encore de texte — ne commence pas par une
-        espace, les suivants si."""
+        espace, les suivants si. Des blancs seuls — insécables compris (spec
+        I.4) — ne sont pas un mot : le segment rendu est vide et final."""
         replica = self._replica
         last = len(replica) - 1
         deadline = (last, replica.event(last).duration_ticks) if last >= 0 else (0, 0)
@@ -648,7 +649,7 @@ class LlmParticipant:
             tokens, final = take(self._texts, stream)
             # des blancs repris d'abord (après une fin de mot) restent devant
             text += self._service.detokenize(tokens).split("\n", 1)[0] if tokens else ""
-            if final or text.strip(SEPARATORS):
+            if final or text.strip():
                 break
             # sans mot : la réserve, ou les blancs repris, ne grossissent pas sans fin
             if stream.pending >= limit or len(stream.raw) - start >= limit:
@@ -658,7 +659,7 @@ class LlmParticipant:
                 break
         text = text.rstrip(SEPARATORS)
         text = text.lstrip(SEPARATORS) if opening else text
-        if not text.strip(SEPARATORS):
+        if not text.strip():
             segment = LlmSegment("", True)
         else:
             if not opening:  # une seule espace devant la suite

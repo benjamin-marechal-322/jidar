@@ -19,6 +19,7 @@ from jidar.protocol import (
     RequestCancelled,
 )
 from jidar.transcript import AnnotationType, EndCause, EventType, Marker
+from test_jidar.test_transcript.helpers import locution_content
 
 from .helpers import make_participants, say
 
@@ -457,6 +458,42 @@ def test_a_short_blank_generation_ends_the_locution(sheet):
     segment = participant.generate()
     assert (segment.text, segment.final) == ("", True)
     assert [(c.kind, c.max_tokens) for c in service.calls] == [("generate", 4)]
+
+
+class NbspTokens(FakeInferenceService):
+    """Un double dont la tokenisation rend l'espace insécable (U+00A0) en
+    token seul, comme le tokeniseur de Gemma 4."""
+
+    def split(self, produced: str) -> list[str]:
+        return re.findall(r"\xa0|\S+| ", produced)
+
+
+def test_blanks_of_no_break_spaces_end_the_locution_empty(sheet):
+    """Le modèle ne rend que des blancs, insécables compris : ce ne sont pas
+    des mots (spec I.4) — la locution s'achève sans texte (III.1)."""
+    service = NbspTokens(generator=lambda text: (" \xa0 \xa0 \xa0 \xa0", False))
+    participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                                 rng=random.Random(0))
+    silence(participant, 10)
+    segment = participant.generate()
+    assert (segment.text, segment.final) == ("", True)
+
+
+def test_no_break_spaces_before_the_first_word_do_not_end_the_locution(sheet):
+    """Des insécables avant le premier mot : le mot est repris avec ce qui le
+    précède (l'insécable soude, spec I.4), et la locution continue sur le
+    flux."""
+    service = NbspTokens(generator=lambda text: (" \xa0 \xa0 Bonjour à tous", False))
+    participant = LlmParticipant("zorro", make_participants(), service, sheet, "Profil.",
+                                 rng=random.Random(0))
+    silence(participant, 10)
+    take_floor(participant)
+    first = participant.generate()
+    assert (first.text, first.final) == ("\xa0 \xa0 Bonjour", False)
+    text, cuts = locution_content(first.text.lstrip())
+    feed(participant, Kind.EXTEND_LOCUTION, text, cuts)
+    second = participant.generate()
+    assert (second.text, second.final) == (" à tous", True)
 
 
 def test_a_replaced_event_is_rendered_anew(sheet):
