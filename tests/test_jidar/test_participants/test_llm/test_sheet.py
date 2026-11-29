@@ -97,7 +97,8 @@ def written(tmp_path, source, old, new, name):
     des réglages restent ceux du dépôt."""
     text = source.read_text(encoding="utf-8")
     assert old in text, old
-    text = text.replace(old, new).replace('"../', f'"{DATA_DIR}/')
+    # les antislashes d'un chemin Windows seraient des échappements en chaîne TOML
+    text = text.replace(old, new).replace('"../', f'"{DATA_DIR.as_posix()}/')
     path = tmp_path / name
     path.write_text(text, encoding="utf-8")
     return path
