@@ -45,8 +45,45 @@ Ce que l'on sait au 30 novembre 2026 :
   carte coincée en état P1 a divisé la vitesse par quatre ; un redémarrage du
   PC a rétabli. Une lenteur anormale (le banc `exps/sglang_lot/bench.py` donne
   la référence) doit d'abord y faire penser ;
-- **le journal du serveur à une mort réelle reste la pièce qui manque** : la
-  mort de l'essai4 n'a pas de `serveur.log`.
+- lancement du 30 novembre à 1 h 50 (`--duree 3000 --cap 20000`, script
+  corrigé — juge en solo, nouvel identifiant à la retentation, plafond dur) :
+  **le serveur meurt après 2 025 s** (33 min 45 s), sur une double panne de
+  temps (participants 0 et 4 à 2 h 24 : 03). Les corrections tiennent :
+  contextes bornés à 20 000, plus aucun 400 « Duplicate request ID », plus de
+  concurrence du juge. L'analyse du journal du serveur (`serveur.log` ;
+  l'horloge du conteneur est en retard d'une heure sur l'hôte) montre :
+  - 18 minutes normales : décode 20 à 90 tokens/s, cache de préfixes très
+    utilisé (19 000 à 318 000 tokens en cache par lot) ;
+  - à 2 h 08 : 43, au moment où les cinq contextes atteignent le plafond de
+    20 000 : **le cache disparaît en une seconde** (usage du pool 31 % →
+    1 %, environ 99 500 tokens), les requêtes en cours sont rétractées
+    (5 en vol → 0), et le planificateur passe quatre secondes sans émettre
+    aucun batch ;
+  - ensuite le serveur tourne à ~1 % de sa vitesse : préchargement ~500
+    tokens/s (un bloc de 2 048 tokens toutes les 4 s), décode 0,4 token/s
+    (÷ 100), file de 16 à 20 requêtes, 330 000 à 417 000 tokens en attente,
+    jusqu'aux délais client ;
+  - **aucune erreur dans le journal** : pas d'erreur CUDA, pas de mémoire
+    épuisée, pas de retraction, pas de NaN ; l'usage du pool reste bas
+    (11 à 31 %) ; après l'arrêt du script, le serveur continue de répondre
+    (200 OK) — il est au ralenti, pas mort ;
+- **la taille des contextes n'est pas le facteur déclenchant** : le run de
+  0 h 13 a tenu 14 minutes à des contextes de 30 200 tokens (sans
+  dégradation), celui de 1 h 50 est tombé à 20 000 en 18 minutes, et essai4
+  est tombé à 12 000–15 000 en 45 minutes. Le facteur commun des morts est
+  la durée de charge soutenue (20 minutes ou plus), pas la taille ;
+- signature du stall : le décode s'effondre à ÷ 100 alors que les graphes
+  CUDA du décode sont captés au démarrage (le décode ne compile rien à
+  l'exécution) — ce qui incrimine l'état de la carte ou du pilote avant un
+  défaut du planificateur ; rappel de l'incident du 13 novembre (carte
+  coincée en P1, ÷ 4, redémarrage du PC réparateur) ;
+- avertissement au démarrage du conteneur : « Triton kernel '_fwd_kernel'
+  took 1.36 s to compile after serving started. Serving-time compilation can
+  stall the engine » — l'attention de Gemma 4 est un noyau Triton compilé à
+  l'usage (le bench de référence : `exps/sglang_lot/bench.py`) ;
+- **la pièce qui manquait est en main** : le journal d'une mort réelle
+  (`serveur.log` du run de 1 h 50). La question ouverte est devenue : que
+  fait la carte au moment du stall ?
 
 La partie réelle envoie, en permanence et pendant des dizaines de minutes :
 
@@ -122,6 +159,24 @@ Le script ne lance jamais le serveur : il suppose qu'il tourne sur le port
 donné. S'il meurt pendant l'épreuve, le conteneur Docker s'arrête ; le journal
 conservé avec Tee-Object (la fin de la console Docker) fait foi de la cause :
 à conserver pour chaque mort, avec le rapport JSON.
+
+### Observer la carte pendant l'épreuve
+
+Pour distinguer une dégradation de la carte (état de performance,
+thermique, mémoire) d'un problème logiciel, faire tourner en parallèle sur
+l'hôte — dans un autre terminal, depuis le démarrage du serveur jusqu'à son
+arrêt — :
+
+```powershell
+nvidia-smi dmon -s pucvmet -d 1 | Tee-Object -FilePath exps\limites_sglang\gpu.log
+```
+
+(une ligne par seconde : consommation, utilisations, fréquences,
+température). En cas de mort, croiser l'heure du stall (rapport JSON,
+`serveur.log` en heures hôte − 1 h) avec la courbe des fréquences : une
+chute au moment du stall incrimine la carte ; des fréquences stables
+obligent à chercher plus bas (`nvidia-smi -q -d ECC`, journal des
+événements Windows).
 
 ## Ce qui n'est pas reproduit
 
