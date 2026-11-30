@@ -1,6 +1,7 @@
 # La configuration d'essai du 15 novembre (exps/qualite_jeu/, « Vers une table à
 # 5 LLM qui se tient ») : série « coupures » n° 15, forme « question ».
-# Couper : exposant 0,01 depuis le 30 novembre (exps/calibrage_coupures/).
+# Couper : exposant 0,01, s'interrompre : 0,03, depuis le 30 novembre
+# (exps/calibrage_coupures/).
 # Réglages de jeu (conception 7.5) : tout ce qui règle la table, complet —
 # chaque clé est obligatoire. Les chemins sont relatifs à ce fichier.
 
@@ -45,7 +46,7 @@ parole_silence = 0.1
 parole_coupe = 0.01
 lever_main = 0.1
 baisser_main = 0.1
-interrompre = 0.1
+interrompre = 0.03
 penser = 0.1
 arreter_penser = 0.1
 aparte = 0.1

@@ -1772,8 +1772,8 @@ Les réglages du dépôt : `defaut.toml` (consignes v2, profils, forme
 configuration d'essai du 15 novembre ; exposants à 0,1, l'équivalent de
 l'ancien exposant global 0,1 pour des actions peu probables),
 `variante-ben01.toml` (les variantes de Benjamin). Dans les trois, comme
-dans les départs de l'optimisation, couper la parole a l'exposant 0,01
-depuis le 30 novembre (`exps/calibrage_coupures/`). Un libellé n'est jamais
+dans les départs de l'optimisation, couper la parole a l'exposant 0,01 et
+s'interrompre 0,03 depuis le 30 novembre (`exps/calibrage_coupures/`). Un libellé n'est jamais
 vide, et `{autre}` n'y figure que là où quelqu'un d'autre parle
 (`rien_ecoute`, `parole_coupe`). Construit
 dans le code (tests), un `ModelSheet` sans libellés prend ceux de sa forme

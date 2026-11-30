@@ -41,9 +41,9 @@ def test_every_settings_file_of_the_repository_loads(name):
 def test_the_settings_of_the_trial_ask_a_question_with_small_exponents():
     sheet = ModelSheet.load(GEMMA, DATA_DIR / "reglages" / "essai-c15.toml")
     assert sheet.agir_form == "question"
-    assert sheet.exponents["parole_coupe"] == 0.01
+    assert (sheet.exponents["parole_coupe"], sheet.exponents["interrompre"]) == (0.01, 0.03)
     assert {k for k, v in sheet.exponents.items() if v == 0.1} == set(sheet.exponents) - {
-        "parole_coupe"}
+        "parole_coupe", "interrompre"}
     assert sheet.labels["rien_ecoute"] == QUESTION_LABELS["rien_ecoute"]
 
 

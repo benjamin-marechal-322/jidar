@@ -37,13 +37,13 @@ annuler_aparte = "Annuler ta demande d'aparté"
 [exposants]
 # Exposant correctif de chaque action, par situation, dans ]0, 1] (spec III.2) :
 # p'(a) = 1 − (1 − p(a))^k, « ne rien faire » prenant le reste ; 1 : sans
-# correction. Couper : 0,01, contre les coupures en cascade
-# (exps/calibrage_coupures/, 30 novembre 2026).
+# correction. Couper : 0,01, contre les coupures en cascade ; s'interrompre :
+# 0,03 (exps/calibrage_coupures/, 30 novembre 2026).
 parole_silence = 1.0
 parole_coupe = 0.01
 lever_main = 1.0
 baisser_main = 1.0
-interrompre = 1.0
+interrompre = 0.03
 penser = 1.0
 arreter_penser = 1.0
 aparte = 1.0

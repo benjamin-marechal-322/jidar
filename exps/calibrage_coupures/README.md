@@ -48,4 +48,7 @@ couper était possible) :
 
 S'interrompre (`interrompre`, 3 804 questions) a la même forme : une
 interruption toutes les 3,4 s de parole avec k = 1, 13 s avec k = 0,1,
-38 s avec k = 0,03 — non changé pour l'instant.
+38 s avec k = 0,03. Les parties de l'essai5, couper à 0,01, l'ont montré :
+les auto-interruptions dominaient alors (jusqu'à 13 en 26 s de jeu pour un
+participant), et le juge les comptait comme des coupures. **Choix**, le 30
+novembre au soir : k = 0,03 pour toutes les configurations de départ.

@@ -42,9 +42,18 @@ docker run --rm --gpus all --ipc=host -p 30000:30000 `
     --max-running-requests 32 `
     --context-length 65536 `
     --chunked-prefill-size 2048 `
-    --mem-fraction-static 0.88 `
+    --mem-fraction-static 0.84 `
     --host 0.0.0.0 --port 30000
 ```
+
+`--mem-fraction-static 0.84` (0,88 jusqu'au 30 novembre 2026) : à 0,88, une
+autre application qui occupe un peu plus de mémoire de la carte suffit à
+faire déborder SGLang dans la mémoire partagée de Windows, sans aucune erreur,
+mais six fois plus lentement (essai5 de l'optimisation : 1 Go en mémoire
+partagée, précalcul à 537 tokens/s contre 3 090). Il reste environ 250 000
+tokens de cache, plusieurs fois ce qu'utilise une partie. Le réglage
+« CUDA – Sysmem Fallback Policy » du panneau NVIDIA est mis à « Prefer No
+Sysmem Fallback » : un débordement devient une erreur au lieu d'une lenteur.
 
 Les trois options de priorité sont nécessaires au participant LLM : les
 requêtes les plus urgentes passent d'abord, sans interrompre celles qui
@@ -451,7 +460,7 @@ serveur : le nom du modèle seul ne distingue pas deux configurations.
 | `--max-running-requests` | requêtes traitées en même temps |
 | `--context-length` | taille maximale d'un contexte |
 | `--chunked-prefill-size 2048` | calcule les longs prompts par morceaux, sans bloquer les autres requêtes |
-| `--mem-fraction-static 0.88` | part de la mémoire de la carte prise par SGLang ; ne pas monter (l'affichage Windows en utilise) |
+| `--mem-fraction-static 0.84` | part de la mémoire de la carte prise par SGLang ; ne pas monter (l'affichage Windows et les autres applications en utilisent : à 0,88, débordement en mémoire partagée, voir plus haut) |
 
 ## Si le serveur paraît lent
 
