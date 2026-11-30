@@ -15,14 +15,19 @@ Le scénario reproduit la charge réelle d'une table LLM jouée en parallèle
   testée (`exps/sglang_lot/` n'emploie pas de contrainte) ;
 - un fil d'arrière-plan de détokenisations, comme l'enregistrement de la partie
   (`recording.py`) : des détokenisations courantes fréquentes, et de loin en
-  loin la détokenisation du prompt entier.
+  loin la détokenisation du prompt entier ;
+- de loin en loin un appel long et libre comme le juge de partie (conception 9) :
+  une génération sans contrainte jusqu'à 3 000 tokens sur la fin d'un
+  contexte, toutes les `--juge` secondes (300 par défaut, 0 pour le couper).
 
 Le script tourne jusqu'à `--duree` secondes, ou jusqu'à ce que le serveur
 meure (connexions refusées ou coupées, ou des pannes persistantes de toute
 autre nature) : il note alors l'instant de la mort, l'état de la charge (tour,
 taille des contextes, requêtes en vol), et sort avec le code 1. S'il survit,
-code 0. Les latences par phase (médiane / pire cas) et les pannes sont
-écrites dans `resultats/` (non commité).
+code 0. Toutes les dix secondes, la console donne la latence de la fenêtre
+précédente (min, médiane, pire) — une dégradation se voit avant la mort. Les
+latences par phase (médiane / pire cas) et les pannes sont écrites dans
+`resultats/` (non commité).
 
 Usage (serveur lancé, voir doc/serveurs.md) :
 
@@ -91,6 +96,7 @@ class _State:
     consecutive_failures: int = 0
     failures: list[str] = field(default_factory=list)
     latencies: dict[str, list[float]] = field(default_factory=dict)
+    reported: dict[str, int] = field(default_factory=dict)
 
     def note(self, phase: str, seconds: float) -> None:
         with self.lock:
@@ -339,6 +345,57 @@ class Recorder:
             self._stop.wait(self.period)
 
 
+class Juge:
+    """Un appel long et libre comme le juge de partie (conception 9) : une
+    génération sans contrainte sur la fin d'un contexte, de loin en loin."""
+
+    def __init__(self, client: Client, state: _State, participants: list[Participant],
+                 interval: float, tokens: int, contexte: int) -> None:
+        self.client = client
+        self.state = state
+        self.participants = participants
+        self.interval = interval
+        self.tokens = tokens
+        self.contexte = contexte
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="juge", daemon=True)
+        self._n = 0
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def _run(self) -> None:
+        while not self._stop.is_set() and not self.state.finished():
+            if self._stop.wait(self.interval):
+                return
+            self._appel()
+
+    def _appel(self) -> None:
+        participant = self.participants[self._n % len(self.participants)]
+        self._n += 1
+        context = participant.context[-self.contexte:]
+        body = {
+            "input_ids": list(context),
+            "sampling_params": {"max_new_tokens": self.tokens, "temperature": 0.3},
+            "rid": f"lim-juge-{self._n}",
+        }
+        started = time.monotonic()
+        self.state.in_flight += 1
+        try:
+            self.client.request("POST", "/generate", body)
+        except Exception as error:
+            self.state.failure("juge", error)
+            if self.state.dead():
+                return
+        finally:
+            self.state.in_flight -= 1
+            self.state.note("juge", time.monotonic() - started)
+
+
 def read_sheet(fiche: Path, reglages: Path) -> tuple[str, dict, int]:
     """La contrainte de la fiche et le tirage des réglages (les valeurs réelles
     du jeu, par défaut data/modeles/gemma-4-26b-a4b.toml et data/reglages/defaut.toml)."""
@@ -370,6 +427,14 @@ def main() -> int:
                         help="sans le fil de détokenisations de l'enregistrement")
     parser.add_argument("--enregistrement-pas", type=float, default=0.05,
                         help="délai entre deux détokenisations du fil (défaut : 0,05 s)")
+    parser.add_argument("--juge", type=float, default=300.0,
+                        help="intervalle entre deux générations longues libres, "
+                             "comme le juge de partie (défaut : 300 s ; 0 : coupé)")
+    parser.add_argument("--juge-tokens", type=int, default=3000,
+                        help="longueur maximale de la génération du juge (défaut : 3 000)")
+    parser.add_argument("--juge-contexte", type=int, default=4500,
+                        help="taille du contexte du juge, fin de contexte d'un "
+                             "participant (défaut : 4 500)")
     parser.add_argument("--top", type=int, default=20, help="top_logprobs_num (défaut : 20)")
     parser.add_argument("--timeout", type=float, default=120.0,
                         help="délai maximal d'une requête (défaut : 120 s)")
@@ -414,10 +479,20 @@ def main() -> int:
     if not args.sans_enregistrement:
         recorder = Recorder(client, state, participants, args.enregistrement_pas, big_every=20)
         recorder.start()
+    juge = None
+    if args.juge > 0:
+        juge = Juge(client, state, participants, args.juge, args.juge_tokens, args.juge_contexte)
+        juge.start()
 
+    enregistrement = "sans" if args.sans_enregistrement else "actif"
+    if args.juge > 0:
+        juge_info = (f"juge toutes les {args.juge:.0f} s ({args.juge_tokens} tokens libres, "
+                     f"contexte {args.juge_contexte})")
+    else:
+        juge_info = "juge coupé"
     print(f"charge : {args.participants} participants, contextes de {args.contexte} tokens "
           f"(+{args.croissance} par tour, plafond {args.cap}), {args.segments} générations "
-          f"contrainte par tour, enregistrement {'sans' if args.sans_enregistrement else ''} "
+          f"contrainte par tour, enregistrement {enregistrement}, {juge_info} "
           f"— {args.duree:.0f} s")
 
     def lane(participant: Participant) -> None:
@@ -452,9 +527,21 @@ def main() -> int:
                 if now - last_report >= 10.0:
                     last_report = now
                     sizes = [p.size() for p in participants]
+                    with state.lock:
+                        window = [latence
+                                  for phase, counts in state.latencies.items()
+                                  for latence in counts[state.reported.get(phase, 0):]]
+                        state.reported = {phase: len(counts)
+                                          for phase, counts in state.latencies.items()}
+                    if window:
+                        detail = (f", latence min {min(window) * 1000:.0f}, médiane "
+                                  f"{statistics.median(window) * 1000:.0f}, pire "
+                                  f"{max(window) * 1000:.0f} ms ({len(window)} req.)")
+                    else:
+                        detail = ", latence : aucune requête"
                     print(f"t={now - started:5.0f} s : tours {state.rounds}, contextes "
-                          f"{min(sizes)} à {max(sizes)} tokens, en vol {state.in_flight}, "
-                          f"pannes {len(state.failures)}")
+                          f"{min(sizes)} à {max(sizes)} tokens, en vol {state.in_flight}"
+                          f"{detail}, pannes {len(state.failures)}")
             state.stop.set()
         if state.dead():
             exit_code = 1
@@ -464,6 +551,8 @@ def main() -> int:
     finally:
         if recorder is not None:
             recorder.stop()
+        if juge is not None:
+            juge.stop()
         for future in futures:
             future.cancel()
 
@@ -471,10 +560,13 @@ def main() -> int:
     print()
     print(f"--- fin au bout de {elapsed:.0f} s "
           f"({'serveur mort' if state.dead() else 'serveur en vie'}) ---")
-    for phase in ("lot", "generation", "enregistrement"):
-        median, worst = summarize(state.latencies.get(phase, []))
-        count = len(state.latencies.get(phase, []))
-        print(f"{phase:15s} : {count:6d} requêtes, médiane {median * 1000:8.1f} ms, "
+    latences = {}
+    for phase in ("lot", "generation", "enregistrement", "juge"):
+        counts = state.latencies.get(phase, [])
+        median, worst = summarize(counts)
+        latences[phase] = {"médiane_s": round(median, 4), "pire_s": round(worst, 4),
+                           "nombre": len(counts)}
+        print(f"{phase:15s} : {len(counts):6d} requêtes, médiane {median * 1000:8.1f} ms, "
               f"pire {worst * 1000:9.1f} ms")
     if state.failures:
         print(f"pannes : {len(state.failures)} (les douze premières)")
@@ -496,9 +588,7 @@ def main() -> int:
         "tours": state.rounds,
         "contextes_finaux": sizes,
         "pannes": state.failures,
-        "latences": {phase: {"médiane_s": round(median, 4), "pire_s": round(worst, 4),
-                             "nombre": len(counts)}
-                     for phase, counts in state.latencies.items()},
+        "latences": latences,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"rapport : {report}")
     return exit_code

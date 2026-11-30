@@ -1,73 +1,110 @@
 # Expérience : les limites de SGLang face à une partie entière
 
-But : trouver ce qui fait mourir le serveur SGLang (Gemma 4 26B A4B, commande de
-`doc/serveurs.md`) au bout de deux minutes de jeu pendant les essais d'optimisation
-1 à 3 (`exps/optimisation/resultats/`, journal « serveur injoignable : arrêt »).
+But : trouver ce qui fait mourir le serveur SGLang (Gemma 4 26B A4B, commande
+de `doc/serveurs.md`) sous la charge soutenue d'une partie.
 
-Ce que l'on sait au 29 novembre 2026 :
+Ce que l'on sait au 30 novembre 2026 :
 
 - le banc d'essai des lots (`exps/sglang_lot/`) tient à cinq participants et
   30 000 tokens (lots de 200 à 270 ms), sans régularité de durée : dix lots par
-  taille, quelques secondes de charge.
-- La partie réelle envoie, en permanence et pendant des minutes :
-  - par tour (une demi-seconde de jeu), **une requête groupée par participant**
-    (cinq branches, `token_ids_logprob`, `top_logprobs_num` 20, priorité croissante) ;
-  - **des générations de 16 tokens contrainte par expression régulière** (le jeu
-    de caractères de la fiche) pour la parole et les pensées — la contrainte par
-    expression régulière n'est testée par aucun banc d'essai ;
-  - **le fil d'enregistrement** (`recording.py`) : une vingtaine de détokenisations
-    par seconde, en grande partie courtes, de loin en loin le prompt entier.
-- Le serveur meurt après environ deux minutes de charge réelle, avec un contexte
-  de 10 000 à 15 000 tokens par participant (mesuré dans l'enregistrement
+  taille, quelques secondes de charge ;
+- les essais d'optimisation 1 à 3 : le serveur mourait après environ deux
+  minutes de jeu, avec un contexte de 10 000 à 15 000 tokens par participant
+  (mesuré dans l'enregistrement
   `essai3/candidats/g00-conteur/parties/train-de-minuit.json.gz` : prompts de
   8 000 à 11 000 mots à la frontière 81) — loin de la capacité du cache
-  (318 000 tokens) : ce n'est probablement pas une simple pression mémoire.
+  (318 000 tokens) : probablement pas une simple pression mémoire ;
+- essai4 (29 novembre 23 h 56 → 30 novembre 0 h 41, environ 45 minutes de
+  serveur) : les corrections passent — la partie « ValueError » (NBSP) est jouée
+  et jugée, l'arrêt propre et la reprise fonctionnent — mais le serveur meurt
+  quand même, après avoir beaucoup ralenti : 257 s de réel pour 48 s de jeu,
+  puis 558 s pour 84 s, puis 848 s pour 83 s ;
+- premier lancement de ce script (`--duree 150`, nuit du 29 au 30 novembre) :
+  le serveur **survit** (415 tours, contextes finaux 12 826 tokens, latences de
+  l'ordre de 40 ms, aucune panne) : la mort met plus de deux minutes ;
+- facteur environnemental connu (`doc/serveurs.md`, 13 novembre 2026) : la
+  carte coincée en état P1 a divisé la vitesse par quatre ; un redémarrage du
+  PC a rétabli. Une lenteur anormale (le banc `exps/sglang_lot/bench.py` donne
+  la référence) doit d'abord y faire penser ;
+- **le journal du serveur n'a jamais été conservé à une mort** : c'est la pièce
+  qui manque pour la cause.
 
-Le script `limites.py` reproduit cette charge (cinq participants, contextes qui
-croissent de 70 tokens par tour à partir de 3 000, générations contrainte, fil de
-détokenisations) et la soutient jusqu'à `--duree` secondes. Il note :
+La partie réelle envoie, en permanence et pendant des dizaines de minutes :
 
-- l'instant de la mort du serveur, s'il meurt (connexions refusées ou coupées, ou
-  cinq pannes consécutives), et l'état de la charge à cet instant (tour, taille
-  des contextes, requêtes en vol) ;
-- les latences par phase (lot, génération, enregistrement) : médiane et pire cas ;
-- les pannes, horodatées, et l'issue (code de sortie 1 si mort, 0 sinon).
+- par tour (une demi-seconde de jeu), **une requête groupée par participant**
+  (cinq branches, `token_ids_logprob`, `top_logprobs_num` 20, priorité
+  croissante) ;
+- **des générations de 16 tokens contrainte par expression régulière** (le jeu
+  de caractères de la fiche) pour la parole et les pensées — la contrainte par
+  expression régulière n'est testée par aucun banc d'essai ;
+- **le fil d'enregistrement** (`recording.py`) : une vingtaine de
+  détokenisations par seconde, en grande partie courtes, de loin en loin le
+  prompt entier ;
+- **le juge de partie**, entre deux parties : une génération libre de 3 000
+  tokens sur un contexte de 3 500 à 4 500 tokens (`JUDGE_TOKENS` de la boucle
+  d'optimisation) ; le générateur de candidats (12 000 tokens libres, contexte
+  d'environ 13 000) n'intervient qu'après les dix-huit parties des départs.
+
+Le script `limites.py` reproduit cette charge (cinq participants, contextes
+qui croissent de 70 tokens par tour à partir de 3 000, générations contrainte,
+fil de détokenisations, un appel du juge toutes les 300 secondes) et la
+soutient jusqu'à `--duree` secondes. Il note :
+
+- l'instant de la mort du serveur, s'il meurt (connexions refusées ou coupées,
+  ou cinq pannes consécutives), et l'état de la charge à cet instant (tour,
+  taille des contextes, requêtes en vol) ;
+- la latence de la fenêtre des dix dernières secondes, toutes les dix secondes
+  (min, médiane, pire) : une dégradation se voit avant la mort ;
+- les latences par phase (lot, génération, enregistrement, juge) : médiane et
+  pire cas ;
+- les pannes, horodatées, et l'issue (code de sortie 1 si mort, 0 sinon, 2 si
+  le prévol échoue).
 
 Le rapport est écrit dans `resultats/limites-<horodatage>.json` (non commité).
 
 ## Lancer
 
-Serveur Gemma lancé (commande de `doc/serveurs.md`), ninfer coupé :
+Serveur Gemma lancé (commande de `doc/serveurs.md`), ninfer coupé. Pour
+conserver le journal du serveur — indispensable en cas de mort —, ajouter
+`2>&1 | Tee-Object -FilePath exps\limites_sglang\serveur.log` à la fin de la
+dernière ligne de la commande Docker.
 
 ```powershell
 python exps/limites_sglang/limites.py --url http://localhost:30000
 ```
 
-La charge par défaut dure dix minutes (`--duree 600`). Pour vérifier vite si la
-mort se reproduit au même instant que les essais d'optimisation (environ deux
-minutes) :
+La charge par défaut dure dix minutes (`--duree 600`). L'épreuve qui cadre la
+mort de l'essai4 (45 minutes) :
 
 ```powershell
-python exps/limites_sglang/limites.py --duree 150
+python exps/limites_sglang/limites.py --duree 3000 --cap 20000
 ```
+
+(le plafond de 20 000 tokens garde les contextes dans l'ordre de grandeur
+réel — 10 000 à 15 000 — au lieu de les monter à la capacité du cache).
 
 Variantes utiles :
 
-- `--sans-enregistrement` : sans le fil de détokenisations (pour savoir si c'est
-  lui qui déborde le serveur) ;
+- `--duree 150` : vérifier vite si la mort se reproduit aux deux minutes des
+  essais 1 à 3 ;
+- `--sans-enregistrement` : sans le fil de détokenisations (pour savoir si
+  c'est lui qui déborde le serveur) ;
 - `--segments 0` : sans les générations contrainte (pour savoir si c'est la
   contrainte qui le tue) ;
+- `--juge 0` : sans les générations longues libres ;
 - `--contexte 10000 --croissance 0` : contextes fixes, pour isoler la charge
   répétée de la croissance.
 
-Le script ne lance jamais le serveur : il suppose qu'il tourne sur le port donné.
-S'il meurt pendant l'épreuve, le conteneur Docker s'arrête (le journal du
-serveur — la fin de la console Docker — fait foi de la cause : à conserver pour
-chaque mort).
+Le script ne lance jamais le serveur : il suppose qu'il tourne sur le port
+donné. S'il meurt pendant l'épreuve, le conteneur Docker s'arrête ; le journal
+conservé avec Tee-Object (la fin de la console Docker) fait foi de la cause :
+à conserver pour chaque mort, avec le rapport JSON.
 
 ## Ce qui n'est pas reproduit
 
-Le contenu des prompts (du texte synthétique, pas un vrai transcript), le gabarit
-de chat (les contextes sont envoyés en tokens tels quels, sans l'ouverture de
-réponse), et les pensées (pas de reprise de flux). La charge réseau, la forme des
-requêtes et la croissance des contextes le sont.
+Le contenu des prompts (du texte synthétique, pas un vrai transcript), le
+gabarit de chat (les contextes sont envoyés en tokens tels quels, sans
+l'ouverture de réponse), les pensées (pas de reprise de flux), et le
+générateur de candidats (12 000 tokens libres : il n'intervient qu'après les
+départs). La charge réseau, la forme des requêtes, la croissance des contextes
+et le rythme du juge le sont.
