@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jidar.participants.llm.actions import EXPONENT_KEYS, LABEL_KEYS
+from jidar.participants.llm.actions import EXPONENT_KEYS, LABEL_KEYS, OTHER_LABELS
 from jidar.participants.llm.prompt import FORMS
 
 from .cadre import briefs_text
@@ -39,8 +39,6 @@ BOUNDS = {
     ("generation", "tokens_par_pensee"): (4, 48),
     **{("exposants", key): (0.001, 1.0) for key in EXPONENT_KEYS},
 }
-#: Les libellés où `{autre}` a un sens : quelqu'un d'autre parle.
-OTHER_LABELS = ("rien_ecoute", "parole_coupe")
 LABEL_LENGTH = 120
 
 #: Les marqueurs de la réponse du générateur, dans l'ordre.
@@ -50,9 +48,8 @@ MARKERS = ("INTENTION", "REGLAGES", *(s.upper() for s in CONSIGNES_SECTIONS),
 TRANSCRIPT_EXAMPLE = """\
 [MJ Vera parle] La porte grince. Derrière, une odeur de cire et de poussière. Que faites-vous ?
 [Silence 1,4 s] [Walter lève la main] [Silence 0,3 s]
-[Xéna parle] J'entre la première, la lanterne levée, et je
-[Yoko - pensée] Elle fonce encore… Je voudrais savoir qui habitait là.
-[Xéna parle] regarde s'il y a [Yoko coupe la parole]
+[Yoko - pensée] Une maison abandonnée… Je voudrais savoir qui habitait là.
+[Xéna parle] J'entre la première, la lanterne levée, et je regarde s'il y a [Yoko coupe la parole]
 [Yoko parle] Attends ! On ne sait même pas à qui est cette maison."""
 
 LIST_FORM_EXAMPLE = """\
@@ -161,8 +158,9 @@ Le transcript, tel que le voit Yoko :
 {transcript}
 ```
 La parole s'écoule une syllabe à la fois, une dizaine par seconde ; le transcript s'arrête \
-toujours à l'instant présent, parfois au milieu d'un mot. Les pensées d'un participant ne \
-figurent que dans son propre transcript.
+toujours à l'instant présent, parfois au milieu d'un mot. Une pensée n'a lieu que dans un \
+silence, et ne figure que dans le transcript de celui qui pense. Avant le transcript, une \
+ligne dit qui est à la table : « Autour de la table : MJ Vera, Yoko (toi) et Xéna. »
 
 Les trois tâches :
 - `<agir>` : à chaque syllabe prononcée et à chaque dixième de seconde de silence — une \

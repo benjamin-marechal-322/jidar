@@ -19,8 +19,8 @@ from jidar.participants.llm import (
     game_master_profile,
     profile_text,
 )
-from jidar.recording import GameRecorder
-from jidar.transcript import Participant, ParticipantRole, ThoughtNote, render_overview
+from jidar.recording import GameRecorder, thought_notes
+from jidar.transcript import Participant, ParticipantRole, render_overview
 
 #: La table entièrement LLM au complet : Vera, MJ, et quatre joueurs.
 LLM_TABLE = [
@@ -67,21 +67,10 @@ class TableGame:
     meta: dict[str, Any] = field(default_factory=dict)
 
     def overview(self) -> str:
-        """La vue d'ensemble de la partie, pensées comprises (conception 2.9)."""
-        return render_overview(self.engine.transcript, thoughts=thought_notes(self.llms))
-
-
-def thought_notes(llms: Mapping[str, LlmParticipant]) -> dict[int, list[ThoughtNote]]:
-    """Les pensées des LLM, pour la vue d'ensemble, par index du silence où
-    elles ont lieu (la copie d'un participant a les index du transcript,
-    conception 2.7), tick par tick."""
-    notes: dict[int, list[ThoughtNote]] = {}
-    for pid, participant in llms.items():
-        for thought in participant.thoughts:
-            notes.setdefault(thought.event_index, []).append(
-                ThoughtNote(pid, thought.start, tuple(participant.thought_ticks(thought)),
-                            thought.closed))
-    return notes
+        """La vue d'ensemble de la partie, pensées comprises jusqu'au présent
+        (conception 2.9)."""
+        transcript = self.engine.transcript
+        return render_overview(transcript, thoughts=thought_notes(self.llms, transcript.present))
 
 
 def table_participants(

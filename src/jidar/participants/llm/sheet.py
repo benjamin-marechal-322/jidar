@@ -14,7 +14,7 @@ from typing import Any
 
 from jidar.inference import Sampling
 
-from .actions import EXPONENT_KEYS, LABEL_KEYS, LIST_LABELS, QUESTION_LABELS
+from .actions import EXPONENT_KEYS, LABEL_KEYS, LIST_LABELS, OTHER_LABELS, QUESTION_LABELS
 from .prompt import FORMS, NEWLINE_MODES
 
 #: Le dossier des données du dépôt (fiches, consignes, profils).
@@ -153,7 +153,11 @@ class ModelSheet:
              "liste de sections de consignes vide"),
             (set(self.labels) != set(LABEL_KEYS),
              f"libellés : il faut exactement {list(LABEL_KEYS)}"),
-            (not all(self.labels.values()), "libellé d'action vide"),
+            (not all(isinstance(text, str) and text.strip() for text in self.labels.values()),
+             "libellé d'action vide"),
+            (any("{autre}" in text for key, text in self.labels.items()
+                 if key not in OTHER_LABELS and isinstance(text, str)),
+             f"{{autre}} hors des libellés où quelqu'un d'autre parle ({list(OTHER_LABELS)})"),
             (set(self.exponents) != set(EXPONENT_KEYS),
              f"exposants : il faut exactement {list(EXPONENT_KEYS)}"),
             (not all(0 < k <= 1 for k in exponents if math.isfinite(k)),
@@ -297,7 +301,7 @@ def sections(path: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     for chunk in re.split(r"^## ", body, flags=re.M)[1:]:
         title, _, content = chunk.partition("\n")
-        content = re.sub(r"\n---\s*$", "", content.strip()).strip()
+        content = re.sub(r"(\n---\s*)+$", "", content.strip()).strip()
         found[title.strip()] = unwrap(content)
     return found
 

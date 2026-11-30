@@ -26,6 +26,9 @@ def test_the_judge_knows_the_criteria_and_the_game():
     assert "arrêtée à 63 s" in text and "Le scénario." in text and "Zorro" in text
     two = user_text("S.", "[Yoko parle] Bonjour.", 10.0, 120.0, False, ("Yoko",))
     assert "- Vera :" in two and "- Yoko :" in two and "Zorro" not in two
+    assert "Un seul joueur à cette table, Yoko : le critère joueurs_ensemble est non " \
+        "évaluable" in two
+    assert "Un seul joueur" not in user_text("S.", "o", 1.0, 1.0, False, ("Yoko", "Zorro"))
 
 
 def test_a_verdict_is_read_with_its_unjudged_criteria():
@@ -39,6 +42,7 @@ def test_a_verdict_is_read_with_its_unjudged_criteria():
     ('{"criteres": {}}', "absents"),
     (verdict_json(6), "hors de 1 à 5"),
     (verdict_json(True), "hors de 1 à 5"),
+    (verdict_json(3, None), "impression d'ensemble absente"),
 ])
 def test_an_unreadable_verdict_is_refused(answer, message):
     with pytest.raises(ValueError, match=message):

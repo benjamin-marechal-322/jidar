@@ -53,23 +53,23 @@ def test_a_game_is_played_for_its_duration_and_recorded(tmp_path):
 
 
 def test_a_game_too_slow_in_real_time_is_stopped_within_a_step():
-    """La borne est contrôlée avant chaque événement du pilote, pas seulement
-    entre deux pas : la partie s'arrête dès qu'elle est dépassée, au dernier
-    événement traité ; l'écriture de l'enregistrement ne compte pas."""
+    """La borne est contrôlée à chaque instant du pilote, pas seulement entre
+    deux pas : la partie s'arrête dès qu'elle est dépassée, au milieu d'un
+    pas ; l'écriture de l'enregistrement ne compte pas."""
     sheet = ModelSheet.load(GEMMA)
-    now = [0.0]
+    reads = []
 
-    def clock():
-        now[0] += 0.01  # chaque lecture de l'horloge : 10 ms de plus
-        return now[0]
+    def clock():  # le temps réel passe la borne à la 12e lecture
+        reads.append(None)
+        return 0.0 if len(reads) < 12 else 100.0
     steps = []
     game = play_table(service(), sheet, SCENARIO, 60.0, wall_limit=1.0, clock=clock,
                       on_step=lambda t, w: steps.append((t, w)))
     assert game.stopped and 0 < game.game_seconds < 60.0
-    assert 1.0 < game.wall_seconds < 1.05
+    assert round(game.game_seconds / STEP, 6) % 1 != 0  # au milieu d'un pas
+    assert game.wall_seconds == 100.0
     assert steps[-1][0] == game.game_seconds
     assert [t for t, _ in steps[:-1]] == [STEP * (i + 1) for i in range(len(steps) - 1)]
-    assert game.engine.transcript.present.event_index >= 0
 
 
 def test_a_game_seats_the_game_master_and_the_named_players(tmp_path):

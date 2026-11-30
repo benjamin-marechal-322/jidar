@@ -110,6 +110,31 @@ def common_suffix(a: str, b: str, limit: int, chunk: int = 256) -> int:
     return i
 
 
+def thought_notes(
+    participants: Mapping[str, LlmParticipant], present: Marker | None = None,
+) -> dict[int, list[ThoughtNote]]:
+    """Les pensées des LLM, pour la vue d'ensemble (conception 2.9), par index
+    du silence où elles ont lieu, tick par tick — jusqu'au présent du moteur
+    s'il est donné : une copie pense jusqu'à la fin du lot demandé, plus loin
+    que lui, et ce qu'elle pense au-delà n'a pas (encore) eu lieu."""
+    notes: dict[int, list[ThoughtNote]] = {}
+    for pid, participant in participants.items():
+        for thought in participant.thoughts:
+            ticks = tuple(participant.thought_ticks(thought))
+            closed = thought.closed
+            if present is not None:
+                if thought.event_index > present.event_index:
+                    continue
+                if thought.event_index == present.event_index:
+                    kept = max(present.boundary - thought.start, 0)
+                    if kept < len(ticks):
+                        ticks, closed = ticks[:kept], False
+            if ticks:
+                notes.setdefault(thought.event_index, []).append(
+                    ThoughtNote(pid, thought.start, ticks, closed))
+    return notes
+
+
 class _Texts:
     """Les textes de tokens, détokenisés derrière une sentinelle : le texte
     d'une suite de tokens ne dépend pas de ce qu'elle soit en tête (l'espace
@@ -490,21 +515,7 @@ class GameRecorder:
 
     def _thoughts(self, present: Marker) -> dict[int, list[ThoughtNote]]:
         """Les pensées des LLM, jusqu'au présent, pour la vue d'ensemble."""
-        notes: dict[int, list[ThoughtNote]] = {}
-        for pid, participant in self._participants.items():
-            for thought in participant.thoughts:
-                ticks = tuple(participant.thought_ticks(thought))
-                closed = thought.closed
-                if thought.event_index > present.event_index:
-                    continue
-                if thought.event_index == present.event_index:
-                    kept = max(present.boundary - thought.start, 0)
-                    if kept < len(ticks):
-                        ticks, closed = ticks[:kept], False
-                if ticks:
-                    notes.setdefault(thought.event_index, []).append(
-                        ThoughtNote(pid, thought.start, ticks, closed))
-        return notes
+        return thought_notes(self._participants, present)
 
     def _overview(self, transcript, present: Marker, index) -> list[list[list]]:
         """La vue d'ensemble, en lignes de morceaux `[texte, à partir de

@@ -107,6 +107,7 @@ def test_a_failed_game_is_noted_and_the_run_goes_on(tmp_path):
     run.run(0, [DEFAULT])
     games = run.evaluation("g00-defaut").games
     assert "partie en échec" in games[0].verdict.error and not games[1].verdict.error
+    assert not games[0].stopped  # en échec, pas « trop lente »
     assert "partie en échec" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
 
 
@@ -208,3 +209,26 @@ def test_the_frame_refuses_repeated_or_missing_games_and_old_folders():
         Config.from_json({"fiche": str(GEMMA), "scenarios": [str(SCENARIOS[0])]})
     frame = config()
     assert Config.from_json(json.loads(json.dumps(frame.to_json()))) == frame
+
+
+def test_an_invalid_seed_stops_the_run_at_once_and_leaves_nothing(tmp_path):
+    bad = tmp_path / "depart" / "casse"
+    candidate = seed_candidate(DEFAULT)
+    candidate.settings["exposants"]["penser"] = 2.0
+    candidate.write(bad)
+    run = Optimisation.open(tmp_path / "opt", Server().fake, config(), log=lambda text: None)
+    with pytest.raises(ValueError, match="départ invalide"):
+        run.run(0, [bad])
+    assert run.names() == [] and not list((tmp_path / "opt" / "candidats").iterdir())
+
+
+def test_raw_answers_of_a_resumed_generation_do_not_overwrite_the_earlier_ones(tmp_path):
+    server = Stubborn()
+    run = Optimisation.open(tmp_path, server.fake, config(SCENARIOS[:1]), log=lambda text: None)
+    ask = run._asker(tmp_path / "reponses", "g01-01", 100, boucle.GENERATOR_SAMPLING)
+    ask("s", "Écris le candidat")
+    ask("s", "Écris le candidat")
+    again = run._asker(tmp_path / "reponses", "g01-01", 100, boucle.GENERATOR_SAMPLING)
+    again("s", "Écris le candidat")
+    assert sorted(p.name for p in (tmp_path / "reponses").iterdir()) == [
+        "g01-01-1.txt", "g01-01-2.txt", "g01-01-3.txt"]

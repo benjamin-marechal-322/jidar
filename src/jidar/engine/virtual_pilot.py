@@ -96,14 +96,16 @@ class VirtualPilot:
 
     def run(self, until: float, stop: Callable[[], bool] | None = None) -> bool:
         """Ouvre la partie si besoin, puis déroule les événements jusqu'à
-        l'instant `until` compris. `stop`, consulté avant chaque événement,
-        arrête le déroulé plus tôt (une borne en temps réel, par exemple) :
-        l'horloge reste au dernier événement traité, et `run` rend False ;
-        True s'il est allé jusqu'à `until`."""
+        l'instant `until` compris. `stop`, consulté avant chaque nouvel
+        instant, arrête le déroulé plus tôt (une borne en temps réel, par
+        exemple) : tous les événements de l'instant en cours sont traités —
+        réponses remises, opérations appliquées, comme à la fin d'un `run` —,
+        l'horloge reste à cet instant, et `run` rend False ; True s'il est
+        allé jusqu'à `until`."""
         if not len(self._engine.transcript):
             self._execute(self._engine.start())
         while self._agenda and self._agenda[0][0] <= until:
-            if stop is not None and stop():
+            if stop is not None and self._agenda[0][0] > self._now and stop():
                 return False
             self._now, _, lane, signal = heapq.heappop(self._agenda)
             if lane:

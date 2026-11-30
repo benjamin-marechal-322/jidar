@@ -59,6 +59,8 @@ LABEL_KEYS = (
     "lever_main", "baisser_main", "interrompre", "penser", "arreter_penser",
     "aparte", "annuler_aparte",
 )
+#: Les libellés où `{autre}` a un sens : quelqu'un d'autre parle.
+OTHER_LABELS = ("rien_ecoute", "parole_coupe")
 #: Les situations des actions autres que « ne rien faire », clés des exposants.
 EXPONENT_KEYS = tuple(key for key in LABEL_KEYS if not key.startswith("rien_"))
 

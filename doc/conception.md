@@ -1186,9 +1186,10 @@ participants sont exactement ceux du moteur (`reactive_ids`,
   sont interrogés ensemble. Le temps de
   calcul ne compte pas dans le temps virtuel : la partie avance au plus vite
   (régime sans humain). `run(until, stop)` consulte `stop` avant chaque
-  événement et s'arrête plus tôt s'il répond oui (une borne en temps réel,
-  9.1) : l'horloge reste au dernier événement traité, et la suite reprend
-  là, au même déroulé ;
+  nouvel instant et s'arrête plus tôt s'il répond oui (une borne en temps
+  réel, 9.1) : l'instant en cours est traité en entier — réponses remises,
+  opérations appliquées aux copies, comme à la fin d'un `run` —, l'horloge
+  y reste, et la suite reprend là, au même déroulé ;
 - le **pilote temps réel** (`RealTimePilot`, `realtime_pilot.py`) —
   attentes réelles. Le moteur n'est touché que par le fil qui appelle
   `run` ; les autres fils lui rapportent par une file :
@@ -1750,10 +1751,14 @@ leurs chemins sont relatifs à leur fichier :
 - `[generation]` : N (`tokens_par_segment`), P (`tokens_par_pensee`).
 
 Les réglages du dépôt : `defaut.toml` (consignes v2, profils, forme
-`liste_etat` ; les libellés et l'exposant de l'ancienne fiche),
-`essai-c15.toml` (la configuration d'essai du 15 novembre ; exposants à
-0,1, l'équivalent de l'ancien exposant global 0,1 pour des actions peu
-probables), `variante-ben01.toml` (les variantes de Benjamin). Construit
+`liste_etat` ; les libellés de l'ancienne fiche), `essai-c15.toml` (la
+configuration d'essai du 15 novembre ; exposants à 0,1, l'équivalent de
+l'ancien exposant global 0,1 pour des actions peu probables),
+`variante-ben01.toml` (les variantes de Benjamin). Dans les trois, comme
+dans les départs de l'optimisation, couper la parole a l'exposant 0,01
+depuis le 30 novembre (`exps/calibrage_coupures/`). Un libellé n'est jamais
+vide, et `{autre}` n'y figure que là où quelqu'un d'autre parle
+(`rien_ecoute`, `parole_coupe`). Construit
 dans le code (tests), un `ModelSheet` sans libellés prend ceux de sa forme
 (`LIST_LABELS`, `QUESTION_LABELS`), sans exposants des exposants à 1.
 `game_settings()` rend les réglages de jeu en entier : un enregistrement
@@ -1971,9 +1976,12 @@ profil, provisoirement : spec I.9). Les scénarios sont écrits pour un à
 quatre joueurs : leurs personnages sont rangés par ordre d'importance, la MJ
 distribue les premiers et fait vivre ou écarte les autres. La partie dure
 une durée de jeu fixée ; une borne en temps réel, contrôlée avant chaque
-événement du pilote (4.6), l'arrête plus tôt si elle est trop lente
-(`TableGame.stopped`) — la durée atteinte est celle du dernier événement
+instant du pilote (4.6), l'arrête plus tôt si elle est trop lente
+(`TableGame.stopped`) — la durée atteinte est celle du dernier instant
 traité, et l'écriture de l'enregistrement ne compte pas dans le temps réel.
+La vue d'ensemble (celle que lit le juge) ne montre des pensées que ce qui
+précède le présent du moteur, comme l'enregistrement : une copie pense
+jusqu'à la fin du lot demandé, plus loin que lui.
 Elle est enregistrée (8), pour la visionneuse.
 
 Le cadre fixe de l'optimisation : la table, le **tempérament** de chaque

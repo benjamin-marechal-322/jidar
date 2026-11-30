@@ -34,13 +34,15 @@ sec et poli qui loge à l'auberge depuis une semaine.
   échange de l'aide des personnages.
 - Garrec boit seul près du feu. Il propose son aide « en connaisseur de la
   forêt » et oriente vers les marais, à l'opposé du moulin. Une plume bleutée
-  dépasse de sa sacoche ; Fendrel peut la reconnaître (griffon).
+  dépasse de sa sacoche ; qui connaît les créatures magiques (Fendrel) peut
+  la reconnaître (griffon).
 - Une servante, Lise, a vu Elsa partir vers le moulin avec un panier de viande
   crue ; elle ne le dit que si on l'interroge seule.
 
 **Scène 2 — la forêt.**
 - Sur le chemin du moulin : des traces de pas légers, et d'autres, lourdes, qui
-  les suivent (Sélène). Un piège à mâchoires, caché sous les feuilles.
+  les suivent (un œil de pisteur les remarque). Un piège à mâchoires, caché
+  sous les feuilles.
 - Des cris rauques au loin, mi-aigle mi-fauve.
 
 **Scène 3 — le moulin.**

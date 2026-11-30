@@ -211,8 +211,16 @@ class Optimisation:
             folder = self.candidates_dir / candidate.name
             if (folder / "candidat.json").exists():
                 continue
-            candidate.write(folder)
-            check(folder, self.fiche)
+            # écrit à part, et renommé une fois chargé : un départ invalide
+            # arrête la boucle ici, sans rester dans le dossier
+            trial = self.candidates_dir / f"{candidate.name}.essai"
+            candidate.write(trial)
+            try:
+                check(trial, self.fiche)
+            except ValueError as error:
+                shutil.rmtree(trial, ignore_errors=True)
+                raise ValueError(f"départ invalide, {path} : {error}") from None
+            trial.rename(folder)
             self.log(f"candidat de départ {candidate.name} ({path})")
 
     def evaluate(self, name: str) -> Evaluation:
@@ -243,8 +251,9 @@ class Optimisation:
             except Exception as error:  # une partie en échec ne doit pas arrêter la nuit
                 self.log(f"{name} / {spec.key} : partie en échec\n"
                          + traceback.format_exc())
+                # en échec, pas arrêtée faute de temps : `stopped` faux
                 result = GameResult(spec.scenario.name, index, 0.0, self.clock() - started,
-                                    True, Verdict(error=f"{FAILED_PREFIX} : {error!r}"),
+                                    False, Verdict(error=f"{FAILED_PREFIX} : {error!r}"),
                                     spec.players)
             games[spec.key] = result
             evaluation.games = [games[g.key] for g in self.games if g.key in games]
@@ -262,8 +271,9 @@ class Optimisation:
 
     def _asker(self, folder: Path, stem: str, tokens: int,
                sampling: Sampling) -> Callable[[str, str], str]:
-        """Un interrogateur qui garde chaque réponse brute dans `folder`."""
-        count = 0
+        """Un interrogateur qui garde chaque réponse brute dans `folder`, à la
+        suite de celles d'une session précédente."""
+        count = len(list(folder.glob(f"{stem}-*.txt"))) if folder.exists() else 0
 
         def ask(system: str, user: str) -> str:
             nonlocal count

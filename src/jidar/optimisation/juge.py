@@ -95,6 +95,9 @@ def user_text(scenario: str, overview: str, game_seconds: float, duration: float
     else:
         when = f"La partie a duré {game_seconds:.0f} s de jeu."
     names = None if players is None else ["Vera", *players]
+    if players is not None and len(players) == 1:
+        when += (f" Un seul joueur à cette table, {players[0]} : le critère joueurs_ensemble "
+                 f"est non évaluable, et mj_repartit ne juge que la place laissée à ce joueur.")
     return USER.format(scenario=scenario, briefs=briefs_text(names), duration=when,
                        overview=overview.strip() or "(rien n'a été dit)")
 
@@ -131,7 +134,10 @@ def parse(answer: str) -> Verdict:
             raise ValueError(f"critère {key} sans note")
         scores[key] = _score(item["note"])
         reasons[key] = str(item.get("pourquoi", ""))
-    return Verdict(str(data.get("rapport", "")), scores, reasons, _score(data.get("impression")))
+    overall = _score(data.get("impression"))
+    if overall is None:
+        raise ValueError("impression d'ensemble absente")
+    return Verdict(str(data.get("rapport", "")), scores, reasons, overall)
 
 
 def judge(ask: Callable[[str, str], str], scenario: str, overview: str, game_seconds: float,

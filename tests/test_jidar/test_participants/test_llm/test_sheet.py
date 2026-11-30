@@ -195,3 +195,20 @@ def test_without_labels_or_exponents_the_code_defaults_are_those_of_the_form():
                        agir_form="question")
     assert built.labels == QUESTION_LABELS
     assert set(built.exponents.values()) == {1.0}
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ('rien_silence = "Ne rien faire"', 'rien_silence = "   "', "libellé d'action vide"),
+    ('rien_silence = "Ne rien faire"', 'rien_silence = "Écouter {autre}"', "{autre} hors"),
+])
+def test_blank_labels_and_misplaced_other_names_are_refused(tmp_path, old, new, message):
+    path = written(tmp_path, DATA_DIR / "reglages" / "defaut.toml", old, new, "r.toml")
+    with pytest.raises(ValueError, match=message):
+        ModelSheet.load(GEMMA, path)
+
+
+def test_a_section_ends_before_its_separator_lines_even_doubled(tmp_path):
+    path = tmp_path / "textes.md"
+    path.write_text("En-tête.\n\n---\n\n## Un\n\nTexte un.\n\n---\n\n---\n\n"
+                    "## Deux\n\nTexte deux.\n", encoding="utf-8")
+    assert sections(path) == {"Un": "Texte un.", "Deux": "Texte deux."}

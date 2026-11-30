@@ -14,6 +14,7 @@ from jidar.engine import Engine, EngineConfig, UniformArbitration, VirtualPilot
 from jidar.inference import FakeInferenceService
 from jidar.participants import HumanScriptStep, ScriptedReactiveParticipant
 from jidar.participants.llm import LlmParticipant
+from jidar.participants.llm.prompt import Thought
 from jidar.protocol import (
     Action,
     ParticipantAction,
@@ -25,7 +26,13 @@ from jidar.protocol import (
     RequestCancelled,
 )
 from jidar.protocol.history import history_operations, rebuild
-from jidar.recording import GameRecorder, RecordedParticipant, common_prefix, common_suffix
+from jidar.recording import (
+    GameRecorder,
+    RecordedParticipant,
+    common_prefix,
+    common_suffix,
+    thought_notes,
+)
 from jidar.transcript import EndCause, EventType, Marker, Transcript, render_overview
 from test_jidar.test_engine.helpers import PEOPLE
 from test_jidar.test_engine.test_random_games import WORDS, RandomHuman
@@ -578,3 +585,28 @@ def test_the_transcript_is_written_up_to_the_end_of_the_word_of_the_present():
     assert recording._word_end(transcript, Marker(0, 2)) == Marker(0, 4)
     assert recording._word_end(transcript, Marker(0, 4)) == Marker(0, 4)
     assert recording._word_end(transcript, Marker(-1, 0)) == Marker(-1, 0)
+
+
+class _Thinker:
+    """Un participant réduit à ses pensées, un texte par tick."""
+
+    def __init__(self, *thoughts):
+        self.thoughts = list(thoughts)
+
+    def thought_ticks(self, thought):
+        return [f"t{tick[0]}" for tick in thought.ticks]
+
+
+def test_thought_notes_stop_at_the_present():
+    """Une copie pense jusqu'à la fin du lot demandé, plus loin que le présent
+    du moteur : la vue d'ensemble (celle du juge) n'en montre que ce qui a eu
+    lieu ; sans présent, tout."""
+    zorro = _Thinker(Thought.of(3, 2, [1, 2, 3, 4, 5], closed=True),
+                     Thought.of(5, 0, [6, 7]))
+    notes = thought_notes({"zorro": zorro}, Marker(3, 4))
+    assert list(notes) == [3]
+    note = notes[3][0]
+    assert (note.start, note.ticks, note.closed) == (2, ("t1", "t2"), False)
+    assert thought_notes({"zorro": zorro}, Marker(4, 0))[3][0].ticks == tuple(
+        f"t{i}" for i in range(1, 6))
+    assert sorted(thought_notes({"zorro": zorro})) == [3, 5]
