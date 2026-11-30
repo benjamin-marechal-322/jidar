@@ -246,3 +246,40 @@ def test_the_optimiser_reads_its_games(monkeypatch):
     for wrong in ("inconnu:Yoko", "train-de-minuit:Alice", "train-de-minuit:"):
         with pytest.raises(ValueError):
             optimiser.parse_games(wrong)
+
+
+def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path, capsys):
+    """`exps/optimisation/bruit.py` sur le double du service : chaque partie
+    rejouée avec ses graines, chacune jugée plusieurs fois, puis le résumé."""
+    import random
+
+    from jidar.optimisation.boucle import seed_candidate
+    from jidar.optimisation.criteres import KEYS
+    from jidar.participants.llm import DATA_DIR
+
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import bruit
+
+    rng = random.Random(0)
+    verdict = json.dumps({"rapport": "R.", "criteres": {k: {"note": 3, "pourquoi": "."}
+                                                        for k in KEYS}, "impression": 3})
+
+    def generator(text):
+        return (verdict if "Tu es un juge expérimenté" in text else " bonjour."), True
+
+    fake = FakeInferenceService(
+        scorer=lambda text, c: {"1": 0.9} if rng.random() < 0.9 else {"2": 1.0},
+        generator=generator)
+    monkeypatch.setattr(bruit, "SGLangService", lambda *a, **k: fake)
+    monkeypatch.setattr(bruit, "RESULTS", tmp_path)
+    seed_candidate(DATA_DIR / "reglages" / "defaut.toml").write(tmp_path / "c")
+    monkeypatch.setattr(sys, "argv", ["bruit.py", str(tmp_path / "c"), "--graines", "2",
+                                      "--jugements", "2", "--duree", "1",
+                                      "--parties", "marche-aux-souvenirs:Zorro"])
+    bruit.main()
+    out = capsys.readouterr().out
+    assert out.count("impressions [3, 3]") == 2
+    assert "marche-aux-souvenirs-zorro : impression 3.00 ± 0.00 entre graines" in out
+    results = json.loads(next(tmp_path.glob("bruit-*/resultats.json")).read_text(
+        encoding="utf-8"))
+    assert [r["graine"] for r in results] == [1000, 1001]
