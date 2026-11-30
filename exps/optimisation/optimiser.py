@@ -72,6 +72,9 @@ def main() -> None:
                         help="meilleurs candidats montrés au générateur")
     parser.add_argument("--contraste", type=int, default=1,
                         help="candidats mal classés montrés au générateur, pour contraste")
+    parser.add_argument("--series", type=int, default=3,
+                        help="séries de parties au plus d'un meilleur candidat, rejouées "
+                             "une par génération")
     parser.add_argument("--depart", nargs="+", default=[str(p) for p in DEFAULT_SEEDS],
                         help="les candidats de départ : fichiers de réglages, dossiers de "
                              "candidats, ou dossiers qui en contiennent")
@@ -80,7 +83,8 @@ def main() -> None:
     folder = Path(args.dossier).resolve()
     try:
         config = Config(str(Path(args.fiche).resolve()), parse_games(args.parties), args.duree,
-                        args.facteur, args.candidats, args.meilleurs, args.contraste)
+                        args.facteur, args.candidats, args.meilleurs, args.contraste,
+                        args.series)
     except ValueError as error:
         sys.exit(f"--parties : {error}")
     service = SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)

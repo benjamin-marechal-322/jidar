@@ -8,6 +8,7 @@ from jidar.optimisation.evaluation import Evaluation, GameResult, GameSpec
 from jidar.optimisation.generateur import (
     Shown,
     candidate_text,
+    evaluation_text,
     frame_problems,
     generate,
     notebook_text,
@@ -113,8 +114,7 @@ def test_the_prompt_shows_the_best_with_their_reports_and_what_is_proposed():
                      [other], 120)
     assert "- un point" in text and "rang 1" in text and "parmi 5" in text
     assert "arrêtée à 63 s de jeu sur 120" in text and "Ça coupe beaucoup." in text
-    assert "pont, avec Yoko et Xéna (arrêtée à 0 s de jeu sur 120, trop lente) : non jugée " \
-        "(illisible)" in text
+    assert "- pont, avec Yoko et Xéna : impression non jugée (illisible)\n" in text
     assert "train-de-minuit, avec Yoko, Zorro, Xéna et Walter" in text
     assert "g01-01 : Moins de coupures." in text and "Écris le candidat g01-02" in text
     assert "=== SECTION MJ ===" in text
@@ -140,3 +140,14 @@ def test_bad_candidates_are_shown_for_contrast_and_the_real_time_limit_is_said()
     games = [GameSpec(SCENARIOS / "pont-des-corbeaux.md", ("Zorro",))]
     assert "dépasse sa durée — une table doit tenir le temps réel" in task_text(games, 150, 1)
     assert "dépasse 2,5 fois sa durée" in task_text(games, 150, 2.5)
+
+
+def test_a_replayed_composition_shows_every_impression_and_one_report():
+    def game(seed, overall, report):
+        verdict = Verdict(report, dict.fromkeys(KEYS, overall), {}, overall)
+        return GameResult("train-de-minuit.md", seed, 150.0, 80.0, False, verdict, ("Yoko",))
+    text = evaluation_text(Evaluation([game(1, 4, "Premier."), game(1001, 2, "Second."),
+                                       game(2001, 5, "Troisième.")]), 150)
+    assert "sur 3 parties" in text
+    assert "- train-de-minuit, avec Yoko : impression 4,0 | 2,0 | 5,0 — rapport : Premier." in text
+    assert "Second." not in text

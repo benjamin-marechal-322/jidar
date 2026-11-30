@@ -344,20 +344,33 @@ def candidate_text(candidate: Candidate) -> str:
 
 
 def evaluation_text(evaluation: Evaluation, duration: float) -> str:
-    """Les notes et les rapports d'un candidat évalué."""
+    """Les notes et les rapports d'un candidat évalué : ses notes sur toutes
+    ses parties, puis, par composition, l'impression de chaque partie et le
+    rapport d'une seule (la première jugée) — un meilleur candidat rejoue
+    jusqu'à trois séries, et douze rapports alourdiraient le prompt."""
     axes = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.axes().items())
     means = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.means().items())
-    lines = [f"Notes par axe : {axes} — impression d'ensemble {_number(evaluation.overall())}",
+    count = len(evaluation.games)
+    lines = [f"Notes par axe, sur {count} partie{'s' if count > 1 else ''} : {axes} — "
+             f"impression d'ensemble {_number(evaluation.overall())}",
              f"Notes par critère : {means}", "Parties :"]
+    groups: dict[str, list] = {}
     for game in evaluation.games:
-        reached = (f"arrêtée à {game.game_seconds:.0f} s de jeu sur {duration:.0f}, trop lente"
-                   if game.stopped else f"{game.game_seconds:.0f} s de jeu")
-        where = f"{game.scenario.removesuffix('.md')}, avec {players_text(game.players)}"
-        if game.verdict.error:
-            lines.append(f"- {where} ({reached}) : non jugée ({game.verdict.error})")
-        else:
-            lines.append(f"- {where} ({reached}), impression "
-                         f"{_number(game.verdict.overall)} : {game.verdict.report}")
+        groups.setdefault(game.key, []).append(game)
+    for games in groups.values():
+        first = games[0]
+        where = f"{first.scenario.removesuffix('.md')}, avec {players_text(first.players)}"
+        notes = []
+        for game in games:
+            if game.verdict.error:
+                notes.append(f"non jugée ({game.verdict.error})")
+            else:
+                stopped = (f", arrêtée à {game.game_seconds:.0f} s de jeu sur {duration:.0f}, "
+                           f"trop lente" if game.stopped else "")
+                notes.append(f"{_number(game.verdict.overall)}{stopped}")
+        judged = [game for game in games if not game.verdict.error]
+        report = f" — rapport : {judged[0].verdict.report}" if judged else ""
+        lines.append(f"- {where} : impression {' | '.join(notes)}{report}")
     return "\n".join(lines)
 
 

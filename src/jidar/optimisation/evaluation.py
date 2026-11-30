@@ -56,6 +56,16 @@ class GameSpec:
         return cls(Path(data["scenario"]), tuple(data["joueurs"]))
 
 
+#: L'écart entre les graines de deux séries de parties d'un même candidat :
+#: série s, partie de rang i (à partir de 1) → graine s × SERIES_SEED + i.
+SERIES_SEED = 1000
+
+
+def series_seed(series: int, index: int) -> int:
+    """La graine de la partie de rang `index` dans la série `series`."""
+    return series * SERIES_SEED + index
+
+
 @dataclass
 class GameResult:
     """Une partie jouée et jugée : son scénario (le nom du fichier), ses
@@ -73,6 +83,11 @@ class GameResult:
     @property
     def key(self) -> str:
         return game_key(self.scenario, self.players)
+
+    @property
+    def series(self) -> int:
+        """La série de la partie : 0 pour la première, puis une par rejeu."""
+        return self.seed // SERIES_SEED
 
     def to_json(self) -> dict[str, Any]:
         return {"scenario": self.scenario, "joueurs": list(self.players), "graine": self.seed,

@@ -35,7 +35,7 @@ from jidar.participants.llm import ModelSheet
 from .candidat import Candidate, check
 from .chat import chat
 from .criteres import AXES
-from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge
+from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge, series_seed
 from .generateur import (
     Shown,
     generate,
@@ -67,7 +67,10 @@ class Config:
     les parties (un scénario et ses joueurs chacune ; graine = son rang à
     partir de 1), la durée de jeu d'une partie, le facteur de sa borne en
     temps réel, le nombre de candidats par génération, celui des meilleurs
-    montrés au générateur et celui des mal classés montrés pour contraste."""
+    montrés au générateur et celui des mal classés montrés pour contraste,
+    et le nombre de séries de parties au plus qu'un meilleur candidat joue :
+    à chaque génération, ceux du haut du classement rejouent une série,
+    d'autres graines, jusqu'à ce plafond (conception 9.5)."""
 
     fiche: str
     games: list[GameSpec]
@@ -76,6 +79,7 @@ class Config:
     candidates: int = 6
     best: int = 6
     contrast: int = 1
+    series: int = 3
 
     def __post_init__(self) -> None:
         keys = [game.key for game in self.games]
@@ -188,15 +192,24 @@ class Optimisation:
         path = self.candidates_dir / name / "evaluation.json"
         return Evaluation.from_json(_read_json(path, []))
 
+    def series_done(self, evaluation: Evaluation) -> int:
+        """Le nombre de séries de parties jouées en entier, à la suite."""
+        played = {(game.key, game.series) for game in evaluation.games}
+        count = 0
+        while all((spec.key, count) in played for spec in self.games):
+            count += 1
+        return count
+
     def evaluated(self, until: int | None = None) -> dict[str, Evaluation]:
-        """Les candidats dont toutes les parties sont jouées, des générations
-        antérieures à `until` (toutes s'il est None)."""
+        """Les candidats dont la première série de parties est jouée en
+        entier, des générations antérieures à `until` (toutes s'il est
+        None) ; leurs notes portent sur toutes leurs parties."""
         out = {}
         for name in self.names():
             if until is not None and generation_of(name) >= until:
                 continue
             evaluation = self.evaluation(name)
-            if len(evaluation.games) == len(self.games):
+            if self.series_done(evaluation) >= 1:
                 out[name] = evaluation
         return out
 
@@ -225,30 +238,33 @@ class Optimisation:
             trial.rename(folder)
             self.log(f"candidat de départ {candidate.name} ({path})")
 
-    def evaluate(self, name: str) -> Evaluation:
-        """Joue et fait juger les parties du candidat qui ne le sont pas
-        encore. Une partie notée en échec (panne du serveur, défaut de code
-        corrigé depuis) est rejouée : son résultat remplace l'échec, les
-        autres parties tiennent. Un serveur injoignable arrête la boucle
-        sans noter la partie en cours (conception 9.5)."""
+    def evaluate(self, name: str, series: int = 0) -> Evaluation:
+        """Joue et fait juger les parties de la série `series` du candidat qui
+        ne le sont pas encore (graines : `series_seed`). Une partie notée en
+        échec (panne du serveur, défaut de code corrigé depuis) est rejouée :
+        son résultat remplace l'échec, les autres parties tiennent. Un
+        serveur injoignable arrête la boucle sans noter la partie en cours
+        (conception 9.5)."""
         folder = self.candidates_dir / name
         path = folder / "evaluation.json"
         evaluation = self.evaluation(name)
         sheet = check(folder, self.fiche)
         (folder / "parties").mkdir(exist_ok=True)
         duration = self.config.duration
-        games = {game.key: game for game in evaluation.games if not _failed(game)}
+        games = {(game.key, game.series): game for game in evaluation.games
+                 if not _failed(game)}
         for index, spec in enumerate(self.games, start=1):
-            if spec.key in games:
+            if (spec.key, series) in games:
                 continue
             started = self.clock()
+            stem = spec.key if series == 0 else f"{spec.key}-s{series}"
             try:
                 result = play_and_judge(
-                    self.service, sheet, spec, index, duration,
+                    self.service, sheet, spec, series_seed(series, index), duration,
                     self.config.factor * duration,
-                    self._asker(folder / "parties", f"{spec.key}-juge", JUDGE_TOKENS,
+                    self._asker(folder / "parties", f"{stem}-juge", JUDGE_TOKENS,
                                 JUDGE_SAMPLING),
-                    recording=folder / "parties" / f"{spec.key}.json.gz",
+                    recording=folder / "parties" / f"{stem}.json.gz",
                     meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
             except ServerUnreachable:
                 raise  # le serveur est mort : la boucle s'arrête, la partie n'est pas notée
@@ -256,16 +272,19 @@ class Optimisation:
                 self.log(f"{name} / {spec.key} : partie en échec\n"
                          + traceback.format_exc())
                 # en échec, pas arrêtée faute de temps : `stopped` faux
-                result = GameResult(spec.scenario.name, index, 0.0, self.clock() - started,
-                                    False, Verdict(error=f"{FAILED_PREFIX} : {error!r}"),
-                                    spec.players)
-            games[spec.key] = result
-            evaluation.games = [games[g.key] for g in self.games if g.key in games]
+                result = GameResult(spec.scenario.name, series_seed(series, index), 0.0,
+                                    self.clock() - started, False,
+                                    Verdict(error=f"{FAILED_PREFIX} : {error!r}"), spec.players)
+            games[(spec.key, series)] = result
+            failed = [game for game in evaluation.games if _failed(game)
+                      and (game.key, game.series) not in games]
+            evaluation.games = sorted([*games.values(), *failed],
+                                      key=lambda game: (game.series, self._rank(game.key)))
             _write_json(path, evaluation.to_json())
             verdict = result.verdict
             judged = (f"impression {verdict.overall}" if not verdict.error
                       else f"non jugée : {verdict.error}")
-            self.log(f"{name} / {spec.key} : {result.game_seconds:.0f} s de jeu en "
+            self.log(f"{name} / {stem} : {result.game_seconds:.0f} s de jeu en "
                      f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}, "
                      f"{judged} ({self.clock() - started:.0f} s en tout)")
         return evaluation
@@ -350,13 +369,40 @@ class Optimisation:
         (self.folder / "carnet.md").write_text(carnet, encoding="utf-8")
         self.log(f"carnet récrit après la génération {generation}")
 
+    def _rank(self, key: str) -> int:
+        keys = [spec.key for spec in self.games]
+        return keys.index(key) if key in keys else len(keys)
+
+    def replay(self, generation: int) -> None:
+        """Au début de la génération : les meilleurs candidats des générations
+        précédentes qui n'ont pas joué toutes leurs séries en rejouent une,
+        d'autres graines (conception 9.5). La liste est fixée une fois par
+        génération (`generations/gNN/rejeux.json`) : une reprise finit les
+        mêmes rejeux."""
+        path = self.folder / "generations" / f"g{generation:02d}" / "rejeux.json"
+        planned = _read_json(path, None)
+        if planned is None:
+            evaluations = self.evaluated(until=generation)
+            planned = []
+            for name in self.ranked(evaluations)[: self.config.best]:
+                done = self.series_done(evaluations[name])
+                if done < self.config.series:
+                    planned.append({"candidat": name, "serie": done})
+            _write_json(path, planned)
+            if planned:
+                self.log(f"génération {generation} : rejeux de "
+                         + ", ".join(f"{p['candidat']} (série {p['serie'] + 1})"
+                                     for p in planned))
+        for item in planned:
+            self.evaluate(item["candidat"], item["serie"])
+
     def summary(self) -> str:
         """Le classement de tous les candidats évalués, en markdown."""
         evaluations = self.evaluated()
         scores = {n: e.axes() for n, e in evaluations.items()}
         front_of = {n: i for i, front in enumerate(fronts(scores), start=1) for n in front}
-        rows = ["| rang | candidat | front | " + " | ".join(AXES) + " | impression | arrêtées "
-                "| intention |", "|" + " --- |" * (len(AXES) + 6)]
+        rows = ["| rang | candidat | front | " + " | ".join(AXES) + " | impression | parties "
+                "| arrêtées | intention |", "|" + " --- |" * (len(AXES) + 7)]
         for rank, name in enumerate(self.ranked(evaluations), start=1):
             evaluation = evaluations[name]
             axes = " | ".join("–" if v is None else f"{v:.2f}" for v in scores[name].values())
@@ -365,7 +411,8 @@ class Optimisation:
             intention = self.candidate(name).intention
             short = intention if len(intention) <= 140 else intention[:139] + "…"
             rows.append(f"| {rank} | {name} | {front_of[name]} | {axes} | "
-                        f"{'–' if overall is None else f'{overall:.2f}'} | {stopped} | "
+                        f"{'–' if overall is None else f'{overall:.2f}'} | "
+                        f"{len(evaluation.games)} | {stopped} | "
                         f"{short.replace('|', '/')} |")
         return ("# Optimisation — classement\n\n" + "\n".join(rows)
                 + "\n\n## Carnet d'enseignements\n\n" + (self.notebook() or "(vide)") + "\n")
@@ -382,6 +429,7 @@ class Optimisation:
         for generation in range(generations + 1):
             try:
                 if generation > 0:
+                    self.replay(generation)
                     self.generate(generation)
                 for name in self.names(generation):
                     self.evaluate(name)

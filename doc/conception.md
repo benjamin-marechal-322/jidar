@@ -2085,8 +2085,22 @@ candidats : ce qui marche, ce qui ne marche pas, les pistes à essayer.
 ## 9.5 La boucle et son dossier
 
 `boucle.Optimisation` mène les générations 0 à N : écrire les départs, puis
-pour chaque génération écrire les candidats manquants, jouer et faire juger
-les parties manquantes, récrire le carnet, récrire le classement. Tout est
+pour chaque génération faire rejouer les meilleurs, écrire les candidats
+manquants, jouer et faire juger les parties manquantes, récrire le carnet,
+récrire le classement.
+
+**Séries rejouées.** Une partie varie beaucoup d'une graine à l'autre (0,8
+point d'impression en moyenne), le juge presque pas (`exps/optimisation/
+bruit.py`, 30 novembre) : avec une seule série de parties par candidat, le
+classement retiendrait les chanceux. Chaque candidat joue une première série
+(une partie par composition, graines 1, 2, …) ; au début de chaque
+génération, les meilleurs du classement (autant que de candidats montrés au
+générateur) qui n'ont pas atteint le plafond (3 séries par défaut) en
+rejouent une, graines s × 1000 + i pour la série s. Leurs notes portent sur
+toutes leurs parties : un chanceux redescend en rejouant, et le classement de
+tête s'appuie sur jusqu'à douze parties. La liste des rejeux d'une génération
+est fixée une fois (`generations/gNN/rejeux.json`). Le générateur voit, par
+composition, l'impression de chaque partie et le rapport d'une seule. Tout est
 écrit au fur et à mesure dans le dossier de l'optimisation — `config.json`
 (le cadre, fixé à la création), `carnet.md` et `carnets/gNN.md`,
 `candidats/<nom>/` avec `evaluation.json` et `parties/` (enregistrements et

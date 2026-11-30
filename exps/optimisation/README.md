@@ -14,7 +14,8 @@ uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resulta
 
 Options : `--generations N` (2 par défaut ; 0 : les seuls départs),
 `--candidats` (6 par génération), `--meilleurs` (6 montrés au générateur),
-`--contraste` (1 mal classé montré au générateur),
+`--contraste` (1 mal classé montré au générateur), `--series` (3 séries de
+parties au plus pour un meilleur candidat),
 `--parties` (chacune un scénario de `data/scenarios/` et ses joueurs :
 `"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
 par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
@@ -41,7 +42,12 @@ pour les départs, puis une heure par génération.
 **Bruit.** `bruit.py` rejoue un candidat sur chaque partie avec plusieurs
 graines et fait juger chaque partie plusieurs fois : l'écart entre graines
 et l'écart entre jugements disent combien de parties il faut pour départager
-deux candidats.
+deux candidats. Mesure du 30 novembre (« exemples », 4 parties × 3 graines ×
+3 jugements, 150 s) : le juge est quasi déterministe (écart 0,1 sur
+l'impression), les parties non (0,5 à 1,3 d'une graine à l'autre, 0,8 en
+moyenne) ; avec 4 parties par candidat, il faut environ un point
+d'impression d'écart pour départager deux candidats. D'où les séries
+rejouées par les meilleurs (conception 9.5).
 
 Les dossiers des essais du 29 novembre (cadre sans joueurs) ne se reprennent
 pas : recommencer dans un dossier neuf.

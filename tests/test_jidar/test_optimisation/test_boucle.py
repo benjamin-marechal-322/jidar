@@ -55,7 +55,7 @@ class Server:
 
 def config(scenarios=SCENARIOS):
     games = [GameSpec(path, seats) for path, seats in zip(scenarios, SEATS)]
-    return Config(str(GEMMA), games, duration=2.0, candidates=2, best=1)
+    return Config(str(GEMMA), games, duration=2.0, candidates=2, best=1, series=1)
 
 
 def test_a_seed_is_named_after_its_file_with_its_first_comments_as_intention():
@@ -261,3 +261,31 @@ def test_the_generator_sees_the_best_and_the_worst_for_contrast(tmp_path):
     assert f"### {best} — rang 1" in asked
     assert asked.index("## Pour contraste") < asked.index(f"### {worst} — rang 2")
     assert run.candidate("g01-01").parents == [best]
+
+
+def test_the_best_candidates_replay_a_series_each_generation_up_to_the_cap(tmp_path):
+    """Au début de chaque génération, les meilleurs rejouent une série de
+    parties, d'autres graines, jusqu'au plafond ; leurs notes portent sur
+    toutes leurs parties, et une reprise finit les mêmes rejeux."""
+    server = Server()
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",)),
+                                GameSpec(SCENARIOS[1], ("Zorro",))],
+                   duration=1.0, candidates=1, best=1, contrast=0, series=2)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(2, [DEFAULT])
+    seed = run.evaluation("g00-defaut")
+    assert [(g.series, g.seed) for g in seed.games] == [(0, 1), (0, 2), (1, 1001), (1, 1002)]
+    assert run.series_done(seed) == 2
+    assert (tmp_path / "candidats" / "g00-defaut" / "parties" /
+            "train-de-minuit-yoko-s1.json.gz").exists()
+    planned = json.loads((tmp_path / "generations" / "g01" / "rejeux.json").read_text(
+        encoding="utf-8"))
+    assert planned == [{"candidat": "g00-defaut", "serie": 1}]
+    # génération 2 : le meilleur (g00-defaut ou g01-01) rejoue s'il le peut,
+    # jamais au-delà de deux séries
+    for name in run.names():
+        assert run.series_done(run.evaluation(name)) <= 2
+    judged = server.counts["juge"]
+    Optimisation.open(tmp_path, server.fake, log=lambda text: None).run(2, [DEFAULT])
+    assert server.counts["juge"] == judged  # rien à refaire
+    assert "| parties |" in (tmp_path / "resume.md").read_text(encoding="utf-8")
