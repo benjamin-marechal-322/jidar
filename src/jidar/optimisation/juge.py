@@ -113,14 +113,19 @@ def _score(value: Any) -> int | None:
 
 def parse(answer: str) -> Verdict:
     """Le jugement écrit par le modèle : l'objet JSON de sa réponse ;
-    `ValueError` s'il est absent, mal formé ou incomplet."""
+    `ValueError` s'il est absent, mal formé ou incomplet. Deux écarts de
+    Gemma sont admis (essai6 de l'optimisation) : l'impression d'ensemble
+    rangée parmi les critères, et l'accolade des critères oubliée à la fin."""
     found = re.search(r"\{.*\}", answer, re.S)
     if not found:
         raise ValueError("pas d'objet JSON dans la réponse")
     try:
         data = json.loads(found.group())
     except json.JSONDecodeError as error:
-        raise ValueError(f"JSON mal formé : {error}") from None
+        try:
+            data = json.loads(found.group() + "}")
+        except json.JSONDecodeError:
+            raise ValueError(f"JSON mal formé : {error}") from None
     if not isinstance(data, dict) or not isinstance(data.get("criteres"), dict):
         raise ValueError("objet sans « criteres »")
     criteria = data["criteres"]
@@ -134,7 +139,7 @@ def parse(answer: str) -> Verdict:
             raise ValueError(f"critère {key} sans note")
         scores[key] = _score(item["note"])
         reasons[key] = str(item.get("pourquoi", ""))
-    overall = _score(data.get("impression"))
+    overall = _score(data.get("impression", criteria.get("impression")))
     if overall is None:
         raise ValueError("impression d'ensemble absente")
     return Verdict(str(data.get("rapport", "")), scores, reasons, overall)

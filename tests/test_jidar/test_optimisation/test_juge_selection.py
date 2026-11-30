@@ -78,3 +78,14 @@ def test_pareto_fronts_keep_candidates_better_each_on_an_axis():
     assert dominates(c, d)  # un axe non jugé compte pour 1
     assert fronts({"a": a, "b": b, "c": c, "d": d}) == [["a", "b"], ["c"], ["d"]]
     assert ranking({"a": a, "b": b, "c": c}, {"a": 2, "b": 4, "c": 5}) == ["b", "a", "c"]
+
+
+def test_two_slips_of_gemma_are_accepted():
+    """L'impression rangée parmi les critères, et l'accolade des critères
+    oubliée à la fin (essai6)."""
+    data = json.loads(verdict_json(4, None))
+    del data["impression"]
+    data["criteres"]["impression"] = 2
+    inside = json.dumps(data)
+    assert parse(inside).overall == 2
+    assert parse(inside[:-1]).overall == 2  # l'accolade finale des critères manque
