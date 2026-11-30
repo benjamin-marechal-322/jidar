@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from jidar.inference import InferenceService, Sampling, ServerUnreachable
+from jidar.inference import InferenceService, Sampling, ServerUnreachable, SGLangError
 from jidar.participants.llm import ModelSheet
 
 from .candidat import Candidate, check
@@ -59,6 +59,10 @@ NOTEBOOK_SAMPLING = Sampling(temperature=0.7)
 NOTEBOOK_TOKENS = 2500
 SYNTHESIS_SAMPLING = Sampling(temperature=0.3)
 SYNTHESIS_TOKENS = 1500
+#: La longueur de contexte du serveur (`--context-length`) : le prompt du
+#: générateur et sa réponse doivent y tenir, avec une marge pour le gabarit.
+CONTEXT_TOKENS = 65536
+CONTEXT_MARGIN = 512
 FAILED_PREFIX = "partie en échec"
 
 
@@ -97,6 +101,10 @@ class Config:
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "Config":
+        """Le cadre enregistré ; un cadre d'avant les séries rejouées et le
+        contraste les garde éteints (sinon une reprise lancerait des rejeux
+        rétroactifs)."""
+        data = {"series": 1, "contrast": 0, **data}
         if "games" not in data:
             raise ValueError("cadre d'avant le 30 novembre (des scénarios sans joueurs) : "
                              "à recommencer dans un dossier neuf")
@@ -199,8 +207,9 @@ class Optimisation:
         return Evaluation.from_json(_read_json(path, []))
 
     def series_done(self, evaluation: Evaluation) -> int:
-        """Le nombre de séries de parties jouées en entier, à la suite."""
-        played = {(game.key, game.series) for game in evaluation.games}
+        """Le nombre de séries de parties jouées en entier, à la suite ; une
+        partie en échec n'est pas jouée (elle sera rejouée)."""
+        played = {(game.key, game.series) for game in evaluation.games if not _failed(game)}
         count = 0
         while all((spec.key, count) in played for spec in self.games):
             count += 1
@@ -313,6 +322,14 @@ class Optimisation:
     def generate(self, generation: int) -> None:
         """Écrit les candidats de la génération qui ne le sont pas encore, au vu
         des meilleurs candidats des générations précédentes."""
+        answers = self.folder / "generations" / f"g{generation:02d}"
+        missing = [f"g{generation:02d}-{index:02d}"
+                   for index in range(1, self.config.candidates + 1)]
+        missing = [name for name in missing
+                   if not (self.candidates_dir / name / "candidat.json").exists()
+                   and not (answers / f"{name}.abandon").exists()]
+        if not missing:
+            return  # rien à écrire : pas de synthèse à refaire pour rien
         evaluations = self.evaluated(until=generation)
         order = self.ranked(evaluations)
         worst = order[self.config.best:][-self.config.contrast:] if self.config.contrast else []
@@ -322,18 +339,19 @@ class Optimisation:
                          self.synthesis(name, evaluations[name]))
         shown = [shown_of(n) for n in order[: self.config.best]]
         contrast = [shown_of(n) for n in worst]
-        parents = [item.candidate.name for item in shown]
         task = task_text(self.games, self.config.duration, self.config.factor)
         carnet = self.notebook()
-        answers = self.folder / "generations" / f"g{generation:02d}"
-        for index in range(1, self.config.candidates + 1):
-            name = f"g{generation:02d}-{index:02d}"
+        for name in missing:
             abandoned = answers / f"{name}.abandon"
-            if (self.candidates_dir / name / "candidat.json").exists() or abandoned.exists():
-                continue
             proposed = [self.candidate(n) for n in self.names(generation)]
             user = user_text(name, carnet, shown, len(order), proposed, self.config.duration,
                              contrast)
+            while not self._fits(task, user) and (contrast or len(shown) > 1):
+                dropped = (contrast or shown).pop()  # le contraste d'abord, puis le moins bien
+                self.log(f"{name} : prompt trop long, {dropped.candidate.name} n'est pas montré")
+                user = user_text(name, carnet, shown, len(order), proposed,
+                                 self.config.duration, contrast)
+            parents = [item.candidate.name for item in shown]
             trial = self.candidates_dir / f"{name}.essai"
             started = self.clock()
             candidate, errors = generate(
@@ -349,6 +367,12 @@ class Optimisation:
                 continue
             trial.rename(self.candidates_dir / name)
             self.log(f"{name} écrit en {self.clock() - started:.0f} s : {candidate.intention}")
+
+    def _fits(self, task: str, user: str) -> bool:
+        """Le prompt du générateur et sa réponse tiennent-ils dans le contexte
+        du serveur ?"""
+        tokens = len(self.service.tokenize(task + user))
+        return tokens + GENERATOR_TOKENS + CONTEXT_MARGIN <= CONTEXT_TOKENS
 
     def synthesis(self, name: str, evaluation: Evaluation) -> str | None:
         """La synthèse des rapports des parties du candidat (conception 9.4),
@@ -367,7 +391,9 @@ class Optimisation:
         try:
             text = parse_synthesis(ask(SYNTHESIS_SYSTEM, synthesis_text(
                 self.candidate(name), evaluation, self.config.duration)))
-        except ValueError as error:
+        except ServerUnreachable:
+            raise
+        except (ValueError, SGLangError) as error:
             self.log(f"{name} : synthèse illisible ({error}) — un rapport par composition")
             return None
         _write_json(path, {"parties": count, "texte": text})
@@ -394,7 +420,9 @@ class Optimisation:
             task = task_text(self.games, self.config.duration, self.config.factor)
             try:
                 carnet = parse_notebook(ask(task, user))
-            except ValueError as error:
+            except ServerUnreachable:
+                raise
+            except (ValueError, SGLangError) as error:
                 self.log(f"carnet de la génération {generation} : gardé tel quel ({error})")
         done.parent.mkdir(parents=True, exist_ok=True)
         done.write_text(carnet, encoding="utf-8")
@@ -439,12 +467,12 @@ class Optimisation:
             evaluation = evaluations[name]
             axes = " | ".join("–" if v is None else f"{v:.2f}" for v in scores[name].values())
             overall = evaluation.overall()
-            stopped = sum(game.stopped for game in evaluation.games)
+            stopped = sum(game.stopped for game in evaluation.judged())
             intention = self.candidate(name).intention
             short = intention if len(intention) <= 140 else intention[:139] + "…"
             rows.append(f"| {rank} | {name} | {front_of[name]} | {axes} | "
                         f"{'–' if overall is None else f'{overall:.2f}'} | "
-                        f"{len(evaluation.games)} | {stopped} | "
+                        f"{len(evaluation.judged())} | {stopped} | "
                         f"{short.replace('|', '/')} |")
         return ("# Optimisation — classement\n\n" + "\n".join(rows)
                 + "\n\n## Carnet d'enseignements\n\n" + (self.notebook() or "(vide)") + "\n")
@@ -472,6 +500,16 @@ class Optimisation:
                 return
             (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
             self.log(f"génération {generation} terminée")
+        # les meilleurs de la dernière génération rejouent aussi : le haut du
+        # classement final ne repose pas sur une seule série
+        try:
+            self.replay(generations + 1)
+        except ServerUnreachable:
+            self.log("serveur injoignable : arrêt ; relancer le serveur, "
+                     "puis la même commande pour reprendre")
+            return
+        (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
+        self.log("rejeux finaux terminés")
 
 
 def seed_paths(paths: list[Path]) -> list[Path]:

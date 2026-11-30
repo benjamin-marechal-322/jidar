@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jidar.inference import ServerUnreachable, SGLangError
 from jidar.participants.llm.actions import EXPONENT_KEYS, LABEL_KEYS, OTHER_LABELS
 from jidar.participants.llm.prompt import FORMS
 
@@ -40,6 +41,9 @@ BOUNDS = {
     **{("exposants", key): (0.001, 1.0) for key in EXPONENT_KEYS},
 }
 LABEL_LENGTH = 120
+#: La longueur au plus des textes d'un candidat (consignes et profils) : sept
+#: candidats montrés au générateur doivent tenir dans le contexte du serveur.
+TEXTS_LENGTH = 24000
 
 #: Les marqueurs de la réponse du générateur, dans l'ordre.
 MARKERS = ("INTENTION", "REGLAGES", *(s.upper() for s in CONSIGNES_SECTIONS),
@@ -212,15 +216,21 @@ toutes les parties ; et des consignes qui valent pour une table de deux comme de
 ```
 
 Mise en forme des textes : paragraphes séparés par une ligne vide ; listes avec « - » ; \
-sous-titres avec « ### » ; extraits de transcript entre deux lignes « ``` ». Hors de ces \
+sous-titres avec « ### » ; extraits de transcript entre deux lignes « ``` ». Consignes et \
+profils ensemble font au plus {texts_length} caractères. Hors de ces \
 extraits, une ligne qui ne commence ni par « - » ni par « # » prolonge la précédente : pas \
 de listes numérotées, pas de lignes « --- », pas de titres « ## ».
 
 ## L'évaluation
 
-Chaque candidat joue {count} parties de {duration} secondes de jeu, les mêmes pour tous les \
-candidats et avec le même hasard ; chacune a son scénario et ses joueurs, autour de Vera :
+Chaque candidat joue une série de {count} parties de {duration} secondes de jeu, les mêmes \
+pour tous les candidats et avec le même hasard ; chacune a son scénario et ses joueurs, \
+autour de Vera :
 {games}
+D'un hasard à l'autre, une même partie varie beaucoup : à chaque génération, les candidats \
+du haut du classement rejouent une série, avec un autre hasard, jusqu'à trois séries. Leurs \
+notes portent sur toutes leurs parties (« impression 4 | 2 | 5 » : les trois parties d'une \
+même table) ; celles d'un candidat qui n'a joué qu'une série sont plus incertaines.
 Une partie dont le \
 temps de calcul dépasse {limit} est arrêtée et jugée sur ce qu'elle montre : \
 ce qui multiplie les appels au modèle — par exemple, des coupures en cascade — se paie. \
@@ -355,6 +365,7 @@ def task_text(games: Sequence[GameSpec], duration: float, factor: float) -> str:
                        settings=SETTINGS_DOC, count=len(games), games=listed,
                        duration=f"{duration:.0f}",
                        limit=limit_text(factor), overall=OVERALL,
+                       texts_length=f"{TEXTS_LENGTH:,}".replace(",", " "),
                        criteria=criteria)
 
 
@@ -375,8 +386,9 @@ def evaluation_text(evaluation: Evaluation, duration: float,
     composition (la première jugée)."""
     axes = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.axes().items())
     means = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.means().items())
-    count = len(evaluation.games)
-    lines = [f"Notes par axe, sur {count} partie{'s' if count > 1 else ''} : {axes} — "
+    count = len(evaluation.judged())
+    lines = [f"Notes par axe, sur {count} partie{'s' if count > 1 else ''} jugée"
+             f"{'s' if count > 1 else ''} : {axes} — "
              f"impression d'ensemble {_number(evaluation.overall())}",
              f"Notes par critère : {means}", "Parties :"]
     groups: dict[str, list] = {}
@@ -555,6 +567,10 @@ def parse(answer: str, name: str, parents: list[str], generation: int) -> Candid
         raise ValueError("réglages : " + " ; ".join(problems))
     consignes = {key: parts[_key(key)] for key in CONSIGNES_SECTIONS}
     profils = {key: parts[_key(f"PROFIL {key}")] for key in PROFILE_NAMES}
+    length = sum(map(len, consignes.values())) + sum(map(len, profils.values()))
+    if length > TEXTS_LENGTH:
+        raise ValueError(f"consignes et profils trop longs : {length} caractères, "
+                         f"{TEXTS_LENGTH} au plus")
     for key, text in profils.items():
         if _key(key) not in _key(text):
             raise ValueError(f"le profil de {key} ne dit pas son nom")
@@ -587,7 +603,9 @@ def generate(
             candidate.write(folder)
             check(folder, fiche)
             return candidate, errors
-        except ValueError as problem:
+        except ServerUnreachable:
+            raise
+        except (ValueError, SGLangError) as problem:  # une réponse fautive, ou refusée
             errors.append(str(problem))
     return None, errors
 

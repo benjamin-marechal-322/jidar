@@ -165,3 +165,24 @@ def test_the_synthesis_is_asked_from_every_judged_report():
         == "Une synthèse sur deux lignes, assez longue pour compter."
     with pytest.raises(ValueError):
         parse_synthesis("Rien.")
+
+
+def test_texts_too_long_are_refused():
+    text = candidate_text(seed()).replace("=== SECTION MJ ===\n",
+                                          "=== SECTION MJ ===\n" + "Bla. " * 6000)
+    with pytest.raises(ValueError, match="trop longs"):
+        parse(text, "c", [], 1)
+
+
+def test_an_answer_refused_by_the_server_is_a_failed_attempt(tmp_path):
+    from jidar.inference import ServerUnreachable, SGLangError
+
+    def refused(system, user):
+        raise SGLangError("POST /generate : HTTP 400 : trop long")
+    candidate, errors = generate(refused, "t", "d", "x", [], 1, tmp_path / "c", GEMMA)
+    assert candidate is None and "HTTP 400" in errors[0]
+
+    def dead(system, user):
+        raise ServerUnreachable("injoignable")
+    with pytest.raises(ServerUnreachable):
+        generate(dead, "t", "d", "x", [], 1, tmp_path / "d", GEMMA)

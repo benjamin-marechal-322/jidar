@@ -11,8 +11,8 @@ les probabilités que le modèle a réellement données.
 `uv run python exps/calibrage_coupures/coupures.py PARTIE.json.gz [...]`.
 
 **Ce qui est mesuré.** Pour chaque question `<agir>` où couper était
-possible : la probabilité brute de couper (normalisée sur les numéros
-attendus), rangée selon l'état présent dit dans la question — le
+possible : la probabilité brute de couper (telle que lue sur son numéro,
+sans renormalisation), rangée selon l'état présent dit dans la question — le
 participant vient d'être coupé, l'autre vient de commencer à parler, l'autre
 parle ; puis, pour une série d'exposants k, la probabilité corrigée moyenne
 par question et l'intervalle moyen entre deux coupures qu'elle donnerait, à

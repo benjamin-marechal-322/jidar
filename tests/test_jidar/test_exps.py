@@ -282,4 +282,4 @@ def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path,
     assert "marche-aux-souvenirs-zorro : impression 3.00 ± 0.00 entre graines" in out
     results = json.loads(next(tmp_path.glob("bruit-*/resultats.json")).read_text(
         encoding="utf-8"))
-    assert [r["graine"] for r in results] == [1000, 1001]
+    assert [r["graine"] for r in results] == [5000, 5001]

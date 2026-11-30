@@ -10,8 +10,9 @@ fait `SGLangService`) ; une connexion gardée. Vers `localhost`, puis vers
 `127.0.0.1` si l'URL dit « localhost ».
 
 Résultats du 30 novembre 2026 (Windows, Docker Desktop, `localhost`) : neuve
-1,4 ms ; gardée 44 ms, TCP_NODELAY ou non (Python le règle de lui-même) — le
-relais de ports de Docker ; `127.0.0.1` : toutes les connexions coupées
+1,4 ms (sans compter l'ouverture de la connexion, comptée depuis) ; gardée
+44 ms, TCP_NODELAY ou non (Python le règle de lui-même) — le relais de ports
+de Docker ; `127.0.0.1` : toutes les connexions coupées
 (`localhost` passe par ::1).
 """
 
@@ -36,8 +37,9 @@ def reset_on_close(sock: socket.socket) -> None:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, LINGER_RESET)
 
 
-def once(conn: http.client.HTTPConnection) -> float:
-    started = time.perf_counter()
+def once(conn: http.client.HTTPConnection, started: float) -> float:
+    """La durée d'une requête depuis `started` (ouverture de la connexion
+    comprise pour une connexion neuve)."""
     conn.request("POST", "/detokenize", body=BODY, headers=HEADERS)
     conn.getresponse().read()
     return time.perf_counter() - started
@@ -49,6 +51,7 @@ def measure(host: str, port: int, mode: str, count: int = 200) -> tuple[list[flo
     times, errors = [], []
     conn = None
     for index in range(count):
+        started = time.perf_counter()
         try:
             if conn is None or mode.startswith("neuve"):
                 if conn is not None:
@@ -57,7 +60,7 @@ def measure(host: str, port: int, mode: str, count: int = 200) -> tuple[list[flo
                 conn.connect()
                 if mode == "neuve+rst":
                     reset_on_close(conn.sock)
-            times.append(once(conn))
+            times.append(once(conn, started))
         except (OSError, http.client.HTTPException) as error:
             errors.append((index, error))
             if conn is not None:

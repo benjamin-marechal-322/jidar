@@ -335,3 +335,69 @@ def test_without_a_readable_synthesis_the_generator_sees_one_report_per_composit
     run.run(1, [DEFAULT])
     assert "— rapport : Correct." in server.asked[0]
     assert "synthèse illisible" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
+
+
+def test_a_series_with_a_failed_game_is_not_done(tmp_path):
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",)),
+                                GameSpec(SCENARIOS[1], ("Zorro",))], duration=1.0)
+    run = Optimisation.open(tmp_path, Server().fake, frame, log=lambda text: None)
+    ok = Verdict("R.", dict.fromkeys(KEYS, 3), {}, 3)
+    failed = Verdict(error="partie en échec : RuntimeError()")
+    evaluation = boucle.Evaluation([
+        GameResult(SCENARIOS[0].name, 1, 1.0, 1.0, False, ok, ("Yoko",)),
+        GameResult(SCENARIOS[1].name, 2, 1.0, 1.0, False, ok, ("Zorro",)),
+        GameResult(SCENARIOS[0].name, 1001, 1.0, 1.0, False, ok, ("Yoko",)),
+        GameResult(SCENARIOS[1].name, 1002, 0.0, 1.0, False, failed, ("Zorro",))])
+    assert run.series_done(evaluation) == 1
+
+
+def test_a_prompt_too_long_for_the_server_shows_fewer_candidates(tmp_path, monkeypatch):
+    server = Listening()
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=2, contrast=1, series=1)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(0, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    evaluations = run.evaluated()
+    order = run.ranked(evaluations)
+    shown = [boucle.Shown(run.candidate(n), evaluations[n], i + 1) for i, n in enumerate(order)]
+    task = boucle.task_text(run.games, frame.duration, frame.factor)
+
+    def size(items):
+        user = boucle.user_text("g01-01", run.notebook(), items, 2, [], frame.duration)
+        return len(server.fake.tokenize(task + user))
+    # assez pour la tâche et un candidat, pas pour deux
+    monkeypatch.setattr(boucle, "CONTEXT_TOKENS", boucle.GENERATOR_TOKENS
+                        + boucle.CONTEXT_MARGIN + (size(shown[:1]) + size(shown)) // 2)
+    run.run(1, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    journal = (tmp_path / "journal.txt").read_text(encoding="utf-8")
+    assert "prompt trop long" in journal
+    [asked] = server.asked
+    assert asked.count("Son texte complet") == 1
+    assert len(run.candidate("g01-01").parents) == 1
+
+
+def test_an_old_frame_keeps_replays_and_contrast_off():
+    frame = Config.from_json({"fiche": str(GEMMA), "games": [
+        {"scenario": str(SCENARIOS[0]), "joueurs": ["Yoko"]}]})
+    assert (frame.series, frame.contrast) == (1, 0)
+
+
+def test_the_synthesis_is_redone_after_new_games(tmp_path):
+    server = Synthesizing()
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=1)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(0, [DEFAULT])
+    assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 1")
+    run.evaluate("g00-defaut", 1)  # une série de plus
+    assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 2")
+
+
+def test_the_best_of_the_last_generation_replay_too(tmp_path):
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=2)
+    run = Optimisation.open(tmp_path, Server().fake, frame, log=lambda text: None)
+    run.run(0, [DEFAULT])
+    assert run.series_done(run.evaluation("g00-defaut")) == 2
+    assert (tmp_path / "generations" / "g01" / "rejeux.json").exists()
+    assert "rejeux finaux terminés" in (tmp_path / "journal.txt").read_text(encoding="utf-8")

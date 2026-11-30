@@ -52,11 +52,8 @@ class Refused(Exception):
 class Server:
     def __init__(self, keep_alive=False):
         self.requests = []
-        #: les connexions vues (port du client), et le nombre de connexions
-        #: gardées à fermer en silence après leur prochaine réponse (comme un
-        #: serveur qui ferme une connexion inactive)
+        #: les connexions vues (port du client)
         self.connections = set()
-        self.drop_next = 0
         self.aborted = set()
         self.block = threading.Event()  # ouverte : les requêtes bloquent jusqu'à leur annulation
         self.end_text = "</r>"  # ce que le gabarit met après une réponse
@@ -106,9 +103,6 @@ class Server:
                     self.wfile.write(data)
                 except OSError:  # le client a coupé la connexion (annulation)
                     pass
-                if server.drop_next:
-                    server.drop_next -= 1
-                    self.close_connection = True  # sans le dire : la suite la trouvera fermée
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -725,8 +719,9 @@ def test_a_connection_is_reset_on_close_to_leave_no_time_wait():
     requêtes par seconde, Windows en manquait (30 novembre 2026)."""
     with socket.socket() as sock:
         sglang.reset_on_close(sock)
-        onoff, linger = struct.unpack("ii", sock.getsockopt(socket.SOL_SOCKET,
-                                                            socket.SO_LINGER, 8))
+        size = len(sglang._LINGER_RESET)  # la structure diffère sous Windows
+        onoff, linger = struct.unpack("HH" if size == 4 else "ii",
+                                      sock.getsockopt(socket.SOL_SOCKET, socket.SO_LINGER, size))
         assert (onoff != 0, linger) == (True, 0)
 
 
@@ -745,3 +740,17 @@ def test_each_request_has_its_own_connection_closed_after_its_answer(server, mon
     # (http.client « ferme » déjà la connexion d'une réponse HTTP/1.0, le
     # socket survivant jusqu'à la fin de la lecture)
     assert closed.count(True) == 2 and len(server.connections) == 2
+
+
+def test_with_a_keep_alive_server_each_request_still_has_its_own_connection():
+    """Comme le vrai SGLang (HTTP/1.1) : la réponse, même grande, est lue en
+    entier, puis la connexion fermée — une connexion par requête."""
+    s = Server(keep_alive=True)
+    try:
+        service = SGLangService(s.url)
+        big = [10, 11] * 50_000
+        assert service.detokenize(big) == " a b" * 50_000
+        assert service.detokenize([10]) == " a"
+        assert len(s.connections) == 2
+    finally:
+        s.close()

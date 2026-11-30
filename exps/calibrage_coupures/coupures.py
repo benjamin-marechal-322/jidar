@@ -1,6 +1,6 @@
 """Calibre l'exposant de « couper la parole » sur des parties enregistrées :
 pour chaque question <agir> où couper était possible, la probabilité brute
-que le modèle donnait à couper (normalisée sur les numéros attendus), selon
+que le modèle donnait à couper (brute, telle que lue sur son numéro), selon
 que le participant venait d'être coupé ou non ; puis, pour une série
 d'exposants k, la fréquence de coupure qu'ils donneraient.
 

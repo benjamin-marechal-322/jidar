@@ -397,6 +397,8 @@ function decisionView(d) {
       el("td", { class: "num" }, fmt(d.corrected[n]))));
   });
   box.append(table);
+  box.append(el("div", { class: "note" },
+    "« ne rien faire » corrigé comprend la masse des tokens non attendus (spec III.2)"));
   const unexpected = Math.max(1 - expected, 0);
   box.append(el("h3", {}, "Non attendus ",
     el("span", { class: "total" }, `poids total ${fmt(unexpected)}`)));

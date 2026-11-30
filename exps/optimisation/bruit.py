@@ -37,8 +37,9 @@ from jidar.participants.llm.sheet import scenario_text
 from jidar.table import play_table
 
 RESULTS = Path(__file__).resolve().parent / "resultats"
-#: Les graines des parties rejouées, loin de celles de l'optimisation (1 à 4).
-SEED_BASE = 1000
+#: Les graines des parties rejouées, loin de celles de l'optimisation (séries
+#: 0 à 2 : 1 à 2004, `evaluation.series_seed`).
+SEED_BASE = 5000
 JUDGE_SAMPLING = Sampling(temperature=0.3)
 JUDGE_TOKENS = 3000
 

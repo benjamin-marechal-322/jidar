@@ -1451,12 +1451,7 @@ le relais de ports de Docker coupait les connexions (`ConnectionResetError`,
 le serveur en pleine forme : les « morts du serveur » des essais
 d'optimisation du 29 novembre). Une connexion gardée (keep-alive) éviterait
 la réservation, mais le relais de Docker lui ajoute 44 ms par requête,
-contre 1,4 ms pour une connexion neuve (`exps/limites_sglang/connexions.py`). Une connexion par requête en ouvrait
-plus d'une centaine par seconde pendant une partie enregistrée, surtout pour
-les détokenisations de l'enregistrement ; sous Windows, derrière le relais de
-ports de Docker, elles finissaient coupées au bout d'une ou deux minutes
-(`ConnectionResetError`, le serveur, lui, en pleine forme : les « morts du
-serveur » des essais d'optimisation du 29 novembre, `exps/limites_sglang/`).
+contre 1,4 ms pour une connexion neuve (`exps/limites_sglang/connexions.py`).
 
 Fin de tour : le token de fin de tour est le seul token spécial du texte qui
 suit une réponse dans le gabarit (`/detokenize` sans les tokens spéciaux
@@ -2061,7 +2056,7 @@ sens et ses bornes, la mise en forme des textes (lignes recollées au
 chargement), l'évaluation et ses critères, et le format de la réponse. Le
 message utilisateur donne le **carnet d'enseignements**, les meilleurs
 candidats évalués des générations précédentes (six par défaut) — leurs
-notes, le rapport de chaque partie, leur texte complet dans le format de la
+notes, l'impression de chaque partie, leur texte complet dans le format de la
 réponse —, pour contraste le plus mal classé (un par défaut), et les
 intentions déjà proposées à cette génération, pour varier les approches.
 
@@ -2074,7 +2069,12 @@ refaite quand il a joué de nouvelles parties ; si le modèle n'en rend pas de
 lisible, le générateur voit le rapport d'une partie par composition.
 Sept candidats font environ 100 000 caractères, quelque 30 000 tokens : avec
 la réponse (12 000 tokens au plus), le prompt tient dans les 65 536 tokens du
-serveur.
+serveur. Pour qu'il y tienne toujours, les consignes et les profils d'un
+candidat écrit par le générateur font au plus 24 000 caractères, et un prompt
+qui déborderait encore (compté avec le tokeniseur du serveur) montre moins de
+candidats : le mal classé d'abord, puis les derniers des meilleurs. Une
+réponse refusée par le serveur compte comme une réponse fautive ; un serveur
+injoignable arrête la boucle.
 
 La réponse suit des marqueurs (`=== INTENTION ===`, `=== REGLAGES ===`, une
 section de consignes ou un profil par marqueur, `=== FIN ===` pour s'assurer
@@ -2107,7 +2107,12 @@ générateur) qui n'ont pas atteint le plafond (3 séries par défaut) en
 rejouent une, graines s × 1000 + i pour la série s. Leurs notes portent sur
 toutes leurs parties : un chanceux redescend en rejouant, et le classement de
 tête s'appuie sur jusqu'à douze parties. La liste des rejeux d'une génération
-est fixée une fois (`generations/gNN/rejeux.json`). Le générateur voit, par
+est fixée une fois (`generations/gNN/rejeux.json`). Après la dernière
+génération, les meilleurs rejouent encore une fois (les rejeux de la
+génération N + 1), pour que le haut du classement final ne repose pas sur
+une seule série. Une partie en échec ne compte pas : sa série n'est pas
+finie, elle sera rejouée. Un cadre d'avant les séries (essai6) les garde
+éteintes. Le générateur voit, par
 composition, l'impression de chaque partie, et la synthèse des rapports
 (9.4). Tout est
 écrit au fur et à mesure dans le dossier de l'optimisation — `config.json`

@@ -37,7 +37,9 @@ dans `demos/visionneuse.html`. Les résultats ne sont pas commités
 (essai6 du 30 novembre, serveur à `--mem-fraction-static 0.84`), plus une
 minute environ de jugement. Avec les défauts (quatre parties de 150 s, neuf
 départs, six candidats par génération), compter environ une heure et demie
-pour les départs, puis une heure par génération.
+pour les départs, puis une heure par génération pour les nouveaux candidats,
+plus les séries rejouées par les meilleurs (jusqu'à 24 parties de plus au
+début, de moins en moins ensuite) : souvent près du double.
 
 **Bruit.** `bruit.py` rejoue un candidat sur chaque partie avec plusieurs
 graines et fait juger chaque partie plusieurs fois : l'écart entre graines
