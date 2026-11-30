@@ -39,6 +39,7 @@ lancée garde sa sortie à l'écran ; son code de sortie est rendu.
 
 import argparse
 import ctypes
+import os
 import subprocess
 import sys
 import threading
@@ -218,8 +219,11 @@ def run_command(command: list[str], folder: Path) -> int:
     ligne horodatée dans le fichier."""
     with (folder / "commande.log").open("w", encoding="utf-8") as log:
         log.write(f"{now()} $ {subprocess.list2cmdline(command)}\n")
+        # une commande Python écrit sa sortie au fil de l'eau et en UTF-8 dans le tube
+        env = os.environ | {"PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, encoding="utf-8", errors="replace", bufsize=1)
+                                   text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                   env=env)
         try:
             for line in process.stdout:
                 sys.stdout.write(line)
