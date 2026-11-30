@@ -11,7 +11,9 @@ Usage (serveur lancé, voir doc/serveurs.md) :
 Une optimisation interrompue (Ctrl-C, panne) reprend où elle en était : on
 relance la même commande. Son cadre (fiche, parties, durée, effectifs) est
 fixé à sa création ; `--generations` peut croître d'une reprise à l'autre.
-Le classement est dans `resume.md`, le journal dans `journal.txt` ; chaque
+Le classement est dans `resume.md`, le journal dans `journal.txt`, les
+avertissements des participants LLM (question mal comprise…) dans
+`avertissements.log` plutôt qu'à la console ; chaque
 partie est enregistrée, pour la visionneuse (`demos/visionneuse.html`).
 """
 
@@ -20,7 +22,7 @@ import sys
 from pathlib import Path
 
 from jidar.inference import SGLangService
-from jidar.optimisation.boucle import Config, Optimisation, seed_paths
+from jidar.optimisation.boucle import Config, Optimisation, seed_paths, warnings_to_file
 from jidar.optimisation.evaluation import GameSpec
 from jidar.participants.llm import DATA_DIR
 
@@ -99,6 +101,7 @@ def main() -> None:
     if model != run.sheet.model:
         print(f"attention : le serveur sert {model}, la fiche décrit {run.sheet.model}")
     seeds = seed_paths([Path(p) for p in args.depart])
+    warnings_to_file(folder / "avertissements.log")
     run.log(f"optimisation {folder.name} : jusqu'à la génération {args.generations}, "
             f"{len(seeds)} départs, serveur {model}")
     try:

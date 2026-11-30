@@ -19,6 +19,7 @@ fin de `resume.txt`.
 
 import argparse
 import json
+import logging
 import statistics
 import sys
 import time
@@ -27,6 +28,7 @@ from pathlib import Path
 from optimiser import DEFAULT_GAMES, TOP_LOGPROBS, parse_games
 
 from jidar.inference import Sampling, SGLangService
+from jidar.optimisation.boucle import warnings_to_file
 from jidar.optimisation.candidat import check
 from jidar.optimisation.chat import chat
 from jidar.optimisation.criteres import AXES
@@ -73,6 +75,18 @@ def main() -> None:
     out = RESULTS / f"bruit-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True)
     log = (out / "resume.txt").open("w", encoding="utf-8")
+    handler = warnings_to_file(out / "avertissements.log")
+    try:
+        measure(args, games, sheet, model, service, out, log)
+    finally:
+        logging.getLogger().removeHandler(handler)
+        handler.close()
+        log.close()
+
+
+def measure(args, games, sheet, model, service, out, log) -> None:
+    """Joue, juge et résume (voir l'en-tête)."""
+    name = Path(args.candidat).name
 
     def say(text: str) -> None:
         print(text, flush=True)
@@ -82,7 +96,7 @@ def main() -> None:
     def ask(system: str, user: str) -> str:
         return chat(service, model, system, user, JUDGE_TOKENS, JUDGE_SAMPLING)
 
-    say(f"candidat {folder.name}, {len(games)} parties × {args.graines} graines × "
+    say(f"candidat {name}, {len(games)} parties × {args.graines} graines × "
         f"{args.jugements} jugements, {args.duree:.0f} s de jeu, borne ×{args.facteur:g}")
     results = []
     for game in games:
@@ -92,7 +106,7 @@ def main() -> None:
             played = play_table(service, sheet, game.scenario, args.duree, seed=seed,
                                 wall_limit=args.facteur * args.duree, players=game.players,
                                 recording=out / f"{game.key}-{seed}.json.gz",
-                                meta={"candidat": folder.name})
+                                meta={"candidat": name})
             overview = played.overview()
             verdicts = [judge(ask, scenario_text(game.scenario), overview, played.game_seconds,
                               args.duree, played.stopped, game.players)

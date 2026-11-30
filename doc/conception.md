@@ -2119,7 +2119,9 @@ composition, l'impression de chaque partie, et la synthèse des rapports
 (le cadre, fixé à la création), `carnet.md` et `carnets/gNN.md`,
 `candidats/<nom>/` avec `evaluation.json` et `parties/` (enregistrements et
 réponses brutes du juge), les réponses brutes du générateur et du carnet dans
-`generations/gNN/`, `resume.md` (le classement et le
+`generations/gNN/`, `avertissements.log` (les avertissements des
+participants LLM, question mal comprise ou réserve sans fin de mot, gardés
+hors de la console), `resume.md` (le classement et le
 carnet), `journal.txt` — : relancer la même commande reprend où l'on en
 était. Les candidats se nomment `gNN-MM` ; un candidat en cours d'écriture
 est dans `gNN-MM.essai`, renommé une fois validé. Une partie qui lève une

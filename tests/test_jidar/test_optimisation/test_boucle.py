@@ -401,3 +401,23 @@ def test_the_best_of_the_last_generation_replay_too(tmp_path):
     assert run.series_done(run.evaluation("g00-defaut")) == 2
     assert (tmp_path / "generations" / "g01" / "rejeux.json").exists()
     assert "rejeux finaux terminés" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
+
+
+def test_llm_warnings_go_to_a_file_not_to_the_console(tmp_path, capsys):
+    import logging
+
+    handler = boucle.warnings_to_file(tmp_path / "avertissements.log")
+    root = logging.getLogger()
+    try:
+        logging.getLogger("jidar.participants.llm.participant").warning(
+            "vera (1, 1) : masse des numéros possibles 0.108 — la question est mal comprise")
+        logging.getLogger("jidar.recording").warning("enregistrement : sortie perdue")
+    finally:
+        root.removeHandler(handler)
+        handler.close()
+        for h in [h for h in root.handlers if getattr(h, "jidar_console", False)]:
+            root.removeHandler(h)
+    err = capsys.readouterr().err
+    assert "masse des numéros" not in err and "sortie perdue" in err
+    text = (tmp_path / "avertissements.log").read_text(encoding="utf-8")
+    assert "masse des numéros" in text and "sortie perdue" in text

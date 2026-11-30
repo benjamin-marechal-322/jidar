@@ -21,6 +21,7 @@ rejouées, leur résultat remplace l'échec.
 """
 
 import json
+import logging
 import shutil
 import time
 import traceback
@@ -142,6 +143,32 @@ def seed_candidate(path: Path) -> Candidate:
         candidate = Candidate.from_settings(path.stem, seed_intention(path), path)
     candidate.name, candidate.generation, candidate.parents = f"g00-{path.stem}", 0, []
     return candidate
+
+
+#: Les avertissements des participants LLM (question mal comprise, réserve
+#: sans fin de mot…) : fréquents, utiles pour un diagnostic, envahissants à la
+#: console.
+QUIET_LOGGERS = ("jidar.participants.llm",)
+
+
+def warnings_to_file(path: Path) -> logging.Handler:
+    """Envoie les avertissements de JIDAR dans `path`, horodatés ; à la
+    console, seulement ceux qui ne viennent pas des participants LLM. Rend le
+    gestionnaire du fichier (à retirer avec `logging.getLogger().removeHandler`)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    root = logging.getLogger()
+    root.setLevel(min(root.level or logging.WARNING, logging.WARNING))
+    to_file = logging.FileHandler(path, encoding="utf-8")
+    to_file.setLevel(logging.WARNING)
+    to_file.setFormatter(logging.Formatter("%(asctime)s %(name)s : %(message)s", "%H:%M:%S"))
+    root.addHandler(to_file)
+    if not any(getattr(h, "jidar_console", False) for h in root.handlers):
+        console = logging.StreamHandler()
+        console.setLevel(logging.WARNING)
+        console.addFilter(lambda record: not record.name.startswith(QUIET_LOGGERS))
+        console.jidar_console = True
+        root.addHandler(console)
+    return to_file
 
 
 def generation_of(name: str) -> int:
