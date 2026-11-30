@@ -37,10 +37,14 @@ from .chat import chat
 from .criteres import AXES
 from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge, series_seed
 from .generateur import (
+    SYNTHESIS_SYSTEM,
     Shown,
     generate,
+    judged_count,
     notebook_text,
     parse_notebook,
+    parse_synthesis,
+    synthesis_text,
     task_text,
     user_text,
 )
@@ -53,6 +57,8 @@ GENERATOR_SAMPLING = Sampling(temperature=1.0, top_p=0.95)
 GENERATOR_TOKENS = 12000
 NOTEBOOK_SAMPLING = Sampling(temperature=0.7)
 NOTEBOOK_TOKENS = 2500
+SYNTHESIS_SAMPLING = Sampling(temperature=0.3)
+SYNTHESIS_TOKENS = 1500
 FAILED_PREFIX = "partie en échec"
 
 
@@ -309,10 +315,13 @@ class Optimisation:
         des meilleurs candidats des générations précédentes."""
         evaluations = self.evaluated(until=generation)
         order = self.ranked(evaluations)
-        shown = [Shown(self.candidate(n), evaluations[n], order.index(n) + 1)
-                 for n in order[: self.config.best]]
         worst = order[self.config.best:][-self.config.contrast:] if self.config.contrast else []
-        contrast = [Shown(self.candidate(n), evaluations[n], order.index(n) + 1) for n in worst]
+
+        def shown_of(name: str) -> Shown:
+            return Shown(self.candidate(name), evaluations[name], order.index(name) + 1,
+                         self.synthesis(name, evaluations[name]))
+        shown = [shown_of(n) for n in order[: self.config.best]]
+        contrast = [shown_of(n) for n in worst]
         parents = [item.candidate.name for item in shown]
         task = task_text(self.games, self.config.duration, self.config.factor)
         carnet = self.notebook()
@@ -340,6 +349,29 @@ class Optimisation:
                 continue
             trial.rename(self.candidates_dir / name)
             self.log(f"{name} écrit en {self.clock() - started:.0f} s : {candidate.intention}")
+
+    def synthesis(self, name: str, evaluation: Evaluation) -> str | None:
+        """La synthèse des rapports des parties du candidat (conception 9.4),
+        gardée dans son dossier (`synthese.json`) et refaite quand il a joué
+        de nouvelles parties ; None si le modèle n'en rend pas de lisible —
+        le générateur voit alors un rapport par composition."""
+        folder = self.candidates_dir / name
+        path = folder / "synthese.json"
+        count = judged_count(evaluation)
+        stored = _read_json(path, None)
+        if stored is not None and stored["parties"] == count:
+            return stored["texte"]
+        if count == 0:
+            return None
+        ask = self._asker(folder / "parties", "synthese", SYNTHESIS_TOKENS, SYNTHESIS_SAMPLING)
+        try:
+            text = parse_synthesis(ask(SYNTHESIS_SYSTEM, synthesis_text(
+                self.candidate(name), evaluation, self.config.duration)))
+        except ValueError as error:
+            self.log(f"{name} : synthèse illisible ({error}) — un rapport par composition")
+            return None
+        _write_json(path, {"parties": count, "texte": text})
+        return text
 
     def notebook(self) -> str:
         path = self.folder / "carnet.md"

@@ -297,6 +297,30 @@ redites. Au plus {points} points, un par ligne, commençant par « - ». Répond
 seul."""
 
 EMPTY_NOTEBOOK = "(vide : rien n'a encore été évalué)"
+
+SYNTHESIS_SYSTEM = """\
+Tu analyses les évaluations d'un candidat de réglages pour JIDAR, un logiciel de jeu de \
+rôle où des IA jouent à l'oral et en direct : une maîtresse du jeu, Vera, et un à quatre \
+joueurs. Le candidat a joué plusieurs courtes parties — des tables et des scénarios \
+différents, parfois la même table avec un autre hasard — et un juge a écrit un rapport sur \
+chacune. Ton travail : une synthèse de ces rapports, pour qui doit améliorer le candidat."""
+
+SYNTHESIS_USER = """\
+## Le candidat
+
+Son intention : {intention}
+
+## Ses parties
+
+{games}
+
+## Ta tâche
+
+Écris la synthèse des rapports, en cinq à huit phrases : ce qui est constant d'une partie à \
+l'autre — forces et défauts —, ce qui varie, et à quelles tables (le nombre et les \
+tempéraments des joueurs, le scénario) ou d'un hasard à l'autre. Appuie-toi sur des \
+exemples précis tirés des rapports. Ne propose pas de correction. Réponds par la synthèse \
+seule, en un paragraphe."""
 NOTEBOOK_POINTS = 20
 
 
@@ -343,11 +367,12 @@ def candidate_text(candidate: Candidate) -> str:
         + "\n=== FIN ==="
 
 
-def evaluation_text(evaluation: Evaluation, duration: float) -> str:
+def evaluation_text(evaluation: Evaluation, duration: float,
+                    synthesis: str | None = None) -> str:
     """Les notes et les rapports d'un candidat évalué : ses notes sur toutes
-    ses parties, puis, par composition, l'impression de chaque partie et le
-    rapport d'une seule (la première jugée) — un meilleur candidat rejoue
-    jusqu'à trois séries, et douze rapports alourdiraient le prompt."""
+    ses parties, puis, par composition, l'impression de chaque partie ; et la
+    synthèse des rapports s'il y en a une, sinon le rapport d'une partie par
+    composition (la première jugée)."""
     axes = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.axes().items())
     means = " ; ".join(f"{key} {_number(value)}" for key, value in evaluation.means().items())
     count = len(evaluation.games)
@@ -369,25 +394,57 @@ def evaluation_text(evaluation: Evaluation, duration: float) -> str:
                            f"trop lente" if game.stopped else "")
                 notes.append(f"{_number(game.verdict.overall)}{stopped}")
         judged = [game for game in games if not game.verdict.error]
-        report = f" — rapport : {judged[0].verdict.report}" if judged else ""
+        report = f" — rapport : {judged[0].verdict.report}" if judged and not synthesis else ""
         lines.append(f"- {where} : impression {' | '.join(notes)}{report}")
+    if synthesis:
+        lines.append(f"Synthèse des rapports de ses parties : {synthesis}")
     return "\n".join(lines)
+
+
+def judged_count(evaluation: Evaluation) -> int:
+    """Le nombre de parties jugées : ce que couvre une synthèse."""
+    return sum(1 for game in evaluation.games if not game.verdict.error)
+
+
+def synthesis_text(candidate: Candidate, evaluation: Evaluation, duration: float) -> str:
+    """Le message utilisateur de la synthèse des rapports d'un candidat."""
+    blocks = []
+    for game in evaluation.games:
+        if game.verdict.error:
+            continue
+        stopped = (f", arrêtée à {game.game_seconds:.0f} s de jeu sur {duration:.0f}"
+                   if game.stopped else "")
+        blocks.append(f"- {game.scenario.removesuffix('.md')}, avec "
+                      f"{players_text(game.players)}, hasard n° {game.seed}{stopped} — "
+                      f"impression {_number(game.verdict.overall)} : {game.verdict.report}")
+    return SYNTHESIS_USER.format(intention=candidate.intention, games="\n".join(blocks))
+
+
+def parse_synthesis(answer: str) -> str:
+    """La synthèse : la réponse, en un paragraphe ; `ValueError` si elle est
+    vide."""
+    text = " ".join(answer.split())
+    if len(text) < 40:
+        raise ValueError("synthèse vide ou trop courte")
+    return text
 
 
 @dataclass
 class Shown:
-    """Un candidat montré au générateur : lui, son évaluation, son rang."""
+    """Un candidat montré au générateur : lui, son évaluation, son rang, et la
+    synthèse des rapports de ses parties s'il y en a une."""
 
     candidate: Candidate
     evaluation: Evaluation
     rank: int
+    synthesis: str | None = None
 
 
 def _shown_text(item: Shown, duration: float) -> str:
     c = item.candidate
     return (f"### {c.name} — rang {item.rank}, génération {c.generation}\n\n"
-            f"{evaluation_text(item.evaluation, duration)}\n\nSon texte complet :\n\n"
-            f"{candidate_text(c)}")
+            f"{evaluation_text(item.evaluation, duration, item.synthesis)}\n\n"
+            f"Son texte complet :\n\n{candidate_text(c)}")
 
 
 def user_text(name: str, carnet: str, shown: Sequence[Shown], total: int,

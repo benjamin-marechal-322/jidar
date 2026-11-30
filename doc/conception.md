@@ -2064,6 +2064,14 @@ candidats évalués des générations précédentes (six par défaut) — leurs
 notes, le rapport de chaque partie, leur texte complet dans le format de la
 réponse —, pour contraste le plus mal classé (un par défaut), et les
 intentions déjà proposées à cette génération, pour varier les approches.
+
+**Synthèse des rapports.** Pour chaque candidat montré, le générateur ne
+voit pas les rapports des parties un à un, mais leur synthèse, écrite par le
+modèle (proposition de Benjamin, 30 novembre) : ce qui est constant d'une
+partie à l'autre, ce qui varie, et à quelles tables ou d'un hasard à
+l'autre. Elle est gardée dans le dossier du candidat (`synthese.json`) et
+refaite quand il a joué de nouvelles parties ; si le modèle n'en rend pas de
+lisible, le générateur voit le rapport d'une partie par composition.
 Sept candidats font environ 100 000 caractères, quelque 30 000 tokens : avec
 la réponse (12 000 tokens au plus), le prompt tient dans les 65 536 tokens du
 serveur.
@@ -2100,7 +2108,8 @@ rejouent une, graines s × 1000 + i pour la série s. Leurs notes portent sur
 toutes leurs parties : un chanceux redescend en rejouant, et le classement de
 tête s'appuie sur jusqu'à douze parties. La liste des rejeux d'une génération
 est fixée une fois (`generations/gNN/rejeux.json`). Le générateur voit, par
-composition, l'impression de chaque partie et le rapport d'une seule. Tout est
+composition, l'impression de chaque partie, et la synthèse des rapports
+(9.4). Tout est
 écrit au fur et à mesure dans le dossier de l'optimisation — `config.json`
 (le cadre, fixé à la création), `carnet.md` et `carnets/gNN.md`,
 `candidats/<nom>/` avec `evaluation.json` et `parties/` (enregistrements et

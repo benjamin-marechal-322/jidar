@@ -14,6 +14,8 @@ from jidar.optimisation.generateur import (
     notebook_text,
     parse,
     parse_notebook,
+    parse_synthesis,
+    synthesis_text,
     task_text,
     user_text,
 )
@@ -151,3 +153,15 @@ def test_a_replayed_composition_shows_every_impression_and_one_report():
     assert "sur 3 parties" in text
     assert "- train-de-minuit, avec Yoko : impression 4,0 | 2,0 | 5,0 — rapport : Premier." in text
     assert "Second." not in text
+
+
+def test_the_synthesis_is_asked_from_every_judged_report():
+    text = synthesis_text(seed(), evaluation(4, stopped=True), 150)
+    assert "Son intention : Les réglages par défaut." in text
+    assert ("- train-de-minuit, avec Yoko, Zorro, Xéna et Walter, hasard n° 1, arrêtée à 63 s "
+            "de jeu sur 150 — impression 4,0 : Ça coupe beaucoup.") in text
+    assert "pont" not in text  # la partie non jugée n'a pas de rapport
+    assert parse_synthesis("  Une synthèse\n\nsur deux lignes, assez longue pour compter.  ") \
+        == "Une synthèse sur deux lignes, assez longue pour compter."
+    with pytest.raises(ValueError):
+        parse_synthesis("Rien.")

@@ -289,3 +289,49 @@ def test_the_best_candidates_replay_a_series_each_generation_up_to_the_cap(tmp_p
     Optimisation.open(tmp_path, server.fake, log=lambda text: None).run(2, [DEFAULT])
     assert server.counts["juge"] == judged  # rien à refaire
     assert "| parties |" in (tmp_path / "resume.md").read_text(encoding="utf-8")
+
+
+
+class Synthesizing(Listening):
+    """Un double qui écrit aussi les synthèses des rapports."""
+
+    def __init__(self):
+        super().__init__()
+        self.syntheses = 0
+
+    def answer(self, text):
+        if "Écris la synthèse des rapports" in text:
+            self.syntheses += 1
+            return (f"Synthèse n° {self.syntheses} : la table tient, la MJ mène bien, "
+                    f"Xéna coupe à deux joueurs."), True
+        return super().answer(text)
+
+
+def test_the_generator_sees_a_synthesis_of_the_reports_redone_after_new_games(tmp_path):
+    """Chaque candidat montré au générateur a une synthèse de ses rapports,
+    gardée dans son dossier et refaite quand il a rejoué (conception 9.4)."""
+    server = Synthesizing()
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=2)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(1, [DEFAULT])
+    first = server.asked[0]
+    assert "Synthèse des rapports de ses parties : Synthèse n° 1" in first
+    assert "— rapport :" not in first
+    stored = json.loads((tmp_path / "candidats" / "g00-defaut" / "synthese.json").read_text(
+        encoding="utf-8"))
+    assert stored["parties"] == 2  # la série rejouée au début de la génération 1 comprise
+    # sans partie nouvelle, la synthèse n'est pas refaite
+    evaluation = run.evaluation("g00-defaut")
+    assert run.synthesis("g00-defaut", evaluation).startswith("Synthèse n° 1")
+    assert server.syntheses == 1
+
+
+def test_without_a_readable_synthesis_the_generator_sees_one_report_per_composition(tmp_path):
+    server = Listening()  # répond « bonjour à tous. » à la demande de synthèse
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=1)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(1, [DEFAULT])
+    assert "— rapport : Correct." in server.asked[0]
+    assert "synthèse illisible" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
