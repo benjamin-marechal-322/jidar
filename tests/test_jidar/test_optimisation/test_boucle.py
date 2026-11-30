@@ -78,6 +78,8 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     assert [g.players for g in evaluation.games] == [("Zorro", "Xéna"), ("Yoko",)]
     recorded = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko.json.gz"
     assert recording.read(recorded)["meta"]["joueurs"] == ["Yoko"]
+    judged = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko-juge-1.txt"
+    assert '"rapport"' in judged.read_text(encoding="utf-8")
     assert (tmp_path / "carnet.md").read_text(encoding="utf-8") == "- leçon 2"
     assert (tmp_path / "generations" / "g01" / "g01-01-1.txt").exists()
     summary = (tmp_path / "resume.md").read_text(encoding="utf-8")

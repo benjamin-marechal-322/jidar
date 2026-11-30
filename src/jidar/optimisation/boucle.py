@@ -12,8 +12,9 @@ rejouées, leur résultat remplace l'échec.
     config.json            le cadre : fiche, scénarios, durées, effectifs
     carnet.md              le carnet d'enseignements courant
     carnets/gNN.md         le carnet après la génération NN
-    candidats/<nom>/       un candidat (candidat.py), son evaluation.json et
-                           l'enregistrement de ses parties (parties/)
+    candidats/<nom>/       un candidat (candidat.py), son evaluation.json,
+                           l'enregistrement de ses parties et les réponses
+                           brutes du juge (parties/)
     generations/gNN/       les réponses brutes du générateur et du carnet
     resume.md              le classement, récrit après chaque génération
     journal.txt            le journal
@@ -243,7 +244,9 @@ class Optimisation:
             try:
                 result = play_and_judge(
                     self.service, sheet, spec, index, duration,
-                    self.config.factor * duration, self.judge_ask,
+                    self.config.factor * duration,
+                    self._asker(folder / "parties", f"{spec.key}-juge", JUDGE_TOKENS,
+                                JUDGE_SAMPLING),
                     recording=folder / "parties" / f"{spec.key}.json.gz",
                     meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
             except ServerUnreachable:
@@ -265,9 +268,6 @@ class Optimisation:
                      f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}, "
                      f"{judged} ({self.clock() - started:.0f} s en tout)")
         return evaluation
-
-    def judge_ask(self, system: str, user: str) -> str:
-        return chat(self.service, self.sheet, system, user, JUDGE_TOKENS, JUDGE_SAMPLING)
 
     def _asker(self, folder: Path, stem: str, tokens: int,
                sampling: Sampling) -> Callable[[str, str], str]:

@@ -2083,8 +2083,9 @@ pour chaque génération écrire les candidats manquants, jouer et faire juger
 les parties manquantes, récrire le carnet, récrire le classement. Tout est
 écrit au fur et à mesure dans le dossier de l'optimisation — `config.json`
 (le cadre, fixé à la création), `carnet.md` et `carnets/gNN.md`,
-`candidats/<nom>/` avec `evaluation.json` et `parties/`, les réponses
-brutes du modèle dans `generations/gNN/`, `resume.md` (le classement et le
+`candidats/<nom>/` avec `evaluation.json` et `parties/` (enregistrements et
+réponses brutes du juge), les réponses brutes du générateur et du carnet dans
+`generations/gNN/`, `resume.md` (le classement et le
 carnet), `journal.txt` — : relancer la même commande reprend où l'on en
 était. Les candidats se nomment `gNN-MM` ; un candidat en cours d'écriture
 est dans `gNN-MM.essai`, renommé une fois validé. Une partie qui lève une
