@@ -24,6 +24,15 @@ chaque requête ; le serveur retrouve le préfixe dans son cache.
   modèle, et une contrainte interdit tout autre token spécial
   (`exps/sglang_verifs/`).
 
+Les requêtes simples (tokeniser, détokeniser, annuler, s'informer) passent
+par une connexion gardée ouverte, une par fil (HTTP/1.1 keep-alive) ; une
+connexion par requête en ouvrirait plus d'une centaine par seconde pendant
+une partie enregistrée, et sous Windows, derrière le relais de ports de
+Docker, elles finissent coupées au bout d'une ou deux minutes (30 novembre
+2026 : `ConnectionResetError` côté client, serveur en pleine forme,
+`exps/limites_sglang/`). Les générations, qu'on annule en coupant leur
+connexion, gardent chacune la sienne.
+
 Une réponse inattendue du serveur lève `SGLangError`, un serveur
 injoignable (connexion refusée ou coupée avant la réponse) lève
 `ServerUnreachable`, sa sous-classe. Bibliothèque standard seulement.
@@ -57,6 +66,9 @@ from .service import (
 #: Délais entre deux renvois d'une annulation : la requête a pu arriver au
 #: serveur après le premier envoi, qu'il aurait alors ignoré.
 _ABORT_RETRIES = (0.05, 0.2, 1.0)
+#: Une connexion gardée qui n'a pas servi depuis plus longtemps n'est pas
+#: reprise : uvicorn, le serveur HTTP de SGLang, ferme les siennes après 5 s.
+_KEEPALIVE_REUSE = 2.0
 
 _SENTINELS = ("§SYSTEME§", "§UTILISATEUR§", "§REPONSE§")
 #: Le message de l'utilisateur qui suit la réponse, pour un gabarit qui refuse
@@ -229,15 +241,38 @@ class SGLangService:
         self._end_ids: frozenset[int] = frozenset()
         self._ids = itertools.count()
         self._tag = f"jidar-{os.getpid()}-{int(time.time())}"
+        #: la connexion gardée de chaque fil, et quand elle a servi
+        self._kept = threading.local()
 
     # --- HTTP -----------------------------------------------------------
 
     def _connection(self) -> http.client.HTTPConnection:
         return http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
 
+    def _kept_connection(self) -> tuple[http.client.HTTPConnection, bool]:
+        """La connexion gardée du fil, si elle a servi récemment, et True ;
+        sinon une neuve, et False."""
+        held = getattr(self._kept, "conn", None)
+        self._kept.conn = None
+        if held is not None:
+            conn, used = held
+            if time.monotonic() - used < _KEEPALIVE_REUSE:
+                return conn, True
+            conn.close()
+        return self._connection(), False
+
     def request(self, method: str, path: str, body: dict | None = None) -> Any:
-        """Une requête au serveur ; sa réponse JSON (`None` si vide)."""
-        return self._exchange(self._connection(), method, path, body)
+        """Une requête au serveur, sur la connexion gardée du fil ; sa réponse
+        JSON (`None` si vide). Ces requêtes se rejouent sans dommage : une
+        connexion gardée que le serveur a fermée entre-temps est remplacée,
+        et la requête renvoyée une fois."""
+        conn, reused = self._kept_connection()
+        try:
+            return self._exchange(conn, method, path, body, keep=True)
+        except ServerUnreachable:
+            if not reused:
+                raise
+        return self._exchange(self._connection(), method, path, body, keep=True)
 
     def _exchange(
         self,
@@ -246,7 +281,12 @@ class SGLangService:
         path: str,
         body: dict | None,
         token: CancelToken | None = None,
+        keep: bool = False,
     ) -> Any:
+        """Une requête sur `conn`, fermée ensuite — sauf si `keep` et que
+        l'échange s'est fait en entier sur une connexion que le serveur garde
+        ouverte : elle devient la connexion gardée du fil."""
+        response = None
         try:
             data = None if body is None else json.dumps(body).encode()
             headers = {"Content-Type": "application/json"} if data else {}
@@ -254,8 +294,9 @@ class SGLangService:
                 conn.request(method, path, body=data, headers=headers)
                 if token is not None:
                     token.check()  # annulé avant que la connexion existe
-                response = conn.getresponse()
-                payload = response.read()
+                answer = conn.getresponse()
+                payload = answer.read()
+                response = answer
             except (OSError, http.client.HTTPException) as error:
                 raise ServerUnreachable(
                     f"{method} {path} : serveur injoignable ou réponse coupée : {error!r}"
@@ -269,7 +310,10 @@ class SGLangService:
                     f"{method} {path} : réponse qui n'est pas du JSON : {payload[:300]!r}"
                 ) from None
         finally:
-            conn.close()
+            if keep and response is not None and not response.will_close:
+                self._kept.conn = (conn, time.monotonic())
+            else:
+                conn.close()
 
     def server_info(self) -> dict:
         return self.request("GET", "/server_info")

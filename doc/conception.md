@@ -1441,6 +1441,18 @@ connexion (l'appel revient aussitôt) et renvoie l'annulation quelques fois.
 vérifie que l'assemblage par morceaux redonne le rendu du serveur, prolongé
 de la suite d'ouverture s'il y en a une, 7.3).
 
+Connexions : les requêtes simples (tokeniser, détokeniser, annuler,
+s'informer) passent par une connexion gardée ouverte, une par fil, reprise
+si elle a servi depuis moins de 2 s (uvicorn ferme les siennes après 5 s) ;
+une connexion gardée que le serveur a fermée est remplacée et la requête
+renvoyée une fois. Les générations et les lots gardent une connexion
+chacun : on les annule en la coupant. Une connexion par requête en ouvrait
+plus d'une centaine par seconde pendant une partie enregistrée, surtout pour
+les détokenisations de l'enregistrement ; sous Windows, derrière le relais de
+ports de Docker, elles finissaient coupées au bout d'une ou deux minutes
+(`ConnectionResetError`, le serveur, lui, en pleine forme : les « morts du
+serveur » des essais d'optimisation du 29 novembre, `exps/limites_sglang/`).
+
 Fin de tour : le token de fin de tour est le seul token spécial du texte qui
 suit une réponse dans le gabarit (`/detokenize` sans les tokens spéciaux
 l'efface), ou celui que déclare la fiche. SGLang ne s'arrête de lui-même que

@@ -5,6 +5,7 @@ d'entrée utilisés (`/tokenize`, `/detokenize`, `/generate`,
 import json
 import math
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -16,6 +17,7 @@ from jidar.inference import (
     ServerUnreachable,
     SGLangError,
     SGLangService,
+    sglang,
 )
 
 VOCAB = ["<d>", "<s>", "</s>", "<u>", "</u>", "<r>", "</r>", "1", "2", "3", " a", " b", " c",
@@ -47,8 +49,13 @@ class Refused(Exception):
 
 
 class Server:
-    def __init__(self):
+    def __init__(self, keep_alive=False):
         self.requests = []
+        #: les connexions vues (port du client), et le nombre de connexions
+        #: gardées à fermer en silence après leur prochaine réponse (comme un
+        #: serveur qui ferme une connexion inactive)
+        self.connections = set()
+        self.drop_next = 0
         self.aborted = set()
         self.block = threading.Event()  # ouverte : les requêtes bloquent jusqu'à leur annulation
         self.end_text = "</r>"  # ce que le gabarit met après une réponse
@@ -68,12 +75,16 @@ class Server:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1" if keep_alive else "HTTP/1.0"
+            disable_nagle_algorithm = True  # comme uvicorn : pas d'attente de 40 ms
+
             def log_message(self, *args):
                 pass
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 server.requests.append((self.path, body))
+                server.connections.add(self.client_address[1])
                 if self.path in server.override:
                     answer = server.override[self.path]
                     if answer is None:
@@ -94,6 +105,9 @@ class Server:
                     self.wfile.write(data)
                 except OSError:  # le client a coupé la connexion (annulation)
                     pass
+                if server.drop_next:
+                    server.drop_next -= 1
+                    self.close_connection = True  # sans le dire : la suite la trouvera fermée
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -701,3 +715,51 @@ def test_a_candidate_missing_from_the_scores_is_an_sglang_error(server):
         "meta_info": {"output_token_ids_logprobs": [[[-0.1, 7, None]]]}}
     with pytest.raises(SGLangError, match="candidat absent"):
         service.score(service.context([1]), [[10]], [7, 8], None, CancelToken())
+
+
+@pytest.fixture
+def kept_server():
+    s = Server(keep_alive=True)
+    yield s
+    s.close()
+
+
+def test_simple_requests_share_one_kept_connection_per_thread(kept_server):
+    """Tokeniser et détokeniser passent par une connexion gardée, une par
+    fil : pas une connexion par requête (30 novembre 2026, conception 7.2)."""
+    service = SGLangService(kept_server.url)
+    for _ in range(20):
+        service.detokenize([10, 11])
+    assert len(kept_server.connections) == 1
+    other = threading.Thread(target=lambda: service.detokenize([10]))
+    other.start()
+    other.join()
+    assert len(kept_server.connections) == 2
+
+
+def test_a_kept_connection_the_server_closed_is_replaced_and_the_request_sent_again(
+        kept_server):
+    service = SGLangService(kept_server.url)
+    assert service.detokenize([10, 11]) == " a b"
+    kept_server.drop_next = 1  # la connexion gardée sera fermée après cette réponse
+    assert service.detokenize([10]) == " a"
+    assert service.detokenize([11]) == " b"  # sur une connexion neuve, renvoyée
+    assert len(kept_server.connections) == 2
+
+
+def test_an_idle_kept_connection_is_not_reused(kept_server, monkeypatch):
+    service = SGLangService(kept_server.url)
+    service.detokenize([10])
+    clock = time.monotonic() + 10
+    monkeypatch.setattr(sglang.time, "monotonic", lambda: clock)
+    service.detokenize([10])
+    assert len(kept_server.connections) == 2
+
+
+def test_generations_keep_their_own_connection(kept_server):
+    """Une génération s'annule en coupant sa connexion : elle n'emprunte pas
+    la connexion gardée."""
+    service = ready(kept_server)
+    before = set(kept_server.connections)
+    service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
+    assert len(kept_server.connections - before) == 1

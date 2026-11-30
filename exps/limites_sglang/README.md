@@ -103,6 +103,19 @@ Ce que l'on sait au 30 novembre 2026 :
   coupée en deux minutes de jeu) et les ralentissements de l'essai 4 — à
   observer sur une vraie partie, sous télémétrie.
 
+- **la cause des « morts » des vraies parties (30 novembre, 17 h 12, essai5
+  sous télémétrie)** : le serveur ne meurt pas. Son journal continue de
+  répondre 200 OK aux requêtes pendant que le client reçoit des
+  `ConnectionResetError` ; aucune erreur côté serveur, carte normale. Le
+  client (`SGLangService`) ouvrait une connexion TCP par requête : 150 à
+  190 par seconde pendant une partie enregistrée (surtout les détokenisations
+  de l'enregistrement), soit environ 15 000 en 95 s — l'ordre de la plage de
+  ports éphémères de Windows (16 384), chaque connexion fermée y restant
+  réservée deux minutes — et derrière le relais de ports de Docker, les
+  connexions finissent coupées. `limites.py`, lui, gardait une connexion par
+  fil : il ne pouvait pas reproduire ces « morts ». Corrigé dans le client :
+  connexions gardées (conception 7.2).
+
 La partie réelle envoie, en permanence et pendant des dizaines de minutes :
 
 - par tour (une demi-seconde de jeu), **une requête groupée par participant**
