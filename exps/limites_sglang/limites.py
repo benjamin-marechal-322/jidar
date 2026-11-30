@@ -59,6 +59,8 @@ from urllib.parse import urlparse
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RESULTS = HERE / "resultats"
+#: Au plafond, la fin du contexte qui change d'un tour à l'autre, en tokens.
+TAIL_CHURN = 1000
 
 #: La même échelle de priorités que le jeu : `event_index * 2**24 + frontière`.
 PRIORITY_START = 1 << 24
@@ -297,15 +299,23 @@ class Participant:
         tokens = result[0]["output_ids"] if result else []
         # le transcript grossit : la sortie du participant y entre
         self.context += tokens
-        if len(self.context) > self.cap:
-            self.context = self.context[-self.cap:]
+        self._hold_cap()
         self.priority += PRIORITY_STEP
+
+    def _hold_cap(self) -> None:
+        """Au plafond, le contexte garde son début et seule sa fin change,
+        comme le prompt d'une partie : le cache de préfixes sert toujours.
+        Couper le début (ce que faisait la version du 30 novembre à 1 h 50)
+        donnait un préfixe neuf à chaque requête : 20 000 tokens à recalculer
+        par requête, la file du serveur noyée — un faux effondrement."""
+        if len(self.context) > self.cap:
+            churn = min(TAIL_CHURN, self.cap // 2)
+            self.context = self.context[:self.cap - churn] + self.context[-churn:]
 
     def grow(self) -> None:
         """La suite du transcript (les autres parlent, pensent, agissent)."""
-        room = min(self.growth, self.cap - len(self.context))
-        if room > 0:
-            self.context += self._next_filler(room)
+        self.context += self._next_filler(self.growth)
+        self._hold_cap()
 
     def size(self) -> int:
         return len(self.context)

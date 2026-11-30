@@ -67,7 +67,8 @@ Ce que l'on sait au 30 novembre 2026 :
     épuisée, pas de retraction, pas de NaN ; l'usage du pool reste bas
     (11 à 31 %) ; après l'arrêt du script, le serveur continue de répondre
     (200 OK) — il est au ralenti, pas mort ;
-- **la taille des contextes n'est pas le facteur déclenchant** : le run de
+- (conclusion invalidée par la correction de 16 h 40, plus bas) **la taille
+  des contextes n'est pas le facteur déclenchant** : le run de
   0 h 13 a tenu 14 minutes à des contextes de 30 200 tokens (sans
   dégradation), celui de 1 h 50 est tombé à 20 000 en 18 minutes, et essai4
   est tombé à 12 000–15 000 en 45 minutes. Le facteur commun des morts est
@@ -84,6 +85,23 @@ Ce que l'on sait au 30 novembre 2026 :
 - **la pièce qui manquait est en main** : le journal d'une mort réelle
   (`serveur.log` du run de 1 h 50). La question ouverte est devenue : que
   fait la carte au moment du stall ?
+
+- **correction du 30 novembre, 16 h 40** (`telemetrie.py`, `--duree 3000
+  --cap 20000`) : l'effondrement se reproduit en 4 minutes, à l'instant
+  exact où les contextes touchent le plafond — et c'est un artefact de
+  l'expérience. Le « plafond dur » coupait le **début** des contextes :
+  chaque requête avait un préfixe neuf, le cache de préfixes ne servait plus
+  (`#cached-token: 0`), et chaque requête demandait 20 000 tokens de
+  précalcul : 495 000 tokens en attente, une file de 24 requêtes, le tour des
+  participants bloqué. Le serveur, lui, allait bien : précalcul à
+  7 000–10 000 tokens/s (normal), carte à 98 % et 380 W, mémoire partagée
+  stable vers 330 Mo. L'« usage du cache qui tombe en une seconde » du run
+  de 1 h 50 est l'éviction des préfixes devenus inutiles. Le plafond garde
+  maintenant le début du contexte et ne fait changer que sa fin
+  (`TAIL_CHURN`, 1 000 tokens), comme le prompt d'une partie. Restent
+  inexpliqués : les plantages du conteneur des essais 1 à 3 (connexion
+  coupée en deux minutes de jeu) et les ralentissements de l'essai 4 — à
+  observer sur une vraie partie, sous télémétrie.
 
 La partie réelle envoie, en permanence et pendant des dizaines de minutes :
 
