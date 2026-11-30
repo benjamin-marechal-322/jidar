@@ -1,5 +1,6 @@
 # La configuration d'essai du 15 novembre (exps/qualite_jeu/, « Vers une table à
 # 5 LLM qui se tient ») : série « coupures » n° 15, forme « question ».
+# Couper : exposant 0,01 depuis le 30 novembre (exps/calibrage_coupures/).
 # Réglages de jeu (conception 7.5) : tout ce qui règle la table, complet —
 # chaque clé est obligatoire. Les chemins sont relatifs à ce fichier.
 
@@ -41,7 +42,7 @@ annuler_aparte = "Annuler immédiatement ta demande d'aparté"
 # Ici 0,1 partout : l'équivalent, pour des actions peu probables, de
 # l'ancien exposant global 0,1 sur « ne rien faire » (p'(rien) = p(rien)^0,1).
 parole_silence = 0.1
-parole_coupe = 0.1
+parole_coupe = 0.01
 lever_main = 0.1
 baisser_main = 0.1
 interrompre = 0.1

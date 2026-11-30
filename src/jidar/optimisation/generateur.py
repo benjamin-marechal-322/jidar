@@ -37,7 +37,7 @@ BOUNDS = {
     ("tirage", "top_p"): (0.5, 1.0),
     ("generation", "tokens_par_segment"): (4, 48),
     ("generation", "tokens_par_pensee"): (4, 48),
-    **{("exposants", key): (0.01, 1.0) for key in EXPONENT_KEYS},
+    **{("exposants", key): (0.001, 1.0) for key in EXPONENT_KEYS},
 }
 #: Les libellés où `{autre}` a un sens : quelqu'un d'autre parle.
 OTHER_LABELS = ("rien_ecoute", "parole_coupe")
@@ -108,11 +108,13 @@ aparte = "…"          # (joueurs) demander un aparté au MJ
 annuler_aparte = "…"
 
 [exposants]
-# Pour chaque action sauf « ne rien faire » : un exposant k, de 0.01 à 1.
+# Pour chaque action sauf « ne rien faire » : un exposant k, de 0.001 à 1.
 # La probabilité p que le modèle donne à l'action devient 1 - (1 - p)^k,
 # « ne rien faire » prenant le reste. k = 1 : sans correction ; k < 1 rend
 # l'action plus rare (k = 0.1 divise à peu près par dix une petite
-# probabilité). Mêmes clés que les libellés hors « rien ».
+# probabilité) ; mais une probabilité proche de 1 le reste : 0.9 devient
+# 0.21 avec k = 0.1, encore 0.023 avec k = 0.01, à chaque question. Mêmes
+# clés que les libellés hors « rien ».
 parole_silence = 1.0
 parole_coupe = 1.0
 lever_main = 1.0

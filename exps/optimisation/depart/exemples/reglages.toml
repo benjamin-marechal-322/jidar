@@ -25,7 +25,7 @@ annuler_aparte = "Annuler ta demande d'aparté"
 
 [exposants]
 parole_silence = 0.5
-parole_coupe = 0.15
+parole_coupe = 0.01
 lever_main = 0.5
 baisser_main = 0.8
 interrompre = 0.25

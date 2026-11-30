@@ -1,5 +1,6 @@
 # Les variantes ben01 de Benjamin (exps/qualite_jeu/variantes/), reprises de sa
 # fiche gemma-4-26b-a4b_ben01.toml du 28 novembre.
+# Couper : exposant 0,01 depuis le 30 novembre (exps/calibrage_coupures/).
 # Réglages de jeu (conception 7.5) : tout ce qui règle la table, complet —
 # chaque clé est obligatoire. Les chemins sont relatifs à ce fichier.
 
@@ -39,7 +40,7 @@ annuler_aparte = "Annuler ta demande d'aparté"
 # p'(a) = 1 − (1 − p(a))^k, « ne rien faire » prenant le reste ; 1 : sans
 # correction.
 parole_silence = 1.0
-parole_coupe = 1.0
+parole_coupe = 0.01
 lever_main = 1.0
 baisser_main = 1.0
 interrompre = 1.0

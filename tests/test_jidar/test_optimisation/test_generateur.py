@@ -78,7 +78,7 @@ def test_an_answer_out_of_format_or_frame_is_refused(change, message):
 def test_frame_problems_lists_every_fault():
     settings = seed().settings
     settings["generation"]["tokens_par_segment"] = 100
-    settings["exposants"]["penser"] = 0.001
+    settings["exposants"]["penser"] = 0.0001
     problems = frame_problems(settings)
     assert len(problems) == 2
 

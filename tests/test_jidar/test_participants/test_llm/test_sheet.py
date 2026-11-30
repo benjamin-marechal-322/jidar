@@ -41,7 +41,9 @@ def test_every_settings_file_of_the_repository_loads(name):
 def test_the_settings_of_the_trial_ask_a_question_with_small_exponents():
     sheet = ModelSheet.load(GEMMA, DATA_DIR / "reglages" / "essai-c15.toml")
     assert sheet.agir_form == "question"
-    assert set(sheet.exponents.values()) == {0.1}
+    assert sheet.exponents["parole_coupe"] == 0.01
+    assert {k for k, v in sheet.exponents.items() if v == 0.1} == set(sheet.exponents) - {
+        "parole_coupe"}
     assert sheet.labels["rien_ecoute"] == QUESTION_LABELS["rien_ecoute"]
 
 
@@ -123,10 +125,10 @@ def test_a_wrong_model_sheet_is_refused_with_its_name(tmp_path, old, new, messag
     ("[exposants]", "[exposant]", "section inconnue"),
     ('penser = "', 'pensr = "', "clé inconnue : \\[libelles\\] pensr"),
     ("top_k = 64", 'top_k = "64"', "valeur invalide"),
-    ("parole_coupe = 1.0", "parole_coupe = 1.5", "exposant hors de"),
-    ("parole_coupe = 1.0", "parole_coupe = 0", "exposant hors de"),
-    ("parole_coupe = 1.0", "parole_coupe = nan", "non finie"),
-    ("parole_coupe = 1.0\n", "", "obligatoire absente : \\[exposants\\] parole_coupe"),
+    ("lever_main = 1.0", "lever_main = 1.5", "exposant hors de"),
+    ("lever_main = 1.0", "lever_main = 0", "exposant hors de"),
+    ("lever_main = 1.0", "lever_main = nan", "non finie"),
+    ("lever_main = 1.0\n", "", "obligatoire absente : \\[exposants\\] lever_main"),
     ('rien_ecoute = "Ne rien faire"\n', "", "obligatoire absente : \\[libelles\\] rien_ecoute"),
     ('consignes = "../consignes/v2.md"\n', "", "obligatoire absente : \\[textes\\] consignes"),
     ("tokens_par_segment = 16", "tokens_par_segment = 0", "tokens par segment"),
