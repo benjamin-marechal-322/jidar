@@ -127,3 +127,16 @@ def test_the_notebook_is_rewritten_from_the_results():
     assert parse_notebook("Voici :\n- un\n  - deux\nfin") == "- un\n- deux"
     with pytest.raises(ValueError):
         parse_notebook("rien")
+
+
+def test_bad_candidates_are_shown_for_contrast_and_the_real_time_limit_is_said():
+    bad = seed()
+    bad.name = "g00-casse"
+    text = user_text("g01-01", "", [Shown(seed(), evaluation(4), 1)], 9, [], 150,
+                     [Shown(bad, evaluation(1), 9)])
+    assert "## Pour contraste : mal classés" in text and "g00-casse — rang 9" in text
+    assert text.index("g00-defaut — rang 1") < text.index("g00-casse")
+    assert "contraste" not in user_text("g01-01", "", [], 0, [], 150)
+    games = [GameSpec(SCENARIOS / "pont-des-corbeaux.md", ("Zorro",))]
+    assert "dépasse sa durée — une table doit tenir le temps réel" in task_text(games, 150, 1)
+    assert "dépasse 2,5 fois sa durée" in task_text(games, 150, 2.5)

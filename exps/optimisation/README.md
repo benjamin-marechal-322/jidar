@@ -13,12 +13,13 @@ uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resulta
 ```
 
 Options : `--generations N` (2 par défaut ; 0 : les seuls départs),
-`--candidats` (6 par génération), `--meilleurs` (3 montrés au générateur),
+`--candidats` (6 par génération), `--meilleurs` (6 montrés au générateur),
+`--contraste` (1 mal classé montré au générateur),
 `--parties` (chacune un scénario de `data/scenarios/` et ses joueurs :
 `"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
 par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
-`--duree` (90 s de jeu par partie), `--facteur` (borne en temps réel : 4 fois
-la durée), `--fiche` (Gemma par défaut), `--depart` (les candidats de
+`--duree` (150 s de jeu par partie), `--facteur` (borne en temps réel : la
+durée elle-même, une table devant tenir le temps réel), `--fiche` (Gemma par défaut), `--depart` (les candidats de
 départ). Une optimisation interrompue reprend où elle en était
 quand on relance la même commande ; son cadre est fixé à sa création, seul
 `--generations` peut changer.
@@ -31,11 +32,16 @@ réglages (`reglages.toml`, utilisable tel quel par `demos/demo_llm.py
 dans `demos/visionneuse.html`. Les résultats ne sont pas commités
 (`resultats/` est ignoré).
 
-**Durée.** Gemma avance à environ un tiers du temps réel (essais du 29
-novembre) : une partie de 90 s en prend environ quatre et demie, six au plus
-(la borne), plus le jugement. Avec les défauts (quatre parties, neuf
-départs, six candidats par génération), compter environ trois heures pour
-les départs, puis deux par génération.
+**Durée.** Une partie bien réglée se joue en 0,5 à 0,8 fois sa durée
+(essai6 du 30 novembre, serveur à `--mem-fraction-static 0.84`), plus une
+minute environ de jugement. Avec les défauts (quatre parties de 150 s, neuf
+départs, six candidats par génération), compter environ une heure et demie
+pour les départs, puis une heure par génération.
+
+**Bruit.** `bruit.py` rejoue un candidat sur chaque partie avec plusieurs
+graines et fait juger chaque partie plusieurs fois : l'écart entre graines
+et l'écart entre jugements disent combien de parties il faut pour départager
+deux candidats.
 
 Les dossiers des essais du 29 novembre (cadre sans joueurs) ne se reprennent
 pas : recommencer dans un dossier neuf.

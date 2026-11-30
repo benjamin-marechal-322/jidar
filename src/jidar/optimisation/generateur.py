@@ -221,7 +221,7 @@ Chaque candidat joue {count} parties de {duration} secondes de jeu, les mêmes p
 candidats et avec le même hasard ; chacune a son scénario et ses joueurs, autour de Vera :
 {games}
 Une partie dont le \
-temps de calcul dépasse {factor} fois sa durée est arrêtée et jugée sur ce qu'elle montre : \
+temps de calcul dépasse {limit} est arrêtée et jugée sur ce qu'elle montre : \
 ce qui multiplie les appels au modèle — par exemple, des coupures en cascade — se paie. \
 Un juge, le même modèle, lit le transcript avec les pensées ; il connaît le scénario et les \
 tempéraments. Il note chaque critère de 1 à 5, ou « non évaluable », avec un court rapport, \
@@ -265,7 +265,7 @@ USER = """\
 Du mieux classé au moins bien classé, parmi {total} candidats évalués.
 
 {shown}
-
+{contrast}
 ## Déjà proposé à cette génération
 
 {proposed}
@@ -309,6 +309,14 @@ def players_text(players: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} et {names[-1]}"
 
 
+def limit_text(factor: float) -> str:
+    """La borne en temps réel en clair : « sa durée — elle se joue en temps
+    réel, comme avec des humains » ou « 2,5 fois sa durée »."""
+    if factor == 1:
+        return "sa durée — une table doit tenir le temps réel, comme avec des humains —"
+    return f"{factor:g} fois sa durée".replace(".", ",")
+
+
 def task_text(games: Sequence[GameSpec], duration: float, factor: float) -> str:
     """Le message système du générateur : la tâche, complète."""
     listed = "\n".join(f"- {game.scenario.stem}, avec {players_text(game.players)}"
@@ -321,7 +329,7 @@ def task_text(games: Sequence[GameSpec], duration: float, factor: float) -> str:
                        question_form=QUESTION_FORM_EXAMPLE, briefs=briefs_text(),
                        settings=SETTINGS_DOC, count=len(games), games=listed,
                        duration=f"{duration:.0f}",
-                       factor=f"{factor:g}".replace(".", ","), overall=OVERALL,
+                       limit=limit_text(factor), overall=OVERALL,
                        criteria=criteria)
 
 
@@ -361,18 +369,28 @@ class Shown:
     rank: int
 
 
+def _shown_text(item: Shown, duration: float) -> str:
+    c = item.candidate
+    return (f"### {c.name} — rang {item.rank}, génération {c.generation}\n\n"
+            f"{evaluation_text(item.evaluation, duration)}\n\nSon texte complet :\n\n"
+            f"{candidate_text(c)}")
+
+
 def user_text(name: str, carnet: str, shown: Sequence[Shown], total: int,
-              proposed: Sequence[Candidate], duration: float) -> str:
-    """Le message utilisateur du générateur, pour le candidat `name`."""
-    blocks = []
-    for item in shown:
-        c = item.candidate
-        blocks.append(f"### {c.name} — rang {item.rank}, génération {c.generation}\n\n"
-                      f"{evaluation_text(item.evaluation, duration)}\n\nSon texte complet :\n\n"
-                      f"{candidate_text(c)}")
+              proposed: Sequence[Candidate], duration: float,
+              contrast: Sequence[Shown] = ()) -> str:
+    """Le message utilisateur du générateur, pour le candidat `name` : les
+    meilleurs candidats, et pour contraste des candidats mal classés."""
+    blocks = [_shown_text(item, duration) for item in shown]
+    against = ""
+    if contrast:
+        against = ("\n## Pour contraste : mal classés\n\nCe qui ne marche pas apprend autant "
+                   "que ce qui marche.\n\n"
+                   + "\n\n".join(_shown_text(item, duration) for item in contrast) + "\n")
     done = "\n".join(f"- {c.name} : {c.intention}" for c in proposed) or "(rien encore)"
     return USER.format(carnet=carnet.strip() or EMPTY_NOTEBOOK, total=total,
-                       shown="\n\n".join(blocks) or "(aucun)", proposed=done, name=name)
+                       shown="\n\n".join(blocks) or "(aucun)", contrast=against,
+                       proposed=done, name=name)
 
 
 def _key(marker: str) -> str:

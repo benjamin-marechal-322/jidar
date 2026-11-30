@@ -234,3 +234,30 @@ def test_raw_answers_of_a_resumed_generation_do_not_overwrite_the_earlier_ones(t
     again("s", "Écris le candidat")
     assert sorted(p.name for p in (tmp_path / "reponses").iterdir()) == [
         "g01-01-1.txt", "g01-01-2.txt", "g01-01-3.txt"]
+
+
+class Listening(Server):
+    """Un double qui garde les demandes faites au générateur."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked = []
+
+    def answer(self, text):
+        if "Écris le candidat" in text:
+            self.asked.append(text)
+        return super().answer(text)
+
+
+def test_the_generator_sees_the_best_and_the_worst_for_contrast(tmp_path):
+    server = Listening()
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=1)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(1, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    order = run.ranked(run.evaluated(until=1))
+    [asked] = server.asked
+    best, worst = order
+    assert f"### {best} — rang 1" in asked
+    assert asked.index("## Pour contraste") < asked.index(f"### {worst} — rang 2")
+    assert run.candidate("g01-01").parents == [best]

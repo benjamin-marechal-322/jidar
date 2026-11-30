@@ -2003,8 +2003,10 @@ Elle est enregistrée (8), pour la visionneuse.
 
 Le cadre fixe de l'optimisation : la table, le **tempérament** de chaque
 participant (une ligne, `cadre.BRIEFS`), les parties (9.3), la durée de jeu
-(90 s par défaut) et la borne en temps réel (quatre fois la durée : Gemma
-avance à environ un tiers du temps réel).
+(150 s par défaut : en 90 s, on ne voyait guère que l'accueil) et la borne
+en temps réel (la durée elle-même : une table doit tenir le temps réel,
+comme avec des humains ; Gemma joue une partie bien réglée en 0,5 à 0,8 fois
+sa durée, essai6 du 30 novembre).
 
 ## 9.2 Les candidats
 
@@ -2057,10 +2059,13 @@ question `<agir>`, ce qu'est un candidat, chaque clé des réglages avec son
 sens et ses bornes, la mise en forme des textes (lignes recollées au
 chargement), l'évaluation et ses critères, et le format de la réponse. Le
 message utilisateur donne le **carnet d'enseignements**, les meilleurs
-candidats évalués des générations précédentes (trois par défaut) — leurs
+candidats évalués des générations précédentes (six par défaut) — leurs
 notes, le rapport de chaque partie, leur texte complet dans le format de la
-réponse —, et les intentions déjà proposées à cette génération, pour varier
-les approches.
+réponse —, pour contraste le plus mal classé (un par défaut), et les
+intentions déjà proposées à cette génération, pour varier les approches.
+Sept candidats font environ 100 000 caractères, quelque 30 000 tokens : avec
+la réponse (12 000 tokens au plus), le prompt tient dans les 65 536 tokens du
+serveur.
 
 La réponse suit des marqueurs (`=== INTENTION ===`, `=== REGLAGES ===`, une
 section de consignes ou un profil par marqueur, `=== FIN ===` pour s'assurer

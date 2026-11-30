@@ -66,15 +66,16 @@ class Config:
     """Le cadre d'une optimisation, fixé à sa création : la fiche du modèle,
     les parties (un scénario et ses joueurs chacune ; graine = son rang à
     partir de 1), la durée de jeu d'une partie, le facteur de sa borne en
-    temps réel, le nombre de candidats par génération et celui des
-    meilleurs montrés au générateur."""
+    temps réel, le nombre de candidats par génération, celui des meilleurs
+    montrés au générateur et celui des mal classés montrés pour contraste."""
 
     fiche: str
     games: list[GameSpec]
-    duration: float = 90.0
-    factor: float = 4.0
+    duration: float = 150.0
+    factor: float = 1.0
     candidates: int = 6
-    best: int = 3
+    best: int = 6
+    contrast: int = 1
 
     def __post_init__(self) -> None:
         keys = [game.key for game in self.games]
@@ -291,6 +292,8 @@ class Optimisation:
         order = self.ranked(evaluations)
         shown = [Shown(self.candidate(n), evaluations[n], order.index(n) + 1)
                  for n in order[: self.config.best]]
+        worst = order[self.config.best:][-self.config.contrast:] if self.config.contrast else []
+        contrast = [Shown(self.candidate(n), evaluations[n], order.index(n) + 1) for n in worst]
         parents = [item.candidate.name for item in shown]
         task = task_text(self.games, self.config.duration, self.config.factor)
         carnet = self.notebook()
@@ -301,7 +304,8 @@ class Optimisation:
             if (self.candidates_dir / name / "candidat.json").exists() or abandoned.exists():
                 continue
             proposed = [self.candidate(n) for n in self.names(generation)]
-            user = user_text(name, carnet, shown, len(order), proposed, self.config.duration)
+            user = user_text(name, carnet, shown, len(order), proposed, self.config.duration,
+                             contrast)
             trial = self.candidates_dir / f"{name}.essai"
             started = self.clock()
             candidate, errors = generate(

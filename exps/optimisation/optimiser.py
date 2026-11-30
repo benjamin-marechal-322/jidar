@@ -63,12 +63,15 @@ def main() -> None:
     parser.add_argument("--parties", default=DEFAULT_GAMES,
                         help="les parties, séparées par des virgules : un scénario de "
                              "data/scenarios/, deux-points, ses joueurs séparés par des +")
-    parser.add_argument("--duree", type=float, default=90.0, help="secondes de jeu par partie")
-    parser.add_argument("--facteur", type=float, default=4.0,
+    parser.add_argument("--duree", type=float, default=150.0,
+                        help="secondes de jeu par partie")
+    parser.add_argument("--facteur", type=float, default=1.0,
                         help="borne en temps réel d'une partie, en multiple de sa durée")
     parser.add_argument("--candidats", type=int, default=6, help="candidats par génération")
-    parser.add_argument("--meilleurs", type=int, default=3,
+    parser.add_argument("--meilleurs", type=int, default=6,
                         help="meilleurs candidats montrés au générateur")
+    parser.add_argument("--contraste", type=int, default=1,
+                        help="candidats mal classés montrés au générateur, pour contraste")
     parser.add_argument("--depart", nargs="+", default=[str(p) for p in DEFAULT_SEEDS],
                         help="les candidats de départ : fichiers de réglages, dossiers de "
                              "candidats, ou dossiers qui en contiennent")
@@ -77,7 +80,7 @@ def main() -> None:
     folder = Path(args.dossier).resolve()
     try:
         config = Config(str(Path(args.fiche).resolve()), parse_games(args.parties), args.duree,
-                        args.facteur, args.candidats, args.meilleurs)
+                        args.facteur, args.candidats, args.meilleurs, args.contraste)
     except ValueError as error:
         sys.exit(f"--parties : {error}")
     service = SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)
