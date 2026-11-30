@@ -5,8 +5,8 @@ d'entrée utilisés (`/tokenize`, `/detokenize`, `/generate`,
 import json
 import math
 import socket
+import struct
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -718,58 +718,30 @@ def test_a_candidate_missing_from_the_scores_is_an_sglang_error(server):
         service.score(service.context([1]), [[10]], [7, 8], None, CancelToken())
 
 
-@pytest.fixture
-def kept_server():
-    s = Server(keep_alive=True)
-    yield s
-    s.close()
+
+def test_a_connection_is_reset_on_close_to_leave_no_time_wait():
+    """Fermée par une réinitialisation (`SO_LINGER` à zéro), une connexion ne
+    réserve pas le port du client deux minutes : à plus d'une centaine de
+    requêtes par seconde, Windows en manquait (30 novembre 2026)."""
+    with socket.socket() as sock:
+        sglang.reset_on_close(sock)
+        onoff, linger = struct.unpack("ii", sock.getsockopt(socket.SOL_SOCKET,
+                                                            socket.SO_LINGER, 8))
+        assert (onoff != 0, linger) == (True, 0)
 
 
-def test_simple_requests_share_one_kept_connection_per_thread(kept_server):
-    """Tokeniser et détokeniser passent par une connexion gardée, une par
-    fil : pas une connexion par requête (30 novembre 2026, conception 7.2)."""
-    service = SGLangService(kept_server.url)
-    for _ in range(20):
-        service.detokenize([10, 11])
-    assert len(kept_server.connections) == 1
-    other = threading.Thread(target=lambda: service.detokenize([10]))
-    other.start()
-    other.join()
-    assert len(kept_server.connections) == 2
+def test_each_request_has_its_own_connection_closed_after_its_answer(server, monkeypatch):
+    closed = []
+    original = sglang._Connection.close
 
-
-def test_a_kept_connection_the_server_closed_is_replaced_and_the_request_sent_again(
-        kept_server):
-    service = SGLangService(kept_server.url)
+    def close(self):
+        closed.append(self.sock is not None)
+        original(self)
+    monkeypatch.setattr(sglang._Connection, "close", close)
+    service = SGLangService(server.url)
     assert service.detokenize([10, 11]) == " a b"
-    kept_server.drop_next = 1  # la connexion gardée sera fermée après cette réponse
     assert service.detokenize([10]) == " a"
-    assert service.detokenize([11]) == " b"  # sur une connexion neuve, renvoyée
-    assert len(kept_server.connections) == 2
-
-
-def test_an_idle_kept_connection_is_not_reused(kept_server, monkeypatch):
-    service = SGLangService(kept_server.url)
-    service.detokenize([10])
-    clock = time.monotonic() + 10
-    monkeypatch.setattr(sglang.time, "monotonic", lambda: clock)
-    service.detokenize([10])
-    assert len(kept_server.connections) == 2
-
-
-def test_generations_keep_their_own_connection(kept_server):
-    """Une génération s'annule en coupant sa connexion : elle n'emprunte pas
-    la connexion gardée."""
-    service = ready(kept_server)
-    before = set(kept_server.connections)
-    service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
-    assert len(kept_server.connections - before) == 1
-
-
-def test_connections_send_without_waiting_for_acknowledgements(kept_server):
-    """Sans TCP_NODELAY, une connexion gardée attend 40 ms par requête
-    (Nagle et accusés de réception retardés, 30 novembre 2026)."""
-    service = SGLangService(kept_server.url)
-    service.detokenize([10])
-    conn, _ = service._kept.conn
-    assert conn.sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    # chaque connexion règle sa réinitialisation une fois, son socket encore là
+    # (http.client « ferme » déjà la connexion d'une réponse HTTP/1.0, le
+    # socket survivant jusqu'à la fin de la lecture)
+    assert closed.count(True) == 2 and len(server.connections) == 2

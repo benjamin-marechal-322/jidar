@@ -1441,15 +1441,17 @@ connexion (l'appel revient aussitôt) et renvoie l'annulation quelques fois.
 vérifie que l'assemblage par morceaux redonne le rendu du serveur, prolongé
 de la suite d'ouverture s'il y en a une, 7.3).
 
-Connexions : les requêtes simples (tokeniser, détokeniser, annuler,
-s'informer) passent par une connexion gardée ouverte, une par fil, reprise
-si elle a servi depuis moins de 2 s (uvicorn ferme les siennes après 5 s) ;
-une connexion gardée que le serveur a fermée est remplacée et la requête
-renvoyée une fois. Les générations et les lots gardent une connexion
-chacun : on les annule en la coupant. Toutes les connexions sont sans
-l'algorithme de Nagle (`TCP_NODELAY`) : une connexion gardée a coûté 44 ms
-par requête le 30 novembre, cause à confirmer
-(`exps/limites_sglang/connexions.py`). Une connexion par requête en ouvrait
+Connexions : une par requête, fermée par une réinitialisation
+(`SO_LINGER` à zéro) une fois la réponse lue — les générations s'annulent
+en coupant la leur. Une fermeture ordinaire laisse le port du client réservé
+deux minutes (TIME_WAIT) : à plus d'une centaine de requêtes par seconde
+pendant une partie enregistrée (surtout les détokenisations de
+l'enregistrement), Windows n'en avait plus au bout d'une minute et demie, et
+le relais de ports de Docker coupait les connexions (`ConnectionResetError`,
+le serveur en pleine forme : les « morts du serveur » des essais
+d'optimisation du 29 novembre). Une connexion gardée (keep-alive) éviterait
+la réservation, mais le relais de Docker lui ajoute 44 ms par requête,
+contre 1,4 ms pour une connexion neuve (`exps/limites_sglang/connexions.py`). Une connexion par requête en ouvrait
 plus d'une centaine par seconde pendant une partie enregistrée, surtout pour
 les détokenisations de l'enregistrement ; sous Windows, derrière le relais de
 ports de Docker, elles finissaient coupées au bout d'une ou deux minutes

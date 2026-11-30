@@ -113,8 +113,12 @@ Ce que l'on sait au 30 novembre 2026 :
   ports éphémères de Windows (16 384), chaque connexion fermée y restant
   réservée deux minutes — et derrière le relais de ports de Docker, les
   connexions finissent coupées. `limites.py`, lui, gardait une connexion par
-  fil : il ne pouvait pas reproduire ces « morts ». Corrigé dans le client :
-  connexions gardées (conception 7.2).
+  fil : il ne pouvait pas reproduire ces « morts ». Corrigé dans le client
+  (conception 7.2) : d'abord par des connexions gardées, mais le relais de
+  ports de Docker leur ajoute 44 ms par requête (`connexions.py` : 1,4 ms
+  pour une connexion neuve, 44 ms gardée, TCP_NODELAY ou non ; `127.0.0.1`
+  coupé, `localhost` passant par ::1) ; puis par une connexion neuve par
+  requête, fermée par une réinitialisation pour ne pas réserver le port.
 
 La partie réelle envoie, en permanence et pendant des dizaines de minutes :
 
