@@ -104,6 +104,19 @@ def _written_opening(answered: str, sentinels: tuple[str, str, str]) -> str:
     return answered.split(user)[1].split(reply)[0]
 
 
+class _Connection(http.client.HTTPConnection):
+    """Une connexion sans l'algorithme de Nagle (`TCP_NODELAY`), que toutes
+    les versions de Python ne règlent pas : sur une connexion gardée, une
+    requête dont l'en-tête et le corps partent en deux paquets attendrait
+    l'accusé de réception du premier, que Linux retarde de 40 ms. Une
+    connexion gardée a coûté 44 ms par détokenisation le 30 novembre 2026 ;
+    la cause est à confirmer (`exps/limites_sglang/connexions.py`)."""
+
+    def connect(self) -> None:
+        super().connect()
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+
 class SGLangError(RuntimeError):
     """Une erreur du serveur : rapportée par lui, réponse inattendue, ou
     serveur injoignable (`ServerUnreachable`)."""
@@ -247,7 +260,7 @@ class SGLangService:
     # --- HTTP -----------------------------------------------------------
 
     def _connection(self) -> http.client.HTTPConnection:
-        return http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
+        return _Connection(self._host, self._port, timeout=self._timeout)
 
     def _kept_connection(self) -> tuple[http.client.HTTPConnection, bool]:
         """La connexion gardée du fil, si elle a servi récemment, et True ;

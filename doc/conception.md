@@ -1446,7 +1446,10 @@ s'informer) passent par une connexion gardée ouverte, une par fil, reprise
 si elle a servi depuis moins de 2 s (uvicorn ferme les siennes après 5 s) ;
 une connexion gardée que le serveur a fermée est remplacée et la requête
 renvoyée une fois. Les générations et les lots gardent une connexion
-chacun : on les annule en la coupant. Une connexion par requête en ouvrait
+chacun : on les annule en la coupant. Toutes les connexions sont sans
+l'algorithme de Nagle (`TCP_NODELAY`) : une connexion gardée a coûté 44 ms
+par requête le 30 novembre, cause à confirmer
+(`exps/limites_sglang/connexions.py`). Une connexion par requête en ouvrait
 plus d'une centaine par seconde pendant une partie enregistrée, surtout pour
 les détokenisations de l'enregistrement ; sous Windows, derrière le relais de
 ports de Docker, elles finissaient coupées au bout d'une ou deux minutes

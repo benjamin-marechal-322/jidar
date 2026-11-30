@@ -4,6 +4,7 @@ d'entrée utilisés (`/tokenize`, `/detokenize`, `/generate`,
 
 import json
 import math
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -763,3 +764,12 @@ def test_generations_keep_their_own_connection(kept_server):
     before = set(kept_server.connections)
     service.generate(service.context([1]), [], 3, Sampling(), None, None, CancelToken())
     assert len(kept_server.connections - before) == 1
+
+
+def test_connections_send_without_waiting_for_acknowledgements(kept_server):
+    """Sans TCP_NODELAY, une connexion gardée attend 40 ms par requête
+    (Nagle et accusés de réception retardés, 30 novembre 2026)."""
+    service = SGLangService(kept_server.url)
+    service.detokenize([10])
+    conn, _ = service._kept.conn
+    assert conn.sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
