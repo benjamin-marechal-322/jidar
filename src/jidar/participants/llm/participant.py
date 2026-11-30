@@ -43,17 +43,17 @@ _LOW_MASS = 0.5
 def corrected(
     probabilities: dict[LlmAction, float], exponents: dict[LlmAction, float]
 ) -> dict[LlmAction, float]:
-    """La distribution renormalisée sur les actions envisageables, puis
-    corrigée action par action (spec III.2) : p'(a) = 1 − (1 − p(a))^k_a pour
-    chaque action autre que « ne rien faire » — l'exposant k_a, dans ]0, 1],
-    est celui de sa situation (réglages de jeu) ; il ramène sa fréquence à
-    l'échelle du tick —, « ne rien faire » prenant le reste. Une action sans
-    exposant garde sa probabilité."""
-    total = sum(probabilities.values())
-    if total <= 0:
-        return {LlmAction.NOTHING: 1.0}
+    """La distribution d'une décision (spec III.2) : la probabilité que le
+    modèle donne au numéro de chaque action envisageable, telle quelle — sans
+    renormalisation : la masse tombée sur un token non attendu revient à « ne
+    rien faire » —, corrigée pour chaque action autre que « ne rien faire »,
+    p'(a) = 1 − (1 − p(a))^k_a — l'exposant k_a, dans ]0, 1], est celui de sa
+    situation (réglages de jeu) ; il ramène sa fréquence à l'échelle du tick
+    —, et « ne rien faire » prend le reste. Une action sans exposant garde sa
+    probabilité. (Sans « ne rien faire » parmi les actions, le reste n'est
+    attribué à personne et le tirage se fait entre les autres.)"""
     out = {
-        action: 1 - (1 - p / total) ** exponents.get(action, 1.0)
+        action: 1 - (1 - min(max(p, 0.0), 1.0)) ** exponents.get(action, 1.0)
         for action, p in probabilities.items() if action is not LlmAction.NOTHING
     }
     nothing = max(1 - sum(out.values()), 0.0)

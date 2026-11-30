@@ -389,11 +389,11 @@ function decisionView(d) {
   const box = el("div");
   box.append(el("h3", {}, "Attendus ", el("span", { class: "total" }, `poids total ${fmt(expected)}`)));
   const table = el("table", {}, el("tr", {}, el("th", {}, "n°"), el("th", {}, "action"),
-    el("th", {}, "normalisé"), el("th", {}, "corrigé")));
+    el("th", {}, "brut"), el("th", {}, "corrigé")));
   d.options.forEach((a, n) => {
     table.append(el("tr", { class: n === d.action ? "chosen" : "" },
       el("td", {}, piece(d.digits[n])), el("td", {}, LABELS[a] || a),
-      el("td", { class: "num" }, fmt(expected > 0 ? d.expected[n] / expected : NaN)),
+      el("td", { class: "num" }, fmt(d.expected[n])),
       el("td", { class: "num" }, fmt(d.corrected[n]))));
   });
   box.append(table);

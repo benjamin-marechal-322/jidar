@@ -1586,9 +1586,10 @@ annulation et fin de tour vérifiées sur la machine de Benjamin
 répondre :
 
 1. construire le tronc et une fin par frontière de `]start, end]` ;
-2. `score` avec tous les chiffres pour candidats ; garder les numéros des
-   actions possibles, renormaliser (la masse tombée ailleurs est un
-   indicateur de diagnostic) ;
+2. `score` avec tous les chiffres pour candidats ; garder les
+   probabilités des numéros des actions possibles, telles quelles : la
+   masse tombée ailleurs revient à « ne rien faire » (spec III.2), et sert
+   d'indicateur de diagnostic ;
 3. corriger la fréquence de chaque action (spec III.2) : p'(a) =
    1 − (1 − p(a))^k pour chaque action autre que « ne rien faire », k étant
    l'exposant de sa situation dans les réglages de jeu (`situation_key` :
@@ -1963,7 +1964,7 @@ fichier réécrit est à rouvrir.
 - **Au milieu**, le prompt du participant LLM choisi s'il a été interrogé à
   cette frontière, rien sinon ; l'ascenseur au plus bas.
 - **À droite**, sa sortie. Pour une décision : le poids total des numéros
-  attendus, puis leurs poids normalisés et corrigés, dans l'ordre des
+  attendus, puis leurs poids bruts et corrigés, dans l'ordre des
   numéros, l'action tirée en évidence ; le poids total des tokens non
   attendus, et les plus probables, rapportés au poids non attendu. Pour une pensée ou
   un segment : le texte normalisé, le texte brut (repris, puis la réserve),

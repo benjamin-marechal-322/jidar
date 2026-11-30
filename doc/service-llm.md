@@ -80,7 +80,8 @@ comparaison des variantes dans `exps/qualite_jeu/`.
   chevrons, ni symboles, ni chiffres. La locution se termine par le token de
   fin de tour du modèle (spec III.1).
 - **`<agir>`** : la réponse est un numéro ; on lit les probabilités des numéros
-  autorisés et on les renormalise.
+  autorisés, telles quelles : une réponse hors de la liste vaut « ne rien
+  faire » (spec III.2 ; renormalisées jusqu'au 30 novembre 2026).
 - **Pas de marque de la position du présent** pour `<agir>` : le transcript
   s'arrête au présent, ce que disent les consignes.
 - **Le rythme des questions** (une dizaine par seconde) est indiqué dans les

@@ -86,19 +86,30 @@ def choose(rules):
 # --- tirage -----------------------------------------------------------------
 
 
-def test_correction_renormalizes_then_corrects_each_action():
-    """Spec III.2 : p'(a) = 1 − (1 − p(a))^k_a sur les probabilités
-    renormalisées, « ne rien faire » prenant le reste."""
+def test_correction_keeps_the_probabilities_and_corrects_each_action():
+    """Spec III.2 : p'(a) = 1 − (1 − p(a))^k_a sur les probabilités du
+    modèle telles quelles, « ne rien faire » prenant le reste — la masse des
+    tokens non attendus comprise (ici 0,5)."""
     raw = {LlmAction.NOTHING: 0.25, LlmAction.TAKE_FLOOR: 0.15, LlmAction.RAISE_HAND: 0.1}
     same = corrected(raw, {})
-    assert same[LlmAction.NOTHING] == pytest.approx(0.5)
-    assert same[LlmAction.TAKE_FLOOR] == pytest.approx(0.3)
+    assert same[LlmAction.NOTHING] == pytest.approx(0.75)
+    assert same[LlmAction.TAKE_FLOOR] == pytest.approx(0.15)
     slowed = corrected(raw, {LlmAction.TAKE_FLOOR: 0.5, LlmAction.RAISE_HAND: 1.0})
-    assert slowed[LlmAction.TAKE_FLOOR] == pytest.approx(1 - 0.7 ** 0.5)
-    assert slowed[LlmAction.RAISE_HAND] == pytest.approx(0.2)
-    assert slowed[LlmAction.NOTHING] == pytest.approx(1 - (1 - 0.7 ** 0.5) - 0.2)
+    assert slowed[LlmAction.TAKE_FLOOR] == pytest.approx(1 - 0.85 ** 0.5)
+    assert slowed[LlmAction.RAISE_HAND] == pytest.approx(0.1)
+    assert slowed[LlmAction.NOTHING] == pytest.approx(1 - (1 - 0.85 ** 0.5) - 0.1)
     assert list(slowed)[0] is LlmAction.NOTHING
     assert corrected({LlmAction.NOTHING: 0.0}, {}) == {LlmAction.NOTHING: 1.0}
+
+
+def test_a_misunderstood_question_leans_to_doing_nothing():
+    """Le modèle ne répond presque pas par un numéro (masse 0,02) : sans
+    renormalisation, sa préférence pour couper ne pèse que 0,02 — il ne fait
+    rien (Benjamin, 30 novembre 2026)."""
+    raw = {LlmAction.NOTHING: 0.001, LlmAction.TAKE_FLOOR: 0.019}
+    distribution = corrected(raw, {})
+    assert distribution[LlmAction.TAKE_FLOOR] == pytest.approx(0.019)
+    assert distribution[LlmAction.NOTHING] == pytest.approx(0.981)
 
 
 def test_taking_the_floor_has_its_exponent_in_a_silence_and_another_to_cut(sheet):
@@ -561,8 +572,8 @@ def test_the_decision_journal_receives_each_decision_with_its_prompt(sheet):
 
 
 def test_the_trace_gives_each_decision_with_its_whole_score(sheet):
-    """Les tokens hors candidats que rend le service sont tracés, mais
-    n'entrent pas dans la décision."""
+    """Les tokens hors candidats que rend le service sont tracés ; leur masse
+    revient à « ne rien faire » (spec III.2)."""
     def scorer(text, candidates):
         line = before_question(text)
         return {"2": 0.6, "1": 0.3, "Bonjour": 0.1} if line == "[Silence 0,2 s]" else {"1": 1.0}
@@ -580,7 +591,8 @@ def test_the_trace_gives_each_decision_with_its_whole_score(sheet):
     assert record["scores"][service.tokenize("Bonjour")[0]] == 0.1
     assert record["raw"] == {"rien": 0.3, "parole": 0.6, "lever_main": 0.0, "penser": 0.0,
                              "aparte": 0.0}
-    assert record["corrected"]["parole"] == pytest.approx(2 / 3)
+    assert record["corrected"]["parole"] == pytest.approx(0.6)
+    assert record["corrected"]["rien"] == pytest.approx(0.4)
     assert "[Silence 0,2 s]\n<agir>" in service.detokenize(record["prompt"])
 
 

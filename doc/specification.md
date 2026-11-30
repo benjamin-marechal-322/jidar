@@ -1040,10 +1040,13 @@ cette granularité. Un paramètre correctif ajuste empiriquement l'effet de
 la fréquence des ticks sur le taux d'action, sans changer le mécanisme
 (III.9, Annexe C) : un exposant k_a, dans ]0, 1], pour chaque action et
 chaque situation — « prendre la parole » dans un silence et en coupant
-quelqu'un ont chacune le leur. Les probabilités sont d'abord renormalisées
-sur les actions envisageables ; puis chaque action autre que « ne pas
-agir » devient p'(a) = 1 − (1 − p(a))^k_a, et « ne pas agir » prend le
-reste, p'(ne pas agir) = 1 − Σ p'(a). Autrement dit, si le modèle répond
+quelqu'un ont chacune le leur. La probabilité p(a) d'une action est celle
+que le modèle donne à sa réponse, telle quelle, sans renormalisation sur
+les actions envisageables : une réponse hors de la liste vaut « ne pas
+agir » — un modèle qui comprend mal la question, à une frontière, n'agit
+pas pour autant au hasard (Benjamin, 30 novembre 2026). Chaque action autre
+que « ne pas agir » devient p'(a) = 1 − (1 − p(a))^k_a, et « ne pas agir »
+prend le reste, p'(ne pas agir) = 1 − Σ p'(a). Autrement dit, si le modèle répond
 comme si on lui demandait d'agir dans un horizon plus long que le tick,
 k_a ramène la probabilité de l'action à l'échelle du tick (avec k_a = 0,1,
 dix tirages successifs redonnent la probabilité d'origine) ; k_a = 1 la

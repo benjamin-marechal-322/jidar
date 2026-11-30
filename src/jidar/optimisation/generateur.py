@@ -168,7 +168,8 @@ dizaine de fois par seconde —, chaque participant est interrogé sur ce qu'il 
 instant, parmi une liste numérotée d'actions possibles (prendre la parole, lever ou baisser \
 la main, s'interrompre, se mettre à réfléchir ou arrêter, demander un aparté ou y renoncer, \
 ne rien faire). Le modèle ne répond pas vraiment : on lit la probabilité qu'il donne à \
-chaque numéro, on la corrige par l'exposant de l'action (réglages), puis on tire l'action au \
+chaque numéro — ce qu'il donne à une autre réponse qu'un numéro compte pour « ne rien \
+faire » —, on la corrige par l'exposant de l'action (réglages), puis on tire l'action au \
 hasard. Comme la question revient dix fois par seconde, une action à 5 % par question \
 arrive en moyenne en deux secondes : « ne rien faire » doit avoir presque toute la \
 probabilité, sauf au moment juste. Les coupures en boucle, les mains levées sans fin, les \
