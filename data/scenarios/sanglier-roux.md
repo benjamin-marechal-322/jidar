@@ -6,9 +6,12 @@ notes de MJ, que toi seul connais » ; à terme, ce sera un document (spec I.9).
 
 ---
 
-Une partie d'environ une heure, pour quatre joueurs.
+Une partie d'environ une heure, pour un à quatre joueurs.
 
-**Les personnages à attribuer** (ou à laisser choisir) :
+**Les personnages à attribuer**, un par joueur, dans cet ordre (ou à
+laisser choisir parmi les premiers) ; ceux qui restent sans joueur
+n'apparaissent pas, ou deviennent des personnages que tu fais vivre si
+l'histoire en a besoin :
 - Lyra, barde elfe, curieuse et charmeuse, joue de la viole ;
 - Brok, nain forgeron, costaud et bougon, une lourde masse à la ceinture ;
 - Sélène, rôdeuse humaine, discrète, excellente pisteuse, arc court ;

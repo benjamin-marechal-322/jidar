@@ -34,7 +34,7 @@ from jidar.participants.llm import ModelSheet
 from .candidat import Candidate, check
 from .chat import chat
 from .criteres import AXES
-from .evaluation import Evaluation, GameResult, play_and_judge
+from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge
 from .generateur import (
     Shown,
     generate,
@@ -63,24 +63,32 @@ def _failed(game: GameResult) -> bool:
 @dataclass
 class Config:
     """Le cadre d'une optimisation, fixé à sa création : la fiche du modèle,
-    les scénarios (une partie chacun, graine = son rang à partir de 1), la
-    durée de jeu d'une partie, le facteur de sa borne en temps réel, le
-    nombre de candidats par génération et celui des meilleurs montrés au
-    générateur."""
+    les parties (un scénario et ses joueurs chacune ; graine = son rang à
+    partir de 1), la durée de jeu d'une partie, le facteur de sa borne en
+    temps réel, le nombre de candidats par génération et celui des
+    meilleurs montrés au générateur."""
 
     fiche: str
-    scenarios: list[str]
-    duration: float = 120.0
-    factor: float = 2.0
+    games: list[GameSpec]
+    duration: float = 90.0
+    factor: float = 4.0
     candidates: int = 6
     best: int = 3
 
+    def __post_init__(self) -> None:
+        keys = [game.key for game in self.games]
+        if not keys or len(set(keys)) != len(keys):
+            raise ValueError(f"parties absentes ou répétées : {keys}")
+
     def to_json(self) -> dict[str, Any]:
-        return asdict(self)
+        return {**asdict(self), "games": [game.to_json() for game in self.games]}
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "Config":
-        return cls(**data)
+        if "games" not in data:
+            raise ValueError("cadre d'avant le 30 novembre (des scénarios sans joueurs) : "
+                             "à recommencer dans un dossier neuf")
+        return cls(**{**data, "games": [GameSpec.from_json(g) for g in data["games"]]})
 
 
 def _read_json(path: Path, default: Any) -> Any:
@@ -132,7 +140,7 @@ class Optimisation:
         self.clock = clock
         self._log = log
         self.fiche = Path(config.fiche)
-        self.scenarios = [Path(s) for s in config.scenarios]
+        self.games = list(config.games)
         self.sheet = ModelSheet.load(self.fiche)
         folder.mkdir(parents=True, exist_ok=True)
         _write_json(folder / "config.json", config.to_json())
@@ -186,7 +194,7 @@ class Optimisation:
             if until is not None and generation_of(name) >= until:
                 continue
             evaluation = self.evaluation(name)
-            if len(evaluation.games) == len(self.scenarios):
+            if len(evaluation.games) == len(self.games):
                 out[name] = evaluation
         return out
 
@@ -219,31 +227,32 @@ class Optimisation:
         sheet = check(folder, self.fiche)
         (folder / "parties").mkdir(exist_ok=True)
         duration = self.config.duration
-        games = {game.scenario: game for game in evaluation.games if not _failed(game)}
-        for index, scenario in enumerate(self.scenarios, start=1):
-            if scenario.name in games:
+        games = {game.key: game for game in evaluation.games if not _failed(game)}
+        for index, spec in enumerate(self.games, start=1):
+            if spec.key in games:
                 continue
             started = self.clock()
             try:
                 result = play_and_judge(
-                    self.service, sheet, scenario, index, duration,
+                    self.service, sheet, spec, index, duration,
                     self.config.factor * duration, self.judge_ask,
-                    recording=folder / "parties" / f"{scenario.stem}.json.gz",
+                    recording=folder / "parties" / f"{spec.key}.json.gz",
                     meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
             except ServerUnreachable:
                 raise  # le serveur est mort : la boucle s'arrête, la partie n'est pas notée
             except Exception as error:  # une partie en échec ne doit pas arrêter la nuit
-                self.log(f"{name} / {scenario.stem} : partie en échec\n"
+                self.log(f"{name} / {spec.key} : partie en échec\n"
                          + traceback.format_exc())
-                result = GameResult(scenario.name, index, 0.0, self.clock() - started, True,
-                                    Verdict(error=f"{FAILED_PREFIX} : {error!r}"))
-            games[scenario.name] = result
-            evaluation.games = [games[s.name] for s in self.scenarios if s.name in games]
+                result = GameResult(spec.scenario.name, index, 0.0, self.clock() - started,
+                                    True, Verdict(error=f"{FAILED_PREFIX} : {error!r}"),
+                                    spec.players)
+            games[spec.key] = result
+            evaluation.games = [games[g.key] for g in self.games if g.key in games]
             _write_json(path, evaluation.to_json())
             verdict = result.verdict
             judged = (f"impression {verdict.overall}" if not verdict.error
                       else f"non jugée : {verdict.error}")
-            self.log(f"{name} / {scenario.stem} : {result.game_seconds:.0f} s de jeu en "
+            self.log(f"{name} / {spec.key} : {result.game_seconds:.0f} s de jeu en "
                      f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}, "
                      f"{judged} ({self.clock() - started:.0f} s en tout)")
         return evaluation
@@ -273,7 +282,7 @@ class Optimisation:
         shown = [Shown(self.candidate(n), evaluations[n], order.index(n) + 1)
                  for n in order[: self.config.best]]
         parents = [item.candidate.name for item in shown]
-        task = task_text(len(self.scenarios), self.config.duration, self.config.factor)
+        task = task_text(self.games, self.config.duration, self.config.factor)
         carnet = self.notebook()
         answers = self.folder / "generations" / f"g{generation:02d}"
         for index in range(1, self.config.candidates + 1):
@@ -317,7 +326,7 @@ class Optimisation:
             user = notebook_text(generation, results, carnet, self.config.duration)
             ask = self._asker(self.folder / "generations" / f"g{generation:02d}", "carnet",
                               NOTEBOOK_TOKENS, NOTEBOOK_SAMPLING)
-            task = task_text(len(self.scenarios), self.config.duration, self.config.factor)
+            task = task_text(self.games, self.config.duration, self.config.factor)
             try:
                 carnet = parse_notebook(ask(task, user))
             except ValueError as error:

@@ -4,7 +4,7 @@ import pytest
 
 from jidar.optimisation.candidat import Candidate
 from jidar.optimisation.criteres import KEYS
-from jidar.optimisation.evaluation import Evaluation, GameResult
+from jidar.optimisation.evaluation import Evaluation, GameResult, GameSpec
 from jidar.optimisation.generateur import (
     Shown,
     candidate_text,
@@ -20,6 +20,7 @@ from jidar.optimisation.juge import Verdict
 from jidar.participants.llm import DATA_DIR
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
+SCENARIOS = DATA_DIR / "scenarios"
 
 
 def seed():
@@ -30,14 +31,18 @@ def seed():
 def evaluation(score=3, stopped=False):
     verdict = Verdict("Ça coupe beaucoup.", dict.fromkeys(KEYS, score), {}, score)
     return Evaluation([GameResult("train-de-minuit.md", 1, 63.0, 240.0, stopped, verdict),
-                       GameResult("pont.md", 2, 0.0, 1.0, True, Verdict(error="illisible"))])
+                       GameResult("pont.md", 2, 0.0, 1.0, True, Verdict(error="illisible"),
+                                  ("Yoko", "Xéna"))])
 
 
 def test_the_task_describes_everything_a_candidate_holds():
-    task = task_text(3, 120, 2)
+    games = [GameSpec(SCENARIOS / "train-de-minuit.md", ("Walter", "Zorro", "Yoko")),
+             GameSpec(SCENARIOS / "pont-des-corbeaux.md", ("Zorro",))]
+    task = task_text(games, 120, 2)
     for text in ("Tronc commun", "<agir>", "liste_etat", "rien_ecoute", "tokens_par_pensee",
-                 "Walter", "mj_laisse", "3 parties de 120 secondes", "=== PROFIL XÉNA ===",
-                 "{autre}"):
+                 "Walter", "mj_laisse", "2 parties de 120 secondes", "=== PROFIL XÉNA ===",
+                 "{autre}", "- train-de-minuit, avec Yoko, Zorro et Walter",
+                 "- pont-des-corbeaux, avec Zorro"):
         assert text in task, text
 
 
@@ -108,7 +113,9 @@ def test_the_prompt_shows_the_best_with_their_reports_and_what_is_proposed():
                      [other], 120)
     assert "- un point" in text and "rang 1" in text and "parmi 5" in text
     assert "arrêtée à 63 s de jeu sur 120" in text and "Ça coupe beaucoup." in text
-    assert "non jugée (illisible)" in text
+    assert "pont, avec Yoko et Xéna (arrêtée à 0 s de jeu sur 120, trop lente) : non jugée " \
+        "(illisible)" in text
+    assert "train-de-minuit, avec Yoko, Zorro, Xéna et Walter" in text
     assert "g01-01 : Moins de coupures." in text and "Écris le candidat g01-02" in text
     assert "=== SECTION MJ ===" in text
     assert "(vide" in user_text("c", "", [], 0, [], 120)

@@ -7,14 +7,19 @@ MJ, que toi seul connais » ; à terme, ce sera un document (spec I.9).
 
 ---
 
-Une partie d'environ une heure, pour quatre joueurs, dans un futur proche :
+Une partie d'environ une heure, pour un à quatre joueurs, dans un futur proche :
 une station de recherche au fond de l'océan.
 
-**Les personnages à attribuer** (ou à laisser choisir) :
+**Les personnages à attribuer**, un par joueur, dans cet ordre (ou à
+laisser choisir parmi les premiers) ; ceux qui restent sans joueur
+n'apparaissent pas, ou deviennent des personnages que tu fais vivre si
+l'histoire en a besoin :
 - Ama Kwarteng, ingénieure en chef, pragmatique, connaît chaque soudure ;
 - Teodor Lisk, biologiste marin, passionné jusqu'à l'imprudence ;
 - Sun-Hee Park, pilote de sous-marin, sang-froid, humour sec ;
 - Raphaël Dumont, médecin de la station, empathique, un peu anxieux.
+
+Les personnages sans joueur sont à bord : ils peuvent prêter main-forte.
 
 **Le point de départ.** Station Thalassa, quatre cents mètres de fond. Les
 personnages viennent de rentrer d'une plongée quand l'alarme hurle : le module
@@ -35,8 +40,9 @@ faire savoir. La compagnie qui finance la station a programmé MERIDIAN pour
 - L'oxygène du module C tiendra environ deux heures.
 
 **Scène 2 — la station.**
-- Le journal de MERIDIAN est verrouillé ; Ama peut le forcer depuis la salle
-  des machines, au risque de déclencher un arrêt de sécurité.
+- Le journal de MERIDIAN est verrouillé ; on peut le forcer depuis la salle
+  des machines (c'est le métier d'Ama), au risque de déclencher un arrêt de
+  sécurité.
 - Dehors, par les grandes baies, des lueurs bleues tournent lentement autour
   de la station.
 

@@ -14,10 +14,12 @@ uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resulta
 
 Options : `--generations N` (2 par défaut ; 0 : les seuls départs),
 `--candidats` (6 par génération), `--meilleurs` (3 montrés au générateur),
-`--scenarios` (noms de `data/scenarios/`, séparés par des virgules ; trois
-par défaut), `--duree` (120 s de jeu par partie), `--facteur` (borne en temps
-réel : 2 fois la durée), `--fiche` (Gemma par défaut), `--depart` (les
-candidats de départ). Une optimisation interrompue reprend où elle en était
+`--parties` (chacune un scénario de `data/scenarios/` et ses joueurs :
+`"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
+par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
+`--duree` (90 s de jeu par partie), `--facteur` (borne en temps réel : 4 fois
+la durée), `--fiche` (Gemma par défaut), `--depart` (les candidats de
+départ). Une optimisation interrompue reprend où elle en était
 quand on relance la même commande ; son cadre est fixé à sa création, seul
 `--generations` peut changer.
 
@@ -29,10 +31,14 @@ réglages (`reglages.toml`, utilisable tel quel par `demos/demo_llm.py
 dans `demos/visionneuse.html`. Les résultats ne sont pas commités
 (`resultats/` est ignoré).
 
-**Durée.** Une partie prend au plus deux fois sa durée en temps réel, plus
-le jugement ; avec les défauts (trois scénarios, neuf départs, six candidats
-par génération), compter jusqu'à deux heures pour les départs, puis une
-heure et demie par génération, au pire.
+**Durée.** Gemma avance à environ un tiers du temps réel (essais du 29
+novembre) : une partie de 90 s en prend environ quatre et demie, six au plus
+(la borne), plus le jugement. Avec les défauts (quatre parties, neuf
+départs, six candidats par génération), compter environ trois heures pour
+les départs, puis deux par génération.
+
+Les dossiers des essais du 29 novembre (cadre sans joueurs) ne se reprennent
+pas : recommencer dans un dossier neuf.
 
 **Départs** (`depart/`) : six variantes écrites pour la première génération,
 de styles volontairement éloignés — `minimaliste` (le moins de texte

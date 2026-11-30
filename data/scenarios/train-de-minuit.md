@@ -7,14 +7,17 @@ connais » ; à terme, ce sera un document (spec I.9).
 
 ---
 
-Une partie d'environ une heure, pour quatre joueurs, dans un pays imaginaire
+Une partie d'environ une heure, pour un à quatre joueurs, dans un pays imaginaire
 des années 1920 : automobiles rares, télégraphe, trains à vapeur.
 
-**Les personnages à attribuer** (ou à laisser choisir) :
+**Les personnages à attribuer**, un par joueur, dans cet ordre (ou à
+laisser choisir parmi les premiers) ; ceux qui restent sans joueur
+n'apparaissent pas, ou deviennent des personnages que tu fais vivre si
+l'histoire en a besoin :
 - Odile Varenne, journaliste, culottée, toujours un carnet à la main ;
 - le docteur Anselme Brac, médecin de campagne, calme et méthodique ;
-- Mirko, jeune pickpocket au grand cœur, qui voyage sans billet ;
-- la comtesse Hélène de Saint-Aubry, ruinée mais fière, observatrice redoutable.
+- la comtesse Hélène de Saint-Aubry, ruinée mais fière, observatrice redoutable ;
+- Mirko, jeune pickpocket au grand cœur, qui voyage sans billet.
 
 **Le point de départ.** L'express de nuit Valmont–Port-Lazare roule dans la
 neige. Vers minuit, un cri retentit dans la voiture-lit numéro trois. Les
@@ -31,7 +34,7 @@ pour ne rien voir.
 
 **Scène 1 — le compartiment vide.**
 - La fenêtre est ouverte, mais la neige sur le rebord est intacte : personne
-  n'est passé par là (le docteur ou la comtesse peuvent le remarquer).
+  n'est passé par là (un personnage attentif peut le remarquer).
 - Le sang est déjà froid et trop abondant pour une blessure qui laisse marcher.
 - Ferdinand insiste pour qu'on « ne touche à rien » et veut fermer la voiture.
 

@@ -8,13 +8,16 @@ ce sera un document (spec I.9).
 
 ---
 
-Une partie d'environ une heure, pour quatre joueurs, dans un monde de conte :
+Une partie d'environ une heure, pour un à quatre joueurs, dans un monde de conte :
 une ville où l'on vend et achète des souvenirs comme des fruits.
 
-**Les personnages à attribuer** (ou à laisser choisir) :
-- Pimprenelle, fée de poche grincheuse, ne mesure qu'une main de haut ;
-- Bastien, apprenti horloger, maladroit et sincère ;
+**Les personnages à attribuer**, un par joueur, dans cet ordre (ou à
+laisser choisir parmi les premiers) ; ceux qui restent sans joueur
+n'apparaissent pas, ou deviennent des personnages que tu fais vivre si
+l'histoire en a besoin :
 - Grand-Mère Ortie, sorcière à la retraite, qui oublie tout sauf les recettes ;
+- Bastien, apprenti horloger, maladroit et sincère ;
+- Pimprenelle, fée de poche grincheuse, ne mesure qu'une main de haut ;
 - Capitaine Mousse, chat parlant, ancien pirate, très digne.
 
 **Le point de départ.** Chaque année, à la pleine lune, le Marché aux

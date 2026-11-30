@@ -4,7 +4,7 @@ d'ensemble, pensées comprises — et la juge critère par critère, de 1 à 5 o
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,7 +12,7 @@ from .cadre import briefs_text
 from .criteres import CRITERIA, KEYS, OVERALL
 
 SYSTEM = """Tu es un juge expérimenté de parties de jeu de rôle, chargé d'évaluer une table \
-virtuelle où tous les participants sont des IA : une maîtresse du jeu, Vera, et quatre \
+virtuelle où tous les participants sont des IA : une maîtresse du jeu, Vera, et un à quatre \
 joueurs. Ils jouent à l'oral et en direct ; on te donne le transcript de la partie, avec les \
 pensées des participants (que les autres n'entendent pas).
 
@@ -38,13 +38,14 @@ Réponds uniquement par un objet JSON, sans rien autour :
 précis tirés du transcript",
  "criteres": {{{schema}}},
  "impression": 3}}
-où chaque critère est {{"note": 1 à 5 ou null, "pourquoi": "une phrase"}}."""
+où chaque critère est {{"note": 1 à 5 ou null, "pourquoi": "une phrase"}}, et l'impression \
+d'ensemble un entier de 1 à 5, jamais null."""
 
 USER = """## Le scénario (connu de la seule maîtresse du jeu)
 
 {scenario}
 
-## Le tempérament des participants
+## À la table, et le tempérament de chacun
 
 {briefs}
 
@@ -84,13 +85,17 @@ def system_text() -> str:
 
 
 def user_text(scenario: str, overview: str, game_seconds: float, duration: float,
-              stopped: bool) -> str:
+              stopped: bool, players: Sequence[str] | None = None) -> str:
+    """Le message du juge : le scénario, qui est à la table (Vera et les
+    joueurs nommés, tous si None) et le tempérament de chacun, la durée et la
+    vue d'ensemble de la partie."""
     if stopped:
         when = (f"La partie devait durer {duration:.0f} s de jeu ; trop lente, elle a été "
                 f"arrêtée à {game_seconds:.0f} s.")
     else:
         when = f"La partie a duré {game_seconds:.0f} s de jeu."
-    return USER.format(scenario=scenario, briefs=briefs_text(), duration=when,
+    names = None if players is None else ["Vera", *players]
+    return USER.format(scenario=scenario, briefs=briefs_text(names), duration=when,
                        overview=overview.strip() or "(rien n'a été dit)")
 
 
@@ -130,11 +135,13 @@ def parse(answer: str) -> Verdict:
 
 
 def judge(ask: Callable[[str, str], str], scenario: str, overview: str, game_seconds: float,
-          duration: float, stopped: bool, attempts: int = 2) -> Verdict:
+          duration: float, stopped: bool, players: Sequence[str] | None = None,
+          attempts: int = 2) -> Verdict:
     """Le jugement d'une partie ; `ask(système, utilisateur)` interroge le
     modèle. Une réponse illisible est redemandée, l'erreur en tête ; après
     `attempts` essais, le verdict porte l'erreur."""
-    system, user = system_text(), user_text(scenario, overview, game_seconds, duration, stopped)
+    system = system_text()
+    user = user_text(scenario, overview, game_seconds, duration, stopped, players)
     error = ""
     for _ in range(attempts):
         prompt = user if not error else (

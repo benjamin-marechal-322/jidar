@@ -1,13 +1,14 @@
 """La table entièrement LLM, jouée en temps virtuel sur le double du service
 (conception 9)."""
 
-import itertools
 import random
+
+import pytest
 
 from jidar import recording
 from jidar.inference import FakeInferenceService
 from jidar.participants.llm import DATA_DIR, ModelSheet
-from jidar.table import LLM_TABLE, STEP, play_table, table_participants
+from jidar.table import LLM_TABLE, STEP, play_table, seated, table_participants
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 SCENARIO = DATA_DIR / "scenarios" / "train-de-minuit.md"
@@ -51,11 +52,35 @@ def test_a_game_is_played_for_its_duration_and_recorded(tmp_path):
     assert meta["reglages"]["question"]["forme"] == "question"
 
 
-def test_a_game_too_slow_in_real_time_is_stopped():
+def test_a_game_too_slow_in_real_time_is_stopped_within_a_step():
+    """La borne est contrôlée avant chaque événement du pilote, pas seulement
+    entre deux pas : la partie s'arrête dès qu'elle est dépassée, au dernier
+    événement traité ; l'écriture de l'enregistrement ne compte pas."""
     sheet = ModelSheet.load(GEMMA)
-    ticks = itertools.count(0, 7)  # chaque lecture de l'horloge : 7 s de plus
+    now = [0.0]
+
+    def clock():
+        now[0] += 0.01  # chaque lecture de l'horloge : 10 ms de plus
+        return now[0]
     steps = []
-    game = play_table(service(), sheet, SCENARIO, 60.0, wall_limit=20.0,
-                      clock=lambda: next(ticks), on_step=lambda t, w: steps.append((t, w)))
-    assert game.stopped and game.game_seconds == 3 * STEP
-    assert steps == [(STEP, 7), (2 * STEP, 14), (3 * STEP, 21)]
+    game = play_table(service(), sheet, SCENARIO, 60.0, wall_limit=1.0, clock=clock,
+                      on_step=lambda t, w: steps.append((t, w)))
+    assert game.stopped and 0 < game.game_seconds < 60.0
+    assert 1.0 < game.wall_seconds < 1.05
+    assert steps[-1][0] == game.game_seconds
+    assert [t for t, _ in steps[:-1]] == [STEP * (i + 1) for i in range(len(steps) - 1)]
+    assert game.engine.transcript.present.event_index >= 0
+
+
+def test_a_game_seats_the_game_master_and_the_named_players(tmp_path):
+    sheet = ModelSheet.load(GEMMA)
+    path = tmp_path / "partie.json.gz"
+    game = play_table(service(), sheet, SCENARIO, 2.0, players=["Walter", "Zorro"],
+                      recording=path)
+    assert sorted(game.llms) == ["vera", "walter", "zorro"]
+    assert list(game.engine.transcript.participants) == ["vera", "zorro", "walter"]
+    assert recording.read(path)["meta"]["joueurs"] == ["Zorro", "Walter"]
+    assert seated(None) == LLM_TABLE
+    for wrong in ([], ["Zorro", "Zorro"], ["Alice"]):
+        with pytest.raises(ValueError, match="joueurs invalides"):
+            seated(wrong)

@@ -1185,7 +1185,10 @@ participants sont exactement ceux du moteur (`reactive_ids`,
   modifiable (un cache, un générateur aléatoire commun), mais de vrais LLM
   sont interrogés ensemble. Le temps de
   calcul ne compte pas dans le temps virtuel : la partie avance au plus vite
-  (régime sans humain) ;
+  (régime sans humain). `run(until, stop)` consulte `stop` avant chaque
+  événement et s'arrête plus tôt s'il répond oui (une borne en temps réel,
+  9.1) : l'horloge reste au dernier événement traité, et la suite reprend
+  là, au même déroulé ;
 - le **pilote temps réel** (`RealTimePilot`, `realtime_pilot.py`) —
   attentes réelles. Le moteur n'est touché que par le fil qui appelle
   `run` ; les autres fils lui rapportent par une file :
@@ -1962,15 +1965,21 @@ relais.
 ## 9.1 La table et le cadre
 
 `jidar.table` joue une partie entièrement LLM en temps virtuel : Vera mène,
-Yoko, Zorro, Xéna et Walter jouent, sur un scénario de `data/scenarios/`
-donné à la seule MJ (à la suite de son profil, provisoirement : spec I.9).
-La partie dure une durée de jeu fixée ; une borne en temps réel, contrôlée
-toutes les demi-secondes de jeu, l'arrête plus tôt si elle est trop lente
-(`TableGame.stopped`). Elle est enregistrée (8), pour la visionneuse.
+un à quatre joueurs parmi Yoko, Zorro, Xéna et Walter jouent (`seated`), sur
+un scénario de `data/scenarios/` donné à la seule MJ (à la suite de son
+profil, provisoirement : spec I.9). Les scénarios sont écrits pour un à
+quatre joueurs : leurs personnages sont rangés par ordre d'importance, la MJ
+distribue les premiers et fait vivre ou écarte les autres. La partie dure
+une durée de jeu fixée ; une borne en temps réel, contrôlée avant chaque
+événement du pilote (4.6), l'arrête plus tôt si elle est trop lente
+(`TableGame.stopped`) — la durée atteinte est celle du dernier événement
+traité, et l'écriture de l'enregistrement ne compte pas dans le temps réel.
+Elle est enregistrée (8), pour la visionneuse.
 
 Le cadre fixe de l'optimisation : la table, le **tempérament** de chaque
-participant (une ligne, `cadre.BRIEFS`), les scénarios, la durée de jeu
-(120 s par défaut) et la borne en temps réel (deux fois la durée).
+participant (une ligne, `cadre.BRIEFS`), les parties (9.3), la durée de jeu
+(90 s par défaut) et la borne en temps réel (quatre fois la durée : Gemma
+avance à environ un tiers du temps réel).
 
 ## 9.2 Les candidats
 
@@ -1991,9 +2000,14 @@ l'optimisation, de styles volontairement éloignés
 
 ## 9.3 L'évaluation
 
-Chaque candidat joue une partie par scénario, les mêmes pour tous, avec la
-même graine pour un scénario donné (son rang). Le juge (`juge.py`) — le même
-modèle, par `chat.py` — reçoit le scénario, les tempéraments, la vue
+Chaque candidat joue les mêmes **parties**, chacune un scénario et ses
+joueurs (`evaluation.GameSpec`), avec la même graine pour une partie donnée
+(son rang). Par défaut, des tables de deux à cinq participants : le train
+de minuit avec les quatre joueurs, la station Thalassa avec Zorro, Xéna et
+Walter, le pont des Corbeaux avec Yoko et Xéna (les deux bavardes),
+le marché aux souvenirs avec Zorro seul (le réservé, seul face à la MJ).
+Le juge (`juge.py`) — le même modèle, par `chat.py` — reçoit le scénario,
+qui est à la table et le tempérament de chacun, la vue
 d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte ; il
 rend un objet JSON : un court rapport, une note de 1 à 5 ou « non
 évaluable » (null) pour chacun des treize critères (`criteres.py`), avec une

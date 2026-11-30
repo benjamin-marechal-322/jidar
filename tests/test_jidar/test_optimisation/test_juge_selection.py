@@ -24,6 +24,8 @@ def test_the_judge_knows_the_criteria_and_the_game():
     assert all(key in system_text() for key in KEYS)
     text = user_text("Le scénario.", "[Yoko parle] Bonjour.", 63.0, 120.0, stopped=True)
     assert "arrêtée à 63 s" in text and "Le scénario." in text and "Zorro" in text
+    two = user_text("S.", "[Yoko parle] Bonjour.", 10.0, 120.0, False, ("Yoko",))
+    assert "- Vera :" in two and "- Yoko :" in two and "Zorro" not in two
 
 
 def test_a_verdict_is_read_with_its_unjudged_criteria():

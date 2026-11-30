@@ -176,7 +176,13 @@ départ — six variantes de styles éloignés et les réglages existants —, e
 chaque génération des candidats écrits par le modèle au vu des meilleurs,
 joués sur les mêmes scénarios, jugés par le modèle critère par critère,
 classés par fronts de Pareto ; un carnet d'enseignements récrit à chaque
-génération. Reste à la lancer sur Gemma.
+génération. Premiers essais sur Gemma le 29 novembre : le juge est précis,
+mais toutes les parties tournent au ping-pong de coupures, Gemma avance à un
+tiers du temps réel, et le serveur s'effondre sous la charge (cause en cours
+d'étude : `exps/limites_sglang/`). Le 30 novembre : exposant de « couper » à
+0,01 dans toutes les configurations de départ (`exps/calibrage_coupures/`),
+parties de deux à cinq participants (scénarios pour un à quatre joueurs),
+borne en temps réel contrôlée à chaque événement.
 
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang

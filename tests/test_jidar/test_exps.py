@@ -231,3 +231,18 @@ def test_bench_recognizes_sglang_then_falls_back_to_vllm(bench):
     vllm = FakeClient(RuntimeError("404"), {"data": [{"id": "v"}]})
     api = bench.connect(vllm)
     assert isinstance(api, bench.Vllm) and api.name == "v"
+
+
+def test_the_optimiser_reads_its_games(monkeypatch):
+    """Les parties par défaut de l'optimisation : des tables de deux à cinq
+    participants, sur des scénarios du dépôt (conception 9.3)."""
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import optimiser
+
+    games = optimiser.parse_games(optimiser.DEFAULT_GAMES)
+    assert [len(game.players) for game in games] == [4, 3, 2, 1]
+    assert all(game.scenario.is_file() for game in games)
+    assert games[2].key == "pont-des-corbeaux-yoko-xena"
+    for wrong in ("inconnu:Yoko", "train-de-minuit:Alice", "train-de-minuit:"):
+        with pytest.raises(ValueError):
+            optimiser.parse_games(wrong)

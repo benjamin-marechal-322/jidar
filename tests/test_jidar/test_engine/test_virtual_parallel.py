@@ -52,3 +52,29 @@ def test_parallel_lanes_run_at_the_same_time():
     engine, pilot = table([], [zorro, yoko], parallel=True)
     pilot.run(until=1.0)
     assert zorro.met and yoko.met
+
+
+def test_a_stop_check_ends_the_run_early_and_keeps_the_clock_at_the_last_event():
+    """Une borne en temps réel (`stop`) arrête le déroulé avant `until` : rien
+    après le dernier événement traité, et la suite reprend où il s'est
+    arrêté — le même déroulé, en deux fois."""
+    whole = scene(False)
+    calls = []
+
+    def stop():
+        calls.append(None)
+        return len(calls) > 40
+
+    alice = human("alice", at(0, 4, act(Action.TAKE_FLOOR)), at(0, 4, say("Bonjour !")),
+                  at(1, 2, say(" Comment allez-vous ?")), at(1, 3, act(Action.STOP_SPEAKING)))
+    zorro = llm("zorro", segments=[("Je m'appelle Zorro.", True)],
+                actions=[(1, 7, Action.RAISE_HAND, {}), (2, 5, Action.TAKE_FLOOR, {})])
+    yoko = llm("yoko", actions=[(4, 4, Action.TAKE_FLOOR, {})],
+               segments=[("Enchantée, moi c'est Yoko.", True)])
+    engine, pilot = table([alice], [zorro, yoko], latencies={"zorro": 0.3})
+    assert pilot.run(until=6.0, stop=stop) is False
+    stopped_at = pilot.now
+    assert 0 < stopped_at < 6.0 and len(pilot.log) < len(whole.log)
+    assert all(when <= stopped_at for when, _ in pilot.log)
+    assert pilot.run(until=6.0) is True and pilot.now == 6.0
+    assert [repr(entry) for entry in pilot.log] == [repr(e) for e in whole.log]

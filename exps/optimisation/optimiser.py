@@ -9,7 +9,7 @@ Usage (serveur lancé, voir doc/serveurs.md) :
     uv run python exps/optimisation/optimiser.py --dossier … --generations 3
 
 Une optimisation interrompue (Ctrl-C, panne) reprend où elle en était : on
-relance la même commande. Son cadre (fiche, scénarios, durée, effectifs) est
+relance la même commande. Son cadre (fiche, parties, durée, effectifs) est
 fixé à sa création ; `--generations` peut croître d'une reprise à l'autre.
 Le classement est dans `resume.md`, le journal dans `journal.txt` ; chaque
 partie est enregistrée, pour la visionneuse (`demos/visionneuse.html`).
@@ -21,10 +21,17 @@ from pathlib import Path
 
 from jidar.inference import SGLangService
 from jidar.optimisation.boucle import Config, Optimisation, seed_paths
+from jidar.optimisation.evaluation import GameSpec
 from jidar.participants.llm import DATA_DIR
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_SCENARIOS = ["train-de-minuit", "station-thalassa", "pont-des-corbeaux"]
+#: Les parties de l'évaluation : un scénario et ses joueurs, des tables de
+#: deux à cinq participants (conception 9.3). Chaque joueur en joue deux ou
+#: trois ; les bavardes ensemble à deux, Zorro le réservé seul face à la MJ.
+DEFAULT_GAMES = ("train-de-minuit:Yoko+Zorro+Xéna+Walter,"
+                 "station-thalassa:Zorro+Xéna+Walter,"
+                 "pont-des-corbeaux:Yoko+Xéna,"
+                 "marche-aux-souvenirs:Zorro")
 #: Les départs : les variantes écrites pour l'optimisation, et les réglages
 #: existants.
 DEFAULT_SEEDS = [HERE / "depart", *(DATA_DIR / "reglages" / f"{name}.toml"
@@ -34,6 +41,18 @@ DEFAULT_SEEDS = [HERE / "depart", *(DATA_DIR / "reglages" / f"{name}.toml"
 TOP_LOGPROBS = 20
 
 
+def parse_games(text: str) -> list[GameSpec]:
+    """Les parties de `--parties` : « scénario:Joueur+Joueur,… »."""
+    games = []
+    for item in filter(None, (part.strip() for part in text.split(","))):
+        scenario, _, players = item.partition(":")
+        path = (DATA_DIR / "scenarios" / f"{scenario.strip()}.md").resolve()
+        if not path.is_file():
+            raise ValueError(f"scénario inconnu : {scenario.strip()}")
+        games.append(GameSpec(path, tuple(p.strip() for p in players.split("+") if p.strip())))
+    return games
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--url", default="http://localhost:30000")
@@ -41,10 +60,11 @@ def main() -> None:
     parser.add_argument("--generations", type=int, default=2,
                         help="la dernière génération à mener (0 : les seuls départs)")
     parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
-    parser.add_argument("--scenarios", default=",".join(DEFAULT_SCENARIOS),
-                        help="noms de data/scenarios/, séparés par des virgules")
-    parser.add_argument("--duree", type=float, default=120.0, help="secondes de jeu par partie")
-    parser.add_argument("--facteur", type=float, default=2.0,
+    parser.add_argument("--parties", default=DEFAULT_GAMES,
+                        help="les parties, séparées par des virgules : un scénario de "
+                             "data/scenarios/, deux-points, ses joueurs séparés par des +")
+    parser.add_argument("--duree", type=float, default=90.0, help="secondes de jeu par partie")
+    parser.add_argument("--facteur", type=float, default=4.0,
                         help="borne en temps réel d'une partie, en multiple de sa durée")
     parser.add_argument("--candidats", type=int, default=6, help="candidats par génération")
     parser.add_argument("--meilleurs", type=int, default=3,
@@ -55,10 +75,11 @@ def main() -> None:
     args = parser.parse_args()
 
     folder = Path(args.dossier).resolve()
-    scenarios = [str((DATA_DIR / "scenarios" / f"{name.strip()}.md").resolve())
-                 for name in args.scenarios.split(",") if name.strip()]
-    config = Config(str(Path(args.fiche).resolve()), scenarios, args.duree, args.facteur,
-                    args.candidats, args.meilleurs)
+    try:
+        config = Config(str(Path(args.fiche).resolve()), parse_games(args.parties), args.duree,
+                        args.facteur, args.candidats, args.meilleurs)
+    except ValueError as error:
+        sys.exit(f"--parties : {error}")
     service = SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)
     model = service.server_info().get("model_path", "?")
     stored = (folder / "config.json").exists()

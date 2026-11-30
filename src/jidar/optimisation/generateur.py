@@ -18,7 +18,7 @@ from jidar.participants.llm.prompt import FORMS
 from .cadre import briefs_text
 from .candidat import CONSIGNES_SECTIONS, PROFILE_NAMES, Candidate, check, dump_toml
 from .criteres import AXES, CRITERIA, OVERALL
-from .evaluation import Evaluation
+from .evaluation import Evaluation, GameSpec
 
 #: Les sections des réglages d'un candidat, et leurs clés.
 SETTINGS_KEYS = {
@@ -142,8 +142,9 @@ tokens_par_pensee = 16"""
 TASK = """\
 Tu conçois des réglages pour JIDAR, un logiciel de jeu de rôle sur table où des IA \
 jouent à l'oral et en direct, avec ou sans humains. Ton travail : proposer un candidat — \
-des consignes, des profils et des réglages — qui fasse jouer au mieux une table de cinq IA, \
-en apprenant des évaluations des candidats précédents.
+des consignes, des profils et des réglages — qui fasse jouer au mieux une table d'IA — une \
+maîtresse du jeu et d'un à quatre joueurs —, en apprenant des évaluations des candidats \
+précédents.
 
 ## Comment joue un participant IA
 
@@ -204,7 +205,8 @@ dit au modèle qui il anime (son nom) et décrit ce participant à la table, jam
 librement, dans ce cadre :
 {briefs}
 Tous les participants savent qu'ils sont des IA, comme toute la table ; leur profil ne leur \
-prête aucune vie hors de la table.
+prête aucune vie hors de la table. Écris les cinq profils, même si un joueur n'est pas de \
+toutes les parties ; et des consignes qui valent pour une table de deux comme de cinq.
 3. **Les réglages**, complets — chaque clé est obligatoire, aucune n'a de valeur par défaut :
 ```toml
 {settings}
@@ -217,8 +219,10 @@ de listes numérotées, pas de lignes « --- », pas de titres « ## ».
 
 ## L'évaluation
 
-Chaque candidat joue {games} parties de {duration} secondes de jeu, chacune sur un scénario \
-différent, les mêmes pour tous les candidats et avec le même hasard. Une partie dont le \
+Chaque candidat joue {count} parties de {duration} secondes de jeu, les mêmes pour tous les \
+candidats et avec le même hasard ; chacune a son scénario et ses joueurs, autour de Vera :
+{games}
+Une partie dont le \
 temps de calcul dépasse {factor} fois sa durée est arrêtée et jugée sur ce qu'elle montre : \
 ce qui multiplie les appels au modèle — par exemple, des coupures en cascade — se paie. \
 Un juge, le même modèle, lit le transcript avec les pensées ; il connaît le scénario et les \
@@ -301,15 +305,24 @@ def _number(value: float | None) -> str:
     return "non évalué" if value is None else f"{value:.1f}".replace(".", ",")
 
 
-def task_text(games: int, duration: float, factor: float) -> str:
+def players_text(players: Sequence[str]) -> str:
+    """Des joueurs en clair : « Yoko, Zorro et Walter »."""
+    names = list(players)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} et {names[-1]}"
+
+
+def task_text(games: Sequence[GameSpec], duration: float, factor: float) -> str:
     """Le message système du générateur : la tâche, complète."""
+    listed = "\n".join(f"- {game.scenario.stem}, avec {players_text(game.players)}"
+                        for game in games)
     criteria = "\n".join(
         f"- {name} ({axis}) :\n" + "\n".join(f"  - {c.key} — {c.text}" for c in CRITERIA
                                              if c.axis == axis)
         for axis, name in AXES.items())
     return TASK.format(transcript=TRANSCRIPT_EXAMPLE, list_form=LIST_FORM_EXAMPLE,
                        question_form=QUESTION_FORM_EXAMPLE, briefs=briefs_text(),
-                       settings=SETTINGS_DOC, games=games, duration=f"{duration:.0f}",
+                       settings=SETTINGS_DOC, count=len(games), games=listed,
+                       duration=f"{duration:.0f}",
                        factor=f"{factor:g}".replace(".", ","), overall=OVERALL,
                        criteria=criteria)
 
@@ -332,10 +345,11 @@ def evaluation_text(evaluation: Evaluation, duration: float) -> str:
     for game in evaluation.games:
         reached = (f"arrêtée à {game.game_seconds:.0f} s de jeu sur {duration:.0f}, trop lente"
                    if game.stopped else f"{game.game_seconds:.0f} s de jeu")
+        where = f"{game.scenario.removesuffix('.md')}, avec {players_text(game.players)}"
         if game.verdict.error:
-            lines.append(f"- {game.scenario} ({reached}) : non jugée ({game.verdict.error})")
+            lines.append(f"- {where} ({reached}) : non jugée ({game.verdict.error})")
         else:
-            lines.append(f"- {game.scenario} ({reached}), impression "
+            lines.append(f"- {where} ({reached}), impression "
                          f"{_number(game.verdict.overall)} : {game.verdict.report}")
     return "\n".join(lines)
 

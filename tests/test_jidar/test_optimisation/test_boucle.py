@@ -8,10 +8,11 @@ import random
 import pytest
 
 import jidar.optimisation.boucle as boucle
+from jidar import recording
 from jidar.inference import FakeInferenceService, ServerUnreachable
 from jidar.optimisation.boucle import Config, Optimisation, seed_candidate, seed_intention
 from jidar.optimisation.criteres import KEYS
-from jidar.optimisation.evaluation import GameResult
+from jidar.optimisation.evaluation import GameResult, GameSpec
 from jidar.optimisation.generateur import candidate_text
 from jidar.optimisation.juge import Verdict
 from jidar.participants.llm import DATA_DIR
@@ -20,6 +21,8 @@ GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 DEFAULT = DATA_DIR / "reglages" / "defaut.toml"
 SCENARIOS = [DATA_DIR / "scenarios" / "train-de-minuit.md",
              DATA_DIR / "scenarios" / "station-thalassa.md"]
+#: Les joueurs de chaque partie : des tables de trois et de deux.
+SEATS = [("Xéna", "Zorro"), ("Yoko",)]
 
 
 class Server:
@@ -51,7 +54,8 @@ class Server:
 
 
 def config(scenarios=SCENARIOS):
-    return Config(str(GEMMA), [str(s) for s in scenarios], duration=2.0, candidates=2, best=1)
+    games = [GameSpec(path, seats) for path, seats in zip(scenarios, SEATS)]
+    return Config(str(GEMMA), games, duration=2.0, candidates=2, best=1)
 
 
 def test_a_seed_is_named_after_its_file_with_its_first_comments_as_intention():
@@ -71,7 +75,9 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     evaluation = run.evaluation("g01-01")
     assert [g.scenario for g in evaluation.games] == [s.name for s in SCENARIOS]
     assert [g.seed for g in evaluation.games] == [1, 2]
-    assert (tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa.json.gz").exists()
+    assert [g.players for g in evaluation.games] == [("Zorro", "Xéna"), ("Yoko",)]
+    recorded = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko.json.gz"
+    assert recording.read(recorded)["meta"]["joueurs"] == ["Yoko"]
     assert (tmp_path / "carnet.md").read_text(encoding="utf-8") == "- leçon 2"
     assert (tmp_path / "generations" / "g01" / "g01-01-1.txt").exists()
     summary = (tmp_path / "resume.md").read_text(encoding="utf-8")
@@ -152,9 +158,9 @@ def test_a_game_noted_in_failure_is_replayed_on_resume(tmp_path):
     results = [
         GameResult(SCENARIOS[0].name, 1, 0.0, 1.0, True,
                    Verdict(error="partie en échec : SGLangError('POST /detokenize : "
-                                 "serveur injoignable ou réponse coupée')")),
+                                 "serveur injoignable ou réponse coupée')"), ("Zorro", "Xéna")),
         GameResult(SCENARIOS[1].name, 2, 2.0, 3.0, False,
-                   Verdict(error="réponse du juge sans « criteres »")),
+                   Verdict(error="réponse du juge sans « criteres »"), ("Yoko",)),
     ]
     path = tmp_path / "candidats" / "g00-defaut" / "evaluation.json"
     path.write_text(json.dumps([g.to_json() for g in results], ensure_ascii=False),
@@ -189,3 +195,16 @@ def test_an_abandoned_candidate_is_not_tried_again_on_resume(tmp_path):
         encoding="utf-8")
     Optimisation.open(tmp_path, server.fake, log=lambda text: None).run(1, [DEFAULT])
     assert server.counts["generateur"] == 4
+
+
+def test_the_frame_refuses_repeated_or_missing_games_and_old_folders():
+    with pytest.raises(ValueError, match="répétées"):
+        Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))] * 2)
+    with pytest.raises(ValueError, match="absentes"):
+        Config(str(GEMMA), [])
+    with pytest.raises(ValueError, match="joueurs invalides"):
+        GameSpec(SCENARIOS[0], ("Alice",))
+    with pytest.raises(ValueError, match="dossier neuf"):
+        Config.from_json({"fiche": str(GEMMA), "scenarios": [str(SCENARIOS[0])]})
+    frame = config()
+    assert Config.from_json(json.loads(json.dumps(frame.to_json()))) == frame

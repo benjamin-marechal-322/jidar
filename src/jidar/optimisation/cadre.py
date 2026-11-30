@@ -2,6 +2,8 @@
 participant de la table, qu'un candidat ne change pas — il en récrit
 librement le profil, dans ce cadre."""
 
+from collections.abc import Iterable
+
 #: Le tempérament de chaque participant, par nom.
 BRIEFS = {
     "Vera": "la maîtresse du jeu : mène avec chaleur et précision, descriptions brèves et "
@@ -21,6 +23,8 @@ BRIEFS = {
 }
 
 
-def briefs_text() -> str:
-    """Les tempéraments, une ligne par participant."""
-    return "\n".join(f"- {name} : {brief}" for name, brief in BRIEFS.items())
+def briefs_text(names: Iterable[str] | None = None) -> str:
+    """Les tempéraments, une ligne par participant : ceux qui sont nommés,
+    tous sinon."""
+    keep = set(BRIEFS) if names is None else set(names)
+    return "\n".join(f"- {name} : {brief}" for name, brief in BRIEFS.items() if name in keep)

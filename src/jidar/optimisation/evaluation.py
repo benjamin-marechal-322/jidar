@@ -1,8 +1,10 @@
-"""L'évaluation d'un candidat (conception 9) : une partie par scénario, sur
-la table LLM, d'une durée de jeu fixée et bornée en temps réel, enregistrée,
-puis jugée ; et les notes qui en découlent."""
+"""L'évaluation d'un candidat (conception 9.3) : des parties fixées — chacune
+un scénario et ses joueurs —, sur la table LLM, d'une durée de jeu fixée et
+bornée en temps réel, enregistrées, puis jugées ; et les notes qui en
+découlent."""
 
-from collections.abc import Callable, Mapping
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import mean
@@ -11,17 +13,54 @@ from typing import Any
 from jidar.inference import InferenceService
 from jidar.participants.llm import ModelSheet
 from jidar.participants.llm.sheet import scenario_text
-from jidar.table import play_table
+from jidar.table import PLAYERS, play_table, seated
 
 from .juge import Verdict, judge
 from .selection import axis_scores, criterion_means
 
 
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
+
+
+def game_key(scenario: str, players: Sequence[str]) -> str:
+    """Le nom d'une partie : son scénario (le nom du fichier, sans suffixe) et
+    ses joueurs — « pont-des-corbeaux-yoko-xena »."""
+    return "-".join([scenario.removesuffix(".md"), *(_plain(name) for name in players)])
+
+
+@dataclass(frozen=True)
+class GameSpec:
+    """Une partie de l'évaluation : un scénario (son chemin) et ses joueurs,
+    dans l'ordre de la table (conception 9.3)."""
+
+    scenario: Path
+    players: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "scenario", Path(self.scenario))
+        seated(self.players)  # des joueurs de la table, sans répétition
+        order = tuple(name for name in PLAYERS if name in self.players)
+        object.__setattr__(self, "players", order)
+
+    @property
+    def key(self) -> str:
+        return game_key(self.scenario.name, self.players)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"scenario": str(self.scenario), "joueurs": list(self.players)}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "GameSpec":
+        return cls(Path(data["scenario"]), tuple(data["joueurs"]))
+
+
 @dataclass
 class GameResult:
-    """Une partie jouée et jugée : son scénario (le nom du fichier), sa
-    graine, la durée de jeu atteinte, le temps réel passé, si elle a été
-    arrêtée faute de temps réel, et le jugement."""
+    """Une partie jouée et jugée : son scénario (le nom du fichier), ses
+    joueurs, sa graine, la durée de jeu atteinte, le temps réel passé, si
+    elle a été arrêtée faute de temps réel, et le jugement."""
 
     scenario: str
     seed: int
@@ -29,16 +68,22 @@ class GameResult:
     wall_seconds: float
     stopped: bool
     verdict: Verdict
+    players: tuple[str, ...] = tuple(PLAYERS)
+
+    @property
+    def key(self) -> str:
+        return game_key(self.scenario, self.players)
 
     def to_json(self) -> dict[str, Any]:
-        return {"scenario": self.scenario, "graine": self.seed, "jeu": self.game_seconds,
-                "reel": self.wall_seconds, "arretee": self.stopped,
+        return {"scenario": self.scenario, "joueurs": list(self.players), "graine": self.seed,
+                "jeu": self.game_seconds, "reel": self.wall_seconds, "arretee": self.stopped,
                 "verdict": self.verdict.to_json()}
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "GameResult":
         return cls(data["scenario"], data["graine"], data["jeu"], data["reel"],
-                   data["arretee"], Verdict.from_json(data["verdict"]))
+                   data["arretee"], Verdict.from_json(data["verdict"]),
+                   tuple(data.get("joueurs", PLAYERS)))
 
 
 @dataclass
@@ -72,7 +117,7 @@ class Evaluation:
 def play_and_judge(
     service: InferenceService,
     sheet: ModelSheet,
-    scenario: Path,
+    game: GameSpec,
     seed: int,
     duration: float,
     wall_limit: float,
@@ -82,9 +127,10 @@ def play_and_judge(
 ) -> GameResult:
     """Joue une partie du candidat chargé dans `sheet` et la fait juger ;
     `ask(système, utilisateur)` interroge le juge."""
-    game = play_table(service, sheet, scenario, duration, seed=seed, wall_limit=wall_limit,
-                      recording=recording, meta=meta)
-    verdict = judge(ask, scenario_text(scenario), game.overview(), game.game_seconds,
-                    duration, game.stopped)
-    return GameResult(scenario.name, seed, game.game_seconds, game.wall_seconds, game.stopped,
-                      verdict)
+    played = play_table(service, sheet, game.scenario, duration, seed=seed,
+                        wall_limit=wall_limit, recording=recording, meta=meta,
+                        players=game.players)
+    verdict = judge(ask, scenario_text(game.scenario), played.overview(), played.game_seconds,
+                    duration, played.stopped, game.players)
+    return GameResult(game.scenario.name, seed, played.game_seconds, played.wall_seconds,
+                      played.stopped, verdict, game.players)

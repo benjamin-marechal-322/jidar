@@ -4,7 +4,7 @@ sont reproductibles, pour les tests et les démos."""
 
 import heapq
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import count
@@ -94,18 +94,24 @@ class VirtualPilot:
     def now(self) -> float:
         return self._now
 
-    def run(self, until: float) -> None:
+    def run(self, until: float, stop: Callable[[], bool] | None = None) -> bool:
         """Ouvre la partie si besoin, puis déroule les événements jusqu'à
-        l'instant `until` compris."""
+        l'instant `until` compris. `stop`, consulté avant chaque événement,
+        arrête le déroulé plus tôt (une borne en temps réel, par exemple) :
+        l'horloge reste au dernier événement traité, et `run` rend False ;
+        True s'il est allé jusqu'à `until`."""
         if not len(self._engine.transcript):
             self._execute(self._engine.start())
         while self._agenda and self._agenda[0][0] <= until:
+            if stop is not None and stop():
+                return False
             self._now, _, lane, signal = heapq.heappop(self._agenda)
             if lane:
                 self._lanes[lane].busy = False  # la file avance après `handle`
             self.log.append((self._now, signal))
             self._execute(self._engine.handle(signal))
         self._now = max(self._now, until)
+        return True
 
     def deliver(self, messages: Sequence[tuple[str, ParticipantMessage]]) -> None:
         """Remet au moteur, à l'instant courant, des messages de participants
