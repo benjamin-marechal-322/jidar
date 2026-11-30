@@ -18,7 +18,9 @@ Le scénario reproduit la charge réelle d'une table LLM jouée en parallèle
   loin la détokenisation du prompt entier ;
 - de loin en loin un appel long et libre comme le juge de partie (conception 9) :
   une génération sans contrainte jusqu'à 3 000 tokens sur la fin d'un
-  contexte, toutes les `--juge` secondes (300 par défaut, 0 pour le couper).
+  contexte, toutes les `--juge` secondes (300 par défaut, 0 pour le couper),
+  en solo — les participants s'arrêtent pendant l'appel, comme dans le jeu où
+  le juge tourne entre deux parties, sans requête concurrente (conception 7.2).
 
 Le script tourne jusqu'à `--duree` secondes, ou jusqu'à ce que le serveur
 meure (connexions refusées ou coupées, ou des pannes persistantes de toute
@@ -86,10 +88,14 @@ class _State:
     """L'état partagé : l'instant de la mort du serveur, les requêtes en vol,
     les latences par phase, et les pannes notées. Le serveur est tenu pour mort
     après une double panne de connexion, ou cinq pannes consécutives de toute
-    nature (un refus persistant, par exemple)."""
+    nature (un refus persistant, par exemple) — les pannes du juge ne comptent
+    pas, les participants assurant la charge continue. Le drapeau
+    `judge_running` fait attendre les participants au tour suivant pendant
+    l'appel du juge (conception 7.2 : le juge tourne en solo)."""
 
     lock: threading.Lock = field(default_factory=threading.Lock)
     stop: threading.Event = field(default_factory=threading.Event)
+    judge_running: threading.Event = field(default_factory=threading.Event)
     dead_at: float | None = None
     in_flight: int = 0
     rounds: int = 0
@@ -103,11 +109,11 @@ class _State:
             self.latencies.setdefault(phase, []).append(seconds)
             self.consecutive_failures = 0
 
-    def failure(self, phase: str, error: Exception) -> None:
+    def failure(self, phase: str, error: Exception, counted: bool = True) -> None:
         with self.lock:
             stamp = time.strftime("%H:%M:%S")
             self.failures.append(f"{stamp} {phase} : {error!r}")
-            if self.dead_at is None:
+            if counted and self.dead_at is None:
                 self.consecutive_failures += 1
                 if isinstance(error, ServerGone) or self.consecutive_failures >= 5:
                     self.dead_at = time.monotonic()
@@ -123,7 +129,9 @@ class _State:
 
 class Client:
     """Une connexion persistante par fil ; une requête qui échoue est retentée
-    une fois sur une connexion neuve, puis le serveur est tenu pour mort."""
+    une fois sur une connexion neuve avec un nouvel identifiant (le serveur
+    refuse un identifiant encore vu : « Duplicate request ID »), puis le
+    serveur est tenu pour mort."""
 
     def __init__(self, url: str, timeout: float) -> None:
         parsed = urlparse(url)
@@ -151,6 +159,9 @@ class Client:
         for attempt in range(2):
             conn = self._connection()
             try:
+                if attempt and body is not None and "rid" in body:
+                    body["rid"] = f"{body['rid']}-r"
+                    data = json.dumps(body).encode()
                 conn.request(method, path, body=data, headers=headers)
                 response = conn.getresponse()
                 payload = response.read()
@@ -286,6 +297,8 @@ class Participant:
         tokens = result[0]["output_ids"] if result else []
         # le transcript grossit : la sortie du participant y entre
         self.context += tokens
+        if len(self.context) > self.cap:
+            self.context = self.context[-self.cap:]
         self.priority += PRIORITY_STEP
 
     def grow(self) -> None:
@@ -347,7 +360,8 @@ class Recorder:
 
 class Juge:
     """Un appel long et libre comme le juge de partie (conception 9) : une
-    génération sans contrainte sur la fin d'un contexte, de loin en loin."""
+    génération sans contrainte sur la fin d'un contexte, de loin en loin, en
+    solo (les participants s'arrêtent pendant l'appel, conception 7.2)."""
 
     def __init__(self, client: Client, state: _State, participants: list[Participant],
                  interval: float, tokens: int, contexte: int) -> None:
@@ -375,25 +389,28 @@ class Juge:
             self._appel()
 
     def _appel(self) -> None:
-        participant = self.participants[self._n % len(self.participants)]
-        self._n += 1
-        context = participant.context[-self.contexte:]
-        body = {
-            "input_ids": list(context),
-            "sampling_params": {"max_new_tokens": self.tokens, "temperature": 0.3},
-            "rid": f"lim-juge-{self._n}",
-        }
-        started = time.monotonic()
-        self.state.in_flight += 1
+        self.state.judge_running.set()
         try:
-            self.client.request("POST", "/generate", body)
-        except Exception as error:
-            self.state.failure("juge", error)
-            if self.state.dead():
+            if self._stop.wait(1.0) or self.state.dead():
                 return
+            participant = self.participants[self._n % len(self.participants)]
+            self._n += 1
+            body = {
+                "input_ids": list(participant.context[-self.contexte:]),
+                "sampling_params": {"max_new_tokens": self.tokens, "temperature": 0.3},
+                "rid": f"lim-juge-{self._n}",
+            }
+            started = time.monotonic()
+            self.state.in_flight += 1
+            try:
+                self.client.request("POST", "/generate", body)
+            except Exception as error:
+                self.state.failure("juge", error, counted=False)
+            finally:
+                self.state.in_flight -= 1
+                self.state.note("juge", time.monotonic() - started)
         finally:
-            self.state.in_flight -= 1
-            self.state.note("juge", time.monotonic() - started)
+            self.state.judge_running.clear()
 
 
 def read_sheet(fiche: Path, reglages: Path) -> tuple[str, dict, int]:
@@ -497,6 +514,10 @@ def main() -> int:
 
     def lane(participant: Participant) -> None:
         while not state.finished():
+            while state.judge_running.is_set() and not state.finished():
+                time.sleep(0.05)
+            if state.finished():
+                return
             try:
                 participant.lot()
                 for _ in range(participant.segments):

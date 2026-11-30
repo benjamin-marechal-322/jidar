@@ -22,12 +22,31 @@ Ce que l'on sait au 30 novembre 2026 :
 - premier lancement de ce script (`--duree 150`, nuit du 29 au 30 novembre) :
   le serveur **survit** (415 tours, contextes finaux 12 826 tokens, latences de
   l'ordre de 40 ms, aucune panne) : la mort met plus de deux minutes ;
+- lancement du 30 novembre à 0 h 13 (`--duree 3000 --cap 20000`, premier
+  lancement avec le journal du serveur conservé, `serveur.log`) : coupé au
+  bout de 840 s par un défaut de l'expérience elle-même — le juge, ajouté la
+  veille, tournait **en concurrence** des participants avec une priorité par
+  défaut : le planificateur (`retraction_policy: 'length'`) rétractait sa
+  génération de 3 000 tokens dès qu'une requête des participants arrivait, si
+  bien qu'elle ne pouvait pas finir dans le délai client de 120 s ; la
+  retentation, avec le même identifiant, a été refusée (HTTP 400 « Duplicate
+  request ID »). **Le serveur n'est jamais mort** : la console Docker montre
+  qu'il répondait normalement jusqu'à la fin (décode stable à 80–100 tokens/s,
+  file vide, 47 % du cache utilisé) ;
+- la charge des cinq participants et de l'enregistrement, à des contextes de
+  30 000 tokens — plus lourde que le jeu réel à l'heure de la mort
+  (10 000 à 15 000) — **tient 14 minutes sans dégradation** : la question des
+  45 minutes reste ouverte ;
+- le 400 « Duplicate request ID » est un comportement réel de SGLang : une
+  requête abandonnée garde son identifiant un instant ; la retentation doit
+  changer d'identifiant (corrigé dans le script ; le client du jeu ne retente
+  jamais une requête coupée) ;
 - facteur environnemental connu (`doc/serveurs.md`, 13 novembre 2026) : la
   carte coincée en état P1 a divisé la vitesse par quatre ; un redémarrage du
   PC a rétabli. Une lenteur anormale (le banc `exps/sglang_lot/bench.py` donne
   la référence) doit d'abord y faire penser ;
-- **le journal du serveur n'a jamais été conservé à une mort** : c'est la pièce
-  qui manque pour la cause.
+- **le journal du serveur à une mort réelle reste la pièce qui manque** : la
+  mort de l'essai4 n'a pas de `serveur.log`.
 
 La partie réelle envoie, en permanence et pendant des dizaines de minutes :
 
@@ -46,9 +65,13 @@ La partie réelle envoie, en permanence et pendant des dizaines de minutes :
   d'environ 13 000) n'intervient qu'après les dix-huit parties des départs.
 
 Le script `limites.py` reproduit cette charge (cinq participants, contextes
-qui croissent de 70 tokens par tour à partir de 3 000, générations contrainte,
-fil de détokenisations, un appel du juge toutes les 300 secondes) et la
-soutient jusqu'à `--duree` secondes. Il note :
+qui croissent de 70 tokens par tour à partir de 3 000 et restent bornés par le
+plafond `--cap`, générations contrainte, fil de détokenisations, un appel du
+juge en solo toutes les 300 secondes — les participants s'arrêtent pendant
+l'appel, comme entre deux parties) et la soutient jusqu'à `--duree` secondes.
+Une requête coupée est retentée une fois avec un nouvel identifiant (le
+serveur refuse un identifiant encore vu) ; les pannes du juge ne déclarent pas
+la mort du serveur, les participants assurant la charge continue. Il note :
 
 - l'instant de la mort du serveur, s'il meurt (connexions refusées ou coupées,
   ou cinq pannes consécutives), et l'état de la charge à cet instant (tour,
