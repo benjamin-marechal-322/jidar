@@ -124,10 +124,9 @@ Le rapport est écrit dans `resultats/limites-<horodatage>.json` (non commité).
 
 ## Lancer
 
-Serveur Gemma lancé (commande de `doc/serveurs.md`), ninfer coupé. Pour
-conserver le journal du serveur — indispensable en cas de mort —, ajouter
-`2>&1 | Tee-Object -FilePath exps\limites_sglang\serveur.log` à la fin de la
-dernière ligne de la commande Docker.
+Serveur Gemma lancé (commande de `doc/serveurs.md`), ninfer coupé. Le
+journal du serveur et l'état de la carte sont recueillis par `telemetrie.py`
+(plus bas), qui lance l'épreuve.
 
 ```powershell
 python exps/limites_sglang/limites.py --url http://localhost:30000
@@ -157,26 +156,41 @@ Variantes utiles :
 
 Le script ne lance jamais le serveur : il suppose qu'il tourne sur le port
 donné. S'il meurt pendant l'épreuve, le conteneur Docker s'arrête ; le journal
-conservé avec Tee-Object (la fin de la console Docker) fait foi de la cause :
-à conserver pour chaque mort, avec le rapport JSON.
+conservé par `telemetrie.py` fait foi de la cause : à conserver pour chaque
+mort, avec le rapport JSON.
 
 ### Observer la carte pendant l'épreuve
 
-Pour distinguer une dégradation de la carte (état de performance,
-thermique, mémoire) d'un problème logiciel, faire tourner en parallèle sur
-l'hôte — dans un autre terminal, depuis le démarrage du serveur jusqu'à son
-arrêt — :
+`telemetrie.py` enregistre, sur l'horloge de l'hôte, tout ce qu'il faut pour
+dater un effondrement et le confronter à l'état de la carte : nvidia-smi
+chaque seconde (état de performance, fréquences, consommation, température,
+mémoire dédiée, raisons de bridage), la mémoire dédiée et **partagée** de
+chaque adaptateur selon Windows, la mémoire du conteneur, et le journal du
+conteneur du serveur (`docker logs -f -t`, un fichier neuf à chaque épreuve :
+il ne peut plus être écrasé par un `docker run` raté). Elle lance la commande
+donnée après `--` et s'arrête avec elle :
 
 ```powershell
-nvidia-smi dmon -s pucvmet -d 1 | Tee-Object -FilePath exps\limites_sglang\gpu.log
+python exps/limites_sglang/telemetrie.py -- python exps/limites_sglang/limites.py --duree 3000 --cap 20000
 ```
 
-(une ligne par seconde : consommation, utilisations, fréquences,
-température). En cas de mort, croiser l'heure du stall (rapport JSON,
-`serveur.log` en heures hôte − 1 h) avec la courbe des fréquences : une
-chute au moment du stall incrimine la carte ; des fréquences stables
-obligent à chercher plus bas (`nvidia-smi -q -d ECC`, journal des
-événements Windows).
+Tout va dans `resultats/telemetrie-<horodatage>/` (voir la docstring).
+
+**Hypothèse à tester en premier** (30 novembre) : le débordement de la
+mémoire de la carte dans la mémoire partagée de Windows. Quand la mémoire
+dédiée est pleine, le pilote place le surplus en mémoire vive sans aucune
+erreur, et le calcul ralentit d'un facteur de l'ordre de cent — la signature
+de l'effondrement (décode ÷ 100, aucune erreur dans le journal). Déjà vu avec
+Qwen à `--mem-fraction-static` 0,88 (`doc/serveurs.md`), la valeur de la
+commande Gemma. Ce qui la confirmerait : la mémoire partagée qui monte au
+moment de l'effondrement, la mémoire dédiée au plafond. Ce qui la trancherait
+ensuite : le réglage « CUDA – Sysmem Fallback Policy » du panneau NVIDIA à
+« Prefer No Sysmem Fallback » (le serveur doit alors tomber en erreur de
+mémoire au lieu de ralentir), puis `--mem-fraction-static` plus bas. Autres
+pistes, que la télémétrie départage aussi : la carte bloquée en état P1 (13
+novembre : fréquences et consommation basses), un bridage thermique ou de
+puissance (raisons de bridage), un autre programme qui occupe la carte
+(ninfer, un navigateur : mémoire dédiée déjà haute au départ).
 
 ## Ce qui n'est pas reproduit
 
