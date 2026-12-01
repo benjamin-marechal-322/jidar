@@ -34,6 +34,9 @@ def test_the_judge_knows_the_criteria_and_the_game():
 
 def test_the_judge_knows_the_game_is_cut_at_a_fixed_time_and_not_to_count_it():
     assert "Cette coupure n'est pas un défaut de la table : ne la compte pas" in system_text()
+    # une échelle calibrée : le juge saturait à 5 (essai7, 1er décembre)
+    assert "- 4 — bonne : ça marche, avec au moins un défaut visible ;" in system_text()
+    assert "interdit le 5 au critère qu'il touche" in system_text()
     text = user_text("S.", "[Yoko parle] Bonjour.", 150.0, 150.0, False)
     assert "Les 150 premières secondes de jeu de la partie, coupées là" in text
 

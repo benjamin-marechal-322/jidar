@@ -28,9 +28,17 @@ milieu d'une phrase, parfois avant la fin de l'introduction. Cette coupure n'est
 défaut de la table : ne la compte pas, et juge ces premières minutes pour ce qu'elles sont, \
 le début d'une partie, sans reprocher qu'elle n'aille pas plus loin. Un critère que la \
 partie ne permet pas de juger reçoit la note null (« non évaluable ») — par exemple, la \
-façon dont le MJ laisse les joueurs décider ne s'évalue pas si personne n'a pu jouer. Sois \
-exigeant et précis : 3 est une table correcte, 5 une table remarquable, 1 une table qui ne \
-fonctionne pas.
+façon dont le MJ laisse les joueurs décider ne s'évalue pas si personne n'a pu jouer.
+
+Sois exigeant et précis. Compare à une bonne table de joueurs humains expérimentés, pas à \
+ce qu'on attend d'une IA. L'échelle, pour chaque critère comme pour l'impression :
+- 5 — remarquable : rien à reprocher, tu la citerais en exemple ; c'est rare ;
+- 4 — bonne : ça marche, avec au moins un défaut visible ;
+- 3 — correcte : ça tient, sans relief, ou avec des défauts qui gênent ;
+- 2 — faible : les défauts l'emportent ;
+- 1 — ne fonctionne pas.
+Un défaut que tu relèves, dans ton rapport ou dans un « pourquoi », interdit le 5 au \
+critère qu'il touche ; un 5 dit dans son « pourquoi » ce qui le rend remarquable.
 
 Les critères :
 {criteria}

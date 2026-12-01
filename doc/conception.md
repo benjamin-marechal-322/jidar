@@ -2042,7 +2042,14 @@ d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte. Il
 sait qu'il ne voit que le début d'une partie, coupé à durée fixe — souvent
 au milieu d'une phrase, parfois avant la fin de l'introduction —, et qu'il
 ne doit compter ni cette coupure ni la brièveté comme des défauts de la
-table (Benjamin, 1er décembre : les rapports d'essai7 les relevaient). Il
+table (Benjamin, 1er décembre : les rapports d'essai7 les relevaient). Son
+échelle est calibrée : des repères de 1 à 5 (5 rare, une table sans
+défaut qu'on citerait en exemple ; 4 bonne avec au moins un défaut
+visible ; 3 correcte sans relief), comparée à une bonne table d'humains
+expérimentés, et un défaut relevé interdit le 5 au critère qu'il touche —
+averti seulement de la coupure, il notait 5 presque partout (essai7
+rejugé : 5 à la langue, à la pertinence, aux profils et aux critères du MJ
+dans neuf parties sur dix). Il
 rend un objet JSON : un court rapport, une note de 1 à 5 ou « non
 évaluable » (null) pour chacun des treize critères (`criteres.py`), avec une
 phrase de justification, et une impression d'ensemble (« aurait-on envie de
