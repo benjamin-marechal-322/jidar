@@ -49,7 +49,7 @@ CATALOG: dict[LlmAction, Action] = {
 }
 
 #: Les situations d'une action dans la question `<agir>` : les clés de ses
-#: libellés et de ses exposants (réglages de jeu, conception 7.5). « Ne rien
+#: libellés (réglages de jeu, conception 7.5). « Ne rien
 #: faire » se dit selon ce qui dure (parler, écouter, réfléchir, le silence),
 #: prendre la parole selon qu'on coupe quelqu'un ou non, lever ou baisser la
 #: main selon qu'on a la parole ou non ; `{autre}`, dans un libellé, est le
@@ -156,8 +156,9 @@ def situation_key(
 ) -> str:
     """La situation d'une action à une frontière (`LABEL_KEYS`) : « ne rien
     faire » selon ce qui dure — sa propre parole, celle d'un autre, sa
-    pensée, le silence —, prendre la parole selon qu'on coupe quelqu'un ; les
-    autres actions, leur nom."""
+    pensée, le silence —, prendre la parole selon qu'on coupe quelqu'un, lever
+    ou baisser la main selon qu'on a la parole (`_parle`) ; les autres
+    actions, leur nom."""
     event = replica.event(marker.event_index)
     other = event.type is EventType.LOCUTION and event.speaker != me
     match action:

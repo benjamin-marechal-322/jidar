@@ -9,6 +9,7 @@ from jidar import recording
 from jidar.inference import FakeInferenceService
 from jidar.participants.llm import DATA_DIR, ModelSheet
 from jidar.table import LLM_TABLE, STEP, play_table, seated, table_participants
+from jidar.transcript import render_overview
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 SCENARIO = DATA_DIR / "scenarios" / "train-de-minuit.md"
@@ -50,6 +51,20 @@ def test_a_game_is_played_for_its_duration_and_recorded(tmp_path):
     assert (meta["candidat"], meta["scenario"], meta["graine"]) == ("C1", SCENARIO.name, 3)
     assert (meta["arretee"], meta["duree_atteinte"]) == (False, 4.0)
     assert meta["reglages"]["question"]["forme"] == "question"
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_overview_stops_at_the_present_and_is_rebuilt_from_the_recording(tmp_path, seed):
+    """Le juge lit la partie jusqu'au présent : le futur anticipé du moteur
+    (spec I.3), au-delà de la durée de jeu, n'y est pas ; et la même vue se
+    reconstruit depuis l'enregistrement, pour rejuger sans rejouer."""
+    sheet = ModelSheet.load(GEMMA, DATA_DIR / "reglages" / "essai-c15.toml")
+    path = tmp_path / "partie.json.gz"
+    game = play_table(service(seed), sheet, SCENARIO, 6.0, seed=seed, recording=path)
+    transcript = game.engine.transcript
+    assert game.overview() == recording.recorded_overview(path) == render_overview(
+        transcript.core_until(transcript.present),
+        thoughts=recording.thought_notes(game.llms, transcript.present))
 
 
 def test_a_game_too_slow_in_real_time_is_stopped_within_a_step():

@@ -1753,10 +1753,11 @@ leurs chemins sont relatifs à leur fichier :
 - `[textes]` : consignes et leurs sections par rôle, profils ;
 - `[question]` : forme de `<agir>` (`liste_etat` ou `question`), unités du
   pré-remplissage ;
-- `[libelles]` : le libellé de chaque action par situation (13 clés,
+- `[libelles]` : le libellé de chaque action par situation (15 clés,
   `LABEL_KEYS`) — « ne rien faire » quand on parle, qu'on écoute
   (`{autre}` : le nom de celui qui parle), qu'on réfléchit, dans un
-  silence ; prendre la parole dans un silence ou en coupant ; les autres
+  silence ; prendre la parole dans un silence ou en coupant ; lever ou
+  baisser la main sans la parole ou en l'ayant (`_parle`) ; les autres
   actions ;
 - `[exposants]` : l'exposant correctif de chaque action par situation,
   dans ]0, 1] (9 clés, `EXPONENT_KEYS` ; spec III.2, 7.4) ;
@@ -2061,15 +2062,16 @@ Une génération s'écrit en deux temps (`generateur.py`, proposition de
 Benjamin, 1er décembre) : un appel **« intentions »** décide des six
 candidats, puis six appels **« candidat »**, en parallèle, réalisent chacun
 la sienne. Tous ont le même message système et le même début de message
-utilisateur (le contexte, que le serveur ne calcule qu'une fois). Le message système décrit toute la tâche : comment joue un participant (les
+utilisateur (le contexte, que le serveur ne calcule qu'une fois). Le
+message système décrit toute la tâche : comment joue un participant (les
 messages, le transcript, les trois tâches, la correction par les exposants
 et ce qu'elle implique à dix questions par seconde), les deux formes de la
 question `<agir>`, les actions proposées dans chaque situation — fixées par le
 jeu, le candidat n'en règle que les libellés et les exposants : « lever la
-main » est proposé aussi pendant sa propre réplique, avec le même libellé et
-le même exposant (essai7, 1er décembre : la MJ y levait et baissait la main
-au milieu de ses phrases) —, ce qu'est un candidat, chaque clé des réglages avec son
-sens et ses bornes, la mise en forme des textes (lignes recollées au
+main » est proposé aussi pendant sa propre réplique, avec son libellé
+(`lever_main_parle`) mais le même exposant (essai7, 1er décembre : la MJ y
+levait et baissait la main au milieu de ses phrases) —, ce qu'est un
+candidat, chaque clé des réglages avec son sens et ses bornes, la mise en forme des textes (lignes recollées au
 chargement), l'évaluation et ses critères, et le format de la réponse. Le
 message utilisateur donne le **carnet d'enseignements**, les meilleurs
 candidats évalués des générations précédentes (six par défaut) — leurs
@@ -2181,3 +2183,27 @@ est mort, la boucle s'arrête proprement — une ligne dans le journal — sans
 noter la partie en cours. À la reprise, les parties notées en échec — panne
 du serveur, défaut de code corrigé depuis — sont rejouées et leur résultat
 remplace l'échec ; les autres parties tiennent.
+
+## 9.6 Rejuger sans rejouer
+
+Quand le juge change (1er décembre : il sait que la partie est coupée à
+durée fixe), ses notes ne se comparent plus à celles de l'ancien : un
+classement qui les mêlerait favoriserait les candidats notés par le plus
+indulgent. `rejugement.rejudge` (`exps/optimisation/rejuger.py`, proposition
+de Benjamin) recopie le dossier d'une optimisation dans un nouveau — les
+enregistrements liés (lien physique) plutôt que copiés quand le système le
+permet ; ni les réponses du juge, ni les synthèses, ni les évaluations, ni
+le classement, qui se refont — et fait rejuger chaque partie jouée,
+plusieurs à la fois (six par défaut). La vue du juge se reconstruit depuis
+l'enregistrement (`recording.recorded_overview`) : le transcript jusqu'au
+présent — la dernière frontière enregistrée —, les pensées des LLM jusqu'à
+lui, la même que `TableGame.overview` à la fin de la partie (testé sur des
+parties du double). Une partie en échec le reste, une partie sans
+enregistrement lisible y passe : la boucle les rejouera. Un candidat dont
+l'évaluation est écrite est fait : une reprise rejuge le reste. Le nouveau
+dossier est une optimisation comme une autre, qui se poursuit avec
+`optimiser.py`.
+
+Au passage, la vue du juge s'arrête désormais au présent : le transcript du
+moteur garde, après lui, un futur anticipé (spec I.3) — des répliques et des
+gestes au-delà de la durée de jeu, que le juge lisait jusque-là.

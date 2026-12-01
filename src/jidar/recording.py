@@ -59,6 +59,7 @@ from jidar.transcript import (
     Transcript,
     TranscriptCore,
     overview_lines,
+    render_overview,
 )
 from jidar.transcript.overview import OVERVIEW_INDENT
 from jidar.transcript.presentation import display_name
@@ -120,19 +121,54 @@ def thought_notes(
     notes: dict[int, list[ThoughtNote]] = {}
     for pid, participant in participants.items():
         for thought in participant.thoughts:
-            ticks = tuple(participant.thought_ticks(thought))
-            closed = thought.closed
-            if present is not None:
-                if thought.event_index > present.event_index:
-                    continue
-                if thought.event_index == present.event_index:
-                    kept = max(present.boundary - thought.start, 0)
-                    if kept < len(ticks):
-                        ticks, closed = ticks[:kept], False
-            if ticks:
-                notes.setdefault(thought.event_index, []).append(
-                    ThoughtNote(pid, thought.start, ticks, closed))
+            note = _note_until(pid, thought.event_index, thought.start,
+                               participant.thought_ticks(thought), thought.closed, present)
+            if note is not None:
+                notes.setdefault(thought.event_index, []).append(note)
     return notes
+
+
+def _note_until(
+    author: str, event_index: int, start: int, ticks: Sequence[str], closed: bool,
+    present: Marker | None,
+) -> ThoughtNote | None:
+    """Une pensée telle que la vue d'ensemble la montre au présent (s'il est
+    donné) : rien d'un silence à venir, et dans le silence du présent, ses
+    ticks jusqu'à lui, la pensée alors inachevée ; None s'il n'en reste rien."""
+    ticks = tuple(ticks)
+    if present is not None:
+        if event_index > present.event_index:
+            return None
+        if event_index == present.event_index:
+            kept = max(present.boundary - start, 0)
+            if kept < len(ticks):
+                ticks, closed = ticks[:kept], False
+    return ThoughtNote(author, start, ticks, closed) if ticks else None
+
+
+def recorded_overview(path: str | Path) -> str:
+    """La vue d'ensemble d'une partie enregistrée, telle que le juge l'a lue
+    à la fin de la partie (`TableGame.overview`) : le transcript jusqu'au
+    présent — la dernière frontière de l'enregistrement —, les pensées des
+    LLM jusqu'à lui. De quoi faire rejuger une partie sans la rejouer
+    (conception 9.6)."""
+    data = read(path)
+    if "transcript" not in data:
+        raise ValueError(f"enregistrement sans transcript : {path}")
+    core = rebuild(decode_participants(data["transcript"]["participants"]),
+                   decode_operations(data["transcript"]["operations"]))
+    if not data["frontiers"]:
+        return render_overview(core)
+    event_index, boundary, _ = data["frontiers"][-1]
+    present = Marker(event_index, boundary)
+    core.delete_after(present)  # la fin du mot qui suit le présent : pas encore dite
+    notes: dict[int, list[ThoughtNote]] = {}
+    for pid, items in data["thoughts"].items():
+        for event, start, ticks, closed in items:
+            note = _note_until(pid, event, start, ticks, closed, present)
+            if note is not None:
+                notes.setdefault(event, []).append(note)
+    return render_overview(core, thoughts=notes)
 
 
 class _Texts:

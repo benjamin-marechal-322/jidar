@@ -283,3 +283,13 @@ def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path,
     results = json.loads(next(tmp_path.glob("bruit-*/resultats.json")).read_text(
         encoding="utf-8"))
     assert [r["graine"] for r in results] == [5000, 5001]
+
+
+def test_the_rejudging_script_refuses_the_same_folder(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import rejuger
+
+    monkeypatch.setattr("sys.argv", ["rejuger.py", "--source", str(tmp_path),
+                                     "--dossier", str(tmp_path)])
+    with pytest.raises(SystemExit, match="un autre dossier"):
+        rejuger.main()

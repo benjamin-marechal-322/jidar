@@ -1,0 +1,48 @@
+"""Fait rejuger les parties d'une optimisation, sans les rejouer, dans un
+nouveau dossier (conception 9.6) : quand le juge a changé, pour que toutes
+les notes viennent du même juge. Les enregistrements sont liés plutôt que
+copiés quand le système le permet ; le nouveau dossier se reprend ensuite
+avec `optimiser.py`, comme n'importe quelle optimisation.
+
+Usage (serveur lancé, voir doc/serveurs.md ; l'optimisation source arrêtée) :
+    uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/essai7 \
+        --dossier exps/optimisation/resultats/essai7-rejuge
+
+Interrompu (Ctrl-C, panne), il reprend où il en était : on relance la même
+commande. La suite de l'optimisation :
+    uv run python exps/optimisation/optimiser.py --dossier …/essai7-rejuge --generations 10
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from jidar.inference import SGLangService
+from jidar.optimisation.boucle import warnings_to_file
+from jidar.optimisation.rejugement import WORKERS, rejudge
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--url", default="http://localhost:30000")
+    parser.add_argument("--source", required=True, help="le dossier de l'optimisation à rejuger")
+    parser.add_argument("--dossier", required=True, help="le nouveau dossier")
+    parser.add_argument("--paralleles", type=int, default=WORKERS,
+                        help="parties jugées en même temps")
+    args = parser.parse_args()
+    source, dest = Path(args.source).resolve(), Path(args.dossier).resolve()
+    if source == dest:
+        sys.exit("--dossier doit être un autre dossier que --source")
+    service = SGLangService(args.url, priority=True)
+    dest.mkdir(parents=True, exist_ok=True)
+    warnings_to_file(dest / "avertissements.log")
+    try:
+        rejudge(source, dest, service, args.paralleles)
+    except ValueError as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        print("interrompu : relancer la même commande pour reprendre")
+
+
+if __name__ == "__main__":
+    main()

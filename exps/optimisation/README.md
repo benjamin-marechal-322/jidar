@@ -53,6 +53,17 @@ moyenne) ; avec 4 parties par candidat, il faut environ un point
 d'impression d'écart pour départager deux candidats. D'où les séries
 rejouées par les meilleurs (conception 9.5).
 
+**Rejuger** (`rejuger.py`, conception 9.6) : quand le juge change, les
+parties d'une optimisation se rejugent, sans les rejouer, dans un nouveau
+dossier qui se poursuit ensuite comme une autre optimisation :
+
+```
+uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/essai7 --dossier exps/optimisation/resultats/essai7-rejuge
+```
+
+Une partie se rejuge en une demi-minute environ ; six à la fois par défaut
+(`--paralleles`).
+
 Les dossiers des essais du 29 novembre (cadre sans joueurs) ne se reprennent
 pas : recommencer dans un dossier neuf.
 

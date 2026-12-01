@@ -17,6 +17,7 @@ from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import GameResult, GameSpec
 from jidar.optimisation.generateur import candidate_text
 from jidar.optimisation.juge import Verdict
+from jidar.optimisation.rejugement import rejudge
 from jidar.participants.llm import DATA_DIR
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
@@ -523,3 +524,64 @@ def test_a_dead_server_while_writing_candidates_stops_the_run(tmp_path):
         encoding="utf-8")
     assert run.names(1) == []
     assert not list((tmp_path / "generations" / "g01").glob("*.abandon"))
+
+
+class Severe(Server):
+    """Un autre juge : il met 5 à l'impression."""
+
+    def answer(self, text):
+        if "Tu es un juge expérimenté" in text:
+            self.count("juge")
+            criteria = {key: {"note": 4, "pourquoi": "."} for key in KEYS}
+            return json.dumps({"rapport": "Rejugée.", "criteres": criteria,
+                               "impression": 5}), True
+        return super().answer(text)
+
+
+def test_an_optimisation_is_rejudged_in_a_new_folder_without_replaying(tmp_path):
+    """Le juge a changé : les parties sont rejugées sur leur enregistrement,
+    dans un nouveau dossier, plusieurs à la fois ; l'ancien n'est pas
+    touché, une partie en échec le reste, et une reprise ne refait que ce
+    qui manque (conception 9.6)."""
+    source, dest = tmp_path / "avant", tmp_path / "apres"
+    run = Optimisation.open(source, Server().fake, config([tmp_path / "absent.md",
+                                                           SCENARIOS[0]]),
+                            log=lambda text: None)
+    run.run(0, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    before = {n: run.evaluation(n) for n in run.names()}
+    server = Severe()
+    again = rejudge(source, dest, server.fake, workers=3, log=lambda text: None)
+    assert server.counts["juge"] == 2  # une partie jouée par candidat, l'autre en échec
+    for name, old in before.items():
+        new = again.evaluation(name)
+        assert [g.seed for g in new.games] == [g.seed for g in old.games]
+        failed, played = new.games
+        assert failed == old.games[0] and "partie en échec" in failed.verdict.error
+        assert (played.verdict.overall, played.verdict.report) == (5, "Rejugée.")
+        assert played.wall_seconds == old.games[1].wall_seconds
+        parties = dest / "candidats" / name / "parties"
+        assert (parties / "train-de-minuit-yoko.json.gz").exists()
+        assert sorted(p.name for p in parties.glob("*-juge-*.txt")) == [
+            "train-de-minuit-yoko-juge-1.txt"]
+        assert run.evaluation(name) == old  # l'ancien dossier tel quel
+    assert (dest / "resume.md").exists() and (dest / "config.json").exists()
+    assert not list(dest.rglob("synthese.json"))
+    # une reprise : seul le candidat sans évaluation est rejugé
+    (dest / "candidats" / "g00-defaut" / "evaluation.json").unlink()
+    rejudge(source, dest, server.fake, log=lambda text: None)
+    assert server.counts["juge"] == 3
+
+
+def test_a_rejudged_optimisation_ranks_with_the_new_notes_and_resumes(tmp_path):
+    run = Optimisation.open(tmp_path / "avant", Server().fake, config(),
+                            log=lambda text: None)
+    run.run(0, [DEFAULT])
+    server = Severe()
+    again = rejudge(tmp_path / "avant", tmp_path / "apres", server.fake, log=lambda text: None)
+    assert again.evaluation("g00-defaut").overall() == 5
+    assert "| g00-defaut | 1 |" in (tmp_path / "apres" / "resume.md").read_text(encoding="utf-8")
+    assert "rejugement terminé" in (tmp_path / "apres" / "journal.txt").read_text(
+        encoding="utf-8")
+    # la suite de l'optimisation, dans le nouveau dossier
+    again.run(1, [DEFAULT])
+    assert again.names(1) == ["g01-01", "g01-02"]

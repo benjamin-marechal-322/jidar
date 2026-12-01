@@ -184,7 +184,9 @@ d'étude : `exps/limites_sglang/`). Le 30 novembre : exposant de « couper » à
 parties de deux à cinq participants (scénarios pour un à quatre joueurs),
 borne en temps réel contrôlée à chaque événement. Le 1er décembre : réponses
 du générateur contraintes à leur format, et génération en deux temps (un
-appel pour les intentions, puis les candidats en parallèle ; conception 9.4).
+appel pour les intentions, puis les candidats en parallèle ; conception 9.4),
+juge averti que la partie est coupée à durée fixe, vue du juge arrêtée au
+présent, et rejugement d'une optimisation sans la rejouer (conception 9.6).
 
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang

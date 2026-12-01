@@ -490,8 +490,10 @@ def overview_lines(engine: Engine, llms: dict) -> list[str]:
     """La vue d'ensemble de la partie, pensées comprises, repliée à 100
     colonnes sans couper une balise courte."""
     lines = []
-    thoughts = thought_notes(llms, engine.transcript.present)
-    for line in render_overview(engine.transcript, thoughts=thoughts).split("\n"):
+    present = engine.transcript.present
+    thoughts = thought_notes(llms, present)
+    for line in render_overview(engine.transcript.core_until(present),
+                                thoughts=thoughts).split("\n"):
         indent = line[: len(line) - len(line.lstrip(" "))]
         kept = SHORT_TAG.sub(lambda m: m.group().replace(" ", "\0"), line)
         lines.append(

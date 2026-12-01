@@ -67,10 +67,13 @@ class TableGame:
     meta: dict[str, Any] = field(default_factory=dict)
 
     def overview(self) -> str:
-        """La vue d'ensemble de la partie, pensées comprises jusqu'au présent
-        (conception 2.9)."""
+        """La vue d'ensemble de la partie jusqu'au présent, pensées comprises
+        (conception 2.9) : ce qui le suit dans le transcript du moteur est un
+        futur anticipé (spec I.3), au-delà de la durée de jeu."""
         transcript = self.engine.transcript
-        return render_overview(transcript, thoughts=thought_notes(self.llms, transcript.present))
+        present = transcript.present
+        return render_overview(transcript.core_until(present),
+                               thoughts=thought_notes(self.llms, present))
 
 
 def table_participants(
