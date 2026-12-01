@@ -2057,9 +2057,12 @@ paragraphe suivi de l'en-tête « Notes : ». Puis chaque note — les treize
 critères (`criteres.py`) et l'impression d'ensemble (« aurait-on envie de
 jouer à cette table ? ») — est **lue en probabilités** (Benjamin, 1er
 décembre), en une seule requête : une fin « - clé : » par note, après le
-rapport, et les probabilités des réponses 1 à 5 et NA (« non évaluable »),
-dont le premier token se distingue (`answer_tokens`, vérifié au départ). La
-note est l'espérance sur 1 à 5 ; un critère est non évaluable si NA
+rapport, et les probabilités des réponses 1 à 5 et NA (« non évaluable »).
+Une réponse peut tenir en plusieurs tokens — le tokeniseur de Qwen coupe
+l'espace d'un chiffre (« » puis « 4 ») mais la colle à des lettres
+(« NA ») — : sa probabilité est le produit de celles de ses tokens, chacun
+lu après le début de réponse qui le précède, une fin par début dans la même
+requête (`answer_paths`, `answer_probabilities`). La note est l'espérance sur 1 à 5 ; un critère est non évaluable si NA
 l'emporte sur les notes réunies ; l'impression ne l'est jamais. La masse
 tombée ailleurs est gardée, comme indicateur d'une question mal comprise
 (`Verdict.probabilities`, avec la réponse brute dans `{partie}-juge-N.txt`).

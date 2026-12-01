@@ -9,7 +9,7 @@ from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.juge import (
     REPORT_PATTERN,
     Verdict,
-    answer_tokens,
+    answer_paths,
     judge,
     note_of,
     system_text,
@@ -107,11 +107,39 @@ def test_an_unreadable_judgement_is_asked_again_then_the_error_is_kept():
     assert nothing.error == "aucune probabilité sur les notes" and not nothing.scores
 
 
-def test_the_answers_are_told_apart_by_their_first_token():
+class CutDigits(FakeInferenceService):
+    """Un tokeniseur à la manière de Qwen : l'espace devant un chiffre est un
+    token à part, celle devant des lettres leur est collée."""
+
+    def tokenize(self, text):
+        return [self._id(piece) for piece in re.findall(r"\s(?=\d)|\d|\s*[^\s\d]+|\s+", text)]
+
+
+def test_an_answer_in_several_tokens_is_read_token_after_token():
+    """« 4 » s'écrit « » puis « 4 », « NA » d'un seul token : la probabilité
+    d'une note est celle de l'espace, puis du chiffre après elle, lues dans
+    la même requête (Qwen, 1er décembre)."""
+    def notes(text, candidates):
+        if text.endswith(": "):
+            return {"4": 0.5, "5": 0.5}
+        return {" ": 0.7, " NA": 0.3}
+    answers = iter(["R.\n\nNotes :\n"])
+    fake = CutDigits(scorer=notes, generator=lambda text: (next(answers), True))
+    paths = answer_paths(fake)
+    assert [[fake.token_text(t) for t in p] for p in paths] == [
+        [" ", "1"], [" ", "2"], [" ", "3"], [" ", "4"], [" ", "5"], [" NA"]]
+    verdict = run(fake)
+    assert verdict.scores["fluidite"] == pytest.approx(4.5)
+    assert verdict.probabilities["fluidite"]["NA"] == pytest.approx(0.3)
+    assert verdict.probabilities["fluidite"]["4"] == pytest.approx(0.35)
+    [scored] = [call for call in fake.calls if call.kind == "score"]
+    assert len(scored.texts) == 2 * (len(KEYS) + 1)  # deux débuts de réponse par note
+
+
+def test_the_answers_and_the_notes():
     fake = FakeInferenceService()
-    ending, tokens = answer_tokens(fake)
-    assert ending == "" and [fake.token_text(t) for t in tokens] == [
-        " 1", " 2", " 3", " 4", " 5", " NA"]
+    assert [[fake.token_text(t) for t in p] for p in answer_paths(fake)] == [
+        [" 1"], [" 2"], [" 3"], [" 4"], [" 5"], [" NA"]]
     assert note_of({"3": 1.0}) == 3 and note_of({"NA": 0.5, "2": 0.4}) is None
     with pytest.raises(ValueError):
         note_of({"NA": 0.2}, overall=True)

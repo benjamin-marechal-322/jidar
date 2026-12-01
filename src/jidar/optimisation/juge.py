@@ -137,25 +137,50 @@ def user_text(scenario: str, overview: str, game_seconds: float, duration: float
                        overview=overview.strip() or "(rien n'a été dit)")
 
 
-def answer_tokens(service: InferenceService) -> tuple[str, list[int]]:
-    """Ce qui suit « - clé : » avant la note — une espace ou rien, selon le
-    tokeniseur — et le premier token de chaque réponse (1 à 5, NA), tous
-    distincts ; une note doit tenir en un token. `ValueError` si le
-    tokeniseur ne le permet pas."""
+def answer_paths(service: InferenceService) -> list[tuple[int, ...]]:
+    """Les tokens de chaque réponse (1 à 5, puis NA) après « - clé : » —
+    sans l'espace : elle se tokenise avec la réponse. Un tokeniseur peut
+    couper l'espace d'un chiffre et la coller à des lettres (Qwen : « » puis
+    « 4 », mais « NA » d'un seul token) : une réponse peut tenir en
+    plusieurs tokens, lus de proche en proche (`answer_probabilities`).
+    `ValueError` si le texte avant la réponse change en la tokenisant, ou si
+    une réponse commence comme une autre."""
     sample = _line(KEYS[0])
-    for ending, answers in (("", [f" {a}" for a in (*NOTES, NA)]), (" ", [*NOTES, NA])):
-        base = service.tokenize(sample + ending)
-        firsts = []
-        for index, answer in enumerate(answers):
-            tokens = service.tokenize(sample + ending + answer)
-            if tokens[: len(base)] != base or len(tokens) <= len(base):
-                break
-            if index < len(NOTES) and len(tokens) != len(base) + 1:
-                break  # une note en plusieurs tokens
-            firsts.append(tokens[len(base)])
-        if len(firsts) == len(answers) and len(set(firsts)) == len(firsts):
-            return ending, firsts
-    raise ValueError("les notes 1 à 5 et NA ne se distinguent pas au premier token")
+    base = service.tokenize(sample)
+    paths = []
+    for answer in (*NOTES, NA):
+        tokens = service.tokenize(f"{sample} {answer}")
+        if tokens[: len(base)] != base or len(tokens) == len(base):
+            raise ValueError(f"la réponse {answer!r} change le texte qui la précède : "
+                             f"{[service.token_text(t) for t in tokens]}")
+        paths.append(tuple(tokens[len(base):]))
+    for path in paths:
+        if any(other != path and other[: len(path)] == path for other in paths):
+            raise ValueError("une réponse commence comme une autre : "
+                             f"{[[service.token_text(t) for t in p] for p in paths]}")
+    return paths
+
+
+def _prefixes(paths: Sequence[tuple[int, ...]]) -> list[tuple[int, ...]]:
+    """Les débuts de réponse après lesquels lire la probabilité du token
+    suivant : le début vide, puis ceux que plusieurs tokens prolongent."""
+    found = {path[:i] for path in paths for i in range(len(path))}
+    return sorted(found, key=lambda prefix: (len(prefix), prefix))
+
+
+def answer_probabilities(paths: Sequence[tuple[int, ...]], prefixes: Sequence[tuple[int, ...]],
+                         scored: Sequence[dict[int, float]]) -> list[float]:
+    """La probabilité de chaque réponse : le produit des probabilités de ses
+    tokens, chacun lu après le début de réponse qui le précède (`scored`, une
+    distribution par début, dans l'ordre de `prefixes`)."""
+    after = dict(zip(prefixes, scored))
+    out = []
+    for path in paths:
+        p = 1.0
+        for i, token in enumerate(path):
+            p *= after[path[:i]].get(token, 0.0)
+        out.append(p)
+    return out
 
 
 def note_of(probabilities: dict[str, float], overall: bool = False) -> float | None:
@@ -189,17 +214,21 @@ def judge(
     chat de `sheet` : un rapport tiré (`sampling`, `tokens` au plus,
     contraint à un paragraphe suivi de l'en-tête des notes), puis toutes les
     notes lues en probabilités, en une requête — une fin « - clé : » par
-    critère et pour l'impression. Un rapport inachevé est redemandé ; après
+    critère et pour l'impression, et par début de réponse quand une réponse
+    tient en plusieurs tokens (`answer_paths`). Un rapport inachevé est redemandé ; après
     `attempts` essais, le verdict porte l'erreur. `record` reçoit le texte
     de chaque essai : le rapport, puis les notes et leurs probabilités."""
-    ending, candidates = answer_tokens(service)
+    paths = answer_paths(service)
+    prefixes = _prefixes(paths)
+    candidates = sorted({token for path in paths for token in path})
     answers = [*NOTES, NA]
     skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
     prompt = (skeleton.before_system + system_text() + skeleton.system_to_user
               + user_text(scenario, overview, game_seconds, duration, stopped, players)
               + skeleton.user_to_assistant)
     keys = (*KEYS, OVERALL_KEY)
-    branches = [service.tokenize(_line(key) + ending) for key in keys]
+    # une fin par note et par début de réponse : tout se lit en une requête
+    branches = [[*service.tokenize(_line(key)), *prefix] for key in keys for prefix in prefixes]
     error = ""
     for _ in range(attempts):
         context = service.context(service.tokenize(prompt))
@@ -217,8 +246,9 @@ def judge(
         finally:
             service.release(context)
         probabilities = {}
-        for key, score in zip(keys, scored):
-            found = {a: score.get(t, 0.0) for a, t in zip(answers, candidates)}
+        for index, key in enumerate(keys):
+            per = scored[index * len(prefixes): (index + 1) * len(prefixes)]
+            found = dict(zip(answers, answer_probabilities(paths, prefixes, per)))
             found["autre"] = max(1.0 - sum(found.values()), 0.0)
             probabilities[key] = found
         try:
