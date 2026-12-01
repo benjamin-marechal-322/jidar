@@ -152,12 +152,14 @@ def seed_intention(path: Path) -> str:
 
 def seed_candidate(path: Path) -> Candidate:
     """Un candidat de départ : un dossier de candidat, ou un fichier de
-    réglages de jeu ; nommé d'après lui, de génération 0."""
+    réglages de jeu ; nommé d'après lui, de génération 0 (un départ d'une
+    autre optimisation garde son nom : `g00-pense-bete`, `g00-g07-02`)."""
     if path.is_dir():
         candidate = Candidate.read(path)
     else:
         candidate = Candidate.from_settings(path.stem, seed_intention(path), path)
-    candidate.name, candidate.generation, candidate.parents = f"g00-{path.stem}", 0, []
+    name = path.stem if path.stem.startswith("g00-") else f"g00-{path.stem}"
+    candidate.name, candidate.generation, candidate.parents = name, 0, []
     return candidate
 
 

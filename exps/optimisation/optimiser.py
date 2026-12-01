@@ -77,6 +77,9 @@ def main() -> None:
     parser.add_argument("--series", type=int, default=3,
                         help="séries de parties au plus d'un meilleur candidat, rejouées "
                              "une par génération")
+    parser.add_argument("--carnet", default=None,
+                        help="le carnet d'enseignements d'une optimisation neuve : un fichier "
+                             "carnet.md, celui d'une autre optimisation par exemple")
     parser.add_argument("--depart", nargs="+", default=[str(p) for p in DEFAULT_SEEDS],
                         help="les candidats de départ : fichiers de réglages, dossiers de "
                              "candidats, ou dossiers qui en contiennent")
@@ -101,6 +104,10 @@ def main() -> None:
     if model != run.sheet.model:
         print(f"attention : le serveur sert {model}, la fiche décrit {run.sheet.model}")
     seeds = seed_paths([Path(p) for p in args.depart])
+    if args.carnet and not (folder / "carnet.md").exists():
+        (folder / "carnet.md").write_text(Path(args.carnet).read_text(encoding="utf-8"),
+                                          encoding="utf-8")
+        run.log(f"carnet repris de {args.carnet}")
     warnings_to_file(folder / "avertissements.log")
     run.log(f"optimisation {folder.name} : jusqu'à la génération {args.generations}, "
             f"{len(seeds)} départs, serveur {model}")

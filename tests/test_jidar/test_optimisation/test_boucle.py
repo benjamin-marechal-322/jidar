@@ -120,6 +120,14 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     assert server.counts == {"juge": 7, "intentions": 1, "generateur": 2, "carnet": 3}
 
 
+def test_a_seed_from_another_optimisation_keeps_its_name(tmp_path):
+    candidate = seed_candidate(DEFAULT)
+    candidate.write(tmp_path / "g00-pense-bete")
+    candidate.write(tmp_path / "g07-02")
+    assert seed_candidate(tmp_path / "g00-pense-bete").name == "g00-pense-bete"
+    assert seed_candidate(tmp_path / "g07-02").name == "g00-g07-02"
+
+
 def test_an_optimisation_of_another_frame_is_refused(tmp_path):
     Optimisation.open(tmp_path, Server().fake, config(), log=lambda text: None)
     with pytest.raises(ValueError, match="autre cadre"):
