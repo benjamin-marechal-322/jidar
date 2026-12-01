@@ -23,17 +23,9 @@ from jidar.participants.llm import ModelSheet
 from jidar.participants.llm.sheet import scenario_text
 from jidar.recording import recorded_overview
 
-from .boucle import (
-    FAILED_PREFIX,
-    JUDGE_SAMPLING,
-    JUDGE_TOKENS,
-    Optimisation,
-    _failed,
-    _read_json,
-    _write_json,
-)
+from .boucle import FAILED_PREFIX, Optimisation, _failed, _read_json, _write_json
 from .evaluation import Evaluation, GameResult
-from .juge import Verdict, judge
+from .juge import Verdict
 
 #: Ce qui n'est pas recopié : les réponses du juge, les synthèses de ses
 #: rapports, les notes et le classement — tout cela est refait.
@@ -112,7 +104,7 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
     copied = copy_folder(source, dest, stored or (aside if keep is not None else ()))
     run = Optimisation.open(dest, service, log=log, clock=clock)
     if judge_sheet is not None:
-        run.sheet = judge_sheet  # le gabarit de chat du juge
+        run.judge_sheet = judge_sheet
     scenarios = {spec.scenario.name: spec.scenario for spec in run.config.games}
     todo: list[tuple[str, int, GameResult]] = []
     results: dict[str, list[GameResult | None]] = {}
@@ -126,7 +118,8 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
             if not _failed(game):
                 results[name][index] = None
                 todo.append((name, index, game))
-    run.log(f"rejugement de {source.name} par {run.sheet.model} : {copied} fichiers recopiés, "
+    run.log(f"rejugement de {source.name} par {run.judge_sheet.model} : {copied} fichiers "
+            f"recopiés, "
             f"{len(todo)} parties à rejuger ({len(results)} candidats), {workers} à la fois")
     lock = threading.Lock()
     started = clock()
@@ -141,16 +134,16 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
             # sans enregistrement lisible, la partie est à rejouer
             verdict = Verdict(error=f"{FAILED_PREFIX} : rejugement impossible ({error})")
         else:
-            ask = run._asker(folder, f"{stem}-juge", JUDGE_TOKENS, JUDGE_SAMPLING)
-            verdict = judge(ask, scenario_text(scenarios[game.scenario]), overview,
-                            game.game_seconds, run.config.duration, game.stopped, game.players)
+            verdict = run.judge_of(folder, stem)(scenario_text(scenarios[game.scenario]),
+                                                 overview, game.game_seconds, game.stopped,
+                                                 game.players)
         with lock:
             results[name][index] = replace(game, verdict=verdict)
             if all(item is not None for item in results[name]):
                 _write_json(dest / "candidats" / name / "evaluation.json",
                             Evaluation(results[name]).to_json())
         before = game.verdict.overall
-        after = verdict.overall if not verdict.error else f"non jugée ({verdict.error})"
+        after = f"{verdict.overall:.2f}" if not verdict.error else f"non jugée ({verdict.error})"
         run.log(f"{name} / {stem} : impression {before} → {after}")
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

@@ -2036,7 +2036,8 @@ joueurs (`evaluation.GameSpec`), avec la même graine pour une partie donnée
 de minuit avec les quatre joueurs, la station Thalassa avec Zorro, Xéna et
 Walter, le pont des Corbeaux avec Yoko et Xéna (les deux bavardes),
 le marché aux souvenirs avec Zorro seul (le réservé, seul face à la MJ).
-Le juge (`juge.py`) — le même modèle, par `chat.py` — reçoit le scénario,
+Le juge (`juge.py`) — le modèle du serveur, dans le gabarit de chat de
+`Optimisation.judge_sheet` (celle de l'optimisation par défaut) — reçoit le scénario,
 qui est à la table et le tempérament de chacun, la vue
 d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte. Il
 sait qu'il ne voit que le début d'une partie, coupé à durée fixe — souvent
@@ -2049,12 +2050,26 @@ visible ; 3 correcte sans relief), comparée à une bonne table d'humains
 expérimentés, et un défaut relevé interdit le 5 au critère qu'il touche —
 averti seulement de la coupure, il notait 5 presque partout (essai7
 rejugé : 5 à la langue, à la pertinence, aux profils et aux critères du MJ
-dans neuf parties sur dix). Il
-rend un objet JSON : un court rapport, une note de 1 à 5 ou « non
-évaluable » (null) pour chacun des treize critères (`criteres.py`), avec une
-phrase de justification, et une impression d'ensemble (« aurait-on envie de
-jouer à cette table ? »). Une réponse illisible est redemandée une fois ;
-une partie non jugée, ou en échec, ne compte pas dans les notes.
+dans neuf parties sur dix).
+
+Il écrit d'abord un rapport, tiré (température 0,3), contraint à un
+paragraphe suivi de l'en-tête « Notes : ». Puis chaque note — les treize
+critères (`criteres.py`) et l'impression d'ensemble (« aurait-on envie de
+jouer à cette table ? ») — est **lue en probabilités** (Benjamin, 1er
+décembre), en une seule requête : une fin « - clé : » par note, après le
+rapport, et les probabilités des réponses 1 à 5 et NA (« non évaluable »),
+dont le premier token se distingue (`answer_tokens`, vérifié au départ). La
+note est l'espérance sur 1 à 5 ; un critère est non évaluable si NA
+l'emporte sur les notes réunies ; l'impression ne l'est jamais. La masse
+tombée ailleurs est gardée, comme indicateur d'une question mal comprise
+(`Verdict.probabilities`, avec la réponse brute dans `{partie}-juge-N.txt`).
+Le hasard du tirage des chiffres disparaît ; reste celui du rapport, dont
+les notes dépendent. Pas de génération déterministe du rapport : prendre à
+chaque pas le token le plus probable donne parfois des textes étranges
+(Benjamin). Un jugement sans masse sur les notes est redemandé une fois ;
+une partie non jugée, ou en échec, ne compte pas dans les notes. Les
+jugements d'avant, tirés en JSON, gardent leurs notes entières et leurs
+justifications par critère.
 
 Les critères se regroupent en quatre **axes** : les tours de parole, le
 MJ, les joueurs, la langue et le contenu. La note d'un critère est sa

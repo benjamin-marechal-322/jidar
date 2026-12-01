@@ -254,22 +254,23 @@ def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path,
     import random
 
     from jidar.optimisation.boucle import seed_candidate
-    from jidar.optimisation.criteres import KEYS
     from jidar.participants.llm import DATA_DIR
 
     monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
     import bruit
 
     rng = random.Random(0)
-    verdict = json.dumps({"rapport": "R.", "criteres": {k: {"note": 3, "pourquoi": "."}
-                                                        for k in KEYS}, "impression": 3})
 
     def generator(text):
-        return (verdict if "Tu es un juge expérimenté" in text else " bonjour."), True
+        return ("R.\n\nNotes :\n" if "Tu es un juge expérimenté" in text
+                else " bonjour."), True
 
-    fake = FakeInferenceService(
-        scorer=lambda text, c: {"1": 0.9} if rng.random() < 0.9 else {"2": 1.0},
-        generator=generator)
+    def scorer(text, candidates):
+        if "Tu es un juge expérimenté" in text:  # toutes les notes à 3
+            return {next(c for c in candidates if c.strip() == "3"): 1.0}
+        return {"1": 0.9} if rng.random() < 0.9 else {"2": 1.0}
+
+    fake = FakeInferenceService(scorer=scorer, generator=generator)
     monkeypatch.setattr(bruit, "SGLangService", lambda *a, **k: fake)
     monkeypatch.setattr(bruit, "RESULTS", tmp_path)
     seed_candidate(DATA_DIR / "reglages" / "defaut.toml").write(tmp_path / "c")
@@ -278,7 +279,7 @@ def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path,
                                       "--parties", "marche-aux-souvenirs:Zorro"])
     bruit.main()
     out = capsys.readouterr().out
-    assert out.count("impressions [3, 3]") == 2
+    assert out.count("impressions [3.0, 3.0]") == 2
     assert "marche-aux-souvenirs-zorro : impression 3.00 ± 0.00 entre graines" in out
     results = json.loads(next(tmp_path.glob("bruit-*/resultats.json")).read_text(
         encoding="utf-8"))

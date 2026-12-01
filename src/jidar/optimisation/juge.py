@@ -1,12 +1,16 @@
-"""Le juge (conception 9) : le modèle du serveur lit une partie — sa vue
-d'ensemble, pensées comprises — et la juge critère par critère, de 1 à 5 ou
-« non évaluable », avec un court rapport et une impression d'ensemble."""
+"""Le juge (conception 9.3) : le modèle du serveur lit une partie — sa vue
+d'ensemble, pensées comprises —, écrit un court rapport, puis chaque note,
+critère par critère et l'impression d'ensemble, est lue en probabilités :
+l'espérance de la note sur 1 à 5, ou « non évaluable » (NA) quand NA
+l'emporte (Benjamin, 1er décembre : sans le hasard du tirage des chiffres)."""
 
 import json
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from jidar.inference import CancelToken, InferenceService, Sampling
+from jidar.participants.llm import ModelSheet
 
 from .cadre import briefs_text
 from .criteres import CRITERIA, KEYS, OVERALL
@@ -27,8 +31,8 @@ d'une partie : elle est coupée au bout d'une durée fixe, quoi qu'il s'y passe 
 milieu d'une phrase, parfois avant la fin de l'introduction. Cette coupure n'est pas un \
 défaut de la table : ne la compte pas, et juge ces premières minutes pour ce qu'elles sont, \
 le début d'une partie, sans reprocher qu'elle n'aille pas plus loin. Un critère que la \
-partie ne permet pas de juger reçoit la note null (« non évaluable ») — par exemple, la \
-façon dont le MJ laisse les joueurs décider ne s'évalue pas si personne n'a pu jouer.
+partie ne permet pas de juger reçoit NA (« non évaluable ») — par exemple, la façon dont \
+le MJ laisse les joueurs décider ne s'évalue pas si personne n'a pu jouer.
 
 Sois exigeant et précis. Compare à une bonne table de joueurs humains expérimentés, pas à \
 ce qu'on attend d'une IA. L'échelle, pour chaque critère comme pour l'impression :
@@ -37,21 +41,19 @@ ce qu'on attend d'une IA. L'échelle, pour chaque critère comme pour l'impressi
 - 3 — correcte : ça tient, sans relief, ou avec des défauts qui gênent ;
 - 2 — faible : les défauts l'emportent ;
 - 1 — ne fonctionne pas.
-Un défaut que tu relèves, dans ton rapport ou dans un « pourquoi », interdit le 5 au \
-critère qu'il touche ; un 5 dit dans son « pourquoi » ce qui le rend remarquable.
+Un défaut que tu relèves dans ton rapport interdit le 5 au critère qu'il touche.
 
 Les critères :
 {criteria}
 
 Et une impression d'ensemble, notée à part : {overall}
 
-Réponds uniquement par un objet JSON, sans rien autour :
-{{"rapport": "quatre à huit phrases : ce qui marche, ce qui ne marche pas, avec des exemples \
-précis tirés du transcript",
- "criteres": {{{schema}}},
- "impression": 3}}
-où chaque critère est {{"note": 1 à 5 ou null, "pourquoi": "une phrase"}}, et l'impression \
-d'ensemble un entier de 1 à 5, jamais null."""
+Ta réponse : d'abord ton rapport, en un seul paragraphe de quatre à huit phrases — ce qui \
+marche, ce qui ne marche pas, avec des exemples précis tirés du transcript. Puis une ligne \
+vide, la ligne « Notes : », et une ligne par critère, dans l'ordre : « - clé : note », la \
+note de 1 à 5, ou NA si la partie ne permet pas d'en juger ; enfin « - impression : note », \
+de 1 à 5, jamais NA :
+{lines}"""
 
 USER = """## Le scénario (connu de la seule maîtresse du jeu)
 
@@ -71,29 +73,49 @@ USER = """## Le scénario (connu de la seule maîtresse du jeu)
 @dataclass
 class Verdict:
     """Le jugement d'une partie : le rapport, la note de chaque critère (None :
-    non évaluable) et sa justification, l'impression d'ensemble ; `error`
-    si le juge n'a pas rendu un jugement lisible."""
+    non évaluable), l'impression d'ensemble ; les probabilités lues pour
+    chaque note (`probabilities` : 1 à 5, NA, et `autre` pour la masse tombée
+    ailleurs) ; `error` si le juge n'a pas rendu un jugement lisible. Les
+    jugements d'avant le 1er décembre, tirés en JSON, ont des notes entières
+    et une justification par critère (`reasons`)."""
 
     report: str = ""
-    scores: dict[str, int | None] = field(default_factory=dict)
+    scores: dict[str, float | None] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
-    overall: int | None = None
+    overall: float | None = None
     error: str = ""
+    probabilities: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
         return {"rapport": self.report, "notes": self.scores, "pourquoi": self.reasons,
-                "impression": self.overall, "erreur": self.error}
+                "impression": self.overall, "erreur": self.error,
+                "probabilites": self.probabilities}
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "Verdict":
         return cls(data["rapport"], data["notes"], data["pourquoi"], data["impression"],
-                   data.get("erreur", ""))
+                   data.get("erreur", ""), data.get("probabilites", {}))
+
+
+#: Les notes, et « non évaluable » ; le texte qui ouvre les notes, après le
+#: rapport ; la clé de l'impression d'ensemble dans les notes.
+NOTES = ("1", "2", "3", "4", "5")
+NA = "NA"
+NOTES_HEADER = "\n\nNotes :\n"
+OVERALL_KEY = "impression"
+#: Le rapport : un paragraphe, puis l'en-tête des notes (contrainte de
+#: génération).
+REPORT_PATTERN = r"[^\n]+\n\nNotes :\n"
+
+
+def _line(key: str) -> str:
+    return f"- {key} :"
 
 
 def system_text() -> str:
     criteria = "\n".join(f"- {c.key} — {c.text}" for c in CRITERIA)
-    schema = ", ".join(f'"{key}": {{...}}' for key in KEYS)
-    return SYSTEM.format(criteria=criteria, overall=OVERALL, schema=schema)
+    lines = "\n".join(f"{_line(key)} …" for key in (*KEYS, OVERALL_KEY))
+    return SYSTEM.format(criteria=criteria, overall=OVERALL, lines=lines)
 
 
 def user_text(scenario: str, overview: str, game_seconds: float, duration: float,
@@ -115,64 +137,103 @@ def user_text(scenario: str, overview: str, game_seconds: float, duration: float
                        overview=overview.strip() or "(rien n'a été dit)")
 
 
-def _score(value: Any) -> int | None:
-    if value is None:
+def answer_tokens(service: InferenceService) -> tuple[str, list[int]]:
+    """Ce qui suit « - clé : » avant la note — une espace ou rien, selon le
+    tokeniseur — et le premier token de chaque réponse (1 à 5, NA), tous
+    distincts ; une note doit tenir en un token. `ValueError` si le
+    tokeniseur ne le permet pas."""
+    sample = _line(KEYS[0])
+    for ending, answers in (("", [f" {a}" for a in (*NOTES, NA)]), (" ", [*NOTES, NA])):
+        base = service.tokenize(sample + ending)
+        firsts = []
+        for index, answer in enumerate(answers):
+            tokens = service.tokenize(sample + ending + answer)
+            if tokens[: len(base)] != base or len(tokens) <= len(base):
+                break
+            if index < len(NOTES) and len(tokens) != len(base) + 1:
+                break  # une note en plusieurs tokens
+            firsts.append(tokens[len(base)])
+        if len(firsts) == len(answers) and len(set(firsts)) == len(firsts):
+            return ending, firsts
+    raise ValueError("les notes 1 à 5 et NA ne se distinguent pas au premier token")
+
+
+def note_of(probabilities: dict[str, float], overall: bool = False) -> float | None:
+    """La note lue dans les probabilités des réponses : l'espérance sur 1 à 5,
+    ou None (non évaluable) si NA l'emporte sur les notes — jamais pour
+    l'impression d'ensemble. `ValueError` si les notes n'ont aucune masse."""
+    mass = sum(probabilities.get(n, 0.0) for n in NOTES)
+    if not overall and probabilities.get(NA, 0.0) > mass:
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value) \
-            or not 1 <= value <= 5:
-        raise ValueError(f"note hors de 1 à 5 : {value!r}")
-    return int(value)
+    if mass <= 0:
+        raise ValueError("aucune probabilité sur les notes")
+    return sum(int(n) * probabilities.get(n, 0.0) for n in NOTES) / mass
 
 
-def parse(answer: str) -> Verdict:
-    """Le jugement écrit par le modèle : l'objet JSON de sa réponse ;
-    `ValueError` s'il est absent, mal formé ou incomplet. Deux écarts de
-    Gemma sont admis (essai6 de l'optimisation) : l'impression d'ensemble
-    rangée parmi les critères, et l'accolade des critères oubliée à la fin."""
-    found = re.search(r"\{.*\}", answer, re.S)
-    if not found:
-        raise ValueError("pas d'objet JSON dans la réponse")
-    try:
-        data = json.loads(found.group())
-    except json.JSONDecodeError as error:
-        try:
-            data = json.loads(found.group() + "}")
-        except json.JSONDecodeError:
-            raise ValueError(f"JSON mal formé : {error}") from None
-    if not isinstance(data, dict) or not isinstance(data.get("criteres"), dict):
-        raise ValueError("objet sans « criteres »")
-    criteria = data["criteres"]
-    missing = [key for key in KEYS if key not in criteria]
-    if missing:
-        raise ValueError(f"critères absents : {missing}")
-    scores, reasons = {}, {}
-    for key in KEYS:
-        item = criteria[key]
-        if not isinstance(item, dict) or "note" not in item:
-            raise ValueError(f"critère {key} sans note")
-        scores[key] = _score(item["note"])
-        reasons[key] = str(item.get("pourquoi", ""))
-    overall = _score(data.get("impression", criteria.get("impression")))
-    if overall is None:
-        raise ValueError("impression d'ensemble absente")
-    return Verdict(str(data.get("rapport", "")), scores, reasons, overall)
-
-
-def judge(ask: Callable[[str, str], str], scenario: str, overview: str, game_seconds: float,
-          duration: float, stopped: bool, players: Sequence[str] | None = None,
-          attempts: int = 2) -> Verdict:
-    """Le jugement d'une partie ; `ask(système, utilisateur)` interroge le
-    modèle. Une réponse illisible est redemandée, l'erreur en tête ; après
-    `attempts` essais, le verdict porte l'erreur."""
-    system = system_text()
-    user = user_text(scenario, overview, game_seconds, duration, stopped, players)
+def judge(
+    service: InferenceService,
+    sheet: ModelSheet,
+    scenario: str,
+    overview: str,
+    game_seconds: float,
+    duration: float,
+    stopped: bool,
+    players: Sequence[str] | None = None,
+    *,
+    sampling: Sampling,
+    tokens: int,
+    record: Callable[[str], None] | None = None,
+    attempts: int = 2,
+) -> Verdict:
+    """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
+    chat de `sheet` : un rapport tiré (`sampling`, `tokens` au plus,
+    contraint à un paragraphe suivi de l'en-tête des notes), puis toutes les
+    notes lues en probabilités, en une requête — une fin « - clé : » par
+    critère et pour l'impression. Un rapport inachevé est redemandé ; après
+    `attempts` essais, le verdict porte l'erreur. `record` reçoit le texte
+    de chaque essai : le rapport, puis les notes et leurs probabilités."""
+    ending, candidates = answer_tokens(service)
+    answers = [*NOTES, NA]
+    skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
+    prompt = (skeleton.before_system + system_text() + skeleton.system_to_user
+              + user_text(scenario, overview, game_seconds, duration, stopped, players)
+              + skeleton.user_to_assistant)
+    keys = (*KEYS, OVERALL_KEY)
+    branches = [service.tokenize(_line(key) + ending) for key in keys]
     error = ""
     for _ in range(attempts):
-        prompt = user if not error else (
-            f"{user}\n\n(Ta réponse précédente était illisible : {error}. Réponds uniquement "
-            f"par l'objet JSON demandé.)")
+        context = service.context(service.tokenize(prompt))
         try:
-            return parse(ask(system, prompt))
+            generation = service.generate(context, [], tokens, sampling, REPORT_PATTERN, None,
+                                          CancelToken())
+            text = generation.text
+            if not text.endswith(NOTES_HEADER):
+                error = "rapport inachevé"
+                if record is not None:
+                    record(text)
+                continue
+            scored = service.score(context.extend(generation.tokens), branches, candidates,
+                                   None, CancelToken())
+        finally:
+            service.release(context)
+        probabilities = {}
+        for key, score in zip(keys, scored):
+            found = {a: score.get(t, 0.0) for a, t in zip(answers, candidates)}
+            found["autre"] = max(1.0 - sum(found.values()), 0.0)
+            probabilities[key] = found
+        try:
+            notes = {key: note_of(probabilities[key]) for key in KEYS}
+            overall = note_of(probabilities[OVERALL_KEY], overall=True)
         except ValueError as problem:
             error = str(problem)
+            if record is not None:
+                record(text + json.dumps(probabilities, ensure_ascii=False, indent=1))
+            continue
+        report = text.removesuffix(NOTES_HEADER).strip()
+        if record is not None:
+            record(text + "\n".join(
+                f"{_line(key)} {'NA' if value is None else f'{value:.2f}'}   "
+                + json.dumps(probabilities[key], ensure_ascii=False)
+                for key, value in [*notes.items(), (OVERALL_KEY, overall)]) + "\n")
+        return Verdict(report, notes, {}, overall, probabilities=probabilities)
     return Verdict(error=error)

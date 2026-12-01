@@ -30,7 +30,6 @@ from optimiser import DEFAULT_GAMES, TOP_LOGPROBS, parse_games
 from jidar.inference import Sampling, SGLangService
 from jidar.optimisation.boucle import warnings_to_file
 from jidar.optimisation.candidat import check
-from jidar.optimisation.chat import chat
 from jidar.optimisation.criteres import AXES
 from jidar.optimisation.juge import judge
 from jidar.optimisation.selection import axis_scores, criterion_means
@@ -93,8 +92,6 @@ def measure(args, games, sheet, model, service, out, log) -> None:
         log.write(text + "\n")
         log.flush()
 
-    def ask(system: str, user: str) -> str:
-        return chat(service, model, system, user, JUDGE_TOKENS, JUDGE_SAMPLING)
 
     say(f"candidat {name}, {len(games)} parties × {args.graines} graines × "
         f"{args.jugements} jugements, {args.duree:.0f} s de jeu, borne ×{args.facteur:g}")
@@ -108,8 +105,9 @@ def measure(args, games, sheet, model, service, out, log) -> None:
                                 recording=out / f"{game.key}-{seed}.json.gz",
                                 meta={"candidat": name})
             overview = played.overview()
-            verdicts = [judge(ask, scenario_text(game.scenario), overview, played.game_seconds,
-                              args.duree, played.stopped, game.players)
+            verdicts = [judge(service, model, scenario_text(game.scenario), overview,
+                              played.game_seconds, args.duree, played.stopped, game.players,
+                              sampling=JUDGE_SAMPLING, tokens=JUDGE_TOKENS)
                         for _ in range(args.jugements)]
             row = {"partie": game.key, "graine": seed, "jeu": played.game_seconds,
                    "reel": played.wall_seconds, "arretee": played.stopped,

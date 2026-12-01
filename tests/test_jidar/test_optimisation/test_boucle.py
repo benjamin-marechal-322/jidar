@@ -28,6 +28,13 @@ SCENARIOS = [DATA_DIR / "scenarios" / "train-de-minuit.md",
 SEATS = [("Xéna", "Zorro"), ("Yoko",)]
 
 
+def judged(text, candidates, note=3, overall=None):
+    """Les probabilités des réponses du double du juge, à la fin d'une note :
+    toute la masse sur `note`, ou sur `overall` pour l'impression."""
+    value = overall if overall is not None and text.endswith("- impression :") else note
+    return {next(c for c in candidates if c.strip() == str(value)): 1.0}
+
+
 class Server:
     """Le double du serveur : la table, le juge, le générateur, le carnet."""
 
@@ -43,14 +50,14 @@ class Server:
             return self.counts[key]
 
     def score(self, text, candidates):
+        if "Tu es un juge expérimenté" in text:
+            return judged(text, candidates)
         return {"1": 0.9} if self.rng.random() < 0.9 else {self.rng.choice("2345"): 1.0}
 
     def answer(self, text):
         if "Tu es un juge expérimenté" in text:
             self.count("juge")
-            criteria = {key: {"note": 3, "pourquoi": "."} for key in KEYS}
-            return json.dumps({"rapport": "Correct.", "criteres": criteria,
-                               "impression": 3}), True
+            return "Correct.\n\nNotes :\n", True
         if "en écrivant leurs" in text:
             self.count("intentions")
             return self.intentions(text), True
@@ -104,7 +111,7 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     recorded = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko.json.gz"
     assert recording.read(recorded)["meta"]["joueurs"] == ["Yoko"]
     judged = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko-juge-1.txt"
-    assert '"rapport"' in judged.read_text(encoding="utf-8")
+    assert judged.read_text(encoding="utf-8").startswith("Correct.\n\nNotes :\n- fluidite : 3.00")
     assert (tmp_path / "carnet.md").read_text(encoding="utf-8") == "- leçon 2"
     assert (tmp_path / "generations" / "g01" / "g01-01-1.txt").exists()
     summary = (tmp_path / "resume.md").read_text(encoding="utf-8")
@@ -540,10 +547,13 @@ class Severe(Server):
     def answer(self, text):
         if "Tu es un juge expérimenté" in text:
             self.count("juge")
-            criteria = {key: {"note": 4, "pourquoi": "."} for key in KEYS}
-            return json.dumps({"rapport": "Rejugée.", "criteres": criteria,
-                               "impression": 5}), True
+            return "Rejugée.\n\nNotes :\n", True
         return super().answer(text)
+
+    def score(self, text, candidates):
+        if "Tu es un juge expérimenté" in text:
+            return judged(text, candidates, note=4, overall=5)
+        return super().score(text, candidates)
 
 
 def test_an_optimisation_is_rejudged_in_a_new_folder_without_replaying(tmp_path):

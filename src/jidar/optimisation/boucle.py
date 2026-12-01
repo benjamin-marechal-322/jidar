@@ -26,7 +26,7 @@ import shutil
 import threading
 import time
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -59,7 +59,7 @@ from .generateur import (
     task_text,
     user_text,
 )
-from .juge import Verdict
+from .juge import Verdict, judge
 from .selection import fronts, ranking
 
 JUDGE_SAMPLING = Sampling(temperature=0.3)
@@ -207,6 +207,9 @@ class Optimisation:
         self.fiche = Path(config.fiche)
         self.games = list(config.games)
         self.sheet = ModelSheet.load(self.fiche)
+        #: la fiche du modèle qui juge : celle de l'optimisation, sauf si un
+        #: autre modèle juge (9.6)
+        self.judge_sheet = self.sheet
         #: les réponses du générateur sont contraintes, tant que le serveur
         #: accepte la contrainte
         self._constraints = True
@@ -333,8 +336,7 @@ class Optimisation:
                 result = play_and_judge(
                     self.service, sheet, spec, series_seed(series, index), duration,
                     self.config.factor * duration,
-                    self._asker(folder / "parties", f"{stem}-juge", JUDGE_TOKENS,
-                                JUDGE_SAMPLING),
+                    self.judge_of(folder / "parties", stem),
                     recording=folder / "parties" / f"{stem}.json.gz",
                     meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
             except ServerUnreachable:
@@ -353,12 +355,34 @@ class Optimisation:
                                       key=lambda game: (game.series, self._rank(game.key)))
             _write_json(path, evaluation.to_json())
             verdict = result.verdict
-            judged = (f"impression {verdict.overall}" if not verdict.error
+            judged = (f"impression {verdict.overall:.2f}" if not verdict.error
                       else f"non jugée : {verdict.error}")
             self.log(f"{name} / {stem} : {result.game_seconds:.0f} s de jeu en "
                      f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}, "
                      f"{judged} ({self.clock() - started:.0f} s en tout)")
         return evaluation
+
+    def judge_of(self, folder: Path, stem: str
+                 ) -> Callable[[str, str, float, bool, Sequence[str]], Verdict]:
+        """Le juge d'une partie (`juge.judge`, modèle `judge_sheet`), qui garde
+        chaque essai — rapport, notes et probabilités — dans `folder`
+        (`{stem}-juge-N.txt`, à la suite d'une session précédente)."""
+        count = len(list(folder.glob(f"{stem}-juge-*.txt"))) if folder.exists() else 0
+        lock = threading.Lock()
+
+        def record(text: str) -> None:
+            nonlocal count
+            with lock:
+                count += 1
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / f"{stem}-juge-{count}.txt").write_text(text, encoding="utf-8")
+
+        def judge_game(scenario: str, overview: str, game_seconds: float, stopped: bool,
+                       players: Sequence[str]) -> Verdict:
+            return judge(self.service, self.judge_sheet, scenario, overview, game_seconds,
+                         self.config.duration, stopped, players, sampling=JUDGE_SAMPLING,
+                         tokens=JUDGE_TOKENS, record=record)
+        return judge_game
 
     def _asker(self, folder: Path, stem: str, tokens: int, sampling: Sampling,
                constraint: str | None = None) -> Callable[[str, str], str]:

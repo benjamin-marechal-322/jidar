@@ -1,11 +1,20 @@
 """Le juge et le classement des candidats (conception 9)."""
 
-import json
+import re
 
 import pytest
 
+from jidar.inference import FakeInferenceService, Sampling
 from jidar.optimisation.criteres import KEYS
-from jidar.optimisation.juge import judge, parse, system_text, user_text
+from jidar.optimisation.juge import (
+    REPORT_PATTERN,
+    Verdict,
+    answer_tokens,
+    judge,
+    note_of,
+    system_text,
+    user_text,
+)
 from jidar.optimisation.selection import (
     axis_scores,
     criterion_means,
@@ -13,11 +22,21 @@ from jidar.optimisation.selection import (
     fronts,
     ranking,
 )
+from jidar.participants.llm import DATA_DIR, ModelSheet
+
+GEMMA = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
 
 
-def verdict_json(score=3, overall=3, **special):
-    criteria = {key: {"note": special.get(key, score), "pourquoi": "parce que"} for key in KEYS}
-    return json.dumps({"rapport": "Un rapport.", "criteres": criteria, "impression": overall})
+def service(reports, notes):
+    """Le double du serveur pour le juge : `reports`, les rapports tirés tour à
+    tour ; `notes(fin, candidats)`, les probabilités des réponses."""
+    answers = iter(reports)
+    return FakeInferenceService(scorer=notes, generator=lambda text: (next(answers), True))
+
+
+def run(fake, **options):
+    return judge(fake, GEMMA, "Le scénario.", "[Yoko parle] Bonjour.", 150.0, 150.0, False,
+                 sampling=Sampling(0.3), tokens=100, **options)
 
 
 def test_the_judge_knows_the_criteria_and_the_game():
@@ -41,34 +60,64 @@ def test_the_judge_knows_the_game_is_cut_at_a_fixed_time_and_not_to_count_it():
     assert "Les 150 premières secondes de jeu de la partie, coupées là" in text
 
 
-def test_a_verdict_is_read_with_its_unjudged_criteria():
-    verdict = parse("Voici : " + verdict_json(4, pensees=None) + " fin")
-    assert verdict.scores["fluidite"] == 4 and verdict.scores["pensees"] is None
-    assert (verdict.report, verdict.overall, verdict.error) == ("Un rapport.", 3, "")
+def test_each_note_is_the_expected_value_of_its_probabilities():
+    """La note : l'espérance sur 1 à 5, sans le hasard d'un tirage (Benjamin,
+    1er décembre) ; NA l'emporte : non évaluable ; la masse ailleurs est
+    gardée, comme indicateur."""
+    def notes(text, candidates):
+        by = {c.strip(): c for c in candidates}
+        if text.endswith("- pensees :"):
+            return {by["NA"]: 0.6, by["4"]: 0.3}
+        if text.endswith("- impression :"):
+            return {by["NA"]: 0.7, by["5"]: 0.1, by["3"]: 0.1}
+        return {by["4"]: 0.5, by["5"]: 0.3, "Oui": 0.2}
+    records = []
+    verdict = run(service(["Un rapport.\n\nNotes :\n"], notes), record=records.append)
+    assert verdict.report == "Un rapport." and not verdict.error
+    assert verdict.scores["fluidite"] == pytest.approx((4 * 0.5 + 5 * 0.3) / 0.8)
+    assert verdict.scores["pensees"] is None
+    assert verdict.overall == pytest.approx(4.0)  # l'impression n'est jamais NA
+    assert verdict.probabilities["fluidite"]["autre"] == pytest.approx(0.2)
+    assert Verdict.from_json(verdict.to_json()) == verdict
+    [text] = records
+    assert text.startswith("Un rapport.\n\nNotes :\n- fluidite : 4.38")
+    assert "- pensees : NA" in text and "- impression : 4.00" in text
 
 
-@pytest.mark.parametrize("answer, message", [
-    ("pas de JSON", "pas d'objet"),
-    ('{"criteres": {}}', "absents"),
-    (verdict_json(6), "hors de 1 à 5"),
-    (verdict_json(True), "hors de 1 à 5"),
-    (verdict_json(3, None), "impression d'ensemble absente"),
-])
-def test_an_unreadable_verdict_is_refused(answer, message):
-    with pytest.raises(ValueError, match=message):
-        parse(answer)
+def test_the_notes_are_read_in_one_request_after_the_report():
+    fake = service(["R.\n\nNotes :\n"], lambda text, c: {c[2]: 1.0})
+    run(fake)
+    [scored] = [call for call in fake.calls if call.kind == "score"]
+    assert len(scored.texts) == len(KEYS) + 1
+    assert all(t.startswith(scored.texts[0][: -len("- fluidite :")]) for t in scored.texts)
+    assert scored.texts[-1].endswith("R.\n\nNotes :\n- impression :")
 
 
-def test_the_judge_asks_again_then_gives_up_with_the_error():
-    asked = []
+def test_an_unreadable_judgement_is_asked_again_then_the_error_is_kept():
+    """Des notes sans masse (une question mal comprise) : le juge recommence,
+    rapport compris ; après deux essais, le verdict porte l'erreur."""
+    calls = []
 
-    def ask(system, user):
-        asked.append(user)
-        return "rien" if len(asked) == 1 else verdict_json(2)
-    assert judge(ask, "s", "o", 10, 10, False).scores["rythme"] == 2
-    assert "illisible" in asked[1]
-    verdict = judge(lambda s, u: "rien", "s", "o", 10, 10, False)
-    assert verdict.error and not verdict.scores
+    def notes(text, candidates):
+        calls.append(text)
+        return {"Oui": 1.0} if len(calls) <= len(KEYS) + 1 else {candidates[0]: 1.0}
+    verdict = run(service(["R.\n\nNotes :\n"] * 2, notes))
+    assert not verdict.error and verdict.overall == 1.0
+    nothing = run(service(["R.\n\nNotes :\n"] * 2, lambda text, c: {"Oui": 1.0}))
+    assert nothing.error == "aucune probabilité sur les notes" and not nothing.scores
+
+
+def test_the_answers_are_told_apart_by_their_first_token():
+    fake = FakeInferenceService()
+    ending, tokens = answer_tokens(fake)
+    assert ending == "" and [fake.token_text(t) for t in tokens] == [
+        " 1", " 2", " 3", " 4", " 5", " NA"]
+    assert note_of({"3": 1.0}) == 3 and note_of({"NA": 0.5, "2": 0.4}) is None
+    with pytest.raises(ValueError):
+        note_of({"NA": 0.2}, overall=True)
+    assert re.fullmatch(REPORT_PATTERN, "Un rapport, en un paragraphe.\n\nNotes :\n")
+    assert not re.fullmatch(REPORT_PATTERN, "Deux\nlignes.\n\nNotes :\n")
+    assert "- impression : …" in system_text() and "NA si la partie" in system_text()
 
 
 def test_means_ignore_unjudged_criteria_and_axes_average_theirs():
@@ -104,14 +153,3 @@ def test_the_ranking_follows_the_overall_impression_then_the_axes_then_the_front
     full = {"tours": 4.0, "mj": 4.0, "joueurs": 4.0, "langue": 4.0}
     partial = {"tours": None, "mj": 4.0, "joueurs": 4.0, "langue": 4.0}
     assert ranking({"a": partial, "b": full}, {"a": 4, "b": 4}) == ["b", "a"]
-
-
-def test_two_slips_of_gemma_are_accepted():
-    """L'impression rangée parmi les critères, et l'accolade des critères
-    oubliée à la fin (essai6)."""
-    data = json.loads(verdict_json(4, None))
-    del data["impression"]
-    data["criteres"]["impression"] = 2
-    inside = json.dumps(data)
-    assert parse(inside).overall == 2
-    assert parse(inside[:-1]).overall == 2  # l'accolade finale des critères manque

@@ -15,7 +15,7 @@ from jidar.participants.llm import ModelSheet
 from jidar.participants.llm.sheet import scenario_text
 from jidar.table import PLAYERS, play_table, seated
 
-from .juge import Verdict, judge
+from .juge import Verdict
 from .selection import axis_scores, criterion_means
 
 
@@ -136,16 +136,17 @@ def play_and_judge(
     seed: int,
     duration: float,
     wall_limit: float,
-    ask: Callable[[str, str], str],
+    judge_game: Callable[[str, str, float, bool, Sequence[str]], Verdict],
     recording: Path | None = None,
     meta: Mapping[str, Any] | None = None,
 ) -> GameResult:
-    """Joue une partie du candidat chargé dans `sheet` et la fait juger ;
-    `ask(système, utilisateur)` interroge le juge."""
+    """Joue une partie du candidat chargé dans `sheet` et la fait juger :
+    `judge_game(scénario, vue d'ensemble, durée atteinte, arrêtée, joueurs)`
+    rend le jugement."""
     played = play_table(service, sheet, game.scenario, duration, seed=seed,
                         wall_limit=wall_limit, recording=recording, meta=meta,
                         players=game.players)
-    verdict = judge(ask, scenario_text(game.scenario), played.overview(), played.game_seconds,
-                    duration, played.stopped, game.players)
+    verdict = judge_game(scenario_text(game.scenario), played.overview(), played.game_seconds,
+                         played.stopped, game.players)
     return GameResult(game.scenario.name, seed, played.game_seconds, played.wall_seconds,
                       played.stopped, verdict, game.players)
