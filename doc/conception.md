@@ -2054,7 +2054,11 @@ la sienne. Tous ont le même message système et le même début de message
 utilisateur (le contexte, que le serveur ne calcule qu'une fois). Le message système décrit toute la tâche : comment joue un participant (les
 messages, le transcript, les trois tâches, la correction par les exposants
 et ce qu'elle implique à dix questions par seconde), les deux formes de la
-question `<agir>`, ce qu'est un candidat, chaque clé des réglages avec son
+question `<agir>`, les actions proposées dans chaque situation — fixées par le
+jeu, le candidat n'en règle que les libellés et les exposants : « lever la
+main » est proposé aussi pendant sa propre réplique, avec le même libellé et
+le même exposant (essai7, 1er décembre : la MJ y levait et baissait la main
+au milieu de ses phrases) —, ce qu'est un candidat, chaque clé des réglages avec son
 sens et ses bornes, la mise en forme des textes (lignes recollées au
 chargement), l'évaluation et ses critères, et le format de la réponse. Le
 message utilisateur donne le **carnet d'enseignements**, les meilleurs

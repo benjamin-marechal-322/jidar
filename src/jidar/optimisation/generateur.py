@@ -199,7 +199,21 @@ La question `<agir>` a deux formes (réglage `question.forme`). « liste_etat »
 {question_form}
 ```
 Les libellés des actions sont des réglages ; la liste ne montre que les actions possibles \
-à cet instant, et « ne rien faire » est toujours la première.
+à cet instant, et « ne rien faire » est toujours la première. Ces actions possibles sont \
+fixées par le jeu, pas par le candidat :
+- pendant sa propre réplique : ne rien faire (il continue), s'interrompre, et entre deux \
+mots lever ou baisser la main, demander un aparté ou y renoncer ;
+- pendant la réplique d'un autre : ne rien faire (il écoute), prendre la parole (il le \
+coupe), et entre deux mots lever ou baisser la main, demander un aparté ou y renoncer ;
+- dans un silence : ne rien faire, prendre la parole, se mettre à réfléchir ou arrêter, \
+lever ou baisser la main, demander un aparté ou y renoncer (sauf au milieu d'un mot de sa \
+pensée : ne rien faire, prendre la parole, réfléchir ou arrêter).
+Lever la main n'est proposé que si elle est baissée, la baisser que si elle est levée ; \
+l'aparté, aux joueurs seulement. Le candidat règle les libellés (un par action, et selon la \
+situation pour « ne rien faire » et « prendre la parole »), les exposants (un par action, le \
+même dans toutes les situations, sauf « prendre la parole », qui en a un dans un silence et \
+un en coupant) et les consignes. Ainsi « lever la main » est aussi proposé pendant sa \
+propre réplique, avec le même libellé et le même exposant qu'ailleurs.
 
 ## Ce qu'est un candidat
 

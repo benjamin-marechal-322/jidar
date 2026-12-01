@@ -56,7 +56,10 @@ def test_the_task_describes_everything_a_candidate_holds():
     for text in ("Tronc commun", "<agir>", "liste_etat", "rien_ecoute", "tokens_par_pensee",
                  "Walter", "mj_laisse", "2 parties de 120 secondes", "=== PROFIL XÉNA ===",
                  "{autre}", "- train-de-minuit, avec Yoko, Zorro et Walter",
-                 "- pont-des-corbeaux, avec Zorro"):
+                 "- pont-des-corbeaux, avec Zorro",
+                 # ce que fixe le jeu, ce que règle le candidat
+                 "fixées par le jeu, pas par le candidat",
+                 "- pendant sa propre réplique : ne rien faire (il continue), s'interrompre"):
         assert text in task, text
 
 
