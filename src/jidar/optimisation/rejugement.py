@@ -81,7 +81,8 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
             log: Callable[[str], None] = print,
             clock: Callable[[], float] = time.monotonic,
             keep: Collection[str] | None = None,
-            judge_sheet: ModelSheet | None = None) -> Optimisation:
+            judge_sheet: ModelSheet | None = None,
+            reports: int | None = None) -> Optimisation:
     """Recopie l'optimisation `source` dans `dest` et y fait rejuger toutes les
     parties jouées — de ses seuls candidats `keep` s'il est donné : les
     autres sont écartés (`ecartes.json`), ni recopiés, ni réécrits, ni
@@ -89,7 +90,9 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
     rejouera à la reprise). Reprend où elle en était : un candidat dont
     l'évaluation est écrite dans `dest` est fait. Un serveur injoignable
     l'arrête. `judge_sheet` : la fiche du modèle qui juge, s'il n'est pas
-    celui de l'optimisation (un autre modèle en juge, par exemple)."""
+    celui de l'optimisation (un autre modèle en juge, par exemple) ;
+    `reports` : les rapports du juge par partie, s'ils ne sont pas ceux du
+    cadre."""
     if not (source / "config.json").exists():
         raise ValueError(f"{source} : pas d'optimisation")
     stored = _read_json(dest / "ecartes.json", None)
@@ -105,6 +108,8 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
     run = Optimisation.open(dest, service, log=log, clock=clock)
     if judge_sheet is not None:
         run.judge_sheet = judge_sheet
+    if reports is not None:
+        run.judge_reports = reports
     scenarios = {spec.scenario.name: spec.scenario for spec in run.config.games}
     todo: list[tuple[str, int, GameResult]] = []
     results: dict[str, list[GameResult | None]] = {}
@@ -118,8 +123,8 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
             if not _failed(game):
                 results[name][index] = None
                 todo.append((name, index, game))
-    run.log(f"rejugement de {source.name} par {run.judge_sheet.model} : {copied} fichiers "
-            f"recopiés, "
+    run.log(f"rejugement de {source.name} par {run.judge_sheet.model} ({run.judge_reports} "
+            f"rapports par partie) : {copied} fichiers recopiés, "
             f"{len(todo)} parties à rejuger ({len(results)} candidats), {workers} à la fois")
     lock = threading.Lock()
     started = clock()

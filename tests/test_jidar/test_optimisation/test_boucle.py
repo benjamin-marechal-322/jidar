@@ -82,7 +82,7 @@ class Server:
 
 def config(scenarios=SCENARIOS):
     games = [GameSpec(path, seats) for path, seats in zip(scenarios, SEATS)]
-    return Config(str(GEMMA), games, duration=2.0, candidates=2, best=1, series=1)
+    return Config(str(GEMMA), games, duration=2.0, candidates=2, best=1, series=1, reports=1)
 
 
 def test_a_seed_is_named_after_its_file_with_its_first_comments_as_intention():
@@ -419,7 +419,8 @@ def test_a_prompt_too_long_for_the_server_shows_fewer_candidates(tmp_path, monke
 def test_an_old_frame_keeps_replays_and_contrast_off():
     frame = Config.from_json({"fiche": str(GEMMA), "games": [
         {"scenario": str(SCENARIOS[0]), "joueurs": ["Yoko"]}]})
-    assert (frame.series, frame.contrast) == (1, 0)
+    assert (frame.series, frame.contrast, frame.reports) == (1, 0, 1)
+    assert Config(str(GEMMA), frame.games).reports == 3
 
 
 def test_the_synthesis_is_redone_after_new_games(tmp_path):

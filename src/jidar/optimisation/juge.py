@@ -6,10 +6,11 @@ l'emporte (Benjamin, 1er décembre : sans le hasard du tirage des chiffres)."""
 
 import json
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from jidar.inference import CancelToken, InferenceService, Sampling
+from jidar.inference import CancelToken, Context, InferenceService, Sampling
 from jidar.participants.llm import ModelSheet
 
 from .cadre import briefs_text
@@ -85,16 +86,23 @@ class Verdict:
     overall: float | None = None
     error: str = ""
     probabilities: dict[str, dict[str, float]] = field(default_factory=dict)
+    #: les autres rapports, quand le juge en écrit plusieurs (`report` est le
+    #: premier) ; les notes lues sans rapport, juste après la partie (à titre
+    #: de mesure, l'impression comprise)
+    reports: list[str] = field(default_factory=list)
+    direct: dict[str, float | None] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
         return {"rapport": self.report, "notes": self.scores, "pourquoi": self.reasons,
                 "impression": self.overall, "erreur": self.error,
-                "probabilites": self.probabilities}
+                "probabilites": self.probabilities, "autres_rapports": self.reports,
+                "sans_rapport": self.direct}
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "Verdict":
         return cls(data["rapport"], data["notes"], data["pourquoi"], data["impression"],
-                   data.get("erreur", ""), data.get("probabilites", {}))
+                   data.get("erreur", ""), data.get("probabilites", {}),
+                   data.get("autres_rapports", []), data.get("sans_rapport", {}))
 
 
 #: Les notes, et « non évaluable » ; le texte qui ouvre les notes, après le
@@ -207,17 +215,24 @@ def judge(
     *,
     sampling: Sampling,
     tokens: int,
+    reports: int = 1,
     record: Callable[[str], None] | None = None,
     attempts: int = 2,
 ) -> Verdict:
     """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
-    chat de `sheet` : un rapport tiré (`sampling`, `tokens` au plus,
-    contraint à un paragraphe suivi de l'en-tête des notes), puis toutes les
-    notes lues en probabilités, en une requête — une fin « - clé : » par
-    critère et pour l'impression, et par début de réponse quand une réponse
-    tient en plusieurs tokens (`answer_paths`). Un rapport inachevé est redemandé ; après
-    `attempts` essais, le verdict porte l'erreur. `record` reçoit le texte
-    de chaque essai : le rapport, puis les notes et leurs probabilités."""
+    chat de `sheet`. `reports` rapports tirés (`sampling`, `tokens` au plus,
+    contraints à un paragraphe suivi de l'en-tête des notes), en même temps ;
+    après chacun, toutes les notes lues en probabilités, en une requête — une
+    fin « - clé : » par critère et pour l'impression, et par début de
+    réponse quand une réponse tient en plusieurs tokens (`answer_paths`). Les
+    probabilités des rapports sont moyennées, puis chaque note en est tirée
+    (`note_of`) : le bruit du rapport, qui fait l'essentiel de celui du juge,
+    se divise par √reports (conception 9.3). Les notes sont aussi lues sans
+    rapport, juste après la partie (`direct`, à titre de mesure). Un rapport
+    inachevé ou sans masse sur les notes est redemandé ; après `attempts`
+    essais pour l'un des rapports, le verdict porte l'erreur. `record` reçoit
+    le texte de chaque essai : le rapport, puis les notes et leurs
+    probabilités."""
     paths = answer_paths(service)
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
@@ -229,41 +244,77 @@ def judge(
     keys = (*KEYS, OVERALL_KEY)
     # une fin par note et par début de réponse : tout se lit en une requête
     branches = [[*service.tokenize(_line(key)), *prefix] for key in keys for prefix in prefixes]
-    error = ""
-    for _ in range(attempts):
-        context = service.context(service.tokenize(prompt))
-        try:
-            generation = service.generate(context, [], tokens, sampling, REPORT_PATTERN, None,
-                                          CancelToken())
-            text = generation.text
-            if not text.endswith(NOTES_HEADER):
-                error = "rapport inachevé"
-                if record is not None:
-                    record(text)
-                continue
-            scored = service.score(context.extend(generation.tokens), branches, candidates,
-                                   None, CancelToken())
-        finally:
-            service.release(context)
+
+    def read(context: Context) -> dict[str, dict[str, float]]:
+        scored = service.score(context, branches, candidates, None, CancelToken())
         probabilities = {}
         for index, key in enumerate(keys):
             per = scored[index * len(prefixes): (index + 1) * len(prefixes)]
             found = dict(zip(answers, answer_probabilities(paths, prefixes, per)))
             found["autre"] = max(1.0 - sum(found.values()), 0.0)
             probabilities[key] = found
-        try:
-            notes = {key: note_of(probabilities[key]) for key in KEYS}
-            overall = note_of(probabilities[OVERALL_KEY], overall=True)
-        except ValueError as problem:
-            error = str(problem)
+        return probabilities
+
+    def one() -> tuple[str, dict[str, dict[str, float]]]:
+        """Un rapport et ses probabilités ; `ValueError` après `attempts`
+        essais fautifs."""
+        error = ""
+        for _ in range(attempts):
+            context = service.context(service.tokenize(prompt))
+            try:
+                generation = service.generate(context, [], tokens, sampling, REPORT_PATTERN,
+                                              None, CancelToken())
+                text = generation.text
+                if not text.endswith(NOTES_HEADER):
+                    error = "rapport inachevé"
+                    if record is not None:
+                        record(text)
+                    continue
+                probabilities = read(context.extend(generation.tokens))
+            finally:
+                service.release(context)
+            try:
+                for key in keys:
+                    note_of(probabilities[key], overall=key == OVERALL_KEY)
+            except ValueError as problem:
+                error = str(problem)
+                if record is not None:
+                    record(text + json.dumps(probabilities, ensure_ascii=False, indent=1))
+                continue
             if record is not None:
-                record(text + json.dumps(probabilities, ensure_ascii=False, indent=1))
-            continue
-        report = text.removesuffix(NOTES_HEADER).strip()
-        if record is not None:
-            record(text + "\n".join(
-                f"{_line(key)} {'NA' if value is None else f'{value:.2f}'}   "
-                + json.dumps(probabilities[key], ensure_ascii=False)
-                for key, value in [*notes.items(), (OVERALL_KEY, overall)]) + "\n")
-        return Verdict(report, notes, {}, overall, probabilities=probabilities)
-    return Verdict(error=error)
+                record(text + _notes_text(probabilities))
+            return text.removesuffix(NOTES_HEADER).strip(), probabilities
+        raise ValueError(error)
+
+    try:
+        with ThreadPoolExecutor(max_workers=max(reports, 1)) as pool:
+            done = [future.result() for future in [pool.submit(one) for _ in range(reports)]]
+    except ValueError as problem:
+        return Verdict(error=str(problem))
+    probabilities = {key: {answer: sum(p[key][answer] for _, p in done) / len(done)
+                           for answer in [*answers, "autre"]} for key in keys}
+    notes = {key: note_of(probabilities[key]) for key in KEYS}
+    overall = note_of(probabilities[OVERALL_KEY], overall=True)
+    direct_context = service.context(service.tokenize(prompt + NOTES_HEADER.lstrip("\n")))
+    try:
+        straight = read(direct_context)
+    finally:
+        service.release(direct_context)
+    direct = {}
+    for key in keys:
+        try:
+            direct[key] = note_of(straight[key], overall=key == OVERALL_KEY)
+        except ValueError:
+            direct[key] = None
+    return Verdict(done[0][0], notes, {}, overall, probabilities=probabilities,
+                   reports=[report for report, _ in done[1:]], direct=direct)
+
+
+def _notes_text(probabilities: dict[str, dict[str, float]]) -> str:
+    """Les notes d'un rapport et leurs probabilités, une ligne par note."""
+    lines = []
+    for key, found in probabilities.items():
+        value = note_of(found, overall=key == OVERALL_KEY)
+        lines.append(f"{_line(key)} {'NA' if value is None else f'{value:.2f}'}   "
+                     + json.dumps(found, ensure_ascii=False))
+    return "\n".join(lines) + "\n"

@@ -2067,9 +2067,19 @@ l'emporte sur les notes réunies ; l'impression ne l'est jamais. La masse
 tombée ailleurs est gardée, comme indicateur d'une question mal comprise
 (`Verdict.probabilities`, avec la réponse brute dans `{partie}-juge-N.txt`).
 Le hasard du tirage des chiffres disparaît ; reste celui du rapport, dont
-les notes dépendent. Pas de génération déterministe du rapport : prendre à
-chaque pas le token le plus probable donne parfois des textes étranges
-(Benjamin). Un jugement sans masse sur les notes est redemandé une fois ;
+les notes dépendent — c'est l'essentiel du bruit : une fois son rapport
+écrit, Qwen donne en moyenne 73 % de la probabilité à une seule note, et
+lire les notes en probabilités n'a pas réduit son bruit (0,52 par jugement,
+contre 0,49 en les tirant ; essai7 rejugé deux fois, 1er décembre). Pas de
+génération déterministe du rapport : prendre à chaque pas le token le plus
+probable donne parfois des textes étranges (Benjamin). Le juge écrit donc
+plusieurs rapports par partie (`Config.reports`, 3 par défaut, 1 pour un
+cadre d'avant), en même temps ; leurs probabilités sont moyennées, puis
+chaque note en est tirée, ce qui divise le bruit du rapport par √3. Le
+premier rapport est le rapport de la partie, les autres sont gardés
+(`Verdict.reports`). Les notes sont aussi lues sans rapport, juste après la
+partie (`Verdict.direct`), à titre de mesure : quasi déterministes, valent-
+elles un jugement argumenté ? Un jugement sans masse sur les notes est redemandé une fois ;
 une partie non jugée, ou en échec, ne compte pas dans les notes. Les
 jugements d'avant, tirés en JSON, gardent leurs notes entières et leurs
 justifications par critère.

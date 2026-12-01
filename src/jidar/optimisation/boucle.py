@@ -95,9 +95,11 @@ class Config:
     partir de 1), la durée de jeu d'une partie, le facteur de sa borne en
     temps réel, le nombre de candidats par génération, celui des meilleurs
     montrés au générateur et celui des mal classés montrés pour contraste,
-    et le nombre de séries de parties au plus qu'un meilleur candidat joue :
+    le nombre de séries de parties au plus qu'un meilleur candidat joue :
     à chaque génération, ceux du haut du classement rejouent une série,
-    d'autres graines, jusqu'à ce plafond (conception 9.5)."""
+    d'autres graines, jusqu'à ce plafond (conception 9.5) ; et le nombre de
+    rapports que le juge écrit par partie, dont il moyenne les notes
+    (conception 9.3)."""
 
     fiche: str
     games: list[GameSpec]
@@ -107,6 +109,7 @@ class Config:
     best: int = 6
     contrast: int = 1
     series: int = 3
+    reports: int = 3
 
     def __post_init__(self) -> None:
         keys = [game.key for game in self.games]
@@ -120,8 +123,8 @@ class Config:
     def from_json(cls, data: Mapping[str, Any]) -> "Config":
         """Le cadre enregistré ; un cadre d'avant les séries rejouées et le
         contraste les garde éteints (sinon une reprise lancerait des rejeux
-        rétroactifs)."""
-        data = {"series": 1, "contrast": 0, **data}
+        rétroactifs), un cadre d'avant les rapports multiples en garde un."""
+        data = {"series": 1, "contrast": 0, "reports": 1, **data}
         if "games" not in data:
             raise ValueError("cadre d'avant le 30 novembre (des scénarios sans joueurs) : "
                              "à recommencer dans un dossier neuf")
@@ -210,6 +213,8 @@ class Optimisation:
         #: la fiche du modèle qui juge : celle de l'optimisation, sauf si un
         #: autre modèle juge (9.6)
         self.judge_sheet = self.sheet
+        #: les rapports du juge par partie : ceux du cadre, sauf au rejugement
+        self.judge_reports = config.reports
         #: les réponses du générateur sont contraintes, tant que le serveur
         #: accepte la contrainte
         self._constraints = True
@@ -381,7 +386,7 @@ class Optimisation:
                        players: Sequence[str]) -> Verdict:
             return judge(self.service, self.judge_sheet, scenario, overview, game_seconds,
                          self.config.duration, stopped, players, sampling=JUDGE_SAMPLING,
-                         tokens=JUDGE_TOKENS, record=record)
+                         tokens=JUDGE_TOKENS, reports=self.judge_reports, record=record)
         return judge_game
 
     def _asker(self, folder: Path, stem: str, tokens: int, sampling: Sampling,

@@ -86,11 +86,35 @@ def test_each_note_is_the_expected_value_of_its_probabilities():
 
 def test_the_notes_are_read_in_one_request_after_the_report():
     fake = service(["R.\n\nNotes :\n"], lambda text, c: {c[2]: 1.0})
-    run(fake)
-    [scored] = [call for call in fake.calls if call.kind == "score"]
-    assert len(scored.texts) == len(KEYS) + 1
-    assert all(t.startswith(scored.texts[0][: -len("- fluidite :")]) for t in scored.texts)
-    assert scored.texts[-1].endswith("R.\n\nNotes :\n- impression :")
+    verdict = run(fake)
+    after, straight = [call for call in fake.calls if call.kind == "score"]
+    assert len(after.texts) == len(KEYS) + 1
+    assert all(t.startswith(after.texts[0][: -len("- fluidite :")]) for t in after.texts)
+    assert after.texts[-1].endswith("R.\n\nNotes :\n- impression :")
+    # puis sans rapport, juste après la partie, à titre de mesure
+    assert "R.\n" not in straight.texts[-1].split("Bonjour.", 1)[1]
+    assert straight.texts[-1].endswith("Notes :\n- impression :")
+    assert verdict.direct["impression"] == 3.0 and verdict.direct["fluidite"] == 3.0
+
+
+def test_several_reports_are_averaged_through_their_probabilities():
+    """Trois rapports, en même temps : leurs probabilités sont moyennées, puis
+    chaque note en est tirée (conception 9.3)."""
+    reports = iter(["Bien.\n\nNotes :\n", "Moyen.\n\nNotes :\n", "Mal.\n\nNotes :\n"])
+
+    def notes(text, candidates):
+        by = {c.strip(): c for c in candidates}
+        if "Bien." in text:
+            return {by["5"]: 1.0}
+        if "Mal." in text:
+            return {by["NA"]: 1.0} if text.endswith("- pensees :") else {by["2"]: 1.0}
+        return {by["4"]: 1.0}
+    fake = FakeInferenceService(scorer=notes, generator=lambda text: (next(reports), True))
+    verdict = run(fake, reports=3)
+    assert verdict.scores["fluidite"] == pytest.approx(11 / 3)
+    assert verdict.scores["pensees"] == pytest.approx(4.5)  # NA : un tiers seulement
+    assert sorted([verdict.report, *verdict.reports]) == ["Bien.", "Mal.", "Moyen."]
+    assert verdict.probabilities["pensees"]["NA"] == pytest.approx(1 / 3)
 
 
 def test_an_unreadable_judgement_is_asked_again_then_the_error_is_kept():
@@ -132,7 +156,7 @@ def test_an_answer_in_several_tokens_is_read_token_after_token():
     assert verdict.scores["fluidite"] == pytest.approx(4.5)
     assert verdict.probabilities["fluidite"]["NA"] == pytest.approx(0.3)
     assert verdict.probabilities["fluidite"]["4"] == pytest.approx(0.35)
-    [scored] = [call for call in fake.calls if call.kind == "score"]
+    scored = [call for call in fake.calls if call.kind == "score"][0]
     assert len(scored.texts) == 2 * (len(KEYS) + 1)  # deux débuts de réponse par note
 
 

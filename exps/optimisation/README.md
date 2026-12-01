@@ -21,6 +21,7 @@ parties au plus pour un meilleur candidat),
 `--parties` (chacune un scénario de `data/scenarios/` et ses joueurs :
 `"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
 par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
+`--rapports` (3 rapports du juge par partie, dont il moyenne les notes),
 `--duree` (150 s de jeu par partie), `--carnet` (le carnet de départ d'une
 optimisation neuve, celui d'une autre par exemple), `--facteur` (borne en temps réel : la
 durée elle-même, une table devant tenir le temps réel), `--fiche` (Gemma par défaut), `--depart` (les candidats de
