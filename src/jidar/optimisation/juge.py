@@ -22,11 +22,15 @@ et les pensées (« [1,1 s -> 5,6 s : Zorro pense] … ») ; « [Xéna lève la 
 « [Walter coupe la parole] », « [Yoko s'interrompt] » s'insèrent dans la parole. Une parole \
 coupée s'arrête parfois au milieu d'un mot.
 
-Juge ce qui s'est passé, pas ce qui aurait pu se passer. Une partie courte ou arrêtée tôt se \
-juge sur ce qu'elle montre. Un critère que la partie ne permet pas de juger reçoit la note \
-null (« non évaluable ») — par exemple, la façon dont le MJ laisse les joueurs décider ne \
-s'évalue pas si personne n'a pu jouer. Sois exigeant et précis : 3 est une table correcte, 5 \
-une table remarquable, 1 une table qui ne fonctionne pas.
+Juge ce qui s'est passé, pas ce qui aurait pu se passer. On ne te montre que le début \
+d'une partie : elle est coupée au bout d'une durée fixe, quoi qu'il s'y passe — souvent au \
+milieu d'une phrase, parfois avant la fin de l'introduction. Cette coupure n'est pas un \
+défaut de la table : ne la compte pas, et juge ces premières minutes pour ce qu'elles sont, \
+le début d'une partie, sans reprocher qu'elle n'aille pas plus loin. Un critère que la \
+partie ne permet pas de juger reçoit la note null (« non évaluable ») — par exemple, la \
+façon dont le MJ laisse les joueurs décider ne s'évalue pas si personne n'a pu jouer. Sois \
+exigeant et précis : 3 est une table correcte, 5 une table remarquable, 1 une table qui ne \
+fonctionne pas.
 
 Les critères :
 {criteria}
@@ -90,10 +94,11 @@ def user_text(scenario: str, overview: str, game_seconds: float, duration: float
     joueurs nommés, tous si None) et le tempérament de chacun, la durée et la
     vue d'ensemble de la partie."""
     if stopped:
-        when = (f"La partie devait durer {duration:.0f} s de jeu ; trop lente, elle a été "
-                f"arrêtée à {game_seconds:.0f} s.")
+        when = (f"La partie devait être montrée sur {duration:.0f} s de jeu ; trop lente à "
+                f"calculer, elle a été arrêtée à {game_seconds:.0f} s.")
     else:
-        when = f"La partie a duré {game_seconds:.0f} s de jeu."
+        when = (f"Les {game_seconds:.0f} premières secondes de jeu de la partie, coupées là, "
+                f"quoi qu'il s'y passe.")
     names = None if players is None else ["Vera", *players]
     if players is not None and len(players) == 1:
         when += (f" Un seul joueur à cette table, {players[0]} : le critère joueurs_ensemble "

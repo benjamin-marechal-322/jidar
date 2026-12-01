@@ -2031,7 +2031,11 @@ Walter, le pont des Corbeaux avec Yoko et Xéna (les deux bavardes),
 le marché aux souvenirs avec Zorro seul (le réservé, seul face à la MJ).
 Le juge (`juge.py`) — le même modèle, par `chat.py` — reçoit le scénario,
 qui est à la table et le tempérament de chacun, la vue
-d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte ; il
+d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte. Il
+sait qu'il ne voit que le début d'une partie, coupé à durée fixe — souvent
+au milieu d'une phrase, parfois avant la fin de l'introduction —, et qu'il
+ne doit compter ni cette coupure ni la brièveté comme des défauts de la
+table (Benjamin, 1er décembre : les rapports d'essai7 les relevaient). Il
 rend un objet JSON : un court rapport, une note de 1 à 5 ou « non
 évaluable » (null) pour chacun des treize critères (`criteres.py`), avec une
 phrase de justification, et une impression d'ensemble (« aurait-on envie de

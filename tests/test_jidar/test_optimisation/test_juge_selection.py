@@ -31,6 +31,13 @@ def test_the_judge_knows_the_criteria_and_the_game():
     assert "Un seul joueur" not in user_text("S.", "o", 1.0, 1.0, False, ("Yoko", "Zorro"))
 
 
+
+def test_the_judge_knows_the_game_is_cut_at_a_fixed_time_and_not_to_count_it():
+    assert "Cette coupure n'est pas un défaut de la table : ne la compte pas" in system_text()
+    text = user_text("S.", "[Yoko parle] Bonjour.", 150.0, 150.0, False)
+    assert "Les 150 premières secondes de jeu de la partie, coupées là" in text
+
+
 def test_a_verdict_is_read_with_its_unjudged_criteria():
     verdict = parse("Voici : " + verdict_json(4, pensees=None) + " fin")
     assert verdict.scores["fluidite"] == 4 and verdict.scores["pensees"] is None
