@@ -70,7 +70,7 @@ def test_markers_are_read_without_accents_or_case_and_settings_unfenced():
     (lambda t: t.replace("=== SECTION MJ ===", "=== SECTION MJS ==="), "SECTION MJ"),
     (lambda t: t.replace("top_k = 64", "top_k = 500"), "top_k = 500"),
     (lambda t: t.replace("top_k = 64", "top_k = 6.5"), "entier"),
-    (lambda t: t.replace("[tirage]", "[tirages]"), "sections"),
+    (lambda t: t.replace("[tirage]", "[hasard]"), "sections"),
     (lambda t: t.replace('rien_silence = "Ne rien faire"', 'rien_silence = "Écouter {autre}"'),
      "rien_silence"),
     (lambda t: t.replace("forme = \"liste_etat\"", "forme = \"libre\""), "forme"),
@@ -186,3 +186,26 @@ def test_an_answer_refused_by_the_server_is_a_failed_attempt(tmp_path):
         raise ServerUnreachable("injoignable")
     with pytest.raises(ServerUnreachable):
         generate(dead, "t", "d", "x", [], 1, tmp_path / "d", GEMMA)
+
+
+def test_misspelled_setting_names_are_repaired():
+    """Gemma écrit « annull_aparte » ou « annuel_aparte » (essai7) : un nom
+    proche d'un seul nom attendu et absent est corrigé ; un nom loin de tout
+    reste une faute."""
+    text = candidate_text(seed()).replace("\nannuler_aparte = 1.0", "\nannull_aparte = 1.0")
+    text = text.replace("[tirage]", "[tirages]")
+    notes = []
+    candidate = parse(text, "c", [], 1, notes)
+    assert candidate.settings["exposants"]["annuler_aparte"] == 1.0
+    assert "tirage" in candidate.settings
+    assert notes == ["[tirages] → [tirage]", "exposants.annull_aparte → exposants.annuler_aparte"]
+    far = candidate_text(seed()).replace("\nannuler_aparte = 1.0", "\nautre_chose = 1.0")
+    with pytest.raises(ValueError, match="exposants"):
+        parse(far, "c", [], 1)
+
+
+def test_repairs_are_reported_with_the_accepted_candidate(tmp_path):
+    text = candidate_text(seed()).replace("\nannuler_aparte = 1.0", "\nannuel_aparte = 1.0")
+    candidate, errors = generate(lambda s, u: text, "t", "d", "x", [], 1, tmp_path / "c", GEMMA)
+    assert candidate is not None
+    assert errors == ["nom de réglage corrigé : exposants.annuel_aparte → exposants.annuler_aparte"]

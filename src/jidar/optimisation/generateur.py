@@ -4,6 +4,7 @@ complète de la tâche, le carnet d'enseignements, les meilleurs candidats
 proposées à cette génération ; il écrit un candidat complet. Puis il récrit
 le carnet d'après les résultats de la génération."""
 
+import difflib
 import re
 import tomllib
 import unicodedata
@@ -41,6 +42,9 @@ BOUNDS = {
     **{("exposants", key): (0.001, 1.0) for key in EXPONENT_KEYS},
 }
 LABEL_LENGTH = 120
+#: Le préfixe, parmi les erreurs rendues par `generate`, d'un nom de réglage
+#: corrigé : le candidat a été accepté.
+REPAIRED = "nom de réglage corrigé :"
 #: La longueur au plus des textes d'un candidat (consignes et profils) : sept
 #: candidats montrés au générateur doivent tenir dans le contexte du serveur.
 TEXTS_LENGTH = 24000
@@ -536,9 +540,39 @@ def frame_problems(settings: dict[str, Any]) -> list[str]:
     return problems
 
 
-def parse(answer: str, name: str, parents: list[str], generation: int) -> Candidate:
+def repair_keys(settings: dict[str, Any]) -> list[str]:
+    """Corrige sur place les noms de sections et de clés des réglages mal
+    orthographiés — Gemma écrit souvent « annull_aparte » ou « annuel_aparte »
+    pour `annuler_aparte` (essai7) : un nom inconnu proche d'un seul nom
+    attendu et absent prend sa place. Rend les corrections faites."""
+    notes = []
+
+    def closest(name: str, missing: list[str]) -> str | None:
+        found = difflib.get_close_matches(name, missing, n=2, cutoff=0.75)
+        return found[0] if len(found) == 1 else None
+
+    for wrong in [s for s in settings if s not in SETTINGS_KEYS]:
+        right = closest(wrong, [s for s in SETTINGS_KEYS if s not in settings])
+        if right is not None:
+            settings[right] = settings.pop(wrong)
+            notes.append(f"[{wrong}] → [{right}]")
+    for section, keys in SETTINGS_KEYS.items():
+        found = settings.get(section)
+        if not isinstance(found, dict):
+            continue
+        for wrong in [k for k in found if k not in keys]:
+            right = closest(wrong, [k for k in keys if k not in found])
+            if right is not None:
+                found[right] = found.pop(wrong)
+                notes.append(f"{section}.{wrong} → {section}.{right}")
+    return notes
+
+
+def parse(answer: str, name: str, parents: list[str], generation: int,
+          notes: list[str] | None = None) -> Candidate:
     """Le candidat écrit par le générateur ; `ValueError` si la réponse sort
-    du format ou du cadre."""
+    du format ou du cadre. Les noms de réglages mal orthographiés sont
+    corrigés (`repair_keys`), les corrections ajoutées à `notes`."""
     found = list(_MARKER.finditer(answer))
     parts: dict[str, str] = {}
     for here, after in zip(found, [*found[1:], None]):
@@ -562,6 +596,9 @@ def parse(answer: str, name: str, parents: list[str], generation: int) -> Candid
         settings = tomllib.loads(_unfence(parts["REGLAGES"]))
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"réglages : TOML invalide : {error}") from None
+    repaired = repair_keys(settings)
+    if notes is not None:
+        notes.extend(repaired)
     problems = frame_problems(settings)
     if problems:
         raise ValueError("réglages : " + " ; ".join(problems))
@@ -592,16 +629,19 @@ def generate(
     """Un candidat écrit par le générateur, validé — écrit dans `folder` et
     chargé avec la fiche du modèle — ; une réponse fautive est redemandée,
     l'erreur en tête. Rend le candidat (None après `attempts` échecs) et les
-    erreurs rencontrées."""
+    erreurs rencontrées, suivies des noms de réglages corrigés (préfixés de
+    `REPAIRED`)."""
     errors: list[str] = []
     for _ in range(attempts):
         prompt = user if not errors else (
             f"{user}\n\n(Ta réponse précédente a été refusée : {errors[-1]}. Récris le "
             f"candidat en entier, dans le format demandé.)")
         try:
-            candidate = parse(ask(task, prompt), name, parents, generation)
+            repaired: list[str] = []
+            candidate = parse(ask(task, prompt), name, parents, generation, repaired)
             candidate.write(folder)
             check(folder, fiche)
+            errors += [f"{REPAIRED} {note}" for note in repaired]
             return candidate, errors
         except ServerUnreachable:
             raise

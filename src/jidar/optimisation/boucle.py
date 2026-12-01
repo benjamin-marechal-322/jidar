@@ -38,6 +38,7 @@ from .chat import chat
 from .criteres import AXES
 from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge, series_seed
 from .generateur import (
+    REPAIRED,
     SYNTHESIS_SYSTEM,
     Shown,
     generate,
@@ -385,7 +386,8 @@ class Optimisation:
                 self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING), task, user,
                 name, parents, generation, trial, self.fiche)
             for error in errors:
-                self.log(f"{name} : réponse refusée : {error}")
+                self.log(f"{name} : {error}" if error.startswith(REPAIRED)
+                         else f"{name} : réponse refusée : {error}")
             if candidate is None:  # abandonné, pour de bon : une reprise ne le retente pas
                 shutil.rmtree(trial, ignore_errors=True)
                 answers.mkdir(parents=True, exist_ok=True)
