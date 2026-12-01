@@ -49,9 +49,10 @@ REPAIRED = "nom de réglage corrigé :"
 #: candidats montrés au générateur doivent tenir dans le contexte du serveur.
 TEXTS_LENGTH = 24000
 
-#: Les marqueurs de la réponse du générateur, dans l'ordre.
-MARKERS = ("INTENTION", "REGLAGES", *(s.upper() for s in CONSIGNES_SECTIONS),
-           *(f"PROFIL {name.upper()}" for name in PROFILE_NAMES), "FIN")
+#: Les marqueurs de la réponse du générateur, dans l'ordre : l'intention à la
+#: fin, une fois le candidat écrit, pour qu'elle dise ce qu'il est vraiment.
+MARKERS = ("REGLAGES", *(s.upper() for s in CONSIGNES_SECTIONS),
+           *(f"PROFIL {name.upper()}" for name in PROFILE_NAMES), "INTENTION", "FIN")
 
 TRANSCRIPT_EXAMPLE = """\
 [MJ Vera parle] La porte grince. Derrière, une odeur de cire et de poussière. Que faites-vous ?
@@ -253,9 +254,6 @@ critères), puis, dans un front, par impression d'ensemble.
 Le candidat complet, dans ce format exact, chaque marqueur seul sur sa ligne, sans rien \
 avant le premier ni après le dernier :
 ```
-=== INTENTION ===
-Deux à cinq phrases : ce que tu changes par rapport aux candidats dont tu pars, et ce que \
-tu en attends.
 === REGLAGES ===
 Le TOML des cinq sections [question], [libelles], [exposants], [tirage], [generation].
 === TRONC COMMUN ===
@@ -266,6 +264,9 @@ Le TOML des cinq sections [question], [libelles], [exposants], [tirage], [genera
 === PROFIL ZORRO ===
 === PROFIL XÉNA ===
 === PROFIL WALTER ===
+=== INTENTION ===
+Deux à cinq phrases, écrites une fois le candidat fini : ce que tu as changé par rapport \
+aux candidats dont tu es parti, et ce que tu en attends.
 === FIN ===
 ```
 chaque marqueur suivi du texte de sa partie, sans le titre de la section."""
@@ -281,7 +282,8 @@ ONE_BY_ONE_TAIL = """
 et le modifier, en combiner plusieurs, ou tenter autre chose. D'un candidat à l'autre d'une \
 génération, varie les approches : certains affinent les meilleurs, d'autres tentent une \
 idée neuve ; ne refais pas ce qui est déjà proposé. Fais des changements assez nets pour \
-qu'ils se voient à l'évaluation, et dis dans l'intention lesquels, et ce que tu en attends."""
+qu'ils se voient à l'évaluation, et dis dans l'intention, à la fin, lesquels, et ce que tu \
+en attends."""
 
 CONTEXT = """\
 ## Le carnet d'enseignements
@@ -328,9 +330,9 @@ CANDIDATE_TAIL = """
 
 Écris le candidat {name}, nouveau et complet, qui réalise l'intention {index} — les autres \
 sont réalisées par d'autres : reste dans la tienne. Pars des candidats qu'elle nomme, \
-recopie ce qui ne change pas et fais les changements qu'elle décrit, dans le cadre. Dans la \
-partie INTENTION, dis en deux à cinq phrases ce que tu as fait (s'il a fallu t'écarter de \
-l'intention, par exemple pour respecter une borne, dis-le)."""
+recopie ce qui ne change pas et fais les changements qu'elle décrit, dans le cadre. Puis, \
+dans la partie INTENTION, à la fin, dis en deux à cinq phrases ce que tu as fait (si tu \
+t'es écarté de l'intention, par exemple pour respecter une borne, dis-le)."""
 
 NOTEBOOK_USER = """\
 ## Le carnet d'enseignements actuel
@@ -414,9 +416,10 @@ def task_text(games: Sequence[GameSpec], duration: float, factor: float) -> str:
 
 def candidate_text(candidate: Candidate) -> str:
     """Un candidat dans le format de la réponse du générateur."""
-    parts = [("INTENTION", candidate.intention), ("REGLAGES", dump_toml(candidate.settings))]
+    parts = [("REGLAGES", dump_toml(candidate.settings))]
     parts += [(key.upper(), candidate.consignes[key]) for key in CONSIGNES_SECTIONS]
     parts += [(f"PROFIL {key.upper()}", candidate.profils[key]) for key in PROFILE_NAMES]
+    parts += [("INTENTION", candidate.intention)]
     return "\n".join(f"=== {marker} ===\n{text.strip()}" for marker, text in parts) \
         + "\n=== FIN ==="
 
@@ -786,7 +789,7 @@ def parse(answer: str, name: str, parents: list[str], generation: int,
     expected = [_key(m) for m in MARKERS]
     missing = [m for m in expected if m not in parts]
     if missing:
-        hint = " (réponse inachevée ?)" if missing == ["FIN"] else ""
+        hint = " (réponse inachevée ?)" if "FIN" in missing else ""
         raise ValueError(f"marqueurs absents : {missing}{hint}")
     extra = [m for m in parts if m not in expected]
     if extra:
@@ -830,7 +833,7 @@ def generate(
 ) -> tuple[Candidate | None, list[str]]:
     """Un candidat écrit par le générateur, validé — écrit dans `folder` et
     chargé avec la fiche du modèle — ; une réponse fautive est redemandée,
-    l'erreur en tête. Rend le candidat (None après `attempts` échecs) et les
+    l'erreur à la fin. Rend le candidat (None après `attempts` échecs) et les
     erreurs rencontrées, suivies des noms de réglages corrigés (préfixés de
     `REPAIRED`)."""
     errors: list[str] = []

@@ -85,7 +85,7 @@ def test_markers_are_read_without_accents_or_case_and_settings_unfenced():
     (lambda t: t.replace('rien_silence = "Ne rien faire"', 'rien_silence = "Écouter {autre}"'),
      "rien_silence"),
     (lambda t: t.replace("forme = \"liste_etat\"", "forme = \"libre\""), "forme"),
-    (lambda t: t.replace(t[t.index("=== PROFIL WALTER ===") + 22:t.index("=== FIN")],
+    (lambda t: t.replace(t[t.index("=== PROFIL WALTER ===") + 22:t.index("=== INTENTION")],
                          "Posé et curieux.\n"), "Walter"),
     (lambda t: t.replace("[question]", "[question"), "TOML"),
 ])
@@ -308,3 +308,13 @@ def test_faulty_intentions_are_asked_again_with_the_error():
     assert asked[2].startswith("u\n\n(Ta réponse précédente a été refusée : intention 2")
     planned, errors = plan(lambda s, u: "non", "t", "u", 2, [])
     assert planned is None and len(errors) == 3
+
+
+def test_the_intention_comes_last_once_the_candidate_is_written():
+    text = candidate_text(seed())
+    assert text.index("=== PROFIL WALTER ===") < text.index("=== INTENTION ===") < text.index(
+        "=== FIN ===")
+    assert re.fullmatch(answer_pattern(), text + "\n")
+    cut = text[:text.index("=== INTENTION ===")]  # coupée avant la fin
+    with pytest.raises(ValueError, match="inachevée"):
+        parse(cut, "c", [], 1)

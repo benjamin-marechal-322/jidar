@@ -2099,9 +2099,12 @@ candidats : le mal classé d'abord, puis les derniers des meilleurs. Une
 réponse refusée par le serveur compte comme une réponse fautive ; un serveur
 injoignable arrête la boucle.
 
-La réponse suit des marqueurs (`=== INTENTION ===`, `=== REGLAGES ===`, une
-section de consignes ou un profil par marqueur, `=== FIN ===` pour s'assurer
-qu'elle est complète), lus sans égard aux accents ni à la casse. Elle est
+La réponse suit des marqueurs (`=== REGLAGES ===`, une section de consignes
+ou un profil par marqueur, `=== INTENTION ===`, `=== FIN ===` pour s'assurer
+qu'elle est complète). L'intention vient à la fin, une fois le candidat
+écrit, pour dire ce qu'il est vraiment, écarts au plan compris (1er
+décembre) ; les candidats montrés au générateur suivent le même ordre. Les
+marqueurs sont lus sans égard aux accents ni à la casse. La réponse est
 contrainte à ce format pendant la génération (`answer_pattern`, une
 expression régulière passée à SGLang, proposition de Benjamin, 1er décembre) :
 les marqueurs dans l'ordre, les sections et les clés des réglages exactes,
