@@ -23,9 +23,11 @@ rejouées, leur résultat remplace l'échec.
 import json
 import logging
 import shutil
+import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -40,13 +42,19 @@ from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge, series
 from .generateur import (
     REPAIRED,
     SYNTHESIS_SYSTEM,
+    Intention,
     Shown,
     answer_pattern,
+    candidate_request,
+    context_text,
     generate,
+    intentions_pattern,
+    intentions_text,
     judged_count,
     notebook_text,
     parse_notebook,
     parse_synthesis,
+    plan,
     synthesis_text,
     task_text,
     user_text,
@@ -58,6 +66,12 @@ JUDGE_SAMPLING = Sampling(temperature=0.3)
 JUDGE_TOKENS = 3000
 GENERATOR_SAMPLING = Sampling(temperature=1.0, top_p=0.95)
 GENERATOR_TOKENS = 12000
+#: l'appel « intentions » : sa réponse, et la place que la liste des
+#: intentions prend dans les appels « candidat »
+INTENTIONS_TOKENS = 3000
+INTENTIONS_RESERVE = 4000
+#: les tentatives de chaque appel « candidat », son intention gardée
+CANDIDATE_ATTEMPTS = 3
 NOTEBOOK_SAMPLING = Sampling(temperature=0.7)
 NOTEBOOK_TOKENS = 2500
 SYNTHESIS_SAMPLING = Sampling(temperature=0.3)
@@ -194,6 +208,7 @@ class Optimisation:
         #: les réponses du générateur sont contraintes, tant que le serveur
         #: accepte la contrainte
         self._constraints = True
+        self._journal = threading.Lock()  # les candidats s'écrivent en parallèle
         folder.mkdir(parents=True, exist_ok=True)
         _write_json(folder / "config.json", config.to_json())
 
@@ -213,9 +228,10 @@ class Optimisation:
 
     def log(self, text: str) -> None:
         stamp = time.strftime("%H:%M:%S")
-        with (self.folder / "journal.txt").open("a", encoding="utf-8") as journal:
-            journal.write(f"{stamp} {text}\n")
-        self._log(f"{stamp} {text}")
+        with self._journal:
+            with (self.folder / "journal.txt").open("a", encoding="utf-8") as journal:
+                journal.write(f"{stamp} {text}\n")
+            self._log(f"{stamp} {text}")
 
     # --- les candidats et leurs évaluations ---
 
@@ -366,7 +382,9 @@ class Optimisation:
 
     def generate(self, generation: int) -> None:
         """Écrit les candidats de la génération qui ne le sont pas encore, au vu
-        des meilleurs candidats des générations précédentes."""
+        des meilleurs candidats des générations précédentes (conception 9.4) :
+        un appel décide de leurs intentions, puis un appel par candidat, en
+        parallèle, réalise la sienne."""
         answers = self.folder / "generations" / f"g{generation:02d}"
         missing = [f"g{generation:02d}-{index:02d}"
                    for index in range(1, self.config.candidates + 1)]
@@ -386,39 +404,106 @@ class Optimisation:
         contrast = [shown_of(n) for n in worst]
         task = task_text(self.games, self.config.duration, self.config.factor)
         carnet = self.notebook()
+        context = context_text(carnet, shown, len(order), self.config.duration, contrast)
+        while (not self._fits(task, context, INTENTIONS_RESERVE)
+               and (contrast or len(shown) > 1)):
+            dropped = (contrast or shown).pop()  # le contraste d'abord, puis le moins bien
+            self.log(f"g{generation:02d} : prompt trop long, {dropped.candidate.name} n'est "
+                     f"pas montré")
+            context = context_text(carnet, shown, len(order), self.config.duration, contrast)
+        intentions = self.intentions(generation, task, context,
+                                     [item.candidate.name for item in shown + contrast])
+        if intentions is None:
+            self._generate_one_by_one(generation, missing, task, carnet, shown, contrast,
+                                      len(order))
+            return
+        with ThreadPoolExecutor(max_workers=len(missing)) as pool:
+            futures = [pool.submit(self._realize, generation, name, task, context, intentions)
+                       for name in missing]
+            for future in futures:
+                future.result()  # relance une panne du serveur
+
+    def intentions(self, generation: int, task: str, context: str,
+                   known: list[str]) -> list[Intention] | None:
+        """Les intentions des candidats de la génération : celles déjà décidées
+        (`intentions.json`, pour une reprise), sinon demandées au générateur ;
+        None s'il n'en rend pas de valables."""
+        answers = self.folder / "generations" / f"g{generation:02d}"
+        path = answers / "intentions.json"
+        stored = _read_json(path, None)
+        if stored is not None:
+            return [Intention.from_json(item) for item in stored]
+        count = self.config.candidates
+        started = self.clock()
+        intentions, errors = plan(
+            self._asker(answers, "intentions", INTENTIONS_TOKENS, GENERATOR_SAMPLING,
+                        intentions_pattern(count)),
+            task, intentions_text(context, count), count, known)
+        for error in errors:
+            self.log(f"g{generation:02d} : intentions refusées : {error}")
+        if intentions is None:
+            self.log(f"g{generation:02d} : pas d'intentions valables — les candidats sont "
+                     f"écrits un à un")
+            return None
+        answers.mkdir(parents=True, exist_ok=True)
+        _write_json(path, [intention.to_json() for intention in intentions])
+        self.log(f"g{generation:02d} : intentions décidées en {self.clock() - started:.0f} s")
+        return intentions
+
+    def _realize(self, generation: int, name: str, task: str, context: str,
+                 intentions: list[Intention]) -> None:
+        """Écrit le candidat `name`, qui réalise l'intention de son rang."""
+        index = int(name.rsplit("-", 1)[1])
+        intention = intentions[index - 1]
+        answers = self.folder / "generations" / f"g{generation:02d}"
+        user = candidate_request(context, name, index, intentions)
+        self._write(generation, name, task, user, list(intention.bases), answers,
+                    attempts=CANDIDATE_ATTEMPTS, intention=intention.text())
+
+    def _write(self, generation: int, name: str, task: str, user: str, parents: list[str],
+               answers: Path, attempts: int = 2, intention: str | None = None) -> None:
+        """Fait écrire le candidat `name` par le générateur, le range parmi les
+        candidats, ou l'abandonne pour de bon (une reprise ne le retente pas)."""
+        trial = self.candidates_dir / f"{name}.essai"
+        started = self.clock()
+        candidate, errors = generate(
+            self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING,
+                        answer_pattern()), task, user,
+            name, parents, generation, trial, self.fiche, attempts, intention)
+        for error in errors:
+            self.log(f"{name} : {error}" if error.startswith(REPAIRED)
+                     else f"{name} : réponse refusée : {error}")
+        if candidate is None:
+            shutil.rmtree(trial, ignore_errors=True)
+            answers.mkdir(parents=True, exist_ok=True)
+            (answers / f"{name}.abandon").write_text("\n".join(errors), encoding="utf-8")
+            self.log(f"{name} : abandonné")
+            return
+        trial.rename(self.candidates_dir / name)
+        self.log(f"{name} écrit en {self.clock() - started:.0f} s : {candidate.intention}")
+
+    def _generate_one_by_one(self, generation: int, missing: list[str], task: str,
+                             carnet: str, shown: list[Shown], contrast: list[Shown],
+                             total: int) -> None:
+        """Le repli quand le générateur ne rend pas d'intentions valables : les
+        candidats écrits un à un, chacun voyant ceux déjà proposés."""
+        answers = self.folder / "generations" / f"g{generation:02d}"
         for name in missing:
-            abandoned = answers / f"{name}.abandon"
             proposed = [self.candidate(n) for n in self.names(generation)]
-            user = user_text(name, carnet, shown, len(order), proposed, self.config.duration,
+            user = user_text(name, carnet, shown, total, proposed, self.config.duration,
                              contrast)
             while not self._fits(task, user) and (contrast or len(shown) > 1):
-                dropped = (contrast or shown).pop()  # le contraste d'abord, puis le moins bien
+                dropped = (contrast or shown).pop()
                 self.log(f"{name} : prompt trop long, {dropped.candidate.name} n'est pas montré")
-                user = user_text(name, carnet, shown, len(order), proposed,
-                                 self.config.duration, contrast)
-            parents = [item.candidate.name for item in shown]
-            trial = self.candidates_dir / f"{name}.essai"
-            started = self.clock()
-            candidate, errors = generate(
-                self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING,
-                            answer_pattern()), task, user,
-                name, parents, generation, trial, self.fiche)
-            for error in errors:
-                self.log(f"{name} : {error}" if error.startswith(REPAIRED)
-                         else f"{name} : réponse refusée : {error}")
-            if candidate is None:  # abandonné, pour de bon : une reprise ne le retente pas
-                shutil.rmtree(trial, ignore_errors=True)
-                answers.mkdir(parents=True, exist_ok=True)
-                abandoned.write_text("\n".join(errors), encoding="utf-8")
-                self.log(f"{name} : abandonné")
-                continue
-            trial.rename(self.candidates_dir / name)
-            self.log(f"{name} écrit en {self.clock() - started:.0f} s : {candidate.intention}")
+                user = user_text(name, carnet, shown, total, proposed, self.config.duration,
+                                 contrast)
+            self._write(generation, name, task, user, [item.candidate.name for item in shown],
+                        answers)
 
-    def _fits(self, task: str, user: str) -> bool:
-        """Le prompt du générateur et sa réponse tiennent-ils dans le contexte
-        du serveur ?"""
-        tokens = len(self.service.tokenize(task + user))
+    def _fits(self, task: str, user: str, reserve: int = 0) -> bool:
+        """Le prompt du générateur, `reserve` tokens de plus et sa réponse
+        tiennent-ils dans le contexte du serveur ?"""
+        tokens = len(self.service.tokenize(task + user)) + reserve
         return tokens + GENERATOR_TOKENS + CONTEXT_MARGIN <= CONTEXT_TOKENS
 
     def synthesis(self, name: str, evaluation: Evaluation) -> str | None:

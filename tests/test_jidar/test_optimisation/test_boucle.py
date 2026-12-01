@@ -4,6 +4,8 @@ jugé, le carnet récrit, et la reprise d'une optimisation interrompue."""
 
 import json
 import random
+import re
+import threading
 
 import pytest
 
@@ -30,27 +32,44 @@ class Server:
 
     def __init__(self):
         self.rng = random.Random(0)
-        self.counts = {"juge": 0, "generateur": 0, "carnet": 0}
+        self.counts = {"juge": 0, "intentions": 0, "generateur": 0, "carnet": 0}
+        self.lock = threading.Lock()  # les candidats s'écrivent en parallèle
         self.fake = FakeInferenceService(scorer=self.score, generator=self.answer)
+
+    def count(self, key):
+        with self.lock:
+            self.counts[key] += 1
+            return self.counts[key]
 
     def score(self, text, candidates):
         return {"1": 0.9} if self.rng.random() < 0.9 else {self.rng.choice("2345"): 1.0}
 
     def answer(self, text):
         if "Tu es un juge expérimenté" in text:
-            self.counts["juge"] += 1
+            self.count("juge")
             criteria = {key: {"note": 3, "pourquoi": "."} for key in KEYS}
             return json.dumps({"rapport": "Correct.", "criteres": criteria,
                                "impression": 3}), True
+        if "en écrivant leurs" in text:
+            self.count("intentions")
+            return self.intentions(text), True
         if "Écris le candidat" in text:
-            self.counts["generateur"] += 1
             candidate = seed_candidate(DEFAULT)
-            candidate.intention = f"Essai {self.counts['generateur']}."
+            candidate.intention = f"Essai {self.count('generateur')}."
             return candidate_text(candidate), True
         if "Récris le carnet" in text:
-            self.counts["carnet"] += 1
-            return f"- leçon {self.counts['carnet']}", True
+            return f"- leçon {self.count('carnet')}", True
         return " bonjour à tous.", True
+
+    @staticmethod
+    def intentions(text):
+        """Autant d'intentions que demandé : la première part du mieux classé,
+        les autres sont des idées neuves."""
+        count = int(re.search(r"décide des (\d+) candidats", text).group(1))
+        best = re.search(r"### (\S+) — rang 1", text).group(1)
+        return "".join(f"=== INTENTION {n} ===\nPart de : {best if n == 1 else 'rien'}\n"
+                       f"Changements : changement {n}.\nAttendu : mieux.\n"
+                       for n in range(1, count + 1)) + "=== FIN ===\n"
 
 
 def config(scenarios=SCENARIOS):
@@ -69,9 +88,16 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     run = Optimisation.open(tmp_path, server.fake, config(), log=lambda text: None)
     run.run(1, [DEFAULT])
     assert run.names(0) == ["g00-defaut"] and run.names(1) == ["g01-01", "g01-02"]
-    assert server.counts == {"juge": 6, "generateur": 2, "carnet": 2}
-    g01 = run.candidate("g01-02")
-    assert (g01.parents, g01.intention) == (["g00-defaut"], "Essai 2.")
+    assert server.counts == {"juge": 6, "intentions": 1, "generateur": 2, "carnet": 2}
+    # chacun réalise l'intention de son rang, et part des candidats qu'elle nomme
+    g01, g02 = run.candidate("g01-01"), run.candidate("g01-02")
+    assert (g01.parents, g02.parents) == (["g00-defaut"], [])
+    assert g01.intention == ("Part de : g00-defaut. Changements : changement 1. "
+                             "Attendu : mieux.")
+    assert g02.intention.startswith("Part de : rien (une idée neuve). Changements : "
+                                    "changement 2.")
+    assert len(json.loads((tmp_path / "generations" / "g01" / "intentions.json")
+                          .read_text(encoding="utf-8"))) == 2
     evaluation = run.evaluation("g01-01")
     assert [g.scenario for g in evaluation.games] == [s.name for s in SCENARIOS]
     assert [g.seed for g in evaluation.games] == [1, 2]
@@ -92,7 +118,7 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     (tmp_path / "carnets" / "g01.md").unlink()
     again = Optimisation.open(tmp_path, server.fake, log=lambda text: None)
     again.run(1, [DEFAULT])
-    assert server.counts == {"juge": 7, "generateur": 2, "carnet": 3}
+    assert server.counts == {"juge": 7, "intentions": 1, "generateur": 2, "carnet": 3}
 
 
 def test_an_optimisation_of_another_frame_is_refused(tmp_path):
@@ -183,7 +209,7 @@ class Stubborn(Server):
 
     def answer(self, text):
         if "Écris le candidat" in text:
-            self.counts["generateur"] += 1
+            self.count("generateur")
             return "Je propose de mieux faire.", True
         return super().answer(text)
 
@@ -192,12 +218,12 @@ def test_an_abandoned_candidate_is_not_tried_again_on_resume(tmp_path):
     server = Stubborn()
     run = Optimisation.open(tmp_path, server.fake, config(SCENARIOS[:1]), log=lambda text: None)
     run.run(1, [DEFAULT])
-    assert run.names(1) == [] and server.counts["generateur"] == 4  # deux essais chacun
+    assert run.names(1) == [] and server.counts["generateur"] == 6  # trois essais chacun
     assert not list((tmp_path / "candidats").glob("*.essai"))
     assert "hors contrainte" in (tmp_path / "generations" / "g01" / "g01-01.abandon").read_text(
         encoding="utf-8")
     Optimisation.open(tmp_path, server.fake, log=lambda text: None).run(1, [DEFAULT])
-    assert server.counts["generateur"] == 4
+    assert server.counts["generateur"] == 6
 
 
 def test_the_frame_refuses_repeated_or_missing_games_and_old_folders():
@@ -363,8 +389,8 @@ def test_a_prompt_too_long_for_the_server_shows_fewer_candidates(tmp_path, monke
     task = boucle.task_text(run.games, frame.duration, frame.factor)
 
     def size(items):
-        user = boucle.user_text("g01-01", run.notebook(), items, 2, [], frame.duration)
-        return len(server.fake.tokenize(task + user))
+        context = boucle.context_text(run.notebook(), items, 2, frame.duration)
+        return len(server.fake.tokenize(task + context)) + boucle.INTENTIONS_RESERVE
     # assez pour la tâche et un candidat, pas pour deux
     monkeypatch.setattr(boucle, "CONTEXT_TOKENS", boucle.GENERATOR_TOKENS
                         + boucle.CONTEXT_MARGIN + (size(shown[:1]) + size(shown)) // 2)
@@ -439,3 +465,64 @@ def test_a_constraint_refused_by_the_server_falls_back_to_free_answers(tmp_path,
     assert len(refused) == 1 and run.names(1) == ["g01-01", "g01-02"]
     assert "contrainte de réponse refusée" in (tmp_path / "journal.txt").read_text(
         encoding="utf-8")
+
+
+class Planless(Listening):
+    """Un générateur qui ne rend jamais d'intentions dans le format."""
+
+    def answer(self, text):
+        if "en écrivant leurs" in text:
+            self.count("intentions")
+            return "Faisons mieux.", True
+        return super().answer(text)
+
+
+def test_without_valid_intentions_the_candidates_are_written_one_by_one(tmp_path):
+    server = Planless()
+    run = Optimisation.open(tmp_path, server.fake, config(SCENARIOS[:1]), log=lambda text: None)
+    run.run(1, [DEFAULT])
+    assert run.names(1) == ["g01-01", "g01-02"] and server.counts["intentions"] == 3
+    journal = (tmp_path / "journal.txt").read_text(encoding="utf-8")
+    assert journal.count("intentions refusées") == 3 and "écrits un à un" in journal
+    assert "- g01-01 : Essai 1." in server.asked[1]  # le second voit le premier
+    assert run.candidate("g01-02").parents == ["g00-defaut"]
+
+
+class Clumsy(Listening):
+    """Un générateur dont la première réponse pour g01-02 sort du format."""
+
+    def answer(self, text):
+        if "Écris le candidat g01-02" in text and not any("g01-02" in a for a in self.asked):
+            self.asked.append(text)
+            return "Je propose de mieux faire.", True
+        return super().answer(text)
+
+
+def test_a_faulty_candidate_is_asked_again_with_the_same_intention(tmp_path):
+    server = Clumsy()
+    run = Optimisation.open(tmp_path, server.fake, config(SCENARIOS[:1]), log=lambda text: None)
+    run.run(1, [DEFAULT])
+    first, again = [a for a in server.asked if "Écris le candidat g01-02" in a]
+    request = first.split("</utilisateur>")[0]  # le prompt, sans la fin du gabarit
+    assert again.startswith(request) and "(Ta réponse précédente a été refusée" in again
+    assert "réalise l'intention 2" in again
+    assert run.candidate("g01-02").intention.startswith("Part de : rien")
+
+
+class Dying(Server):
+    """Un serveur qui meurt pendant l'écriture des candidats."""
+
+    def answer(self, text):
+        if "Écris le candidat" in text:
+            raise ServerUnreachable("POST /generate : serveur injoignable")
+        return super().answer(text)
+
+
+def test_a_dead_server_while_writing_candidates_stops_the_run(tmp_path):
+    run = Optimisation.open(tmp_path, Dying().fake, config(SCENARIOS[:1]),
+                            log=lambda text: None)
+    run.run(1, [DEFAULT])  # s'arrête proprement, sans rien abandonner
+    assert "serveur injoignable : arrêt" in (tmp_path / "journal.txt").read_text(
+        encoding="utf-8")
+    assert run.names(1) == []
+    assert not list((tmp_path / "generations" / "g01").glob("*.abandon"))

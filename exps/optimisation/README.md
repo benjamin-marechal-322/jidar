@@ -4,7 +4,9 @@
 consignes, de meilleurs profils et de meilleurs réglages de jeu pour une
 table entièrement LLM (conception 9) : il écrit des candidats au vu des
 meilleurs, chacun est joué sur les mêmes scénarios, puis jugé par le même
-modèle, critère par critère.
+modèle, critère par critère. Une génération : un appel décide des intentions
+des six candidats, puis six appels, en parallèle, écrivent chacun le sien
+(conception 9.4).
 
 **Lancer** (serveur lancé, voir `doc/serveurs.md`), depuis la racine :
 

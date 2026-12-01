@@ -182,7 +182,9 @@ tiers du temps réel, et le serveur s'effondre sous la charge (cause en cours
 d'étude : `exps/limites_sglang/`). Le 30 novembre : exposant de « couper » à
 0,01 dans toutes les configurations de départ (`exps/calibrage_coupures/`),
 parties de deux à cinq participants (scénarios pour un à quatre joueurs),
-borne en temps réel contrôlée à chaque événement.
+borne en temps réel contrôlée à chaque événement. Le 1er décembre : réponses
+du générateur contraintes à leur format, et génération en deux temps (un
+appel pour les intentions, puis les candidats en parallèle ; conception 9.4).
 
 **Dépendance des probabilités à l'état du cache** : diagnostic clos le 23
 novembre (`exps/cache_ecarts/`, `doc/service-llm.md` § 9) : ni bug de SGLang

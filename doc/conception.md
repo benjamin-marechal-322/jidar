@@ -2047,8 +2047,11 @@ d'ensemble et moyenne des axes, décroissantes.
 
 ## 9.4 La génération
 
-Pour chaque candidat d'une génération, un appel au modèle (`generateur.py`).
-Le message système décrit toute la tâche : comment joue un participant (les
+Une génération s'écrit en deux temps (`generateur.py`, proposition de
+Benjamin, 1er décembre) : un appel **« intentions »** décide des six
+candidats, puis six appels **« candidat »**, en parallèle, réalisent chacun
+la sienne. Tous ont le même message système et le même début de message
+utilisateur (le contexte, que le serveur ne calcule qu'une fois). Le message système décrit toute la tâche : comment joue un participant (les
 messages, le transcript, les trois tâches, la correction par les exposants
 et ce qu'elle implique à dix questions par seconde), les deux formes de la
 question `<agir>`, ce qu'est un candidat, chaque clé des réglages avec son
@@ -2057,8 +2060,25 @@ chargement), l'évaluation et ses critères, et le format de la réponse. Le
 message utilisateur donne le **carnet d'enseignements**, les meilleurs
 candidats évalués des générations précédentes (six par défaut) — leurs
 notes, l'impression de chaque partie, leur texte complet dans le format de la
-réponse —, pour contraste le plus mal classé (un par défaut), et les
-intentions déjà proposées à cette génération, pour varier les approches.
+réponse —, et pour contraste le plus mal classé (un par défaut).
+
+**Les intentions.** L'appel « intentions » finit par la tâche de décider des
+six candidats en variant les pistes (affiner les meilleurs, en combiner,
+tenter une idée neuve). Pour chacun, trois rubriques d'une ligne : « Part
+de » (des noms de candidats montrés, ou « rien »), « Changements »,
+« Attendu ». La réponse est contrainte à ce format (`intentions_pattern`),
+refusée si les intentions ne sont pas numérotées de 1 à 6 ou si l'une part
+d'un candidat qui n'est pas montré, et redemandée (trois essais, l'erreur à
+la fin). Les intentions sont gardées dans `generations/gNN/intentions.json` :
+une reprise les reprend. Faute d'intentions valables, les candidats
+s'écrivent un à un comme avant, chacun voyant les intentions déjà proposées
+à cette génération (le repli).
+
+**Les candidats.** L'appel « candidat » du rang i finit par la liste des six
+intentions et la tâche d'écrire le candidat qui réalise la i-ème — les
+autres sont réalisées ailleurs. Le candidat garde pour intention le texte
+planifié (sa reformulation, dans sa partie INTENTION, n'est pas gardée) et
+pour parents les candidats dont elle part.
 
 **Synthèse des rapports.** Pour chaque candidat montré, le générateur ne
 voit pas les rapports des parties un à un, mais leur synthèse, écrite par le
@@ -2068,7 +2088,8 @@ l'autre. Elle est gardée dans le dossier du candidat (`synthese.json`) et
 refaite quand il a joué de nouvelles parties ; si le modèle n'en rend pas de
 lisible, le générateur voit le rapport d'une partie par composition.
 Sept candidats font environ 100 000 caractères, quelque 30 000 tokens : avec
-la réponse (12 000 tokens au plus), le prompt tient dans les 65 536 tokens du
+la liste des intentions (4 000 tokens réservés) et la réponse (12 000 tokens
+au plus), le prompt tient dans les 65 536 tokens du
 serveur. Pour qu'il y tienne toujours, les consignes et les profils d'un
 candidat écrit par le générateur font au plus 24 000 caractères, et un prompt
 qui déborderait encore (compté avec le tokeniseur du serveur) montre moins de
@@ -2091,8 +2112,10 @@ des libellés où quelqu'un d'autre parle), si un profil ne nomme pas son
 participant, ou si le candidat écrit ne se charge pas (un nom de section ou
 de clé mal orthographié, proche d'un seul nom attendu, est d'abord corrigé :
 Gemma écrit souvent « annull_aparte », essai7) ; elle est alors
-redemandée une fois, l'erreur en tête, puis le candidat est abandonné (pour
-de bon : une reprise ne le retente pas).
+redemandée, l'erreur à la fin et l'intention inchangée — trois essais en
+tout (deux dans le repli) —, puis le candidat est abandonné (pour de bon :
+une reprise ne le retente pas). Une panne du serveur dans l'un des appels
+parallèles arrête la boucle, sans rien abandonner.
 
 Après l'évaluation d'une génération, le modèle récrit le **carnet** (vingt
 points au plus) d'après les intentions, les notes et les rapports de ses

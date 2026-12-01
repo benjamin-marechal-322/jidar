@@ -1,5 +1,6 @@
 """Le générateur de candidats et le carnet d'enseignements (conception 9)."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -8,16 +9,23 @@ from jidar.optimisation.candidat import Candidate
 from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import Evaluation, GameResult, GameSpec
 from jidar.optimisation.generateur import (
+    Intention,
     Shown,
     answer_pattern,
+    candidate_request,
     candidate_text,
+    context_text,
     evaluation_text,
     frame_problems,
     generate,
+    intentions_pattern,
+    intentions_text,
     notebook_text,
     parse,
+    parse_intentions,
     parse_notebook,
     parse_synthesis,
+    plan,
     synthesis_text,
     task_text,
     user_text,
@@ -235,3 +243,67 @@ def test_the_answer_is_constrained_to_the_format_and_the_exact_setting_names():
                   text.replace("=== FIN ===", "")):
         assert not re.fullmatch(pattern, wrong)
     assert "\\ " not in pattern  # pas d'espace échappée : l'expression doit aussi plaire à SGLang
+
+
+# --- la génération en deux temps : les intentions, puis les candidats ---
+
+INTENTIONS = """\
+=== INTENTION 1 ===
+Part de : g01-02, g00-defaut
+Changements : profil de Yoko plus bavard.
+Attendu : plus de vie.
+=== INTENTION 2 ===
+Part de : rien
+Changements : un tronc commun récrit.
+Attendu : moins de coupures.
+=== FIN ===
+"""
+
+
+def test_the_intentions_follow_their_pattern_and_name_known_candidates():
+    assert re.fullmatch(intentions_pattern(2), INTENTIONS)
+    assert not re.fullmatch(intentions_pattern(3), INTENTIONS)
+    first, second = parse_intentions(INTENTIONS, 2, ["g00-defaut", "g01-02"])
+    assert first == Intention(("g01-02", "g00-defaut"), "profil de Yoko plus bavard.",
+                              "plus de vie.")
+    assert second.bases == ()
+    assert second.text() == ("Part de : rien (une idée neuve). Changements : un tronc commun "
+                             "récrit. Attendu : moins de coupures.")
+    assert Intention.from_json(first.to_json()) == first
+    with pytest.raises(ValueError, match="inconnus"):
+        parse_intentions(INTENTIONS, 2, ["g00-defaut"])
+    with pytest.raises(ValueError, match="1 à 3"):
+        parse_intentions(INTENTIONS, 3, ["g00-defaut", "g01-02"])
+    both = INTENTIONS.replace("g01-02, g00-defaut", "« g01-02 » et g00-defaut.")
+    assert parse_intentions(both, 2, ["g00-defaut", "g01-02"])[0].bases == ("g01-02",
+                                                                             "g00-defaut")
+
+
+def test_each_candidate_request_shares_the_context_and_lists_every_intention():
+    context = context_text("- un point", [Shown(seed(), evaluation(4), 1)], 3, 150)
+    planned = parse_intentions(INTENTIONS, 2, ["g00-defaut", "g01-02"])
+    asked = intentions_text(context, 2)
+    request = candidate_request(context, "g02-02", 2, planned)
+    assert asked.startswith(context) and request.startswith(context)
+    assert "décide des 2 candidats" in asked
+    assert "1. Part de : g01-02, g00-defaut." in request
+    assert "2. Part de : rien" in request
+    assert "Écris le candidat g02-02, nouveau et complet, qui réalise l'intention 2" in request
+    # le repli, un à un, garde le même début
+    assert user_text("g02-01", "- un point", [Shown(seed(), evaluation(4), 1)], 3, [],
+                     150).startswith(context)
+
+
+def test_faulty_intentions_are_asked_again_with_the_error():
+    answers = iter(["Voici mes idées.", INTENTIONS.replace("rien", "g09-09")])
+    asked = []
+
+    def ask(system, user):
+        asked.append(user)
+        return next(answers, INTENTIONS)
+    planned, errors = plan(ask, "t", "u", 2, ["g00-defaut", "g01-02"])
+    assert len(planned) == 2 and len(asked) == 3
+    assert "1 à 2" in errors[0] and "inconnus" in errors[1]
+    assert asked[2].startswith("u\n\n(Ta réponse précédente a été refusée : intention 2")
+    planned, errors = plan(lambda s, u: "non", "t", "u", 2, [])
+    assert planned is None and len(errors) == 3

@@ -270,17 +270,7 @@ Le TOML des cinq sections [question], [libelles], [exposants], [tirage], [genera
 ```
 chaque marqueur suivi du texte de sa partie, sans le titre de la section."""
 
-USER = """\
-## Le carnet d'enseignements
-
-{carnet}
-
-## Les meilleurs candidats évalués
-
-Du mieux classé au moins bien classé, parmi {total} candidats évalués.
-
-{shown}
-{contrast}
+ONE_BY_ONE_TAIL = """
 ## Déjà proposé à cette génération
 
 {proposed}
@@ -292,6 +282,52 @@ et le modifier, en combiner plusieurs, ou tenter autre chose. D'un candidat à l
 génération, varie les approches : certains affinent les meilleurs, d'autres tentent une \
 idée neuve ; ne refais pas ce qui est déjà proposé. Fais des changements assez nets pour \
 qu'ils se voient à l'évaluation, et dis dans l'intention lesquels, et ce que tu en attends."""
+
+CONTEXT = """\
+## Le carnet d'enseignements
+
+{carnet}
+
+## Les meilleurs candidats évalués
+
+Du mieux classé au moins bien classé, parmi {total} candidats évalués.
+
+{shown}
+{contrast}"""
+
+INTENTIONS_TAIL = """
+## Ta tâche
+
+Pour cette réponse-ci, pas de candidat : décide des {count} candidats de cette génération \
+en écrivant leurs {count} intentions. Chacune sera réalisée par un autre appel, qui aura le \
+même contexte que toi et la liste des intentions. Répartis-toi les \
+pistes : certaines affinent les meilleurs, d'autres en combinent plusieurs, d'autres \
+tentent une idée neuve ; pas deux fois la même. Pour chacune :
+- « Part de » : les noms des candidats ci-dessus dont elle part, séparés par des virgules, \
+ou « rien » pour une idée neuve ;
+- « Changements » : précis et assez nets pour se voir à l'évaluation — quelles sections des \
+consignes, quels profils, quels réglages, et comment ;
+- « Attendu » : ce que tu en attends, sur quels critères.
+Chaque rubrique tient en une ligne. Réponds dans ce format exact, sans rien autour :
+=== INTENTION 1 ===
+Part de : …
+Changements : …
+Attendu : …
+=== INTENTION 2 ===
+…
+=== FIN ==="""
+
+CANDIDATE_TAIL = """
+## Les intentions de cette génération
+
+{intentions}
+
+## Ta tâche
+
+Écris le candidat {name}, nouveau et complet, qui réalise l'intention {index} — les autres \
+sont réalisées par d'autres : reste dans la tienne. Pars des candidats qu'elle nomme, \
+recopie ce qui ne change pas et fais exactement les changements qu'elle décrit. Dans la \
+partie INTENTION, redis-la en deux à cinq phrases."""
 
 NOTEBOOK_USER = """\
 ## Le carnet d'enseignements actuel
@@ -466,18 +502,124 @@ def _shown_text(item: Shown, duration: float) -> str:
 def user_text(name: str, carnet: str, shown: Sequence[Shown], total: int,
               proposed: Sequence[Candidate], duration: float,
               contrast: Sequence[Shown] = ()) -> str:
-    """Le message utilisateur du générateur, pour le candidat `name` : les
-    meilleurs candidats, et pour contraste des candidats mal classés."""
-    blocks = [_shown_text(item, duration) for item in shown]
+    """Le message utilisateur du générateur quand les candidats s'écrivent un à
+    un (le repli, faute d'intentions) : le contexte commun, ce qui est déjà
+    proposé à cette génération, et la tâche d'écrire le candidat `name`."""
+    done = "\n".join(f"- {c.name} : {c.intention}" for c in proposed) or "(rien encore)"
+    return (context_text(carnet, shown, total, duration, contrast)
+            + ONE_BY_ONE_TAIL.format(proposed=done, name=name))
+
+
+def context_text(carnet: str, shown: Sequence[Shown], total: int, duration: float,
+                 contrast: Sequence[Shown] = ()) -> str:
+    """Le début du message utilisateur, commun à l'appel « intentions » et aux
+    appels « candidat » d'une génération (le serveur ne le calcule qu'une
+    fois) : le carnet, les meilleurs candidats, les mal classés."""
     against = ""
     if contrast:
         against = ("\n## Pour contraste : mal classés\n\nCe qui ne marche pas apprend autant "
                    "que ce qui marche.\n\n"
                    + "\n\n".join(_shown_text(item, duration) for item in contrast) + "\n")
-    done = "\n".join(f"- {c.name} : {c.intention}" for c in proposed) or "(rien encore)"
-    return USER.format(carnet=carnet.strip() or EMPTY_NOTEBOOK, total=total,
-                       shown="\n\n".join(blocks) or "(aucun)", contrast=against,
-                       proposed=done, name=name)
+    blocks = "\n\n".join(_shown_text(item, duration) for item in shown) or "(aucun)"
+    return CONTEXT.format(carnet=carnet.strip() or EMPTY_NOTEBOOK, total=total, shown=blocks,
+                          contrast=against)
+
+
+@dataclass(frozen=True)
+class Intention:
+    """L'intention d'un candidat à écrire : les candidats dont elle part (vide :
+    une idée neuve), ses changements, ce qu'on en attend."""
+
+    bases: tuple[str, ...]
+    changes: str
+    expected: str
+
+    def text(self) -> str:
+        start = ", ".join(self.bases) if self.bases else "rien (une idée neuve)"
+        return f"Part de : {start}. Changements : {self.changes} Attendu : {self.expected}"
+
+    def to_json(self) -> dict[str, Any]:
+        return {"part_de": list(self.bases), "changements": self.changes,
+                "attendu": self.expected}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "Intention":
+        return cls(tuple(data["part_de"]), data["changements"], data["attendu"])
+
+
+def intentions_pattern(count: int) -> str:
+    """L'expression régulière que suit la réponse de l'appel « intentions »,
+    imposée au modèle : `count` blocs numérotés, chacun ses trois rubriques
+    d'une ligne, puis la fin."""
+    line = r"[^\n]+\n"
+    blocks = "".join(rf"=== INTENTION {n} ===\nPart de : {line}Changements : {line}"
+                     rf"Attendu : {line}" for n in range(1, count + 1))
+    return blocks + r"=== FIN ===(\n)?"
+
+
+_INTENTION = re.compile(r"=== INTENTION (\d+) ===\nPart de : (.+)\nChangements : (.+)\n"
+                        r"Attendu : (.+)\n")
+_NEW = ("rien", "aucun", "aucune", "néant")
+
+
+def parse_intentions(answer: str, count: int, known: Sequence[str]) -> list[Intention]:
+    """Les intentions écrites par le modèle ; `ValueError` s'il n'y en a pas
+    `count`, numérotées dans l'ordre, ou si l'une part d'un candidat inconnu."""
+    found = _INTENTION.findall(answer)
+    if [int(n) for n, *_ in found] != list(range(1, count + 1)):
+        raise ValueError(f"il faut les intentions 1 à {count}, dans l'ordre")
+    out = []
+    for n, start, changes, expected in found:
+        names = [s.strip(" .«»\"'") for s in re.split(r"[,;]| et ", start)]
+        names = [s for s in names if s]
+        if len(names) == 1 and _key(names[0]).lower() in _NEW or not names:
+            names = []
+        unknown = [s for s in names if s not in known]
+        if unknown:
+            raise ValueError(f"intention {n} : candidats inconnus {unknown} (connus : "
+                             f"{list(known)})")
+        out.append(Intention(tuple(names), " ".join(changes.split()),
+                             " ".join(expected.split())))
+    return out
+
+
+def plan(
+    ask: Callable[[str, str], str],
+    task: str,
+    user: str,
+    count: int,
+    known: Sequence[str],
+    attempts: int = 3,
+) -> tuple[list[Intention] | None, list[str]]:
+    """Les `count` intentions d'une génération, demandées au générateur ; une
+    réponse fautive est redemandée, l'erreur à la fin. Rend les intentions
+    (None après `attempts` échecs) et les erreurs rencontrées."""
+    errors: list[str] = []
+    for _ in range(attempts):
+        prompt = user if not errors else (
+            f"{user}\n\n(Ta réponse précédente a été refusée : {errors[-1]}. Récris les "
+            f"{count} intentions, dans le format demandé.)")
+        try:
+            return parse_intentions(ask(task, prompt), count, known), errors
+        except ServerUnreachable:
+            raise
+        except (ValueError, SGLangError) as problem:
+            errors.append(str(problem))
+    return None, errors
+
+
+def intentions_text(context: str, count: int) -> str:
+    """Le message utilisateur de l'appel « intentions »."""
+    return context + INTENTIONS_TAIL.format(count=count)
+
+
+def candidate_request(context: str, name: str, index: int,
+                      intentions: Sequence[Intention]) -> str:
+    """Le message utilisateur de l'appel « candidat » qui réalise l'intention
+    `index` (à partir de 1)."""
+    listed = "\n".join(f"{n}. {intention.text()}"
+                        for n, intention in enumerate(intentions, start=1))
+    return context + CANDIDATE_TAIL.format(intentions=listed, name=name, index=index)
 
 
 def _key(marker: str) -> str:
@@ -671,12 +813,14 @@ def generate(
     folder: Path,
     fiche: Path,
     attempts: int = 2,
+    intention: str | None = None,
 ) -> tuple[Candidate | None, list[str]]:
     """Un candidat écrit par le générateur, validé — écrit dans `folder` et
     chargé avec la fiche du modèle — ; une réponse fautive est redemandée,
     l'erreur en tête. Rend le candidat (None après `attempts` échecs) et les
     erreurs rencontrées, suivies des noms de réglages corrigés (préfixés de
-    `REPAIRED`)."""
+    `REPAIRED`). `intention` : celle que le candidat réalise, qui devient la
+    sienne (celle qu'il écrit n'en est qu'une reformulation)."""
     errors: list[str] = []
     for _ in range(attempts):
         prompt = user if not errors else (
@@ -685,6 +829,8 @@ def generate(
         try:
             repaired: list[str] = []
             candidate = parse(ask(task, prompt), name, parents, generation, repaired)
+            if intention is not None:
+                candidate.intention = intention
             candidate.write(folder)
             check(folder, fiche)
             errors += [f"{REPAIRED} {note}" for note in repaired]
