@@ -29,7 +29,7 @@ quand on relance la même commande ; son cadre est fixé à sa création, seul
 `--generations` peut changer.
 
 **Ce qui est produit**, dans le dossier : `resume.md` (le classement de tous
-les candidats évalués, fronts de Pareto et notes par axe, et le carnet
+les candidats évalués, par impression d'ensemble, avec leur front de Pareto et leurs notes par axe, et le carnet
 d'enseignements), `journal.txt`, et pour chaque candidat ses textes, ses
 réglages (`reglages.toml`, utilisable tel quel par `demos/demo_llm.py
 --reglages`), son évaluation et l'enregistrement de ses parties, à ouvrir

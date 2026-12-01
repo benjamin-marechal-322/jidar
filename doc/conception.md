@@ -2059,9 +2059,13 @@ une partie non jugée, ou en échec, ne compte pas dans les notes.
 Les critères se regroupent en quatre **axes** : les tours de parole, le
 MJ, les joueurs, la langue et le contenu. La note d'un critère est sa
 moyenne sur les parties qui l'ont jugé ; celle d'un axe, la moyenne de ses
-critères. Le classement (`selection.py`) : fronts de Pareto successifs sur
-les axes (un axe non jugé compte pour 1), puis, dans un front, impression
-d'ensemble et moyenne des axes, décroissantes.
+critères. Le classement (`selection.py`) : impression d'ensemble, puis
+moyenne des axes, décroissantes, puis front de Pareto sur les axes (un axe
+non jugé compte pour 1). Les fronts passaient d'abord jusqu'au 1er décembre ;
+avec des axes presque saturés, ils faisaient remonter un candidat chanceux
+sur un seul axe (essai7 rejugé : g03-06, 3,50 d'impression, au 8e rang),
+d'où ce changement (Benjamin). `resume.md` montre encore le front de
+chacun.
 
 ## 9.4 La génération
 

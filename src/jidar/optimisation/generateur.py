@@ -264,8 +264,8 @@ et donne une impression d'ensemble : {overall}
 Les critères, par axe :
 {criteria}
 
-Les candidats sont classés par fronts de Pareto sur les quatre axes (la moyenne de leurs \
-critères), puis, dans un front, par impression d'ensemble.
+Les candidats sont classés par impression d'ensemble (sa moyenne sur leurs parties), puis \
+par la moyenne des quatre axes (chacun, la moyenne de ses critères).
 
 ## Ta réponse
 

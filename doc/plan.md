@@ -175,7 +175,7 @@ table LLM en bibliothèque (`jidar.table`). Puis la boucle : des candidats de
 départ — six variantes de styles éloignés et les réglages existants —, et à
 chaque génération des candidats écrits par le modèle au vu des meilleurs,
 joués sur les mêmes scénarios, jugés par le modèle critère par critère,
-classés par fronts de Pareto ; un carnet d'enseignements récrit à chaque
+classés par impression d'ensemble (par fronts de Pareto jusqu'au 1er décembre) ; un carnet d'enseignements récrit à chaque
 génération. Premiers essais sur Gemma le 29 novembre : le juge est précis,
 mais toutes les parties tournent au ping-pong de coupures, Gemma avance à un
 tiers du temps réel, et le serveur s'effondre sous la charge (cause en cours

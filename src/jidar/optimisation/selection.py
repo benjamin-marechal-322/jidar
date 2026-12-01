@@ -1,9 +1,11 @@
-"""Le classement des candidats (conception 9) : la moyenne de chaque critère
-sur les parties d'un candidat — les « non évaluable » ignorés —, celle de
-chaque axe, puis des fronts de Pareto sur les axes : un candidat en domine
-un autre s'il fait au moins aussi bien sur chaque axe et mieux sur l'un. Un
-candidat n'est pas forcé de battre l'autre : deux candidats meilleurs chacun
-sur un axe restent ensemble sur le front."""
+"""Le classement des candidats (conception 9.3) : la moyenne de chaque
+critère sur les parties d'un candidat — les « non évaluable » ignorés —,
+celle de chaque axe ; le classement suit l'impression d'ensemble, puis la
+moyenne des axes, puis le front de Pareto sur les axes (un candidat en
+domine un autre s'il fait au moins aussi bien sur chaque axe et mieux sur
+l'un) — les fronts ne font plus que départager (Benjamin, 1er décembre :
+avec des axes presque saturés, ils faisaient remonter un candidat chanceux
+sur un seul axe)."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from statistics import mean
@@ -54,12 +56,16 @@ def fronts(scores: Mapping[str, Mapping[str, float | None]]) -> list[list[str]]:
 
 def ranking(scores: Mapping[str, Mapping[str, float | None]],
             overall: Mapping[str, float | None]) -> list[str]:
-    """Les candidats dans l'ordre : front par front, et dans un front par
-    impression d'ensemble puis par moyenne des axes, décroissantes."""
-    def key(name: str) -> tuple[float, float]:
+    """Les candidats dans l'ordre : par impression d'ensemble, puis par
+    moyenne des axes, décroissantes, puis par front de Pareto ; enfin par
+    nom, pour un ordre stable."""
+    front_of = {name: i for i, front in enumerate(fronts(scores)) for name in front}
+
+    def key(name: str) -> tuple[float, float, int, str]:
         axes = [v for v in scores[name].values() if v is not None]
-        return (-(overall.get(name) or 0.0), -(mean(axes) if axes else 0.0))
-    return [name for front in fronts(scores) for name in sorted(front, key=key)]
+        return (-(overall.get(name) or 0.0), -(mean(axes) if axes else 0.0), front_of[name],
+                name)
+    return sorted(scores, key=key)
 
 
 def best(scores: Mapping[str, Mapping[str, float | None]], overall: Mapping[str, float | None],

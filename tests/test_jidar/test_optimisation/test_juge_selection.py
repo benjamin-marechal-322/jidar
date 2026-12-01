@@ -87,7 +87,23 @@ def test_pareto_fronts_keep_candidates_better_each_on_an_axis():
     assert dominates(a, c) and not dominates(a, b) and not dominates(c, c)
     assert dominates(c, d)  # un axe non jugé compte pour 1
     assert fronts({"a": a, "b": b, "c": c, "d": d}) == [["a", "b"], ["c"], ["d"]]
-    assert ranking({"a": a, "b": b, "c": c}, {"a": 2, "b": 4, "c": 5}) == ["b", "a", "c"]
+
+
+
+def test_the_ranking_follows_the_overall_impression_then_the_axes_then_the_fronts():
+    """L'impression d'ensemble d'abord : un candidat chanceux sur un seul axe
+    (premier front) ne passe pas devant un meilleur (Benjamin, 1er décembre)."""
+    lucky = {"tours": 3.2, "mj": 4.6, "joueurs": 4.2, "langue": 4.5}
+    good = {"tours": 4.1, "mj": 4.7, "joueurs": 3.9, "langue": 4.8}
+    weak = {"tours": 3.0, "mj": 4.5, "joueurs": 3.9, "langue": 4.4}
+    scores = {"lucky": lucky, "good": good, "weak": weak}
+    assert fronts(scores) == [["good", "lucky"], ["weak"]]
+    assert ranking(scores, {"lucky": 3.5, "good": 4.4, "weak": 4.4}) == ["good", "weak", "lucky"]
+    # même impression, même moyenne des axes jugés : le front départage (un
+    # axe non jugé compte pour 1 dans la domination, pas dans la moyenne)
+    full = {"tours": 4.0, "mj": 4.0, "joueurs": 4.0, "langue": 4.0}
+    partial = {"tours": None, "mj": 4.0, "joueurs": 4.0, "langue": 4.0}
+    assert ranking({"a": partial, "b": full}, {"a": 4, "b": 4}) == ["b", "a"]
 
 
 def test_two_slips_of_gemma_are_accepted():
