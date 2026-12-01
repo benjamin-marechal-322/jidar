@@ -1,5 +1,7 @@
 """Le générateur de candidats et le carnet d'enseignements (conception 9)."""
 
+from pathlib import Path
+
 import pytest
 
 from jidar.optimisation.candidat import Candidate
@@ -7,6 +9,7 @@ from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import Evaluation, GameResult, GameSpec
 from jidar.optimisation.generateur import (
     Shown,
+    answer_pattern,
     candidate_text,
     evaluation_text,
     frame_problems,
@@ -209,3 +212,26 @@ def test_repairs_are_reported_with_the_accepted_candidate(tmp_path):
     candidate, errors = generate(lambda s, u: text, "t", "d", "x", [], 1, tmp_path / "c", GEMMA)
     assert candidate is not None
     assert errors == ["nom de réglage corrigé : exposants.annuel_aparte → exposants.annuler_aparte"]
+
+
+def test_the_answer_is_constrained_to_the_format_and_the_exact_setting_names():
+    """La réponse du générateur est contrainte (SGLang, `regex`) : marqueurs,
+    sections et clés exactes, forme des valeurs ; les départs y entrent tous."""
+    import re
+
+    from jidar.optimisation.boucle import seed_candidate, seed_paths
+
+    pattern = answer_pattern()
+    seeds = seed_paths([Path(__file__).parents[3] / "exps" / "optimisation" / "depart",
+                        *sorted((DATA_DIR / "reglages").glob("*.toml"))])
+    for path in seeds:
+        assert re.fullmatch(pattern, candidate_text(seed_candidate(path))), path
+    text = candidate_text(seed())
+    for wrong in (text.replace("annuler_aparte = 1.0", "annull_aparte = 1.0"),
+                  text.replace("top_k = 64", "top_k = 6.5"),
+                  text.replace('forme = "liste_etat"', 'forme = "libre"'),
+                  text.replace('rien_silence = "Ne rien faire"', 'rien_silence = "{autre}"'),
+                  text.replace("=== SECTION MJ ===\n", "=== SECTION MJ ===\n=== bis ===\n"),
+                  text.replace("=== FIN ===", "")):
+        assert not re.fullmatch(pattern, wrong)
+    assert "\\ " not in pattern  # pas d'espace échappée : l'expression doit aussi plaire à SGLang

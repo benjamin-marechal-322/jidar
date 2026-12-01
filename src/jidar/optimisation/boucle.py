@@ -41,6 +41,7 @@ from .generateur import (
     REPAIRED,
     SYNTHESIS_SYSTEM,
     Shown,
+    answer_pattern,
     generate,
     judged_count,
     notebook_text,
@@ -190,6 +191,9 @@ class Optimisation:
         self.fiche = Path(config.fiche)
         self.games = list(config.games)
         self.sheet = ModelSheet.load(self.fiche)
+        #: les réponses du générateur sont contraintes, tant que le serveur
+        #: accepte la contrainte
+        self._constraints = True
         folder.mkdir(parents=True, exist_ok=True)
         _write_json(folder / "config.json", config.to_json())
 
@@ -332,16 +336,29 @@ class Optimisation:
                      f"{judged} ({self.clock() - started:.0f} s en tout)")
         return evaluation
 
-    def _asker(self, folder: Path, stem: str, tokens: int,
-               sampling: Sampling) -> Callable[[str, str], str]:
+    def _asker(self, folder: Path, stem: str, tokens: int, sampling: Sampling,
+               constraint: str | None = None) -> Callable[[str, str], str]:
         """Un interrogateur qui garde chaque réponse brute dans `folder`, à la
-        suite de celles d'une session précédente."""
+        suite de celles d'une session précédente ; `constraint` : l'expression
+        régulière que suit la réponse."""
         count = len(list(folder.glob(f"{stem}-*.txt"))) if folder.exists() else 0
 
         def ask(system: str, user: str) -> str:
             nonlocal count
             count += 1
-            answer = chat(self.service, self.sheet, system, user, tokens, sampling)
+            used = constraint if self._constraints else None
+            try:
+                answer = chat(self.service, self.sheet, system, user, tokens, sampling, used)
+            except ServerUnreachable:
+                raise
+            except SGLangError as error:
+                if used is None or "HTTP 4" not in str(error):
+                    raise
+                # le serveur refuse la contrainte : sans elle, pour toute la suite
+                self._constraints = False
+                self.log(f"contrainte de réponse refusée par le serveur ({error}) : "
+                         f"réponses libres, vérifiées après coup")
+                answer = chat(self.service, self.sheet, system, user, tokens, sampling)
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{stem}-{count}.txt").write_text(answer, encoding="utf-8")
             return answer
@@ -383,7 +400,8 @@ class Optimisation:
             trial = self.candidates_dir / f"{name}.essai"
             started = self.clock()
             candidate, errors = generate(
-                self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING), task, user,
+                self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING,
+                            answer_pattern()), task, user,
                 name, parents, generation, trial, self.fiche)
             for error in errors:
                 self.log(f"{name} : {error}" if error.startswith(REPAIRED)

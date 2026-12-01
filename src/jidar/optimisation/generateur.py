@@ -487,6 +487,52 @@ def _key(marker: str) -> str:
     return " ".join(plain.upper().split())
 
 
+#: Une ligne de texte libre : vide, ou qui ne commence pas par « = » (elle
+#: serait prise pour un marqueur).
+_TEXT_LINE = r"([^=\n][^\n]*)?\n"
+_NUMBER = r"[0-9]+(\.[0-9]+)?"
+_INTEGER = r"[0-9]+"
+_INTEGER_KEYS = {("question", "unites_prefill"), ("tirage", "top_k"),
+                 ("generation", "tokens_par_segment"), ("generation", "tokens_par_pensee")}
+
+
+def _value_pattern(section: str, key: str) -> str:
+    match section:
+        case "libelles":
+            text = r'([^"\\\n{}]|\{autre\})' if key in OTHER_LABELS else r'[^"\\\n{}]'
+            return f'"{text}+"'
+        case "question" if key == "forme":
+            return '"(' + "|".join(FORMS) + ')"'
+        case _:
+            return _INTEGER if (section, key) in _INTEGER_KEYS else _NUMBER
+
+
+def answer_pattern() -> str:
+    """L'expression régulière que suit la réponse du générateur, imposée au
+    modèle (contrainte de génération) : les marqueurs dans l'ordre ; les
+    réglages, sections et clés exactes, chaque valeur dans sa forme (texte
+    entre guillemets, `{autre}` seulement où il a un sens, entier, nombre,
+    forme de la question) ; ailleurs du texte libre, dont aucune ligne ne
+    commence par « = ». Les bornes et le reste du cadre se vérifient après
+    (`parse`)."""
+    text = rf"(\n)*[^=\n][^\n]*\n({_TEXT_LINE})*"
+    settings = "".join(
+        rf"(\n)*\[{section}\]\n"
+        + "".join(rf"{key} = {_value_pattern(section, key)}\n" for key in keys)
+        for section, keys in SETTINGS_KEYS.items()) + r"(\n)*"
+    parts = []
+    for marker in MARKERS:
+        head = rf"=== {marker} ===\n"  # lettres et espaces : rien à échapper
+        match marker:
+            case "FIN":
+                parts.append(f"=== {marker} ===(\\n)?")
+            case "REGLAGES":
+                parts.append(head + settings)
+            case _:
+                parts.append(head + text)
+    return "".join(parts)
+
+
 _MARKER = re.compile(r"^[ \t]*={3,}[ \t]*(.+?)[ \t]*={3,}[ \t]*$", re.M)
 
 

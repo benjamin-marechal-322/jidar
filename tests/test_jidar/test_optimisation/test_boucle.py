@@ -9,7 +9,7 @@ import pytest
 
 import jidar.optimisation.boucle as boucle
 from jidar import recording
-from jidar.inference import FakeInferenceService, ServerUnreachable
+from jidar.inference import FakeInferenceService, ServerUnreachable, SGLangError
 from jidar.optimisation.boucle import Config, Optimisation, seed_candidate, seed_intention
 from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import GameResult, GameSpec
@@ -194,7 +194,7 @@ def test_an_abandoned_candidate_is_not_tried_again_on_resume(tmp_path):
     run.run(1, [DEFAULT])
     assert run.names(1) == [] and server.counts["generateur"] == 4  # deux essais chacun
     assert not list((tmp_path / "candidats").glob("*.essai"))
-    assert "marqueurs absents" in (tmp_path / "generations" / "g01" / "g01-01.abandon").read_text(
+    assert "hors contrainte" in (tmp_path / "generations" / "g01" / "g01-01.abandon").read_text(
         encoding="utf-8")
     Optimisation.open(tmp_path, server.fake, log=lambda text: None).run(1, [DEFAULT])
     assert server.counts["generateur"] == 4
@@ -421,3 +421,21 @@ def test_llm_warnings_go_to_a_file_not_to_the_console(tmp_path, capsys):
     assert "masse des numéros" not in err and "sortie perdue" in err
     text = (tmp_path / "avertissements.log").read_text(encoding="utf-8")
     assert "masse des numéros" in text and "sortie perdue" in text
+
+
+def test_a_constraint_refused_by_the_server_falls_back_to_free_answers(tmp_path, monkeypatch):
+    server = Server()
+    original = server.fake.generate
+    refused = []
+
+    def generate(context, suffix, max_tokens, sampling, constraint, deadline, token):
+        if constraint is not None and constraint.startswith("=== INTENTION"):
+            refused.append(constraint)
+            raise SGLangError("POST /generate : HTTP 400 : regex invalide")
+        return original(context, suffix, max_tokens, sampling, constraint, deadline, token)
+    monkeypatch.setattr(server.fake, "generate", generate)
+    run = Optimisation.open(tmp_path, server.fake, config(SCENARIOS[:1]), log=lambda text: None)
+    run.run(1, [DEFAULT])
+    assert len(refused) == 1 and run.names(1) == ["g01-01", "g01-02"]
+    assert "contrainte de réponse refusée" in (tmp_path / "journal.txt").read_text(
+        encoding="utf-8")

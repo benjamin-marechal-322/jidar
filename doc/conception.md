@@ -2079,6 +2079,12 @@ injoignable arrête la boucle.
 La réponse suit des marqueurs (`=== INTENTION ===`, `=== REGLAGES ===`, une
 section de consignes ou un profil par marqueur, `=== FIN ===` pour s'assurer
 qu'elle est complète), lus sans égard aux accents ni à la casse. Elle est
+contrainte à ce format pendant la génération (`answer_pattern`, une
+expression régulière passée à SGLang, proposition de Benjamin, 1er décembre) :
+les marqueurs dans l'ordre, les sections et les clés des réglages exactes,
+chaque valeur dans sa forme, du texte libre ailleurs ; si le serveur refusait
+la contrainte, les réponses redeviennent libres pour la suite, vérifiées
+après coup comme avant. Elle est
 refusée si un marqueur manque, si le TOML est invalide, si les réglages
 sortent du cadre (sections et clés exactes, types, bornes, `{autre}` hors
 des libellés où quelqu'un d'autre parle), si un profil ne nomme pas son
