@@ -19,7 +19,9 @@ unites_prefill = 12
 [libelles]
 # Le libellé de chaque action, par situation ; {autre} : le nom de celui qui
 # parle. « Ne rien faire » quand on parle, qu'on écoute, qu'on réfléchit, dans
-# un silence ; prendre la parole dans un silence, ou en coupant quelqu'un.
+# un silence ; prendre la parole dans un silence, ou en coupant quelqu'un ;
+# lever ou baisser la main sans avoir la parole, ou en l'ayant (« _parle » :
+# même exposant que sans).
 rien_parle = "Ne rien faire (continuer à parler)"
 rien_ecoute = "Ne rien faire"
 rien_pense = "Ne rien faire (continuer à réfléchir)"
@@ -28,6 +30,8 @@ parole_silence = "Prendre la parole"
 parole_coupe = "Prendre la parole (tu coupes {autre})"
 lever_main = "Lever la main"
 baisser_main = "Baisser la main"
+lever_main_parle = "Lever la main (tu as déjà la parole)"
+baisser_main_parle = "Baisser la main (tu gardes la parole)"
 interrompre = "T'interrompre (commencer un silence)"
 penser = "Réfléchir longuement en silence, sans parler pendant plusieurs secondes"
 arreter_penser = "Arrêter de réfléchir"

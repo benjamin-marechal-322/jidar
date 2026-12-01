@@ -51,18 +51,25 @@ CATALOG: dict[LlmAction, Action] = {
 #: Les situations d'une action dans la question `<agir>` : les clés de ses
 #: libellés et de ses exposants (réglages de jeu, conception 7.5). « Ne rien
 #: faire » se dit selon ce qui dure (parler, écouter, réfléchir, le silence),
-#: prendre la parole selon qu'on coupe quelqu'un ou non ; `{autre}`, dans un
-#: libellé, est le nom de celui qui parle.
+#: prendre la parole selon qu'on coupe quelqu'un ou non, lever ou baisser la
+#: main selon qu'on a la parole ou non ; `{autre}`, dans un libellé, est le
+#: nom de celui qui parle.
 LABEL_KEYS = (
     "rien_parle", "rien_ecoute", "rien_pense", "rien_silence",
     "parole_silence", "parole_coupe",
-    "lever_main", "baisser_main", "interrompre", "penser", "arreter_penser",
-    "aparte", "annuler_aparte",
+    "lever_main", "baisser_main", "lever_main_parle", "baisser_main_parle",
+    "interrompre", "penser", "arreter_penser", "aparte", "annuler_aparte",
 )
 #: Les libellés où `{autre}` a un sens : quelqu'un d'autre parle.
 OTHER_LABELS = ("rien_ecoute", "parole_coupe")
+#: Les libellés des gestes de la main quand on a la parole, et celui des mêmes
+#: gestes quand on ne l'a pas, dont ils partagent l'exposant (Benjamin, 1er
+#: décembre : un libellé à part, l'exposant commun) ; et le libellé que prend
+#: chacun dans des réglages d'avant, qui ne l'ont pas.
+WHILE_SPEAKING = {"lever_main_parle": "lever_main", "baisser_main_parle": "baisser_main"}
 #: Les situations des actions autres que « ne rien faire », clés des exposants.
-EXPONENT_KEYS = tuple(key for key in LABEL_KEYS if not key.startswith("rien_"))
+EXPONENT_KEYS = tuple(key for key in LABEL_KEYS
+                      if not key.startswith("rien_") and key not in WHILE_SPEAKING)
 
 #: Les libellés de la forme `liste_etat`, avant les réglages de jeu.
 LIST_LABELS = {
@@ -74,6 +81,8 @@ LIST_LABELS = {
     "parole_coupe": "Prendre la parole (tu coupes {autre})",
     "lever_main": "Lever la main",
     "baisser_main": "Baisser la main",
+    "lever_main_parle": "Lever la main (tu as déjà la parole)",
+    "baisser_main_parle": "Baisser la main (tu gardes la parole)",
     "interrompre": "T'interrompre (commencer un silence)",
     "penser": "Te mettre à réfléchir en silence",
     "arreter_penser": "Arrêter de réfléchir",
@@ -93,6 +102,8 @@ QUESTION_LABELS = {
     "parole_coupe": "Prendre la parole immédiatement (tu coupes {autre})",
     "lever_main": "Lever la main immédiatement",
     "baisser_main": "Baisser la main immédiatement",
+    "lever_main_parle": "Lever la main immédiatement (tu as déjà la parole)",
+    "baisser_main_parle": "Baisser la main immédiatement (tu gardes la parole)",
     "interrompre": "T'interrompre immédiatement (commencer un silence)",
     "penser": "Te mettre immédiatement à réfléchir en silence",
     "arreter_penser": "Arrêter immédiatement de réfléchir",
@@ -156,7 +167,30 @@ def situation_key(
             return "rien_pense" if thinking else "rien_silence"
         case LlmAction.TAKE_FLOOR:
             return "parole_coupe" if other else "parole_silence"
+        case LlmAction.RAISE_HAND | LlmAction.LOWER_HAND:
+            speaking = event.type is EventType.LOCUTION and event.speaker == me
+            return f"{action.value}_parle" if speaking else action.value
     return action.value
+
+
+def exponent_key(
+    action: LlmAction, replica: TranscriptCore, me: str, marker: Marker, thinking: bool
+) -> str:
+    """La clé de l'exposant d'une action à une frontière : celle de sa situation
+    (`situation_key`), un geste de la main quand on a la parole prenant celui
+    du même geste (`WHILE_SPEAKING`)."""
+    key = situation_key(action, replica, me, marker, thinking)
+    return WHILE_SPEAKING.get(key, key)
+
+
+def complete_labels(labels: dict[str, str]) -> dict[str, str]:
+    """Les libellés de réglages d'avant les gestes de la main quand on a la
+    parole : ceux-ci, absents, prennent le libellé du même geste — la table
+    joue comme avant. Rangés dans l'ordre de `LABEL_KEYS`, les clés inconnues
+    à la fin (laissées à la vérification)."""
+    merged = {**{key: labels[base] for key, base in WHILE_SPEAKING.items() if base in labels},
+              **labels}
+    return {**{key: merged[key] for key in LABEL_KEYS if key in merged}, **merged}
 
 
 def label(

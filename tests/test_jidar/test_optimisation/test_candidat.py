@@ -63,3 +63,19 @@ def test_out_of_range_settings_are_refused_by_the_sheet(tmp_path):
     candidate.write(tmp_path / "c")
     with pytest.raises(ValueError, match="exposant"):
         check(tmp_path / "c", GEMMA)
+
+
+def test_a_candidate_of_before_the_hand_labels_while_speaking_reads_them_completed(tmp_path):
+    """Un candidat d'avant (essai7) : ses gestes de la main quand il a la parole
+    prennent le libellé du même geste, et il se montre au générateur complet."""
+    candidate = seed()
+    candidate.write(tmp_path / "c")
+    path = tmp_path / "c" / "reglages.toml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text("\n".join(line for line in text.splitlines()
+                              if not line.startswith(("lever_main_parle", "baisser_main_parle"))),
+                    encoding="utf-8")
+    again = Candidate.read(tmp_path / "c")
+    labels = again.settings["libelles"]
+    assert labels["lever_main_parle"] == labels["lever_main"] == "Lever la main"
+    assert list(labels).index("lever_main_parle") == list(labels).index("baisser_main") + 1

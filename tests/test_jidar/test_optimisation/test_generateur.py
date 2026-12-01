@@ -53,7 +53,7 @@ def test_the_task_describes_everything_a_candidate_holds():
     games = [GameSpec(SCENARIOS / "train-de-minuit.md", ("Walter", "Zorro", "Yoko")),
              GameSpec(SCENARIOS / "pont-des-corbeaux.md", ("Zorro",))]
     task = task_text(games, 120, 2)
-    for text in ("Tronc commun", "<agir>", "liste_etat", "rien_ecoute", "tokens_par_pensee",
+    for text in ("Tronc commun", "<agir>", "liste_etat", "rien_ecoute", "lever_main_parle", "tokens_par_pensee",
                  "Walter", "mj_laisse", "2 parties de 120 secondes", "=== PROFIL XÉNA ===",
                  "{autre}", "- train-de-minuit, avec Yoko, Zorro et Walter",
                  "- pont-des-corbeaux, avec Zorro",

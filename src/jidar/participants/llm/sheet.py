@@ -14,7 +14,14 @@ from typing import Any
 
 from jidar.inference import Sampling
 
-from .actions import EXPONENT_KEYS, LABEL_KEYS, LIST_LABELS, OTHER_LABELS, QUESTION_LABELS
+from .actions import (
+    EXPONENT_KEYS,
+    LABEL_KEYS,
+    LIST_LABELS,
+    OTHER_LABELS,
+    QUESTION_LABELS,
+    complete_labels,
+)
 from .prompt import FORMS, NEWLINE_MODES
 
 #: Le dossier des données du dépôt (fiches, consignes, profils).
@@ -209,6 +216,8 @@ class ModelSheet:
         except ValueError as error:
             raise ValueError(f"fiche {path} : {error}") from None
         game = _read_toml(settings)
+        if isinstance(game.get("libelles"), dict):  # des réglages d'avant : complétés
+            game["libelles"] = complete_labels(game["libelles"])
         try:
             _check_keys(game, _SETTINGS_KEYS, _SETTINGS_REQUIRED)
             model, generation = raw["modele"], raw.get("generation", {})

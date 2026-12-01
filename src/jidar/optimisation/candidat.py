@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from jidar.participants.llm import ModelSheet
+from jidar.participants.llm.actions import complete_labels
 from jidar.participants.llm.sheet import sections
 from jidar.table import LLM_TABLE
 
@@ -21,6 +22,14 @@ PLAYER_SECTIONS = ["Tronc commun", "Section joueur"]
 GAME_MASTER_SECTIONS = ["Tronc commun", "Section MJ"]
 #: Les profils d'un candidat : un par participant de la table, MJ en tête.
 PROFILE_NAMES = tuple(p.name for p in LLM_TABLE)
+
+
+def _completed(settings: dict[str, Any]) -> dict[str, Any]:
+    """Des réglages d'avant les gestes de la main quand on a la parole, leurs
+    libellés complétés (`complete_labels`)."""
+    if isinstance(settings.get("libelles"), dict):
+        settings["libelles"] = complete_labels(settings["libelles"])
+    return settings
 
 
 @dataclass
@@ -61,7 +70,8 @@ class Candidate:
         """Le candidat écrit dans `folder` (textes tels que chargés : lignes
         recollées)."""
         info = json.loads((folder / "candidat.json").read_text(encoding="utf-8"))
-        settings = tomllib.loads((folder / "reglages.toml").read_text(encoding="utf-8"))
+        settings = _completed(tomllib.loads((folder / "reglages.toml").read_text(
+            encoding="utf-8")))
         settings.pop("textes", None)
         return cls(info["nom"], info["intention"], sections(folder / "consignes.md"),
                    sections(folder / "profils.md"), settings, info.get("parents", []),
@@ -71,7 +81,7 @@ class Candidate:
     def from_settings(cls, name: str, intention: str, path: Path) -> "Candidate":
         """Un candidat de départ tiré d'un fichier de réglages de jeu existant,
         dont les sections de consignes sont celles d'un candidat."""
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = _completed(tomllib.loads(path.read_text(encoding="utf-8")))
         texts = raw.pop("textes")
         if (texts["sections_joueur"], texts["sections_mj"]) != (PLAYER_SECTIONS,
                                                                 GAME_MASTER_SECTIONS):

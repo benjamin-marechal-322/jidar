@@ -8,7 +8,7 @@ import threading
 import pytest
 
 from jidar.inference import Cancelled, FakeInferenceService, Generation
-from jidar.participants.llm.actions import EXPONENT_KEYS, LlmAction, possible_actions
+from jidar.participants.llm.actions import EXPONENT_KEYS, LlmAction, label, possible_actions
 from jidar.participants.llm.participant import LlmParticipant, corrected
 from jidar.participants.llm.sheet import ModelSheet
 from jidar.protocol import (
@@ -123,6 +123,29 @@ def test_taking_the_floor_has_its_exponent_in_a_silence_and_another_to_cut(sheet
     participant.replica.end_event(EndCause.STOP_SPEAKING, "alice")
     participant.replica.add_silence(5)
     assert participant.correct(1, 3, raw)[LlmAction.TAKE_FLOOR] == pytest.approx(1 - 0.5 ** 0.5)
+
+
+def test_a_hand_gesture_while_speaking_has_its_label_and_the_same_exponent(sheet):
+    """Lever la main pendant sa propre réplique a son libellé
+    (`lever_main_parle`), mais l'exposant de lever la main (Benjamin, 1er
+    décembre)."""
+    exponents = dict.fromkeys(EXPONENT_KEYS, 1.0) | {"lever_main": 0.1}
+    _, participant = make(dataclasses.replace(sheet, exponents=exponents))
+    replica = participant.replica
+    raw = {LlmAction.NOTHING: 0.5, LlmAction.RAISE_HAND: 0.5}
+    say(replica, "zorro", "Je regarde la porte")
+    mine = Marker(0, replica.event(0).duration_ticks)
+    assert label(LlmAction.RAISE_HAND, replica, "zorro", mine, False, sheet.labels) == \
+        "Lever la main (tu as déjà la parole)"
+    assert participant.correct(0, mine.boundary, raw)[LlmAction.RAISE_HAND] == pytest.approx(
+        1 - 0.5 ** 0.1)
+    replica.end_event(EndCause.STOP_SPEAKING, "zorro")
+    say(replica, "alice", "Bonjour à tous")
+    other = Marker(1, replica.event(1).duration_ticks)
+    assert label(LlmAction.RAISE_HAND, replica, "zorro", other, False, sheet.labels) == \
+        "Lever la main"
+    assert participant.correct(1, other.boundary, raw)[LlmAction.RAISE_HAND] == pytest.approx(
+        1 - 0.5 ** 0.1)
 
 
 def test_possible_actions_follow_the_moment(sheet):

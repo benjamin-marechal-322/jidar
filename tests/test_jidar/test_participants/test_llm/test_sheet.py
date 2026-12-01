@@ -154,6 +154,18 @@ def test_wrong_settings_are_refused_with_their_name(tmp_path, old, new, message)
     assert f"réglages {path}" in str(caught.value)
 
 
+def test_settings_without_the_hand_labels_while_speaking_play_as_before(tmp_path):
+    """Des réglages d'avant les gestes de la main quand on a la parole : ces
+    libellés prennent celui du même geste."""
+    path = written(tmp_path, DEFAULT_SETTINGS,
+                   'lever_main_parle = "Lever la main (tu as déjà la parole)"\n', "",
+                   "reglages.toml")
+    sheet = ModelSheet.load(GEMMA, path)
+    assert sheet.labels["lever_main_parle"] == sheet.labels["lever_main"] == "Lever la main"
+    assert sheet.labels["baisser_main_parle"] == "Baisser la main (tu gardes la parole)"
+    assert list(sheet.labels) == list(LABEL_KEYS)
+
+
 def test_the_settings_paths_are_relative_to_their_file(tmp_path):
     (tmp_path / "textes").mkdir()
     for name in ("v2.md", "profils.md"):

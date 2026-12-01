@@ -1587,7 +1587,7 @@ répondre :
    d'indicateur de diagnostic ;
 3. corriger la fréquence de chaque action (spec III.2) : p'(a) =
    1 − (1 − p(a))^k pour chaque action autre que « ne rien faire », k étant
-   l'exposant de sa situation dans les réglages de jeu (`situation_key` :
+   l'exposant de sa situation dans les réglages de jeu (`exponent_key` :
    `parole_silence` ou `parole_coupe` pour prendre la parole, le nom de
    l'action pour les autres) ; « ne rien faire » prend le reste
    (`LlmParticipant.correct`, `corrected`). Puis tirer frontière par
@@ -1769,7 +1769,13 @@ configuration d'essai du 15 novembre ; exposants à 0,1, l'équivalent de
 l'ancien exposant global 0,1 pour des actions peu probables),
 `variante-ben01.toml` (les variantes de Benjamin). Dans les trois, comme
 dans les départs de l'optimisation, couper la parole a l'exposant 0,01 et
-s'interrompre 0,03 depuis le 30 novembre (`exps/calibrage_coupures/`). Un libellé n'est jamais
+s'interrompre 0,03 depuis le 30 novembre (`exps/calibrage_coupures/`).
+Lever ou baisser la main pendant sa propre réplique a son libellé
+(`lever_main_parle`, `baisser_main_parle` : « Lever la main (tu as déjà la
+parole) »), mais l'exposant du même geste (Benjamin, 1er décembre : dans
+essai7, la MJ levait et baissait la main au milieu de ses phrases) ; des
+réglages d'avant, sans ces libellés, prennent celui du même geste
+(`complete_labels`) et jouent comme avant. Un libellé n'est jamais
 vide, et `{autre}` n'y figure que là où quelqu'un d'autre parle
 (`rien_ecoute`, `parole_coupe`). Construit
 dans le code (tests), un `ModelSheet` sans libellés prend ceux de sa forme

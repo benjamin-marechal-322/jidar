@@ -29,7 +29,7 @@ from jidar.transcript import (
     display_name,
 )
 
-from .actions import CATALOG, LlmAction, label, possible_actions, situation, situation_key
+from .actions import CATALOG, LlmAction, exponent_key, label, possible_actions, situation
 from .prompt import PromptBuilder, Thought, table_line, thought_text
 from .sheet import ModelSheet
 from .stream import SEPARATORS, Stream, TokenTexts, extend, take
@@ -485,7 +485,7 @@ class LlmParticipant:
         marker = Marker(event_index, boundary)
         me = self._participant_id
         exponents = {
-            action: self._sheet.exponents[situation_key(action, self._replica, me, marker, False)]
+            action: self._sheet.exponents[exponent_key(action, self._replica, me, marker, False)]
             for action in raw if action is not LlmAction.NOTHING
         }
         return corrected(raw, exponents)

@@ -105,8 +105,10 @@ rien_pense = "…"      # ne rien faire, quand il réfléchit (il continue)
 rien_silence = "…"    # ne rien faire, dans un silence où il ne réfléchit pas
 parole_silence = "…"  # prendre la parole dans un silence
 parole_coupe = "…"    # prendre la parole quand un autre parle : il le coupe
-lever_main = "…"
+lever_main = "…"         # lever la main, quand il n'a pas la parole
 baisser_main = "…"
+lever_main_parle = "…"   # lever la main, pendant sa propre réplique
+baisser_main_parle = "…"
 interrompre = "…"     # quand il parle : s'arrêter net, un silence commence
 penser = "…"          # dans un silence : se mettre à réfléchir
 arreter_penser = "…"
@@ -120,7 +122,8 @@ annuler_aparte = "…"
 # l'action plus rare (k = 0.1 divise à peu près par dix une petite
 # probabilité) ; mais une probabilité proche de 1 le reste : 0.9 devient
 # 0.21 avec k = 0.1, encore 0.023 avec k = 0.01, à chaque question. Mêmes
-# clés que les libellés hors « rien ».
+# clés que les libellés hors « rien » et « _parle » : lever ou baisser la main
+# a le même exposant, qu'il ait la parole ou non.
 parole_silence = 1.0
 parole_coupe = 1.0
 lever_main = 1.0
@@ -210,10 +213,11 @@ lever ou baisser la main, demander un aparté ou y renoncer (sauf au milieu d'un
 pensée : ne rien faire, prendre la parole, réfléchir ou arrêter).
 Lever la main n'est proposé que si elle est baissée, la baisser que si elle est levée ; \
 l'aparté, aux joueurs seulement. Le candidat règle les libellés (un par action, et selon la \
-situation pour « ne rien faire » et « prendre la parole »), les exposants (un par action, le \
-même dans toutes les situations, sauf « prendre la parole », qui en a un dans un silence et \
-un en coupant) et les consignes. Ainsi « lever la main » est aussi proposé pendant sa \
-propre réplique, avec le même libellé et le même exposant qu'ailleurs.
+situation pour « ne rien faire », « prendre la parole » et les gestes de la main), les \
+exposants (un par action, le même dans toutes les situations, sauf « prendre la parole », \
+qui en a un dans un silence et un en coupant) et les consignes. Ainsi « lever la main » \
+est aussi proposé pendant sa propre réplique, avec son propre libellé \
+(`lever_main_parle`) mais le même exposant qu'ailleurs.
 
 ## Ce qu'est un candidat
 
