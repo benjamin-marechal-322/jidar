@@ -2220,7 +2220,8 @@ On peut ne rejuger que les prétendants au haut du classement (Benjamin,
 (`contenders`, `--meilleurs`, `--avec`). Les autres sont **écartés**
 (`ecartes.json`) : ni recopiés, ni rejugés, et quand l'optimisation se
 poursuit, ni réécrits (`generate`), ni remis comme départs (`seed`), ni
-rejoués (`replay`) — `Optimisation.set_aside`.
+rejoués (`replay`) — `Optimisation.set_aside`. Un autre modèle peut rejuger, servi à la
+place du premier : sa fiche (`--fiche`) donne le gabarit de chat du juge.
 
 Au passage, la vue du juge s'arrête désormais au présent : le transcript du
 moteur garde, après lui, un futur anticipé (spec I.3) — des répliques et des

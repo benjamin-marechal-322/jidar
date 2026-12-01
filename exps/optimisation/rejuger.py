@@ -10,6 +10,8 @@ Usage (serveur lancé, voir doc/serveurs.md ; l'optimisation source arrêtée) :
 
 `--meilleurs N` : les seuls N premiers du classement de la source, et les
 candidats de `--avec` ; les autres sont écartés du nouveau dossier.
+`--fiche` : la fiche d'un autre modèle qui juge (le serveur le sert), par
+exemple `data/modeles/qwen3.8-27b-int4.toml`.
 
 Interrompu (Ctrl-C, panne), il reprend où il en était : on relance la même
 commande. La suite de l'optimisation :
@@ -23,6 +25,7 @@ from pathlib import Path
 from jidar.inference import SGLangService
 from jidar.optimisation.boucle import warnings_to_file
 from jidar.optimisation.rejugement import WORKERS, contenders, rejudge
+from jidar.participants.llm import ModelSheet
 
 
 def main() -> None:
@@ -34,6 +37,9 @@ def main() -> None:
                         help="parties jugées en même temps")
     parser.add_argument("--meilleurs", type=int, default=None,
                         help="ne rejuger que les N premiers du classement (tous par défaut)")
+    parser.add_argument("--fiche", default=None,
+                        help="la fiche du modèle qui juge, s'il n'est pas celui de "
+                             "l'optimisation (data/modeles/…)")
     parser.add_argument("--avec", default="",
                         help="candidats à rejuger en plus, séparés par des virgules")
     args = parser.parse_args()
@@ -49,10 +55,13 @@ def main() -> None:
     except ValueError as error:
         sys.exit(str(error))
     service = SGLangService(args.url, priority=True)
+    sheet = ModelSheet.load(args.fiche) if args.fiche else None
+    served = service.server_info().get("model_path", "?")
+    print(f"le serveur sert {served}")
     dest.mkdir(parents=True, exist_ok=True)
     warnings_to_file(dest / "avertissements.log")
     try:
-        rejudge(source, dest, service, args.paralleles, keep=keep)
+        rejudge(source, dest, service, args.paralleles, keep=keep, judge_sheet=sheet)
     except ValueError as error:
         sys.exit(str(error))
     except KeyboardInterrupt:

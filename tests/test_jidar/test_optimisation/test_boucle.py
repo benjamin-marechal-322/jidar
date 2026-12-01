@@ -18,7 +18,7 @@ from jidar.optimisation.evaluation import GameResult, GameSpec
 from jidar.optimisation.generateur import candidate_text
 from jidar.optimisation.juge import Verdict
 from jidar.optimisation.rejugement import contenders, rejudge
-from jidar.participants.llm import DATA_DIR
+from jidar.participants.llm import DATA_DIR, ModelSheet
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 DEFAULT = DATA_DIR / "reglages" / "defaut.toml"
@@ -587,6 +587,12 @@ def test_a_rejudged_optimisation_ranks_with_the_new_notes_and_resumes(tmp_path):
     server = Severe()
     again = rejudge(tmp_path / "avant", tmp_path / "apres", server.fake, log=lambda text: None)
     assert again.evaluation("g00-defaut").overall() == 5
+    # un autre modèle en juge : sa fiche donne le gabarit de chat
+    qwen = ModelSheet.load(DATA_DIR / "modeles" / "qwen3.8-27b-int4.toml")
+    other = rejudge(tmp_path / "avant", tmp_path / "qwen", Severe().fake,
+                    log=lambda text: None, judge_sheet=qwen)
+    assert other.evaluation("g00-defaut").overall() == 5
+    assert f"par {qwen.model}" in (tmp_path / "qwen" / "journal.txt").read_text(encoding="utf-8")
     assert "| g00-defaut | 1 |" in (tmp_path / "apres" / "resume.md").read_text(encoding="utf-8")
     assert "rejugement terminé" in (tmp_path / "apres" / "journal.txt").read_text(
         encoding="utf-8")

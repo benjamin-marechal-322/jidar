@@ -19,6 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from jidar.inference import InferenceService
+from jidar.participants.llm import ModelSheet
 from jidar.participants.llm.sheet import scenario_text
 from jidar.recording import recorded_overview
 
@@ -87,14 +88,16 @@ def contenders(source: Path, best: int, also: Collection[str] = ()) -> list[str]
 def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = WORKERS,
             log: Callable[[str], None] = print,
             clock: Callable[[], float] = time.monotonic,
-            keep: Collection[str] | None = None) -> Optimisation:
+            keep: Collection[str] | None = None,
+            judge_sheet: ModelSheet | None = None) -> Optimisation:
     """Recopie l'optimisation `source` dans `dest` et y fait rejuger toutes les
     parties jouées — de ses seuls candidats `keep` s'il est donné : les
     autres sont écartés (`ecartes.json`), ni recopiés, ni réécrits, ni
     rejoués par la suite. Une partie en échec le reste (la boucle la
     rejouera à la reprise). Reprend où elle en était : un candidat dont
     l'évaluation est écrite dans `dest` est fait. Un serveur injoignable
-    l'arrête."""
+    l'arrête. `judge_sheet` : la fiche du modèle qui juge, s'il n'est pas
+    celui de l'optimisation (un autre modèle en juge, par exemple)."""
     if not (source / "config.json").exists():
         raise ValueError(f"{source} : pas d'optimisation")
     stored = _read_json(dest / "ecartes.json", None)
@@ -108,6 +111,8 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
         _write_json(dest / "ecartes.json", aside)
     copied = copy_folder(source, dest, stored or (aside if keep is not None else ()))
     run = Optimisation.open(dest, service, log=log, clock=clock)
+    if judge_sheet is not None:
+        run.sheet = judge_sheet  # le gabarit de chat du juge
     scenarios = {spec.scenario.name: spec.scenario for spec in run.config.games}
     todo: list[tuple[str, int, GameResult]] = []
     results: dict[str, list[GameResult | None]] = {}
@@ -121,8 +126,8 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
             if not _failed(game):
                 results[name][index] = None
                 todo.append((name, index, game))
-    run.log(f"rejugement de {source.name} : {copied} fichiers recopiés, {len(todo)} parties "
-            f"à rejuger ({len(results)} candidats), {workers} à la fois")
+    run.log(f"rejugement de {source.name} par {run.sheet.model} : {copied} fichiers recopiés, "
+            f"{len(todo)} parties à rejuger ({len(results)} candidats), {workers} à la fois")
     lock = threading.Lock()
     started = clock()
 
