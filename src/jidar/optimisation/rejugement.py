@@ -13,7 +13,7 @@ import re
 import shutil
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -41,14 +41,18 @@ _NOT_COPIED = re.compile(r"(-juge-\d+\.txt|^synthese\.json|^evaluation\.json|^re
 WORKERS = 6
 
 
-def copy_folder(source: Path, dest: Path) -> int:
+def copy_folder(source: Path, dest: Path, aside: Collection[str] = ()) -> int:
     """Recopie le dossier d'une optimisation, sauf ce qui se refait
-    (`_NOT_COPIED`) et ce qui est déjà là ; un enregistrement de partie est
-    lié (lien physique) quand le système le permet. Rend le nombre de
-    fichiers recopiés."""
+    (`_NOT_COPIED`), les candidats écartés (`aside`) et ce qui est déjà là ;
+    un enregistrement de partie est lié (lien physique) quand le système le
+    permet. Rend le nombre de fichiers recopiés."""
     count = 0
     for path in sorted(source.rglob("*")):
-        target = dest / path.relative_to(source)
+        relative = path.relative_to(source)
+        target = dest / relative
+        if relative.parts[:1] == ("candidats",) and len(relative.parts) > 1 and (
+                relative.parts[1].removesuffix(".essai") in aside):
+            continue
         if path.is_dir() or _NOT_COPIED.search(path.name) or target.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -69,16 +73,40 @@ def _stem(game: GameResult) -> str:
     return game.key if game.series == 0 else f"{game.key}-s{game.series}"
 
 
+def contenders(source: Path, best: int, also: Collection[str] = ()) -> list[str]:
+    """Les prétendants au haut du classement de l'optimisation `source` : ses
+    `best` premiers, et les candidats nommés dans `also`."""
+    run = Optimisation.open(source, None, log=lambda text: None)
+    order = run.ranked(run.evaluated())
+    unknown = sorted(set(also) - set(run.names()))
+    if unknown:
+        raise ValueError(f"candidats inconnus dans {source.name} : {unknown}")
+    return order[:best] + [name for name in also if name not in order[:best]]
+
+
 def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = WORKERS,
             log: Callable[[str], None] = print,
-            clock: Callable[[], float] = time.monotonic) -> Optimisation:
+            clock: Callable[[], float] = time.monotonic,
+            keep: Collection[str] | None = None) -> Optimisation:
     """Recopie l'optimisation `source` dans `dest` et y fait rejuger toutes les
-    parties jouées ; une partie en échec le reste (la boucle la rejouera à la
-    reprise). Reprend où elle en était : un candidat dont l'évaluation est
-    écrite dans `dest` est fait. Un serveur injoignable l'arrête."""
+    parties jouées — de ses seuls candidats `keep` s'il est donné : les
+    autres sont écartés (`ecartes.json`), ni recopiés, ni réécrits, ni
+    rejoués par la suite. Une partie en échec le reste (la boucle la
+    rejouera à la reprise). Reprend où elle en était : un candidat dont
+    l'évaluation est écrite dans `dest` est fait. Un serveur injoignable
+    l'arrête."""
     if not (source / "config.json").exists():
         raise ValueError(f"{source} : pas d'optimisation")
-    copied = copy_folder(source, dest)
+    stored = _read_json(dest / "ecartes.json", None)
+    if keep is not None:
+        everyone = sorted(p.name for p in (source / "candidats").iterdir()
+                          if (p / "candidat.json").exists())
+        aside = [name for name in everyone if name not in set(keep)]
+        if stored is not None and sorted(stored) != aside:
+            raise ValueError(f"{dest} : rejugement commencé avec d'autres candidats")
+        dest.mkdir(parents=True, exist_ok=True)
+        _write_json(dest / "ecartes.json", aside)
+    copied = copy_folder(source, dest, stored or (aside if keep is not None else ()))
     run = Optimisation.open(dest, service, log=log, clock=clock)
     scenarios = {spec.scenario.name: spec.scenario for spec in run.config.games}
     todo: list[tuple[str, int, GameResult]] = []

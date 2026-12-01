@@ -6,7 +6,10 @@ avec `optimiser.py`, comme n'importe quelle optimisation.
 
 Usage (serveur lancé, voir doc/serveurs.md ; l'optimisation source arrêtée) :
     uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/essai7 \
-        --dossier exps/optimisation/resultats/essai7-rejuge
+        --dossier exps/optimisation/resultats/essai7-rejuge --meilleurs 12 --avec g00-pense-bete
+
+`--meilleurs N` : les seuls N premiers du classement de la source, et les
+candidats de `--avec` ; les autres sont écartés du nouveau dossier.
 
 Interrompu (Ctrl-C, panne), il reprend où il en était : on relance la même
 commande. La suite de l'optimisation :
@@ -19,7 +22,7 @@ from pathlib import Path
 
 from jidar.inference import SGLangService
 from jidar.optimisation.boucle import warnings_to_file
-from jidar.optimisation.rejugement import WORKERS, rejudge
+from jidar.optimisation.rejugement import WORKERS, contenders, rejudge
 
 
 def main() -> None:
@@ -29,15 +32,27 @@ def main() -> None:
     parser.add_argument("--dossier", required=True, help="le nouveau dossier")
     parser.add_argument("--paralleles", type=int, default=WORKERS,
                         help="parties jugées en même temps")
+    parser.add_argument("--meilleurs", type=int, default=None,
+                        help="ne rejuger que les N premiers du classement (tous par défaut)")
+    parser.add_argument("--avec", default="",
+                        help="candidats à rejuger en plus, séparés par des virgules")
     args = parser.parse_args()
     source, dest = Path(args.source).resolve(), Path(args.dossier).resolve()
     if source == dest:
         sys.exit("--dossier doit être un autre dossier que --source")
+    also = [name.strip() for name in args.avec.split(",") if name.strip()]
+    try:
+        keep = None
+        if args.meilleurs is not None or also:
+            keep = contenders(source, args.meilleurs or 0, also)
+            print(f"rejugés : {', '.join(keep)}")
+    except ValueError as error:
+        sys.exit(str(error))
     service = SGLangService(args.url, priority=True)
     dest.mkdir(parents=True, exist_ok=True)
     warnings_to_file(dest / "avertissements.log")
     try:
-        rejudge(source, dest, service, args.paralleles)
+        rejudge(source, dest, service, args.paralleles, keep=keep)
     except ValueError as error:
         sys.exit(str(error))
     except KeyboardInterrupt:

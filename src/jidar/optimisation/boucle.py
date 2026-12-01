@@ -247,6 +247,12 @@ class Optimisation:
                        if (p / "candidat.json").exists() and not p.name.endswith(".essai"))
         return [n for n in found if generation is None or generation_of(n) == generation]
 
+    @property
+    def set_aside(self) -> set[str]:
+        """Les candidats écartés de l'optimisation (`ecartes.json`) : laissés
+        de côté au rejugement (9.6), ils ne sont ni réécrits, ni rejoués."""
+        return set(_read_json(self.folder / "ecartes.json", []))
+
     def candidate(self, name: str) -> Candidate:
         return Candidate.read(self.candidates_dir / name)
 
@@ -287,7 +293,7 @@ class Optimisation:
         for path in paths:
             candidate = seed_candidate(path)
             folder = self.candidates_dir / candidate.name
-            if (folder / "candidat.json").exists():
+            if (folder / "candidat.json").exists() or candidate.name in self.set_aside:
                 continue
             # écrit à part, et renommé une fois chargé : un départ invalide
             # arrête la boucle ici, sans rester dans le dossier
@@ -388,9 +394,10 @@ class Optimisation:
         answers = self.folder / "generations" / f"g{generation:02d}"
         missing = [f"g{generation:02d}-{index:02d}"
                    for index in range(1, self.config.candidates + 1)]
+        aside = self.set_aside
         missing = [name for name in missing
                    if not (self.candidates_dir / name / "candidat.json").exists()
-                   and not (answers / f"{name}.abandon").exists()]
+                   and not (answers / f"{name}.abandon").exists() and name not in aside]
         if not missing:
             return  # rien à écrire : pas de synthèse à refaire pour rien
         evaluations = self.evaluated(until=generation)
@@ -585,8 +592,10 @@ class Optimisation:
                 self.log(f"génération {generation} : rejeux de "
                          + ", ".join(f"{p['candidat']} (série {p['serie'] + 1})"
                                      for p in planned))
+        aside = self.set_aside
         for item in planned:
-            self.evaluate(item["candidat"], item["serie"])
+            if item["candidat"] not in aside:
+                self.evaluate(item["candidat"], item["serie"])
 
     def summary(self) -> str:
         """Le classement de tous les candidats évalués, en markdown."""

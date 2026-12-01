@@ -2204,6 +2204,13 @@ l'évaluation est écrite est fait : une reprise rejuge le reste. Le nouveau
 dossier est une optimisation comme une autre, qui se poursuit avec
 `optimiser.py`.
 
+On peut ne rejuger que les prétendants au haut du classement (Benjamin,
+1er décembre) : les N premiers de la source, et des candidats nommés
+(`contenders`, `--meilleurs`, `--avec`). Les autres sont **écartés**
+(`ecartes.json`) : ni recopiés, ni rejugés, et quand l'optimisation se
+poursuit, ni réécrits (`generate`), ni remis comme départs (`seed`), ni
+rejoués (`replay`) — `Optimisation.set_aside`.
+
 Au passage, la vue du juge s'arrête désormais au présent : le transcript du
 moteur garde, après lui, un futur anticipé (spec I.3) — des répliques et des
 gestes au-delà de la durée de jeu, que le juge lisait jusque-là.

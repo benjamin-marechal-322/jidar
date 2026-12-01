@@ -17,7 +17,7 @@ from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import GameResult, GameSpec
 from jidar.optimisation.generateur import candidate_text
 from jidar.optimisation.juge import Verdict
-from jidar.optimisation.rejugement import rejudge
+from jidar.optimisation.rejugement import contenders, rejudge
 from jidar.participants.llm import DATA_DIR
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
@@ -585,3 +585,31 @@ def test_a_rejudged_optimisation_ranks_with_the_new_notes_and_resumes(tmp_path):
     # la suite de l'optimisation, dans le nouveau dossier
     again.run(1, [DEFAULT])
     assert again.names(1) == ["g01-01", "g01-02"]
+
+
+def test_only_the_contenders_are_rejudged_and_the_others_set_aside_for_good(tmp_path):
+    """Seuls les prétendants sont rejugés ; les autres sont écartés : ni
+    recopiés, ni réécrits, ni rejoués quand l'optimisation se poursuit."""
+    source, dest = tmp_path / "avant", tmp_path / "apres"
+    run = Optimisation.open(source, Server().fake, config(), log=lambda text: None)
+    run.run(1, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    order = run.ranked(run.evaluated())
+    keep = contenders(source, 1, ["g01-02"])
+    assert keep == [order[0]] + (["g01-02"] if order[0] != "g01-02" else [])
+    with pytest.raises(ValueError, match="inconnus"):
+        contenders(source, 1, ["g09-09"])
+    server = Severe()
+    again = rejudge(source, dest, server.fake, log=lambda text: None, keep=keep)
+    assert again.names() == sorted(keep)
+    aside = set(run.names()) - set(keep)
+    assert again.set_aside == aside
+    assert not any((dest / "candidats" / name).exists() for name in aside)
+    assert server.counts["juge"] == 2 * len(keep)
+    with pytest.raises(ValueError, match="d'autres candidats"):
+        rejudge(source, dest, server.fake, log=lambda text: None, keep=run.names())
+    # la suite : les écartés ne reviennent pas (départs, candidats, rejeux)
+    again.run(1, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    assert again.names() == sorted(keep)
+    again.run(2, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
+    assert again.names(2) == ["g02-01", "g02-02"]
+    assert not any((dest / "candidats" / name).exists() for name in aside)
