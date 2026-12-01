@@ -89,13 +89,11 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     run.run(1, [DEFAULT])
     assert run.names(0) == ["g00-defaut"] and run.names(1) == ["g01-01", "g01-02"]
     assert server.counts == {"juge": 6, "intentions": 1, "generateur": 2, "carnet": 2}
-    # chacun réalise l'intention de son rang, et part des candidats qu'elle nomme
+    # chacun réalise l'intention de son rang, part des candidats qu'elle nomme,
+    # et garde pour intention ce qu'il dit avoir fait
     g01, g02 = run.candidate("g01-01"), run.candidate("g01-02")
     assert (g01.parents, g02.parents) == (["g00-defaut"], [])
-    assert g01.intention == ("Part de : g00-defaut. Changements : changement 1. "
-                             "Attendu : mieux.")
-    assert g02.intention.startswith("Part de : rien (une idée neuve). Changements : "
-                                    "changement 2.")
+    assert g02.intention.startswith("Essai ")
     assert len(json.loads((tmp_path / "generations" / "g01" / "intentions.json")
                           .read_text(encoding="utf-8"))) == 2
     evaluation = run.evaluation("g01-01")
@@ -505,8 +503,7 @@ def test_a_faulty_candidate_is_asked_again_with_the_same_intention(tmp_path):
     first, again = [a for a in server.asked if "Écris le candidat g01-02" in a]
     request = first.split("</utilisateur>")[0]  # le prompt, sans la fin du gabarit
     assert again.startswith(request) and "(Ta réponse précédente a été refusée" in again
-    assert "réalise l'intention 2" in again
-    assert run.candidate("g01-02").intention.startswith("Part de : rien")
+    assert "réalise l'intention 2" in again and "2. Part de : rien" in again
 
 
 class Dying(Server):

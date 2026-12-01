@@ -286,6 +286,7 @@ def test_each_candidate_request_shares_the_context_and_lists_every_intention():
     request = candidate_request(context, "g02-02", 2, planned)
     assert asked.startswith(context) and request.startswith(context)
     assert "décide des 2 candidats" in asked
+    assert "exposants de 0.001 à 1, unites_prefill de 4 à 30" in asked
     assert "1. Part de : g01-02, g00-defaut." in request
     assert "2. Part de : rien" in request
     assert "Écris le candidat g02-02, nouveau et complet, qui réalise l'intention 2" in request

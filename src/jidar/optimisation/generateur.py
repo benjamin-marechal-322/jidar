@@ -308,7 +308,9 @@ ou « rien » pour une idée neuve ;
 - « Changements » : précis et assez nets pour se voir à l'évaluation — quelles sections des \
 consignes, quels profils, quels réglages, et comment ;
 - « Attendu » : ce que tu en attends, sur quels critères.
-Chaque rubrique tient en une ligne. Réponds dans ce format exact, sans rien autour :
+Reste dans le cadre décrit plus haut : seulement les sections et les clés de réglages qui \
+existent, chaque valeur dans ses bornes ({bounds}). Chaque rubrique tient en une ligne. \
+Réponds dans ce format exact, sans rien autour :
 === INTENTION 1 ===
 Part de : …
 Changements : …
@@ -326,8 +328,9 @@ CANDIDATE_TAIL = """
 
 Écris le candidat {name}, nouveau et complet, qui réalise l'intention {index} — les autres \
 sont réalisées par d'autres : reste dans la tienne. Pars des candidats qu'elle nomme, \
-recopie ce qui ne change pas et fais exactement les changements qu'elle décrit. Dans la \
-partie INTENTION, redis-la en deux à cinq phrases."""
+recopie ce qui ne change pas et fais les changements qu'elle décrit, dans le cadre. Dans la \
+partie INTENTION, dis en deux à cinq phrases ce que tu as fait (s'il a fallu t'écarter de \
+l'intention, par exemple pour respecter une borne, dis-le)."""
 
 NOTEBOOK_USER = """\
 ## Le carnet d'enseignements actuel
@@ -608,9 +611,20 @@ def plan(
     return None, errors
 
 
+def bounds_text() -> str:
+    """Les bornes des réglages numériques, en clair : « exposants de 0.001 à
+    1, … »."""
+    exponents = {v for (section, _), v in BOUNDS.items() if section == "exposants"}
+    [(low, high)] = exponents
+    listed = [f"exposants de {low:g} à {high:g}"] + [
+        f"{key} de {low:g} à {high:g}" for (section, key), (low, high) in BOUNDS.items()
+        if section != "exposants"]
+    return ", ".join(listed)
+
+
 def intentions_text(context: str, count: int) -> str:
     """Le message utilisateur de l'appel « intentions »."""
-    return context + INTENTIONS_TAIL.format(count=count)
+    return context + INTENTIONS_TAIL.format(count=count, bounds=bounds_text())
 
 
 def candidate_request(context: str, name: str, index: int,
@@ -813,14 +827,12 @@ def generate(
     folder: Path,
     fiche: Path,
     attempts: int = 2,
-    intention: str | None = None,
 ) -> tuple[Candidate | None, list[str]]:
     """Un candidat écrit par le générateur, validé — écrit dans `folder` et
     chargé avec la fiche du modèle — ; une réponse fautive est redemandée,
     l'erreur en tête. Rend le candidat (None après `attempts` échecs) et les
     erreurs rencontrées, suivies des noms de réglages corrigés (préfixés de
-    `REPAIRED`). `intention` : celle que le candidat réalise, qui devient la
-    sienne (celle qu'il écrit n'en est qu'une reformulation)."""
+    `REPAIRED`)."""
     errors: list[str] = []
     for _ in range(attempts):
         prompt = user if not errors else (
@@ -829,8 +841,6 @@ def generate(
         try:
             repaired: list[str] = []
             candidate = parse(ask(task, prompt), name, parents, generation, repaired)
-            if intention is not None:
-                candidate.intention = intention
             candidate.write(folder)
             check(folder, fiche)
             errors += [f"{REPAIRED} {note}" for note in repaired]

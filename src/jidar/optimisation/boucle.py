@@ -458,10 +458,10 @@ class Optimisation:
         answers = self.folder / "generations" / f"g{generation:02d}"
         user = candidate_request(context, name, index, intentions)
         self._write(generation, name, task, user, list(intention.bases), answers,
-                    attempts=CANDIDATE_ATTEMPTS, intention=intention.text())
+                    attempts=CANDIDATE_ATTEMPTS)
 
     def _write(self, generation: int, name: str, task: str, user: str, parents: list[str],
-               answers: Path, attempts: int = 2, intention: str | None = None) -> None:
+               answers: Path, attempts: int = 2) -> None:
         """Fait écrire le candidat `name` par le générateur, le range parmi les
         candidats, ou l'abandonne pour de bon (une reprise ne le retente pas)."""
         trial = self.candidates_dir / f"{name}.essai"
@@ -469,7 +469,7 @@ class Optimisation:
         candidate, errors = generate(
             self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING,
                         answer_pattern()), task, user,
-            name, parents, generation, trial, self.fiche, attempts, intention)
+            name, parents, generation, trial, self.fiche, attempts)
         for error in errors:
             self.log(f"{name} : {error}" if error.startswith(REPAIRED)
                      else f"{name} : réponse refusée : {error}")

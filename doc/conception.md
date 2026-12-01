@@ -2076,9 +2076,11 @@ s'écrivent un à un comme avant, chacun voyant les intentions déjà proposées
 
 **Les candidats.** L'appel « candidat » du rang i finit par la liste des six
 intentions et la tâche d'écrire le candidat qui réalise la i-ème — les
-autres sont réalisées ailleurs. Le candidat garde pour intention le texte
-planifié (sa reformulation, dans sa partie INTENTION, n'est pas gardée) et
-pour parents les candidats dont elle part.
+autres sont réalisées ailleurs. Le candidat a pour parents les candidats
+dont elle part, et pour intention ce qu'il dit avoir fait (sa partie
+INTENTION) : il peut s'écarter du plan pour rester dans le cadre (essai7,
+g03-01 : l'intention prévoyait un exposant de 0,0005, sous la borne de
+0,001). L'appel « intentions » rappelle d'ailleurs les bornes des réglages.
 
 **Synthèse des rapports.** Pour chaque candidat montré, le générateur ne
 voit pas les rapports des parties un à un, mais leur synthèse, écrite par le
