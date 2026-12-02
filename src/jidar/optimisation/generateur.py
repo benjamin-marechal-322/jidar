@@ -8,7 +8,7 @@ import difflib
 import re
 import tomllib
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,40 @@ BOUNDS = {
     **{("exposants", key): (0.001, 1.0) for key in EXPONENT_KEYS},
 }
 LABEL_LENGTH = 120
+#: Les réglages qu'un cadre fixe lui-même (`Config.fixed`), par section : le
+#: générateur ne les voit pas et ne les écrit pas (conception 9.2).
+Fixed = Mapping[str, Mapping[str, Any]]
+
+
+def free_keys(fixed: Fixed | None = None) -> dict[str, tuple[str, ...]]:
+    """Les sections et les clés des réglages laissées au générateur ; une
+    section dont toutes les clés sont fixées disparaît."""
+    fixed = fixed or {}
+    out = {}
+    for section, keys in SETTINGS_KEYS.items():
+        free = tuple(key for key in keys if key not in fixed.get(section, {}))
+        if free:
+            out[section] = free
+    return out
+
+
+def visible_settings(settings: Mapping[str, Mapping[str, Any]],
+                     fixed: Fixed | None = None) -> dict[str, dict[str, Any]]:
+    """Les réglages d'un candidat tels que le générateur les voit : sans ceux
+    que le cadre fixe."""
+    return {section: {key: settings[section][key] for key in keys}
+            for section, keys in free_keys(fixed).items()}
+
+
+def with_fixed(settings: Mapping[str, Mapping[str, Any]],
+               fixed: Fixed | None = None) -> dict[str, dict[str, Any]]:
+    """Les réglages complets : ceux écrits, et ceux que le cadre fixe, dans
+    l'ordre des sections et des clés."""
+    fixed = fixed or {}
+    merged = {section: {**settings.get(section, {}), **fixed.get(section, {})}
+              for section in SETTINGS_KEYS}
+    return {section: {key: merged[section][key] for key in keys if key in merged[section]}
+            for section, keys in SETTINGS_KEYS.items()}
 #: Le préfixe, parmi les erreurs rendues par `generate`, d'un nom de réglage
 #: corrigé : le candidat a été accepté.
 REPAIRED = "nom de réglage corrigé :"
@@ -92,7 +126,11 @@ SETTINGS_DOC = """\
 forme = "liste_etat"
 # Le nombre de mots (ou de balises) du transcript repris au début de la
 # réponse <parler> ou <penser>, pour que le modèle continue au bon endroit ;
-# de 4 à 30.
+# de 4 à 30. Ils sont pris à travers les lignes : en début de réplique, ou
+# après un silence court, la reprise contient la fin de ce qui précède — les
+# derniers mots d'un autre participant, des balises de silence ou de geste.
+# Trop peu, le modèle sait mal où il en est ; beaucoup, sa réponse commence
+# par une longue copie du transcript.
 unites_prefill = 12
 
 [libelles]
@@ -196,14 +234,7 @@ s'interrompre ; il garde la parole jusqu'à la fin de sa réplique.
 - `<penser>` : quand il s'est mis à réfléchir, pendant un silence, il écrit sa pensée, \
 que lui seul entend ; il ne parle pas pendant ce temps.
 
-La question `<agir>` a deux formes (réglage `question.forme`). « liste_etat » :
-```
-{list_form}
-```
-« question » : le transcript est clos par une balise, l'instant présent est dit en clair :
-```
-{question_form}
-```
+{forms}
 Les libellés des actions sont des réglages ; la liste ne montre que les actions possibles \
 à cet instant, et « ne rien faire » est toujours la première. Ces actions possibles sont \
 fixées par le jeu, pas par le candidat :
@@ -276,7 +307,7 @@ Le candidat complet, dans ce format exact, chaque marqueur seul sur sa ligne, sa
 avant le premier ni après le dernier :
 ```
 === REGLAGES ===
-Le TOML des cinq sections [question], [libelles], [exposants], [tirage], [generation].
+Le TOML des sections {sections}.
 === TRONC COMMUN ===
 === SECTION JOUEUR ===
 === SECTION MJ ===
@@ -420,17 +451,67 @@ def limit_text(factor: float) -> str:
     return f"{factor:g} fois sa durée".replace(".", ",")
 
 
-def task_text(games: Sequence[GameSpec], duration: float, factor: float) -> str:
-    """Le message système du générateur : la tâche, complète."""
+def settings_doc(fixed: Fixed | None = None) -> str:
+    """La description des réglages (`SETTINGS_DOC`) sans ceux que le cadre
+    fixe : une clé fixée part avec les commentaires qui la précèdent, une
+    section toute fixée part en entier."""
+    free = free_keys(fixed)
+    blocks: list[tuple[str | None, list[str]]] = [(None, [])]
+    for line in SETTINGS_DOC.split("\n"):
+        found = re.fullmatch(r"\[(\w+)\]", line)
+        if found:
+            blocks.append((found.group(1), [line]))
+        else:
+            blocks[-1][1].append(line)
+    out = []
+    for section, lines in blocks:
+        if section is not None and section not in free:
+            continue
+        pending: list[str] = []
+        for line in lines:
+            key = re.match(r"(\w+) = ", line)
+            if key and section is not None and key.group(1) not in free[section]:
+                pending = []  # la clé fixée, et les commentaires qui la décrivent
+                continue
+            if line.startswith("#") or not line.strip():
+                pending.append(line)
+                continue
+            out += pending + [line]
+            pending = []
+        out += pending
+    return "\n".join(out).strip("\n")
+
+
+def forms_text(fixed: Fixed | None = None) -> str:
+    """La question `<agir>` : ses deux formes, ou celle que le cadre fixe."""
+    form = (fixed or {}).get("question", {}).get("forme")
+    question = ("```\n" + QUESTION_FORM_EXAMPLE + "\n```")
+    listed = ("```\n" + LIST_FORM_EXAMPLE + "\n```")
+    match form:
+        case "question":
+            return ("La question `<agir>` : le transcript est clos par une balise, l'instant "
+                    "présent est dit en clair :\n" + question)
+        case "liste_etat":
+            return "La question `<agir>` :\n" + listed
+    return ("La question `<agir>` a deux formes (réglage `question.forme`). « liste_etat » :\n"
+            + listed + "\n« question » : le transcript est clos par une balise, l'instant "
+            "présent est dit en clair :\n" + question)
+
+
+def task_text(games: Sequence[GameSpec], duration: float, factor: float,
+              fixed: Fixed | None = None) -> str:
+    """Le message système du générateur : la tâche, complète — sans les
+    réglages que le cadre fixe (`fixed`)."""
     listed = "\n".join(f"- {game.scenario.stem}, avec {players_text(game.players)}"
                         for game in games)
     criteria = "\n".join(
         f"- {name} ({axis}) :\n" + "\n".join(f"  - {c.key} — {c.text}" for c in CRITERIA
                                              if c.axis == axis)
         for axis, name in AXES.items())
-    return TASK.format(transcript=TRANSCRIPT_EXAMPLE, list_form=LIST_FORM_EXAMPLE,
-                       question_form=QUESTION_FORM_EXAMPLE, briefs=briefs_text(),
-                       settings=SETTINGS_DOC, count=len(games), games=listed,
+    sections = ", ".join(f"[{section}]" for section in free_keys(fixed))
+    return TASK.format(transcript=TRANSCRIPT_EXAMPLE, forms=forms_text(fixed),
+                       briefs=briefs_text(), sections=sections,
+                       settings=settings_doc(fixed), count=len(games), games=listed,
                        duration=f"{duration:.0f}",
                        limit=limit_text(factor), overall=OVERALL,
                        texts_length=f"{TEXTS_LENGTH:,}".replace(",", " "),
@@ -637,20 +718,21 @@ def plan(
     return None, errors
 
 
-def bounds_text() -> str:
-    """Les bornes des réglages numériques, en clair : « exposants de 0.001 à
-    1, … »."""
+def bounds_text(fixed: Fixed | None = None) -> str:
+    """Les bornes des réglages numériques laissés au générateur, en clair :
+    « exposants de 0.001 à 1, … »."""
+    free = free_keys(fixed)
     exponents = {v for (section, _), v in BOUNDS.items() if section == "exposants"}
     [(low, high)] = exponents
     listed = [f"exposants de {low:g} à {high:g}"] + [
         f"{key} de {low:g} à {high:g}" for (section, key), (low, high) in BOUNDS.items()
-        if section != "exposants"]
+        if section != "exposants" and key in free.get(section, ())]
     return ", ".join(listed)
 
 
-def intentions_text(context: str, count: int) -> str:
+def intentions_text(context: str, count: int, fixed: Fixed | None = None) -> str:
     """Le message utilisateur de l'appel « intentions »."""
-    return context + INTENTIONS_TAIL.format(count=count, bounds=bounds_text())
+    return context + INTENTIONS_TAIL.format(count=count, bounds=bounds_text(fixed))
 
 
 def candidate_request(context: str, name: str, index: int,
@@ -689,19 +771,19 @@ def _value_pattern(section: str, key: str) -> str:
             return _INTEGER if (section, key) in _INTEGER_KEYS else _NUMBER
 
 
-def answer_pattern() -> str:
+def answer_pattern(fixed: Fixed | None = None) -> str:
     """L'expression régulière que suit la réponse du générateur, imposée au
     modèle (contrainte de génération) : les marqueurs dans l'ordre ; les
     réglages, sections et clés exactes, chaque valeur dans sa forme (texte
     entre guillemets, `{autre}` seulement où il a un sens, entier, nombre,
     forme de la question) ; ailleurs du texte libre, dont aucune ligne ne
     commence par « = ». Les bornes et le reste du cadre se vérifient après
-    (`parse`)."""
+    (`parse`). Les réglages que le cadre fixe n'y sont pas."""
     text = rf"(\n)*[^=\n][^\n]*\n({_TEXT_LINE})*"
     settings = "".join(
         rf"(\n)*\[{section}\]\n"
         + "".join(rf"{key} = {_value_pattern(section, key)}\n" for key in keys)
-        for section, keys in SETTINGS_KEYS.items()) + r"(\n)*"
+        for section, keys in free_keys(fixed).items()) + r"(\n)*"
     parts = []
     for marker in MARKERS:
         head = rf"=== {marker} ===\n"  # lettres et espaces : rien à échapper
@@ -724,14 +806,16 @@ def _unfence(text: str) -> str:
     return found.group(1) if found else text
 
 
-def frame_problems(settings: dict[str, Any]) -> list[str]:
-    """Ce qui sort du cadre de l'optimisation dans des réglages : sections et
-    clés, types, bornes, libellés."""
+def frame_problems(settings: dict[str, Any], fixed: Fixed | None = None) -> list[str]:
+    """Ce qui sort du cadre de l'optimisation dans des réglages écrits par le
+    générateur — ceux que le cadre ne fixe pas : sections et clés, types,
+    bornes, libellés."""
     problems = []
-    if set(settings) != set(SETTINGS_KEYS):
-        return [f"il faut exactement les sections {list(SETTINGS_KEYS)}, "
+    free = free_keys(fixed)
+    if set(settings) != set(free):
+        return [f"il faut exactement les sections {list(free)}, "
                 f"pas {list(settings)}"]
-    for section, keys in SETTINGS_KEYS.items():
+    for section, keys in free.items():
         found = settings[section]
         if not isinstance(found, dict) or set(found) != set(keys):
             got = list(found) if isinstance(found, dict) else found
@@ -740,22 +824,19 @@ def frame_problems(settings: dict[str, Any]) -> list[str]:
     if problems:
         return problems
     for (section, key), (low, high) in BOUNDS.items():
+        if key not in free.get(section, ()):
+            continue
         value = settings[section][key]
         if isinstance(value, bool) or not isinstance(value, int | float):
             problems.append(f"{section}.{key} : un nombre attendu, pas {value!r}")
         elif not low <= value <= high:
             problems.append(f"{section}.{key} = {value} : hors de [{low}, {high}]")
-    for key in ("unites_prefill",):
-        if not isinstance(settings["question"][key], int):
-            problems.append(f"question.{key} : un entier attendu")
-    for key in ("tokens_par_segment", "tokens_par_pensee"):
-        if not isinstance(settings["generation"][key], int):
-            problems.append(f"generation.{key} : un entier attendu")
-    if not isinstance(settings["tirage"]["top_k"], int):
-        problems.append("tirage.top_k : un entier attendu")
-    if settings["question"]["forme"] not in FORMS:
+    for section, key in _INTEGER_KEYS:
+        if key in free.get(section, ()) and not isinstance(settings[section][key], int):
+            problems.append(f"{section}.{key} : un entier attendu")
+    if "forme" in free.get("question", ()) and settings["question"]["forme"] not in FORMS:
         problems.append(f"question.forme : {list(FORMS)} attendu")
-    for key, text in settings["libelles"].items():
+    for key, text in settings.get("libelles", {}).items():
         if not isinstance(text, str) or not text.strip():
             problems.append(f"libelles.{key} : un texte non vide attendu")
             continue
@@ -768,23 +849,24 @@ def frame_problems(settings: dict[str, Any]) -> list[str]:
     return problems
 
 
-def repair_keys(settings: dict[str, Any]) -> list[str]:
+def repair_keys(settings: dict[str, Any], fixed: Fixed | None = None) -> list[str]:
     """Corrige sur place les noms de sections et de clés des réglages mal
     orthographiés — Gemma écrit souvent « annull_aparte » ou « annuel_aparte »
     pour `annuler_aparte` (essai7) : un nom inconnu proche d'un seul nom
     attendu et absent prend sa place. Rend les corrections faites."""
     notes = []
+    free = free_keys(fixed)
 
     def closest(name: str, missing: list[str]) -> str | None:
         found = difflib.get_close_matches(name, missing, n=2, cutoff=0.75)
         return found[0] if len(found) == 1 else None
 
-    for wrong in [s for s in settings if s not in SETTINGS_KEYS]:
-        right = closest(wrong, [s for s in SETTINGS_KEYS if s not in settings])
+    for wrong in [s for s in settings if s not in free]:
+        right = closest(wrong, [s for s in free if s not in settings])
         if right is not None:
             settings[right] = settings.pop(wrong)
             notes.append(f"[{wrong}] → [{right}]")
-    for section, keys in SETTINGS_KEYS.items():
+    for section, keys in free.items():
         found = settings.get(section)
         if not isinstance(found, dict):
             continue
@@ -797,10 +879,11 @@ def repair_keys(settings: dict[str, Any]) -> list[str]:
 
 
 def parse(answer: str, name: str, parents: list[str], generation: int,
-          notes: list[str] | None = None) -> Candidate:
+          notes: list[str] | None = None, fixed: Fixed | None = None) -> Candidate:
     """Le candidat écrit par le générateur ; `ValueError` si la réponse sort
     du format ou du cadre. Les noms de réglages mal orthographiés sont
-    corrigés (`repair_keys`), les corrections ajoutées à `notes`."""
+    corrigés (`repair_keys`), les corrections ajoutées à `notes`. Les
+    réglages que le cadre fixe (`fixed`) s'ajoutent à ceux écrits."""
     found = list(_MARKER.finditer(answer))
     parts: dict[str, str] = {}
     for here, after in zip(found, [*found[1:], None]):
@@ -824,10 +907,10 @@ def parse(answer: str, name: str, parents: list[str], generation: int,
         settings = tomllib.loads(_unfence(parts["REGLAGES"]))
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"réglages : TOML invalide : {error}") from None
-    repaired = repair_keys(settings)
+    repaired = repair_keys(settings, fixed)
     if notes is not None:
         notes.extend(repaired)
-    problems = frame_problems(settings)
+    problems = frame_problems(settings, fixed)
     if problems:
         raise ValueError("réglages : " + " ; ".join(problems))
     consignes = {key: parts[_key(key)] for key in CONSIGNES_SECTIONS}
@@ -839,8 +922,8 @@ def parse(answer: str, name: str, parents: list[str], generation: int,
     for key, text in profils.items():
         if _key(key) not in _key(text):
             raise ValueError(f"le profil de {key} ne dit pas son nom")
-    return Candidate(name, " ".join(parts["INTENTION"].split()), consignes, profils, settings,
-                     list(parents), generation)
+    return Candidate(name, " ".join(parts["INTENTION"].split()), consignes, profils,
+                     with_fixed(settings, fixed), list(parents), generation)
 
 
 def generate(
@@ -853,12 +936,14 @@ def generate(
     folder: Path,
     fiche: Path,
     attempts: int = 2,
+    fixed: Fixed | None = None,
 ) -> tuple[Candidate | None, list[str]]:
     """Un candidat écrit par le générateur, validé — écrit dans `folder` et
     chargé avec la fiche du modèle — ; une réponse fautive est redemandée,
     l'erreur à la fin. Rend le candidat (None après `attempts` échecs) et les
     erreurs rencontrées, suivies des noms de réglages corrigés (préfixés de
-    `REPAIRED`)."""
+    `REPAIRED`). `fixed` : les réglages que le cadre fixe, ajoutés au
+    candidat."""
     errors: list[str] = []
     for _ in range(attempts):
         prompt = user if not errors else (
@@ -866,7 +951,7 @@ def generate(
             f"candidat en entier, dans le format demandé.)")
         try:
             repaired: list[str] = []
-            candidate = parse(ask(task, prompt), name, parents, generation, repaired)
+            candidate = parse(ask(task, prompt), name, parents, generation, repaired, fixed)
             candidate.write(folder)
             check(folder, fiche)
             errors += [f"{REPAIRED} {note}" for note in repaired]

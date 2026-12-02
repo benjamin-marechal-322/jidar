@@ -12,6 +12,7 @@ from jidar.optimisation.generateur import (
     Intention,
     Shown,
     answer_pattern,
+    bounds_text,
     candidate_request,
     candidate_text,
     context_text,
@@ -29,6 +30,7 @@ from jidar.optimisation.generateur import (
     synthesis_text,
     task_text,
     user_text,
+    visible_settings,
 )
 from jidar.optimisation.juge import Verdict
 from jidar.participants.llm import DATA_DIR
@@ -331,3 +333,47 @@ def test_the_intention_comes_last_once_the_candidate_is_written():
     cut = text[:text.index("=== INTENTION ===")]  # coupée avant la fin
     with pytest.raises(ValueError, match="inachevée"):
         parse(cut, "c", [], 1)
+
+
+# --- les réglages que le cadre fixe, que le générateur ne voit pas ---
+
+FIXED = {"question": {"forme": "question"},
+         "tirage": {"temperature": 1.0, "top_k": 64, "top_p": 0.95},
+         "generation": {"tokens_par_segment": 16, "tokens_par_pensee": 16}}
+
+
+def test_the_generator_sees_only_the_settings_it_is_asked_about():
+    """Benjamin, 2 décembre : le générateur ne voit que les réglages sur
+    lesquels on lui demande son avis."""
+    task = task_text([GameSpec(SCENARIOS / "train-de-minuit.md", ("Yoko",))], 150, 1, FIXED)
+    for gone in ("[tirage]", "temperature", "top_k", "[generation]", "tokens_par_segment",
+                 "forme =", "liste_etat", "deux formes"):
+        assert gone not in task, gone
+    assert "unites_prefill = 12" in task and "[question]" in task
+    assert "Le TOML des sections [question], [libelles], [exposants]." in task
+    assert "La question `<agir>` : le transcript est clos par une balise" in task
+    full = task_text([GameSpec(SCENARIOS / "train-de-minuit.md", ("Yoko",))], 150, 1)
+    assert "[tirage]" in full and "deux formes" in full
+
+
+def test_a_candidate_is_written_without_the_fixed_settings_and_gets_them_back():
+    seed_ = seed()
+    seed_.settings["question"]["forme"] = "question"
+    shown = Candidate(seed_.name, seed_.intention, seed_.consignes, seed_.profils,
+                      visible_settings(seed_.settings, FIXED), [], 0)
+    text = candidate_text(shown)
+    settings_part = text.split("=== TRONC COMMUN ===")[0]
+    assert "[tirage]" not in settings_part and "forme =" not in settings_part
+    pattern = answer_pattern(FIXED)
+    assert re.fullmatch(pattern, text + "\n")
+    assert not re.fullmatch(pattern, candidate_text(seed_) + "\n")  # [tirage] refusé
+    again = parse(text, "g01-01", [], 1, fixed=FIXED)
+    assert again.settings["tirage"] == FIXED["tirage"]
+    assert again.settings["question"] == {"forme": "question",
+                                          "unites_prefill": seed_.settings["question"][
+                                              "unites_prefill"]}
+    assert list(again.settings) == ["question", "libelles", "exposants", "tirage",
+                                    "generation"]
+    with pytest.raises(ValueError, match="sections"):
+        parse(candidate_text(seed_), "g01-01", [], 1, fixed=FIXED)
+    assert "temperature" not in bounds_text(FIXED) and "unites_prefill" in bounds_text(FIXED)

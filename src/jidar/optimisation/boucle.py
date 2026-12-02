@@ -28,7 +28,7 @@ import time
 import traceback
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +60,8 @@ from .generateur import (
     synthesis_text,
     task_text,
     user_text,
+    visible_settings,
+    with_fixed,
 )
 from .juge import Verdict, answer_paths, judge
 from .selection import fronts, ranking
@@ -113,7 +115,8 @@ class Config:
     d'autres graines, jusqu'à ce plafond (conception 9.5) ; et le nombre de
     rapports que le juge écrit par partie, dont il moyenne les notes
     (conception 9.3) ; `judge`, la fiche du modèle qui juge, s'il n'est pas
-    celui qui joue (conception 9.7)."""
+    celui qui joue (conception 9.7) ; `fixed`, les réglages que le cadre fixe
+    lui-même, par section, que le générateur ne voit pas (conception 9.2)."""
 
     fiche: str
     games: list[GameSpec]
@@ -125,6 +128,7 @@ class Config:
     series: int = 3
     reports: int = 3
     judge: str | None = None
+    fixed: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         keys = [game.key for game in self.games]
@@ -139,7 +143,7 @@ class Config:
         """Le cadre enregistré ; un cadre d'avant les séries rejouées et le
         contraste les garde éteints (sinon une reprise lancerait des rejeux
         rétroactifs), un cadre d'avant les rapports multiples en garde un."""
-        data = {"series": 1, "contrast": 0, "reports": 1, "judge": None, **data}
+        data = {"series": 1, "contrast": 0, "reports": 1, "judge": None, "fixed": {}, **data}
         if "games" not in data:
             raise ValueError("cadre d'avant le 30 novembre (des scénarios sans joueurs) : "
                              "à recommencer dans un dossier neuf")
@@ -331,6 +335,7 @@ class Optimisation:
         """Écrit les candidats de départ qui ne le sont pas encore."""
         for path in paths:
             candidate = seed_candidate(path)
+            candidate.settings = with_fixed(candidate.settings, self.config.fixed)
             folder = self.candidates_dir / candidate.name
             if (folder / "candidat.json").exists() or candidate.name in self.set_aside:
                 continue
@@ -528,12 +533,16 @@ class Optimisation:
         worst = order[self.config.best:][-self.config.contrast:] if self.config.contrast else []
 
         def shown_of(name: str) -> Shown:
-            return Shown(self.candidate(name), evaluations[name], order.index(name) + 1,
+            candidate = self.candidate(name)  # sans les réglages que le cadre fixe
+            visible = replace(candidate, settings=visible_settings(candidate.settings,
+                                                                   self.config.fixed))
+            return Shown(visible, evaluations[name], order.index(name) + 1,
                          self.synthesis(name, evaluations[name]))
         shown = [shown_of(n) for n in order[: self.config.best]]
         contrast = [shown_of(n) for n in worst]
         self.use("joueur")  # les synthèses d'abord : elles sont du juge (9.7)
-        task = task_text(self.games, self.config.duration, self.config.factor)
+        task = task_text(self.games, self.config.duration, self.config.factor,
+                         self.config.fixed)
         carnet = self.notebook()
         context = context_text(carnet, shown, len(order), self.config.duration, contrast)
         while (not self._fits(task, context, INTENTIONS_RESERVE)
@@ -569,7 +578,7 @@ class Optimisation:
         intentions, errors = plan(
             self._asker(answers, "intentions", INTENTIONS_TOKENS, GENERATOR_SAMPLING,
                         intentions_pattern(count)),
-            task, intentions_text(context, count), count, known)
+            task, intentions_text(context, count, self.config.fixed), count, known)
         for error in errors:
             self.log(f"g{generation:02d} : intentions refusées : {error}")
         if intentions is None:
@@ -599,8 +608,8 @@ class Optimisation:
         started = self.clock()
         candidate, errors = generate(
             self._asker(answers, name, GENERATOR_TOKENS, GENERATOR_SAMPLING,
-                        answer_pattern()), task, user,
-            name, parents, generation, trial, self.fiche, attempts)
+                        answer_pattern(self.config.fixed)), task, user,
+            name, parents, generation, trial, self.fiche, attempts, self.config.fixed)
         for error in errors:
             self.log(f"{name} : {error}" if error.startswith(REPAIRED)
                      else f"{name} : réponse refusée : {error}")
@@ -683,7 +692,8 @@ class Optimisation:
             user = notebook_text(generation, results, carnet, self.config.duration)
             ask = self._asker(self.folder / "generations" / f"g{generation:02d}", "carnet",
                               NOTEBOOK_TOKENS, NOTEBOOK_SAMPLING, sheet=self.judge_sheet)
-            task = task_text(self.games, self.config.duration, self.config.factor)
+            task = task_text(self.games, self.config.duration, self.config.factor,
+                         self.config.fixed)
             try:
                 carnet = parse_notebook(ask(task, user))
             except ServerUnreachable:

@@ -41,6 +41,17 @@ DEFAULT_GAMES = ("train-de-minuit:Yoko+Zorro+Xéna+Walter,"
 #: existants.
 DEFAULT_SEEDS = [HERE / "depart", *(DATA_DIR / "reglages" / f"{name}.toml"
                                     for name in ("defaut", "essai-c15", "variante-ben01"))]
+#: Les réglages que le cadre fixe lui-même, et que le générateur ne voit pas
+#: (conception 9.2, Benjamin, 2 décembre) : la forme de la question, tranchée
+#: (tous les bons candidats sont en « question ») ; le tirage — température
+#: 1, Gemma étant déjà très déterministe, top-k et top-p conseillés pour
+#: Gemma — et les tokens par morceau (ceux de data/reglages/defaut.toml), des
+#: réglages techniques dont l'effet ne ressort pas du bruit des parties.
+FIXED = {
+    "question": {"forme": "question"},
+    "tirage": {"temperature": 1.0, "top_k": 64, "top_p": 0.95},
+    "generation": {"tokens_par_segment": 16, "tokens_par_pensee": 16},
+}
 #: Les nouveaux essais, avec le pilote des serveurs, après une panne.
 RETRIES = 3
 #: Les tokens les plus probables demandés à chaque évaluation, pour la
@@ -88,6 +99,9 @@ def main() -> None:
     parser.add_argument("--serveurs", default=None,
                         help="les serveurs que l'optimiseur lance lui-même, un par modèle "
                              "(exps/optimisation/serveurs.toml) : il passe de l'un à l'autre")
+    parser.add_argument("--tout-libre", action="store_true",
+                        help="laisser tous les réglages au générateur (sinon la forme de la "
+                             "question, le tirage et les tokens par morceau sont fixés)")
     parser.add_argument("--sans-telemetrie", action="store_true",
                         help="sans la télémétrie de la carte et du serveur (dans "
                              "<dossier>/telemetrie/)")
@@ -106,7 +120,8 @@ def main() -> None:
         config = Config(str(Path(args.fiche).resolve()), parse_games(args.parties), args.duree,
                         args.facteur, args.candidats, args.meilleurs, args.contraste,
                         args.series, args.rapports,
-                        str(Path(args.juge).resolve()) if args.juge else None)
+                        str(Path(args.juge).resolve()) if args.juge else None,
+                        {} if args.tout_libre else FIXED)
     except ValueError as error:
         sys.exit(f"--parties : {error}")
     def make_service() -> SGLangService:

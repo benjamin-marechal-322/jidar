@@ -15,7 +15,7 @@ from jidar.inference import FakeInferenceService, ServerUnreachable, SGLangError
 from jidar.optimisation.boucle import Config, Optimisation, seed_candidate, seed_intention
 from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import GameResult, GameSpec
-from jidar.optimisation.generateur import candidate_text
+from jidar.optimisation.generateur import candidate_text, visible_settings
 from jidar.optimisation.juge import Verdict
 from jidar.optimisation.rejugement import contenders, rejudge
 from jidar.participants.llm import DATA_DIR
@@ -743,3 +743,36 @@ def test_resuming_a_generation_cut_while_playing_switches_only_once(tmp_path, mo
     assert again.run(1, [DEFAULT])
     gemma, judge = again.sheet.model, again.judge_sheet.model
     assert pilot.switches() == [gemma, judge]
+
+
+def test_the_fixed_settings_are_hidden_from_the_generator_and_given_to_every_candidate(
+        tmp_path):
+    """Les réglages que le cadre fixe : les départs y sont ramenés, le
+    générateur ne les voit pas, chaque candidat les reçoit (conception 9.2)."""
+    fixed = {"question": {"forme": "question"},
+             "tirage": {"temperature": 1.0, "top_k": 64, "top_p": 0.95},
+             "generation": {"tokens_par_segment": 16, "tokens_par_pensee": 16}}
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=1, reports=1, fixed=fixed)
+    class Hidden(Listening):
+        """Un générateur qui n'écrit que les réglages qu'on lui montre."""
+
+        def answer(self, text):
+            if "Écris le candidat" in text:
+                self.asked.append(text)
+                candidate = seed_candidate(DEFAULT)
+                candidate.settings = visible_settings(candidate.settings, fixed)
+                return candidate_text(candidate), True
+            return super().answer(text)
+
+    server = Hidden()
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
+    run.run(1, [DEFAULT])  # défaut : liste_etat, top_p 1.0, temperature 1.0
+    for name in ("g00-defaut", "g01-01"):
+        settings = run.candidate(name).settings
+        assert settings["question"]["forme"] == "question"
+        assert settings["tirage"] == fixed["tirage"]
+    [asked] = server.asked
+    assert "[tirage]" not in asked and "top_p" not in asked and "liste_etat" not in asked
+    assert Config.from_json(json.loads((tmp_path / "config.json").read_text(
+        encoding="utf-8"))).fixed == fixed

@@ -2020,8 +2020,27 @@ complets hors `[textes]` (7.5), et une **intention** : ce qu'il essaie, et
 pourquoi. Il s'écrit dans un dossier (`consignes.md`, `profils.md`,
 `reglages.toml`, `candidat.json`) et se charge comme n'importe quels
 réglages ; `check` le charge avec la fiche du modèle. Le générateur n'a pas
-conscience de valeurs par défaut : il écrit toujours des réglages complets,
-dans des bornes plus étroites que celles du code (`generateur.BOUNDS`).
+conscience de valeurs par défaut : il écrit toujours tous les réglages
+qu'on lui laisse, dans des bornes plus étroites que celles du code
+(`generateur.BOUNDS`).
+
+**Les réglages que le cadre fixe** (`Config.fixed`, Benjamin, 2 décembre) :
+le générateur ne voit que les réglages sur lesquels on lui demande son avis.
+Les autres n'apparaissent nulle part dans ses prompts — ni dans la
+description des réglages (`settings_doc`), ni dans les candidats montrés
+(`visible_settings`), ni dans la contrainte de format (`answer_pattern`) —,
+et chaque candidat les reçoit à son écriture (`with_fixed`) ; les départs y
+sont ramenés. Par défaut (`optimiser.py`, `--tout-libre` pour tout laisser) :
+la forme de la question (« question », tranchée : tous les bons candidats de
+l'essai 7 et de l'essai 9 l'avaient), le tirage (température 1, Gemma étant
+déjà très déterministe ; top-k 64, top-p 0,95, les valeurs conseillées pour
+Gemma) et les tokens par morceau (16, ceux de `defaut.toml`). Ce sont des
+réglages techniques dont l'effet ne ressort pas du bruit des parties, et
+plus il y a de réglages libres, moins un progrès s'attribue à un changement
+précis ; le carnet tirait des leçons du hasard (« une température de 0,8 à
+1,0 semble optimale »). Restent libres : les consignes, les profils, les
+libellés, les exposants et le nombre de mots repris au début d'une réponse
+(`unites_prefill`).
 
 Les candidats de départ (génération 0) : six variantes écrites pour
 l'optimisation, de styles volontairement éloignés
