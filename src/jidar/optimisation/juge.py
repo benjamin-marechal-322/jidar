@@ -229,8 +229,9 @@ def judge(
     (`note_of`) : le bruit du rapport, qui fait l'essentiel de celui du juge,
     se divise par √reports (conception 9.3). Les notes sont aussi lues sans
     rapport, juste après la partie (`direct`, à titre de mesure). Un rapport
-    inachevé ou sans masse sur les notes est redemandé ; après `attempts`
-    essais pour l'un des rapports, le verdict porte l'erreur. `record` reçoit
+    inachevé ou sans masse sur les notes est redemandé ; un rapport qui
+    échoue `attempts` fois est laissé de côté, les autres comptent ; si tous
+    échouent, le verdict porte l'erreur. `record` reçoit
     le texte de chaque essai : le rapport, puis les notes et leurs
     probabilités."""
     paths = answer_paths(service)
@@ -286,11 +287,15 @@ def judge(
             return text.removesuffix(NOTES_HEADER).strip(), probabilities
         raise ValueError(error)
 
-    try:
-        with ThreadPoolExecutor(max_workers=max(reports, 1)) as pool:
-            done = [future.result() for future in [pool.submit(one) for _ in range(reports)]]
-    except ValueError as problem:
-        return Verdict(error=str(problem))
+    done, errors = [], []
+    with ThreadPoolExecutor(max_workers=max(reports, 1)) as pool:
+        for future in [pool.submit(one) for _ in range(reports)]:
+            try:
+                done.append(future.result())
+            except ValueError as problem:  # ce rapport-là : les autres comptent
+                errors.append(str(problem))
+    if not done:
+        return Verdict(error=errors[0])
     probabilities = {key: {answer: sum(p[key][answer] for _, p in done) / len(done)
                            for answer in [*answers, "autre"]} for key in keys}
     notes = {key: note_of(probabilities[key]) for key in KEYS}

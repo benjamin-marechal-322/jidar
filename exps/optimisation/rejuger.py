@@ -62,6 +62,8 @@ def main() -> None:
         ModelSheet.load(fiche)  # une fiche illisible arrête tout de suite
     served = service.server_info().get("model_path", "?")
     print(f"le serveur sert {served}")
+    if fiche is not None and served != ModelSheet.load(fiche).model:
+        sys.exit(f"le serveur sert {served}, pas le modèle de {fiche} : lancer le bon serveur")
     dest.mkdir(parents=True, exist_ok=True)
     warnings_to_file(dest / "avertissements.log")
     try:

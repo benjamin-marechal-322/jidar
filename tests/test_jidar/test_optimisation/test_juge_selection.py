@@ -1,6 +1,7 @@
 """Le juge et le classement des candidats (conception 9)."""
 
 import re
+import threading
 
 import pytest
 
@@ -205,3 +206,22 @@ def test_the_ranking_follows_the_overall_impression_then_the_axes_then_the_front
     full = {"tours": 4.0, "mj": 4.0, "joueurs": 4.0, "langue": 4.0}
     partial = {"tours": None, "mj": 4.0, "joueurs": 4.0, "langue": 4.0}
     assert ranking({"a": partial, "b": full}, {"a": 4, "b": 4}) == ["b", "a"]
+
+
+def test_a_failed_report_is_left_aside_and_the_others_count():
+    """Un des trois rapports échoue deux fois : les deux autres font la note."""
+    lock, calls = threading.Lock(), []
+
+    def report(text):  # deux rapports lisibles, puis plus que des illisibles
+        with lock:
+            calls.append(text)
+            return ("Bien." if len(calls) <= 2 else "Rien.") + "\n\nNotes :\n", True
+
+    def notes(text, candidates):
+        if "Rien." in text:
+            return {"Oui": 1.0}
+        return {next(c for c in candidates if c.strip() == "4"): 1.0}
+    fake = FakeInferenceService(scorer=notes, generator=report)
+    verdict = run(fake, reports=3)
+    assert not verdict.error and verdict.overall == 4.0 and len(verdict.reports) == 1
+    assert len(calls) == 4  # le troisième rapport, essayé deux fois

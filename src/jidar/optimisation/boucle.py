@@ -61,7 +61,7 @@ from .generateur import (
     task_text,
     user_text,
 )
-from .juge import Verdict, judge
+from .juge import Verdict, answer_paths, judge
 from .selection import fronts, ranking
 from .serveurs import Servers
 
@@ -232,7 +232,7 @@ class Optimisation:
         #: la fiche du modèle qui juge — et fait les synthèses et le carnet :
         #: celle du cadre (9.7), sinon celle du modèle qui joue
         self.judge_sheet = ModelSheet.load(Path(config.judge)) if config.judge else self.sheet
-        #: les rapports du juge par partie : ceux du cadre, sauf au rejugement
+        #: les rapports du juge par partie (ceux du cadre)
         self.judge_reports = config.reports
         #: les réponses du générateur sont contraintes, tant que le serveur
         #: accepte la contrainte
@@ -405,6 +405,7 @@ class Optimisation:
         if not todo:
             return 0
         self.use("juge")
+        answer_paths(self.service)  # un tokeniseur où les notes ne se lisent pas : arrêt net
         scenarios = {spec.scenario.name: spec.scenario for spec in self.games}
         lock = threading.Lock()
         started = self.clock()
@@ -415,12 +416,15 @@ class Optimisation:
             begun = self.clock()
             try:
                 overview = recorded_overview(folder / f"{stem}.json.gz")
-            except (OSError, ValueError) as error:
-                verdict = Verdict(error=f"{FAILED_PREFIX} : jugement impossible ({error})")
-            else:
                 verdict = self.judge_of(folder, stem)(
                     scenario_text(scenarios[game.scenario]), overview, game.game_seconds,
                     game.stopped, game.players)
+            except ServerUnreachable:
+                raise  # le serveur est mort : la partie reste à juger
+            except Exception as error:  # une partie ne doit pas arrêter la nuit
+                # enregistrement illisible, prompt trop long…: la partie sera rejouée
+                self.log(f"{name} / {stem} : jugement en échec\n" + traceback.format_exc())
+                verdict = Verdict(error=f"{FAILED_PREFIX} : jugement impossible ({error!r})")
             with lock:
                 evaluation = evaluations[name]
                 evaluation.games[index] = replace(game, verdict=verdict)
@@ -738,7 +742,7 @@ class Optimisation:
         for name in [*order[: self.config.best], *worst]:
             self.synthesis(name, evaluations[name])
 
-    def run(self, generations: int, seeds: list[Path]) -> None:
+    def run(self, generations: int, seeds: list[Path]) -> bool:
         """Mène l'optimisation jusqu'à la génération `generations` comprise (0 :
         les seuls candidats de départ), en reprenant où elle en était. Chaque
         génération a deux temps (conception 9.7) : le modèle qui joue écrit
@@ -746,7 +750,8 @@ class Optimisation:
         jouent la leur ; le juge juge ensuite toutes ces parties, récrit le
         carnet et prépare les synthèses de la génération suivante. Un serveur
         injoignable l'arrête proprement : une ligne dans le journal, puis la
-        même commande, après la reprise du serveur, reprend (conception 9.5)."""
+        même commande, après la reprise du serveur, reprend (conception 9.5).
+        Rend True si tout est fait, False après une panne du serveur."""
         self.seed(seeds)
         if not self.names(0):
             raise ValueError("aucun candidat de départ")
@@ -757,6 +762,11 @@ class Optimisation:
                     self.replay(generation)
                 for name in self.names(generation):
                     self.evaluate(name)
+                if (self.folder / "carnets" / f"g{generation:02d}.md").exists():
+                    # génération finie : ce qui reste à juger (une partie en
+                    # échec rejouée) le sera avec la première génération non
+                    # finie, sans changer de serveur pour rien
+                    continue
                 self.judge_pending()
                 self.update_notebook(generation)
                 if generation < generations:
@@ -770,9 +780,10 @@ class Optimisation:
         except ServerUnreachable:
             self.log("serveur injoignable : arrêt ; relancer le serveur, "
                      "puis la même commande pour reprendre")
-            return
+            return False
         (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
         self.log("rejeux finaux terminés")
+        return True
 
 
 def seed_paths(paths: list[Path]) -> list[Path]:

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jidar.inference import InferenceService
+from jidar.inference import InferenceService, ServerUnreachable, SGLangError
 
 #: Le nom du conteneur que l'optimisation lance.
 CONTAINER = "jidar-sglang"
@@ -49,8 +49,13 @@ def load_servers(path: Path) -> dict[str, ServerSpec]:
 
 
 def _run(command: Sequence[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(list(command), capture_output=True, text=True, encoding="utf-8",
-                          errors="replace")
+    """Une commande Docker ; `RuntimeError` si elle ne rend pas la main en
+    cinq minutes (Docker Desktop bloqué)."""
+    try:
+        return subprocess.run(list(command), capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=300)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{' '.join(command[:3])} ne rend pas la main") from None
 
 
 class Servers:
@@ -84,7 +89,7 @@ class Servers:
         """Le modèle que sert le serveur du port, None si rien n'y répond."""
         try:
             return self.service.server_info().get("model_path")
-        except Exception:  # noqa: BLE001 — injoignable, en train de démarrer…
+        except (ServerUnreachable, SGLangError, OSError):  # arrêté, en train de démarrer…
             return None
 
     def ensure(self, model: str) -> InferenceService:

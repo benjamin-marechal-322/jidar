@@ -687,3 +687,59 @@ def test_one_model_plays_and_another_judges_with_two_switches_per_generation(tmp
     Optimisation.open(tmp_path, server.fake, log=lambda text: None, servers=pilot).run(
         2, [DEFAULT])
     assert pilot.asked == []
+
+
+def test_a_judging_error_marks_the_game_failed_and_the_night_goes_on(tmp_path, monkeypatch):
+    """Le juge lève une erreur (prompt trop long, enregistrement tronqué…) :
+    la partie est notée en échec, la boucle continue, et une reprise la
+    rejoue au lieu de buter dessus."""
+    server = Server()
+    run = Optimisation.open(tmp_path, server.fake, config(), log=lambda text: None)
+    real = boucle.judge
+
+    def flaky(*args, **kwargs):
+        flaky.calls += 1
+        if flaky.calls == 1:
+            raise SGLangError("POST /generate : HTTP 400 : trop long")
+        return real(*args, **kwargs)
+
+    flaky.calls = 0
+    monkeypatch.setattr(boucle, "judge", flaky)
+    assert run.run(0, [DEFAULT])
+    games = run.evaluation("g00-defaut").games
+    assert sum("jugement impossible" in g.verdict.error for g in games) == 1
+    assert "jugement en échec" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
+    assert run.run(0, [DEFAULT])  # la reprise rejoue la partie et la juge
+    assert not any(g.verdict.error for g in run.evaluation("g00-defaut").games)
+
+
+def test_resuming_a_generation_cut_while_playing_switches_only_once(tmp_path, monkeypatch):
+    """Coupée pendant les parties de la génération 1, l'optimisation reprend
+    sans juger d'abord ce qui est joué : Gemma finit les parties, puis Qwen
+    juge (conception 9.7)."""
+    qwen = DATA_DIR / "modeles" / "qwen3.8-27b-int4.toml"
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",)),
+                                GameSpec(SCENARIOS[1], ("Zorro",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=1, reports=1, judge=str(qwen))
+    server = Server()
+    pilot = Pilot(server.fake)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None,
+                            servers=pilot)
+    run.run(0, [DEFAULT])
+    real = boucle.play_game
+
+    def flaky(*args, **kwargs):
+        flaky.calls += 1
+        if flaky.calls == 2:
+            raise ServerUnreachable("serveur injoignable")
+        return real(*args, **kwargs)
+
+    flaky.calls = 0
+    monkeypatch.setattr(boucle, "play_game", flaky)
+    assert not run.run(1, [DEFAULT])  # coupée après une partie de g01-01
+    monkeypatch.undo()
+    pilot.asked.clear()
+    again = Optimisation.open(tmp_path, server.fake, log=lambda text: None, servers=pilot)
+    assert again.run(1, [DEFAULT])
+    gemma, judge = again.sheet.model, again.judge_sheet.model
+    assert pilot.switches()[:2] == [gemma, judge]

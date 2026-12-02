@@ -2057,7 +2057,8 @@ paragraphe suivi de l'en-tête « Notes : ». Puis chaque note — les treize
 critères (`criteres.py`) et l'impression d'ensemble (« aurait-on envie de
 jouer à cette table ? ») — est **lue en probabilités** (Benjamin, 1er
 décembre), en une seule requête : une fin « - clé : » par note, après le
-rapport, et les probabilités des réponses 1 à 5 et NA (« non évaluable »).
+rapport et l'en-tête des notes — chaque note lue comme la première de la
+liste, sans les autres devant elle, pour qu'aucune n'en entraîne une autre —, et les probabilités des réponses 1 à 5 et NA (« non évaluable »).
 Une réponse peut tenir en plusieurs tokens — le tokeniseur de Qwen coupe
 l'espace d'un chiffre (« » puis « 4 ») mais la colle à des lettres
 (« NA ») — : sa probabilité est le produit de celles de ses tokens, chacun
@@ -2217,7 +2218,8 @@ hors de la console), `resume.md` (le classement et le
 carnet), `journal.txt` — : relancer la même commande reprend où l'on en
 était. Les candidats se nomment `gNN-MM` ; un candidat en cours d'écriture
 est dans `gNN-MM.essai`, renommé une fois validé. Une partie qui lève une
-exception est notée en échec (`verdict.error` commençant par « partie en
+exception, en la jouant ou en la jugeant (prompt trop long, enregistrement
+illisible), est notée en échec (`verdict.error` commençant par « partie en
 échec ») et la boucle continue, sauf `ServerUnreachable` (7.2) : le serveur
 est mort, la boucle s'arrête proprement — une ligne dans le journal — sans
 noter la partie en cours. À la reprise, les parties notées en échec — panne
@@ -2241,8 +2243,8 @@ l'enregistrement (`recording.recorded_overview`) : le transcript jusqu'au
 présent — la dernière frontière enregistrée —, les pensées des LLM jusqu'à
 lui, la même que `TableGame.overview` à la fin de la partie (testé sur des
 parties du double). Une partie en échec le reste, une partie sans
-enregistrement lisible y passe : la boucle les rejouera. Un candidat dont
-marquées reste à juger : une reprise juge le reste. Le nouveau
+enregistrement lisible y passe : la boucle les rejouera. Ce qui n'est pas
+encore jugé le reste : une reprise juge le reste. Le nouveau
 dossier est une optimisation comme une autre, qui se poursuit avec
 `optimiser.py`.
 
@@ -2286,12 +2288,19 @@ notes.
 exps/optimisation/serveurs.toml`). Avant toute étape qui interroge un modèle
 — jouer une partie, écrire les candidats, juger, une synthèse, le carnet —,
 l'optimisation demande ce modèle (`Optimisation.use`) ; seulement s'il y a
-quelque chose à faire, si bien qu'une reprise ne relance pas de serveur
-pour des générations finies. Si le serveur du port sert un autre modèle, le
+quelque chose à faire ; et une génération finie (son carnet écrit) ne fait
+pas juger à la reprise ce qui resterait à juger — une partie en échec
+rejouée —, laissé à la première génération non finie : une reprise passe
+une fois de Gemma à Qwen, pas davantage. Si le serveur du port sert un autre modèle, le
 pilote arrête les conteneurs qui publient le port, lance celui du modèle
 (`docker run -d --name jidar-sglang`, options et commande du fichier,
 reprises de `doc/serveurs.md`), attend qu'il annonce ce modèle
 (`/server_info`, une demi-heure au plus ; s'il s'arrête, ses derniers
 journaux dans l'erreur), et rend un service neuf : un service garde les
-tokens et le gabarit de chat de son modèle. Sans pilote, un juge autre que
-le modèle qui joue est refusé au départ.
+tokens et le gabarit de chat de son modèle. Une commande Docker qui ne rend
+pas la main en cinq minutes est une erreur. Avec le pilote, une panne — un
+serveur qui meurt en pleine nuit, ou ne démarre pas — ne finit pas la
+nuit : `optimiser.py` arrête le serveur et reprend, trois fois au plus. Sans
+pilote, un juge autre que le modèle qui joue est refusé au départ ;
+`rejuger.py --fiche` refuse un serveur qui ne sert pas le modèle de la
+fiche.

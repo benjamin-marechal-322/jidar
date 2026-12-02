@@ -39,6 +39,8 @@ DEFAULT_GAMES = ("train-de-minuit:Yoko+Zorro+Xéna+Walter,"
 #: existants.
 DEFAULT_SEEDS = [HERE / "depart", *(DATA_DIR / "reglages" / f"{name}.toml"
                                     for name in ("defaut", "essai-c15", "variante-ben01"))]
+#: Les nouveaux essais, avec le pilote des serveurs, après une panne.
+RETRIES = 3
 #: Les tokens les plus probables demandés à chaque évaluation, pour la
 #: visionneuse (conception 8).
 TOP_LOGPROBS = 20
@@ -137,7 +139,18 @@ def main() -> None:
     run.log(f"optimisation {folder.name} : jusqu'à la génération {args.generations}, "
             f"{len(seeds)} départs, serveur {model}")
     try:
-        run.run(args.generations, seeds)
+        # avec le pilote, un serveur mort en pleine nuit est relancé : la
+        # reprise sait où l'on en était (conception 9.7)
+        for attempt in range(1 + (RETRIES if servers is not None else 0)):
+            if attempt:
+                run.log(f"nouvel essai ({attempt}/{RETRIES}) après une panne")
+            try:
+                if run.run(args.generations, seeds):
+                    break
+            except RuntimeError as error:  # un serveur qui ne démarre pas
+                run.log(f"serveurs : {error}")
+            if servers is not None:
+                servers.stop()
     except KeyboardInterrupt:
         run.log("interrompue : relancer la même commande pour reprendre")
 
