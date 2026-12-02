@@ -22,6 +22,9 @@ parties au plus pour un meilleur candidat),
 `"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
 par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
 `--rapports` (3 rapports du juge par partie, dont il moyenne les notes),
+`--sans-telemetrie` (sans la télémétrie de la carte et du serveur, que
+l'optimiseur tient sinon dans `<dossier>/telemetrie/<horodatage>/` :
+`jidar.telemetrie`, `exps/limites_sglang/`),
 `--juge` (la fiche du modèle qui juge, fait les synthèses et le carnet, s'il
 n'est pas celui qui joue), `--serveurs` (`serveurs.toml` : l'optimiseur
 lance lui-même le serveur de chaque modèle, et passe de l'un à l'autre quatre

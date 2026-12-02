@@ -209,7 +209,11 @@ donnée après `--` et s'arrête avec elle :
 python exps/limites_sglang/telemetrie.py -- python exps/limites_sglang/limites.py --duree 3000 --cap 20000
 ```
 
-Tout va dans `resultats/telemetrie-<horodatage>/` (voir la docstring).
+Tout va dans `resultats/telemetrie-<horodatage>/` (voir la docstring). La
+télémétrie elle-même est dans `jidar.telemetrie` (2 décembre) : quand le
+conteneur du port change, le journal du nouveau suit celui de l'ancien.
+L'optimiseur la tient lui-même pendant une optimisation, dans
+`<dossier>/telemetrie/` : plus besoin de le lancer par ce script.
 
 **Hypothèse à tester en premier** (30 novembre) : le débordement de la
 mémoire de la carte dans la mémoire partagée de Windows. Quand la mémoire

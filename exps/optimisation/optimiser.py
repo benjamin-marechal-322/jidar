@@ -19,6 +19,7 @@ partie est enregistrée, pour la visionneuse (`demos/visionneuse.html`).
 
 import argparse
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from jidar.inference import SGLangService
@@ -26,6 +27,7 @@ from jidar.optimisation.boucle import Config, Optimisation, seed_paths, warnings
 from jidar.optimisation.evaluation import GameSpec
 from jidar.optimisation.serveurs import Servers, load_servers
 from jidar.participants.llm import DATA_DIR
+from jidar.telemetrie import Telemetry
 
 HERE = Path(__file__).resolve().parent
 #: Les parties de l'évaluation : un scénario et ses joueurs, des tables de
@@ -86,6 +88,9 @@ def main() -> None:
     parser.add_argument("--serveurs", default=None,
                         help="les serveurs que l'optimiseur lance lui-même, un par modèle "
                              "(exps/optimisation/serveurs.toml) : il passe de l'un à l'autre")
+    parser.add_argument("--sans-telemetrie", action="store_true",
+                        help="sans la télémétrie de la carte et du serveur (dans "
+                             "<dossier>/telemetrie/)")
     parser.add_argument("--rapports", type=int, default=3,
                         help="rapports du juge par partie, dont il moyenne les notes")
     parser.add_argument("--carnet", default=None,
@@ -136,6 +141,12 @@ def main() -> None:
                                           encoding="utf-8")
         run.log(f"carnet repris de {args.carnet}")
     warnings_to_file(folder / "avertissements.log")
+    telemetry = None
+    if not args.sans_telemetrie:
+        place = folder / "telemetrie" / datetime.now().strftime("%Y%m%d-%H%M%S")
+        telemetry = Telemetry(place, note=lambda text: run.log(f"télémétrie : {text}"))
+        telemetry.start()
+        run.log(f"télémétrie dans {place.relative_to(folder)}")
     run.log(f"optimisation {folder.name} : jusqu'à la génération {args.generations}, "
             f"{len(seeds)} départs, serveur {model}")
     try:
@@ -153,6 +164,9 @@ def main() -> None:
                 servers.stop()
     except KeyboardInterrupt:
         run.log("interrompue : relancer la même commande pour reprendre")
+    finally:
+        if telemetry is not None:
+            telemetry.stop()
 
 
 if __name__ == "__main__":

@@ -2306,3 +2306,9 @@ nuit : `optimiser.py` arrête le serveur et reprend, trois fois au plus. Sans
 pilote, un juge autre que le modèle qui joue est refusé au départ ;
 `rejuger.py --fiche` refuse un serveur qui ne sert pas le modèle de la
 fiche.
+
+**La télémétrie** (`jidar.telemetrie`) tourne pendant toute l'optimisation,
+dans `<dossier>/telemetrie/<horodatage>/` : l'état de la carte (nvidia-smi),
+la mémoire dédiée et partagée selon Windows, la mémoire du conteneur du port
+et son journal — le conteneur suivi quand il change (`--sans-telemetrie`
+pour s'en passer).
