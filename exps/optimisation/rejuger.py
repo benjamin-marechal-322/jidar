@@ -57,13 +57,15 @@ def main() -> None:
     except ValueError as error:
         sys.exit(str(error))
     service = SGLangService(args.url, priority=True)
-    sheet = ModelSheet.load(args.fiche) if args.fiche else None
+    fiche = Path(args.fiche) if args.fiche else None
+    if fiche is not None:
+        ModelSheet.load(fiche)  # une fiche illisible arrête tout de suite
     served = service.server_info().get("model_path", "?")
     print(f"le serveur sert {served}")
     dest.mkdir(parents=True, exist_ok=True)
     warnings_to_file(dest / "avertissements.log")
     try:
-        rejudge(source, dest, service, args.paralleles, keep=keep, judge_sheet=sheet,
+        rejudge(source, dest, service, args.paralleles, keep=keep, judge_fiche=fiche,
                 reports=args.rapports)
     except ValueError as error:
         sys.exit(str(error))

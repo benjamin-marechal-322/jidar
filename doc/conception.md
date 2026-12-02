@@ -2184,9 +2184,10 @@ candidats : ce qui marche, ce qui ne marche pas, les pistes à essayer.
 ## 9.5 La boucle et son dossier
 
 `boucle.Optimisation` mène les générations 0 à N : écrire les départs, puis
-pour chaque génération faire rejouer les meilleurs, écrire les candidats
-manquants, jouer et faire juger les parties manquantes, récrire le carnet,
-récrire le classement.
+pour chaque génération écrire les candidats manquants, faire rejouer les
+meilleurs, jouer les parties manquantes, puis les faire juger, récrire le
+carnet, préparer les synthèses de la génération suivante et récrire le
+classement (9.7 : deux temps, un par modèle).
 
 **Séries rejouées.** Une partie varie beaucoup d'une graine à l'autre (0,8
 point d'impression en moyenne), le juge presque pas (`exps/optimisation/
@@ -2233,13 +2234,15 @@ de Benjamin) recopie le dossier d'une optimisation dans un nouveau — les
 enregistrements liés (lien physique) plutôt que copiés quand le système le
 permet ; ni les réponses du juge, ni les synthèses, ni les évaluations, ni
 le classement, qui se refont — et fait rejuger chaque partie jouée,
-plusieurs à la fois (six par défaut). La vue du juge se reconstruit depuis
+plusieurs à la fois (six par défaut) : elles sont marquées « à juger »,
+puis jugées comme dans la boucle (`Optimisation.judge_pending`, 9.7). La vue
+du juge se reconstruit depuis
 l'enregistrement (`recording.recorded_overview`) : le transcript jusqu'au
 présent — la dernière frontière enregistrée —, les pensées des LLM jusqu'à
 lui, la même que `TableGame.overview` à la fin de la partie (testé sur des
 parties du double). Une partie en échec le reste, une partie sans
 enregistrement lisible y passe : la boucle les rejouera. Un candidat dont
-l'évaluation est écrite est fait : une reprise rejuge le reste. Le nouveau
+marquées reste à juger : une reprise juge le reste. Le nouveau
 dossier est une optimisation comme une autre, qui se poursuit avec
 `optimiser.py`.
 
@@ -2248,9 +2251,47 @@ On peut ne rejuger que les prétendants au haut du classement (Benjamin,
 (`contenders`, `--meilleurs`, `--avec`). Les autres sont **écartés**
 (`ecartes.json`) : ni recopiés, ni rejugés, et quand l'optimisation se
 poursuit, ni réécrits (`generate`), ni remis comme départs (`seed`), ni
-rejoués (`replay`) — `Optimisation.set_aside`. Un autre modèle peut rejuger, servi à la
-place du premier : sa fiche (`--fiche`) donne le gabarit de chat du juge.
+rejoués (`replay`) — `Optimisation.set_aside`. Un autre modèle peut
+rejuger, servi à la place du premier : sa fiche (`--fiche`) donne le gabarit
+de chat du juge, et le cadre du nouveau dossier la garde (`Config.judge`),
+avec le nombre de rapports (`--rapports`), pour la suite.
 
 Au passage, la vue du juge s'arrête désormais au présent : le transcript du
 moteur garde, après lui, un futur anticipé (spec I.3) — des répliques et des
 gestes au-delà de la durée de jeu, que le juge lisait jusque-là.
+
+## 9.7 Un modèle joue, un autre juge
+
+Gemma joue et écrit les candidats ; Qwen3.8-27B juge, fait les synthèses et
+récrit le carnet (`Config.judge`, sa fiche ; `--juge`) : un juge distinct de
+celui qui écrit ne récompense pas ce qui lui ressemble, et Qwen sature moins
+que Gemma (essai7 rejugé, 1er décembre : 5 dans 40 à 66 % des parties aux
+critères du MJ, de la langue et des profils, contre 75 à 98 %). Ses rapports
+relèvent des fautes que Gemma laisse passer. Un seul serveur tient sur la
+carte.
+
+**Deux temps par génération.** Le modèle qui joue écrit les candidats (les
+synthèses, du juge, sont prêtes), puis les meilleurs rejouent une série et
+les nouveaux jouent la leur : chaque partie est enregistrée et notée « à
+juger » (`PENDING`). Puis le juge juge toutes ces parties sur leur
+enregistrement, plusieurs à la fois (`judge_pending`, six à la fois), récrit
+le carnet et prépare les synthèses des candidats que la génération suivante
+montrera (`prepare_syntheses`). Les séries rejouées viennent donc après
+l'écriture des candidats : le générateur en voit les notes une génération
+plus tard — le prix de deux changements de serveur par génération au lieu
+de quatre. Une partie à juger compte comme jouée pour sa série, pas dans les
+notes.
+
+**Le pilote** (`serveurs.Servers`, `optimiser.py --serveurs
+exps/optimisation/serveurs.toml`). Avant toute étape qui interroge un modèle
+— jouer une partie, écrire les candidats, juger, une synthèse, le carnet —,
+l'optimisation demande ce modèle (`Optimisation.use`) ; seulement s'il y a
+quelque chose à faire, si bien qu'une reprise ne relance pas de serveur
+pour des générations finies. Si le serveur du port sert un autre modèle, le
+pilote arrête les conteneurs qui publient le port, lance celui du modèle
+(`docker run -d --name jidar-sglang`, options et commande du fichier,
+reprises de `doc/serveurs.md`), attend qu'il annonce ce modèle
+(`/server_info`, une demi-heure au plus ; s'il s'arrête, ses derniers
+journaux dans l'erreur), et rend un service neuf : un service garde les
+tokens et le gabarit de chat de son modèle. Sans pilote, un juge autre que
+le modèle qui joue est refusé au départ.

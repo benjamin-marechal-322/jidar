@@ -24,6 +24,7 @@ from pathlib import Path
 from jidar.inference import SGLangService
 from jidar.optimisation.boucle import Config, Optimisation, seed_paths, warnings_to_file
 from jidar.optimisation.evaluation import GameSpec
+from jidar.optimisation.serveurs import Servers, load_servers
 from jidar.participants.llm import DATA_DIR
 
 HERE = Path(__file__).resolve().parent
@@ -77,6 +78,12 @@ def main() -> None:
     parser.add_argument("--series", type=int, default=3,
                         help="séries de parties au plus d'un meilleur candidat, rejouées "
                              "une par génération")
+    parser.add_argument("--juge", default=None,
+                        help="la fiche du modèle qui juge, s'il n'est pas celui qui joue "
+                             "(data/modeles/…) ; il faut alors --serveurs")
+    parser.add_argument("--serveurs", default=None,
+                        help="les serveurs que l'optimiseur lance lui-même, un par modèle "
+                             "(exps/optimisation/serveurs.toml) : il passe de l'un à l'autre")
     parser.add_argument("--rapports", type=int, default=3,
                         help="rapports du juge par partie, dont il moyenne les notes")
     parser.add_argument("--carnet", default=None,
@@ -91,20 +98,36 @@ def main() -> None:
     try:
         config = Config(str(Path(args.fiche).resolve()), parse_games(args.parties), args.duree,
                         args.facteur, args.candidats, args.meilleurs, args.contraste,
-                        args.series, args.rapports)
+                        args.series, args.rapports,
+                        str(Path(args.juge).resolve()) if args.juge else None)
     except ValueError as error:
         sys.exit(f"--parties : {error}")
-    service = SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)
-    model = service.server_info().get("model_path", "?")
+    def make_service() -> SGLangService:
+        return SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)
     stored = (folder / "config.json").exists()
+    servers = None
+    if args.serveurs:
+        servers = Servers(load_servers(Path(args.serveurs)), make_service)
+    service = make_service() if servers is None else servers.service
     try:
-        run = Optimisation.open(folder, service, None if stored else config)
+        run = Optimisation.open(folder, service, None if stored else config, servers=servers)
     except ValueError as error:
         sys.exit(str(error))
     if stored and config.to_json() != run.config.to_json():
         print("attention : optimisation existante, son cadre enregistré est gardé")
-    if model != run.sheet.model:
-        print(f"attention : le serveur sert {model}, la fiche décrit {run.sheet.model}")
+    if servers is not None:
+        servers.log = run.log
+        unknown = {s.model for s in (run.sheet, run.judge_sheet)} - set(servers.specs)
+        if unknown:
+            sys.exit(f"{args.serveurs} : pas de serveur pour {sorted(unknown)}")
+        model = servers.served() or "aucun serveur pour l'instant"
+    else:
+        model = service.server_info().get("model_path", "?")
+        if run.judge_sheet.model != run.sheet.model:
+            sys.exit(f"le juge ({run.judge_sheet.model}) n'est pas le modèle qui joue "
+                     f"({run.sheet.model}) : il faut --serveurs")
+        if model != run.sheet.model:
+            print(f"attention : le serveur sert {model}, la fiche décrit {run.sheet.model}")
     seeds = seed_paths([Path(p) for p in args.depart])
     if args.carnet and not (folder / "carnet.md").exists():
         (folder / "carnet.md").write_text(Path(args.carnet).read_text(encoding="utf-8"),

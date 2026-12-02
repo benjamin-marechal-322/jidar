@@ -4,7 +4,7 @@ bornée en temps réel, enregistrées, puis jugées ; et les notes qui en
 découlent."""
 
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import mean
@@ -12,7 +12,6 @@ from typing import Any
 
 from jidar.inference import InferenceService
 from jidar.participants.llm import ModelSheet
-from jidar.participants.llm.sheet import scenario_text
 from jidar.table import PLAYERS, play_table, seated
 
 from .juge import Verdict
@@ -129,24 +128,22 @@ class Evaluation:
         return cls([GameResult.from_json(item) for item in data])
 
 
-def play_and_judge(
+def play_game(
     service: InferenceService,
     sheet: ModelSheet,
     game: GameSpec,
     seed: int,
     duration: float,
     wall_limit: float,
-    judge_game: Callable[[str, str, float, bool, Sequence[str]], Verdict],
-    recording: Path | None = None,
+    recording: Path,
+    verdict: Verdict,
     meta: Mapping[str, Any] | None = None,
 ) -> GameResult:
-    """Joue une partie du candidat chargé dans `sheet` et la fait juger :
-    `judge_game(scénario, vue d'ensemble, durée atteinte, arrêtée, joueurs)`
-    rend le jugement."""
+    """Joue une partie du candidat chargé dans `sheet`, enregistrée dans
+    `recording` : le juge la lira là, plus tard, peut-être servi par un autre
+    modèle (conception 9.7) ; `verdict` en attendant."""
     played = play_table(service, sheet, game.scenario, duration, seed=seed,
                         wall_limit=wall_limit, recording=recording, meta=meta,
                         players=game.players)
-    verdict = judge_game(scenario_text(game.scenario), played.overview(), played.game_seconds,
-                         played.stopped, game.players)
     return GameResult(game.scenario.name, seed, played.game_seconds, played.wall_seconds,
                       played.stopped, verdict, game.players)

@@ -18,7 +18,7 @@ from jidar.optimisation.evaluation import GameResult, GameSpec
 from jidar.optimisation.generateur import candidate_text
 from jidar.optimisation.juge import Verdict
 from jidar.optimisation.rejugement import contenders, rejudge
-from jidar.participants.llm import DATA_DIR, ModelSheet
+from jidar.participants.llm import DATA_DIR
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 DEFAULT = DATA_DIR / "reglages" / "defaut.toml"
@@ -159,7 +159,7 @@ def test_a_dead_server_stops_the_run_and_the_game_is_replayed_on_resume(tmp_path
     noter la partie en cours ; à la reprise, la partie est jouée."""
     server = Server()
     run = Optimisation.open(tmp_path, server.fake, config(), log=lambda text: None)
-    real = boucle.play_and_judge
+    real = boucle.play_game
 
     def flaky(service, *args, **kwargs):
         flaky.calls += 1
@@ -168,13 +168,13 @@ def test_a_dead_server_stops_the_run_and_the_game_is_replayed_on_resume(tmp_path
         return real(service, *args, **kwargs)
 
     flaky.calls = 0
-    monkeypatch.setattr(boucle, "play_and_judge", flaky)
+    monkeypatch.setattr(boucle, "play_game", flaky)
     run.run(0, [DEFAULT])
-    # seule la première partie est jouée et jugée ; la seconde n'est pas inscrite
+    # seule la première partie est jouée, à juger ; la seconde n'est pas inscrite
     games = run.evaluation("g00-defaut").games
     assert [g.scenario for g in games] == [SCENARIOS[0].name]
-    assert not games[0].verdict.error
-    assert server.counts["juge"] == 1
+    assert games[0].verdict.error == boucle.PENDING
+    assert server.counts["juge"] == 0
     assert "serveur injoignable" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
 
     # le serveur revient : la reprise joue la partie manquante
@@ -360,11 +360,13 @@ def test_the_generator_sees_a_synthesis_of_the_reports_redone_after_new_games(tm
     assert "— rapport :" not in first
     stored = json.loads((tmp_path / "candidats" / "g00-defaut" / "synthese.json").read_text(
         encoding="utf-8"))
-    assert stored["parties"] == 2  # la série rejouée au début de la génération 1 comprise
-    # sans partie nouvelle, la synthèse n'est pas refaite
-    evaluation = run.evaluation("g00-defaut")
-    assert run.synthesis("g00-defaut", evaluation).startswith("Synthèse n° 1")
-    assert server.syntheses == 1
+    # préparée par le juge à la fin de la génération 0 : la série rejouée vient
+    # après l'écriture des candidats (conception 9.7)
+    assert stored["parties"] == 1 and server.syntheses == 1
+    # refaite après la série rejouée, puis plus sans partie nouvelle
+    assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 2")
+    assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 2")
+    assert server.syntheses == 2
 
 
 def test_without_a_readable_synthesis_the_generator_sees_one_report_per_composition(tmp_path):
@@ -430,7 +432,8 @@ def test_the_synthesis_is_redone_after_new_games(tmp_path):
     run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
     run.run(0, [DEFAULT])
     assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 1")
-    run.evaluate("g00-defaut", 1)  # une série de plus
+    run.evaluate("g00-defaut", 1)  # une série de plus, jugée
+    run.judge_pending()
     assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 2")
 
 
@@ -599,11 +602,16 @@ def test_a_rejudged_optimisation_ranks_with_the_new_notes_and_resumes(tmp_path):
     again = rejudge(tmp_path / "avant", tmp_path / "apres", server.fake, log=lambda text: None)
     assert again.evaluation("g00-defaut").overall() == 5
     # un autre modèle en juge : sa fiche donne le gabarit de chat
-    qwen = ModelSheet.load(DATA_DIR / "modeles" / "qwen3.8-27b-int4.toml")
+    qwen = DATA_DIR / "modeles" / "qwen3.8-27b-int4.toml"
     other = rejudge(tmp_path / "avant", tmp_path / "qwen", Severe().fake,
-                    log=lambda text: None, judge_sheet=qwen)
+                    log=lambda text: None, judge_fiche=qwen, reports=2)
     assert other.evaluation("g00-defaut").overall() == 5
-    assert f"par {qwen.model}" in (tmp_path / "qwen" / "journal.txt").read_text(encoding="utf-8")
+    assert "par RedHatAI/Qwen3.8-27B-INT4, 2 rapports" in (tmp_path / "qwen" / "journal.txt"
+                                                           ).read_text(encoding="utf-8")
+    # le cadre du nouveau dossier garde le juge, pour la suite
+    frame = Config.from_json(json.loads((tmp_path / "qwen" / "config.json").read_text(
+        encoding="utf-8")))
+    assert (frame.judge, frame.reports) == (str(qwen.resolve()), 2)
     assert "| g00-defaut | 1 |" in (tmp_path / "apres" / "resume.md").read_text(encoding="utf-8")
     assert "rejugement terminé" in (tmp_path / "apres" / "journal.txt").read_text(
         encoding="utf-8")
@@ -638,3 +646,44 @@ def test_only_the_contenders_are_rejudged_and_the_others_set_aside_for_good(tmp_
     again.run(2, [DEFAULT, DATA_DIR / "reglages" / "essai-c15.toml"])
     assert again.names(2) == ["g02-01", "g02-02"]
     assert not any((dest / "candidats" / name).exists() for name in aside)
+
+
+class Pilot:
+    """Le pilote des serveurs, en double : un seul service sert tout, et le
+    pilote note le modèle demandé à chaque étape."""
+
+    def __init__(self, service):
+        self.service = service
+        self.asked = []
+
+    def ensure(self, model):
+        self.asked.append(model)
+        return self.service
+
+    def switches(self):
+        return [m for i, m in enumerate(self.asked) if i == 0 or self.asked[i - 1] != m]
+
+
+def test_one_model_plays_and_another_judges_with_two_switches_per_generation(tmp_path):
+    """Gemma joue et écrit les candidats, Qwen juge, fait les synthèses et le
+    carnet : chaque génération passe une fois de l'un à l'autre, et une
+    reprise sans rien à faire ne lance aucun serveur (conception 9.7)."""
+    qwen = DATA_DIR / "modeles" / "qwen3.8-27b-int4.toml"
+    frame = Config(str(GEMMA), [GameSpec(SCENARIOS[0], ("Yoko",))], duration=1.0,
+                   candidates=1, best=1, contrast=0, series=2, reports=1, judge=str(qwen))
+    server = Synthesizing()
+    pilot = Pilot(server.fake)
+    run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None,
+                            servers=pilot)
+    gemma, judge = run.sheet.model, run.judge_sheet.model
+    assert judge == "RedHatAI/Qwen3.8-27B-INT4" != gemma
+    run.run(2, [DEFAULT])
+    final = json.loads((tmp_path / "generations" / "g03" / "rejeux.json").read_text(
+        encoding="utf-8"))
+    # trois générations, puis les rejeux finaux s'il y en a
+    assert pilot.switches() == [gemma, judge] * (3 + bool(final))
+    assert all(not g.verdict.error for n in run.names() for g in run.evaluation(n).games)
+    pilot.asked.clear()
+    Optimisation.open(tmp_path, server.fake, log=lambda text: None, servers=pilot).run(
+        2, [DEFAULT])
+    assert pilot.asked == []

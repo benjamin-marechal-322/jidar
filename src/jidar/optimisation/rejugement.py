@@ -11,21 +11,17 @@ fournit des départs."""
 import os
 import re
 import shutil
-import threading
 import time
 from collections.abc import Callable, Collection
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
 from jidar.inference import InferenceService
-from jidar.participants.llm import ModelSheet
-from jidar.participants.llm.sheet import scenario_text
-from jidar.recording import recorded_overview
 
-from .boucle import FAILED_PREFIX, Optimisation, _failed, _read_json, _write_json
-from .evaluation import Evaluation, GameResult
+from .boucle import PENDING, Config, Optimisation, _failed, _read_json, _write_json
+from .evaluation import Evaluation
 from .juge import Verdict
+from .serveurs import Servers
 
 #: Ce qui n'est pas recopié : les réponses du juge, les synthèses de ses
 #: rapports, les notes et le classement — tout cela est refait.
@@ -60,12 +56,6 @@ def copy_folder(source: Path, dest: Path, aside: Collection[str] = ()) -> int:
     return count
 
 
-def _stem(game: GameResult) -> str:
-    """Le nom de fichier d'une partie : sa table, et sa série au-delà de la
-    première (`Optimisation.evaluate`)."""
-    return game.key if game.series == 0 else f"{game.key}-s{game.series}"
-
-
 def contenders(source: Path, best: int, also: Collection[str] = ()) -> list[str]:
     """Les prétendants au haut du classement de l'optimisation `source` : ses
     `best` premiers, et les candidats nommés dans `also`."""
@@ -81,18 +71,18 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
             log: Callable[[str], None] = print,
             clock: Callable[[], float] = time.monotonic,
             keep: Collection[str] | None = None,
-            judge_sheet: ModelSheet | None = None,
-            reports: int | None = None) -> Optimisation:
+            judge_fiche: Path | None = None,
+            reports: int | None = None,
+            servers: Servers | None = None) -> Optimisation:
     """Recopie l'optimisation `source` dans `dest` et y fait rejuger toutes les
     parties jouées — de ses seuls candidats `keep` s'il est donné : les
     autres sont écartés (`ecartes.json`), ni recopiés, ni réécrits, ni
     rejoués par la suite. Une partie en échec le reste (la boucle la
-    rejouera à la reprise). Reprend où elle en était : un candidat dont
-    l'évaluation est écrite dans `dest` est fait. Un serveur injoignable
-    l'arrête. `judge_sheet` : la fiche du modèle qui juge, s'il n'est pas
-    celui de l'optimisation (un autre modèle en juge, par exemple) ;
-    `reports` : les rapports du juge par partie, s'ils ne sont pas ceux du
-    cadre."""
+    rejouera à la reprise). Reprend où elle en était : les parties encore à
+    juger le sont (`Optimisation.judge_pending`). Un serveur injoignable
+    l'arrête. `judge_fiche` : la fiche du modèle qui juge, s'il n'est pas
+    celui du cadre, et `reports` : les rapports du juge par partie — le
+    cadre du nouveau dossier les garde, pour la suite de l'optimisation."""
     if not (source / "config.json").exists():
         raise ValueError(f"{source} : pas d'optimisation")
     stored = _read_json(dest / "ecartes.json", None)
@@ -105,61 +95,30 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
         dest.mkdir(parents=True, exist_ok=True)
         _write_json(dest / "ecartes.json", aside)
     copied = copy_folder(source, dest, stored or (aside if keep is not None else ()))
-    run = Optimisation.open(dest, service, log=log, clock=clock)
-    if judge_sheet is not None:
-        run.judge_sheet = judge_sheet
+    config = Config.from_json(_read_json(dest / "config.json", None))
+    changes = {}
+    if judge_fiche is not None:
+        changes["judge"] = str(judge_fiche.resolve())
     if reports is not None:
-        run.judge_reports = reports
-    scenarios = {spec.scenario.name: spec.scenario for spec in run.config.games}
-    todo: list[tuple[str, int, GameResult]] = []
-    results: dict[str, list[GameResult | None]] = {}
+        changes["reports"] = reports
+    if changes:
+        _write_json(dest / "config.json", replace(config, **changes).to_json())
+    run = Optimisation.open(dest, service, log=log, clock=clock, servers=servers)
+    marked = 0
     for name in run.names():
-        if (dest / "candidats" / name / "evaluation.json").exists():
-            continue
-        games = Evaluation.from_json(_read_json(
-            source / "candidats" / name / "evaluation.json", [])).games
-        results[name] = list(games)
-        for index, game in enumerate(games):
-            if not _failed(game):
-                results[name][index] = None
-                todo.append((name, index, game))
-    run.log(f"rejugement de {source.name} par {run.judge_sheet.model} ({run.judge_reports} "
-            f"rapports par partie) : {copied} fichiers recopiés, "
-            f"{len(todo)} parties à rejuger ({len(results)} candidats), {workers} à la fois")
-    lock = threading.Lock()
-    started = clock()
-
-    def one(name: str, index: int, game: GameResult) -> None:
-        folder = dest / "candidats" / name / "parties"
-        stem = _stem(game)
-        path = folder / f"{stem}.json.gz"
-        try:
-            overview = recorded_overview(path)
-        except (OSError, ValueError) as error:
-            # sans enregistrement lisible, la partie est à rejouer
-            verdict = Verdict(error=f"{FAILED_PREFIX} : rejugement impossible ({error})")
-        else:
-            verdict = run.judge_of(folder, stem)(scenario_text(scenarios[game.scenario]),
-                                                 overview, game.game_seconds, game.stopped,
-                                                 game.players)
-        with lock:
-            results[name][index] = replace(game, verdict=verdict)
-            if all(item is not None for item in results[name]):
-                _write_json(dest / "candidats" / name / "evaluation.json",
-                            Evaluation(results[name]).to_json())
-        before = game.verdict.overall
-        after = f"{verdict.overall:.2f}" if not verdict.error else f"non jugée ({verdict.error})"
-        run.log(f"{name} / {stem} : impression {before} → {after}")
-
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(one, *item) for item in todo]
-        for future in futures:
-            future.result()  # relance une panne du serveur
-    # les candidats sans partie à rejuger (toutes en échec, ou aucune)
-    for name, games in results.items():
         path = dest / "candidats" / name / "evaluation.json"
-        if not path.exists():
-            _write_json(path, Evaluation(games).to_json())
+        if path.exists():
+            continue  # commencé : ses parties encore à juger le seront
+        evaluation = Evaluation.from_json(_read_json(
+            source / "candidats" / name / "evaluation.json", []))
+        evaluation.games = [game if _failed(game) else replace(game, verdict=Verdict(
+            error=PENDING)) for game in evaluation.games]
+        marked += sum(not _failed(game) for game in evaluation.games)
+        _write_json(path, evaluation.to_json())
+    run.log(f"rejugement de {source.name} : {copied} fichiers recopiés, {marked} parties "
+            f"de plus à rejuger")
+    started = clock()
+    run.judge_pending(workers)
     (dest / "resume.md").write_text(run.summary(), encoding="utf-8")
     run.log(f"rejugement terminé en {clock() - started:.0f} s")
     return run

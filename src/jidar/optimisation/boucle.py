@@ -28,17 +28,19 @@ import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from jidar.inference import InferenceService, Sampling, ServerUnreachable, SGLangError
 from jidar.participants.llm import ModelSheet
+from jidar.participants.llm.sheet import scenario_text
+from jidar.recording import recorded_overview
 
 from .candidat import Candidate, check
 from .chat import chat
 from .criteres import AXES
-from .evaluation import Evaluation, GameResult, GameSpec, play_and_judge, series_seed
+from .evaluation import Evaluation, GameResult, GameSpec, play_game, series_seed
 from .generateur import (
     REPAIRED,
     SYNTHESIS_SYSTEM,
@@ -61,6 +63,7 @@ from .generateur import (
 )
 from .juge import Verdict, judge
 from .selection import fronts, ranking
+from .serveurs import Servers
 
 JUDGE_SAMPLING = Sampling(temperature=0.3)
 JUDGE_TOKENS = 3000
@@ -81,11 +84,21 @@ SYNTHESIS_TOKENS = 1500
 CONTEXT_TOKENS = 65536
 CONTEXT_MARGIN = 512
 FAILED_PREFIX = "partie en échec"
+#: Le verdict d'une partie jouée, pas encore jugée : le juge la lit plus tard
+#: dans son enregistrement (conception 9.7).
+PENDING = "à juger"
+#: Les parties jugées en même temps : le serveur les traite ensemble.
+JUDGE_WORKERS = 6
 
 
 def _failed(game: GameResult) -> bool:
     """Une partie notée en échec : panne du serveur, défaut de code."""
     return game.verdict.error.startswith(FAILED_PREFIX)
+
+
+def _pending(game: GameResult) -> bool:
+    """Une partie jouée, pas encore jugée."""
+    return game.verdict.error == PENDING
 
 
 @dataclass
@@ -99,7 +112,8 @@ class Config:
     à chaque génération, ceux du haut du classement rejouent une série,
     d'autres graines, jusqu'à ce plafond (conception 9.5) ; et le nombre de
     rapports que le juge écrit par partie, dont il moyenne les notes
-    (conception 9.3)."""
+    (conception 9.3) ; `judge`, la fiche du modèle qui juge, s'il n'est pas
+    celui qui joue (conception 9.7)."""
 
     fiche: str
     games: list[GameSpec]
@@ -110,6 +124,7 @@ class Config:
     contrast: int = 1
     series: int = 3
     reports: int = 3
+    judge: str | None = None
 
     def __post_init__(self) -> None:
         keys = [game.key for game in self.games]
@@ -124,7 +139,7 @@ class Config:
         """Le cadre enregistré ; un cadre d'avant les séries rejouées et le
         contraste les garde éteints (sinon une reprise lancerait des rejeux
         rétroactifs), un cadre d'avant les rapports multiples en garde un."""
-        data = {"series": 1, "contrast": 0, "reports": 1, **data}
+        data = {"series": 1, "contrast": 0, "reports": 1, "judge": None, **data}
         if "games" not in data:
             raise ValueError("cadre d'avant le 30 novembre (des scénarios sans joueurs) : "
                              "à recommencer dans un dossier neuf")
@@ -201,18 +216,22 @@ class Optimisation:
 
     def __init__(self, folder: Path, config: Config, service: InferenceService,
                  log: Callable[[str], None] = print,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic,
+                 servers: Servers | None = None):
         self.folder = folder
         self.config = config
-        self.service = service
+        #: le pilote des serveurs, quand l'optimisation les lance elle-même ;
+        #: le service est alors celui du modèle servi
+        self.servers = servers
+        self.service = service if servers is None else servers.service
         self.clock = clock
         self._log = log
         self.fiche = Path(config.fiche)
         self.games = list(config.games)
         self.sheet = ModelSheet.load(self.fiche)
-        #: la fiche du modèle qui juge : celle de l'optimisation, sauf si un
-        #: autre modèle juge (9.6)
-        self.judge_sheet = self.sheet
+        #: la fiche du modèle qui juge — et fait les synthèses et le carnet :
+        #: celle du cadre (9.7), sinon celle du modèle qui joue
+        self.judge_sheet = ModelSheet.load(Path(config.judge)) if config.judge else self.sheet
         #: les rapports du juge par partie : ceux du cadre, sauf au rejugement
         self.judge_reports = config.reports
         #: les réponses du générateur sont contraintes, tant que le serveur
@@ -298,6 +317,16 @@ class Optimisation:
 
     # --- les étapes ---
 
+    def use(self, role: str) -> None:
+        """Avant d'interroger un modèle : celui qui joue et écrit les
+        candidats (`joueur`), ou celui qui juge (`juge`), servi — lancé par
+        le pilote des serveurs au besoin (9.7) ; sans pilote, le serveur est
+        celui qu'on a lancé."""
+        if self.servers is None:
+            return
+        sheet = self.sheet if role == "joueur" else self.judge_sheet
+        self.service = self.servers.ensure(sheet.model)
+
     def seed(self, paths: list[Path]) -> None:
         """Écrit les candidats de départ qui ne le sont pas encore."""
         for path in paths:
@@ -318,12 +347,12 @@ class Optimisation:
             self.log(f"candidat de départ {candidate.name} ({path})")
 
     def evaluate(self, name: str, series: int = 0) -> Evaluation:
-        """Joue et fait juger les parties de la série `series` du candidat qui
-        ne le sont pas encore (graines : `series_seed`). Une partie notée en
-        échec (panne du serveur, défaut de code corrigé depuis) est rejouée :
-        son résultat remplace l'échec, les autres parties tiennent. Un
-        serveur injoignable arrête la boucle sans noter la partie en cours
-        (conception 9.5)."""
+        """Joue les parties de la série `series` du candidat qui ne le sont pas
+        encore (graines : `series_seed`), à juger ensuite (`judge_pending`,
+        conception 9.7). Une partie notée en échec (panne du serveur, défaut
+        de code corrigé depuis) est rejouée : son résultat remplace l'échec,
+        les autres parties tiennent. Un serveur injoignable arrête la boucle
+        sans noter la partie en cours (conception 9.5)."""
         folder = self.candidates_dir / name
         path = folder / "evaluation.json"
         evaluation = self.evaluation(name)
@@ -335,14 +364,14 @@ class Optimisation:
         for index, spec in enumerate(self.games, start=1):
             if (spec.key, series) in games:
                 continue
+            self.use("joueur")
             started = self.clock()
             stem = spec.key if series == 0 else f"{spec.key}-s{series}"
             try:
-                result = play_and_judge(
+                result = play_game(
                     self.service, sheet, spec, series_seed(series, index), duration,
-                    self.config.factor * duration,
-                    self.judge_of(folder / "parties", stem),
-                    recording=folder / "parties" / f"{stem}.json.gz",
+                    self.config.factor * duration, folder / "parties" / f"{stem}.json.gz",
+                    Verdict(error=PENDING),
                     meta={"candidat": name, "reglages_fichier": str(folder / "reglages.toml")})
             except ServerUnreachable:
                 raise  # le serveur est mort : la boucle s'arrête, la partie n'est pas notée
@@ -359,13 +388,56 @@ class Optimisation:
             evaluation.games = sorted([*games.values(), *failed],
                                       key=lambda game: (game.series, self._rank(game.key)))
             _write_json(path, evaluation.to_json())
-            verdict = result.verdict
+            if not _failed(result):
+                self.log(f"{name} / {stem} : {result.game_seconds:.0f} s de jeu en "
+                         f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}")
+        return evaluation
+
+    def judge_pending(self, workers: int = JUDGE_WORKERS) -> int:
+        """Fait juger les parties jouées et pas encore jugées, de tous les
+        candidats, plusieurs à la fois, sur leur enregistrement
+        (`recorded_overview`) ; une partie sans enregistrement lisible est
+        notée en échec (la boucle la rejouera). Rend le nombre de parties
+        jugées. Un serveur injoignable arrête tout (conception 9.7)."""
+        evaluations = {name: self.evaluation(name) for name in self.names()}
+        todo = [(name, index, game) for name, evaluation in evaluations.items()
+                for index, game in enumerate(evaluation.games) if _pending(game)]
+        if not todo:
+            return 0
+        self.use("juge")
+        scenarios = {spec.scenario.name: spec.scenario for spec in self.games}
+        lock = threading.Lock()
+        started = self.clock()
+
+        def one(name: str, index: int, game: GameResult) -> None:
+            folder = self.candidates_dir / name / "parties"
+            stem = game.key if game.series == 0 else f"{game.key}-s{game.series}"
+            begun = self.clock()
+            try:
+                overview = recorded_overview(folder / f"{stem}.json.gz")
+            except (OSError, ValueError) as error:
+                verdict = Verdict(error=f"{FAILED_PREFIX} : jugement impossible ({error})")
+            else:
+                verdict = self.judge_of(folder, stem)(
+                    scenario_text(scenarios[game.scenario]), overview, game.game_seconds,
+                    game.stopped, game.players)
+            with lock:
+                evaluation = evaluations[name]
+                evaluation.games[index] = replace(game, verdict=verdict)
+                _write_json(self.candidates_dir / name / "evaluation.json",
+                            evaluation.to_json())
             judged = (f"impression {verdict.overall:.2f}" if not verdict.error
                       else f"non jugée : {verdict.error}")
-            self.log(f"{name} / {stem} : {result.game_seconds:.0f} s de jeu en "
-                     f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}, "
-                     f"{judged} ({self.clock() - started:.0f} s en tout)")
-        return evaluation
+            self.log(f"{name} / {stem} : {judged} ({self.clock() - begun:.0f} s)")
+
+        self.log(f"{len(todo)} parties à juger par {self.judge_sheet.model}, "
+                 f"{self.judge_reports} rapports chacune, {workers} à la fois")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(one, *item) for item in todo]
+            for future in futures:
+                future.result()  # relance une panne du serveur
+        self.log(f"{len(todo)} parties jugées en {self.clock() - started:.0f} s")
+        return len(todo)
 
     def judge_of(self, folder: Path, stem: str
                  ) -> Callable[[str, str, float, bool, Sequence[str]], Verdict]:
@@ -390,18 +462,21 @@ class Optimisation:
         return judge_game
 
     def _asker(self, folder: Path, stem: str, tokens: int, sampling: Sampling,
-               constraint: str | None = None) -> Callable[[str, str], str]:
+               constraint: str | None = None,
+               sheet: ModelSheet | None = None) -> Callable[[str, str], str]:
         """Un interrogateur qui garde chaque réponse brute dans `folder`, à la
         suite de celles d'une session précédente ; `constraint` : l'expression
-        régulière que suit la réponse."""
+        régulière que suit la réponse ; `sheet` : la fiche du modèle interrogé
+        (celle du modèle qui joue par défaut)."""
         count = len(list(folder.glob(f"{stem}-*.txt"))) if folder.exists() else 0
+        sheet = sheet or self.sheet
 
         def ask(system: str, user: str) -> str:
             nonlocal count
             count += 1
             used = constraint if self._constraints else None
             try:
-                answer = chat(self.service, self.sheet, system, user, tokens, sampling, used)
+                answer = chat(self.service, sheet, system, user, tokens, sampling, used)
             except ServerUnreachable:
                 raise
             except SGLangError as error:
@@ -411,7 +486,7 @@ class Optimisation:
                 self._constraints = False
                 self.log(f"contrainte de réponse refusée par le serveur ({error}) : "
                          f"réponses libres, vérifiées après coup")
-                answer = chat(self.service, self.sheet, system, user, tokens, sampling)
+                answer = chat(self.service, sheet, system, user, tokens, sampling)
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{stem}-{count}.txt").write_text(answer, encoding="utf-8")
             return answer
@@ -440,6 +515,7 @@ class Optimisation:
                          self.synthesis(name, evaluations[name]))
         shown = [shown_of(n) for n in order[: self.config.best]]
         contrast = [shown_of(n) for n in worst]
+        self.use("joueur")  # les synthèses d'abord : elles sont du juge (9.7)
         task = task_text(self.games, self.config.duration, self.config.factor)
         carnet = self.notebook()
         context = context_text(carnet, shown, len(order), self.config.duration, contrast)
@@ -557,7 +633,9 @@ class Optimisation:
             return stored["texte"]
         if count == 0:
             return None
-        ask = self._asker(folder / "parties", "synthese", SYNTHESIS_TOKENS, SYNTHESIS_SAMPLING)
+        self.use("juge")
+        ask = self._asker(folder / "parties", "synthese", SYNTHESIS_TOKENS, SYNTHESIS_SAMPLING,
+                          sheet=self.judge_sheet)
         try:
             text = parse_synthesis(ask(SYNTHESIS_SYSTEM, synthesis_text(
                 self.candidate(name), evaluation, self.config.duration)))
@@ -584,9 +662,10 @@ class Optimisation:
                    for n in order if generation_of(n) == generation]
         carnet = self.notebook()
         if results:
+            self.use("juge")
             user = notebook_text(generation, results, carnet, self.config.duration)
             ask = self._asker(self.folder / "generations" / f"g{generation:02d}", "carnet",
-                              NOTEBOOK_TOKENS, NOTEBOOK_SAMPLING)
+                              NOTEBOOK_TOKENS, NOTEBOOK_SAMPLING, sheet=self.judge_sheet)
             task = task_text(self.games, self.config.duration, self.config.factor)
             try:
                 carnet = parse_notebook(ask(task, user))
@@ -649,33 +728,45 @@ class Optimisation:
         return ("# Optimisation — classement\n\n" + "\n".join(rows)
                 + "\n\n## Carnet d'enseignements\n\n" + (self.notebook() or "(vide)") + "\n")
 
+    def prepare_syntheses(self) -> None:
+        """Les synthèses des candidats que la génération suivante montrera au
+        générateur, faites tant que le juge est servi (9.7) : le générateur
+        les retrouvera dans leur dossier."""
+        evaluations = self.evaluated()
+        order = self.ranked(evaluations)
+        worst = order[self.config.best:][-self.config.contrast:] if self.config.contrast else []
+        for name in [*order[: self.config.best], *worst]:
+            self.synthesis(name, evaluations[name])
+
     def run(self, generations: int, seeds: list[Path]) -> None:
         """Mène l'optimisation jusqu'à la génération `generations` comprise (0 :
-        les seuls candidats de départ), en reprenant où elle en était. Un
-        serveur injoignable l'arrête proprement : une ligne dans le journal,
-        puis la même commande, après la reprise du serveur, reprend (conception
-        9.5)."""
+        les seuls candidats de départ), en reprenant où elle en était. Chaque
+        génération a deux temps (conception 9.7) : le modèle qui joue écrit
+        les candidats, puis les meilleurs rejouent une série et les nouveaux
+        jouent la leur ; le juge juge ensuite toutes ces parties, récrit le
+        carnet et prépare les synthèses de la génération suivante. Un serveur
+        injoignable l'arrête proprement : une ligne dans le journal, puis la
+        même commande, après la reprise du serveur, reprend (conception 9.5)."""
         self.seed(seeds)
         if not self.names(0):
             raise ValueError("aucun candidat de départ")
-        for generation in range(generations + 1):
-            try:
+        try:
+            for generation in range(generations + 1):
                 if generation > 0:
-                    self.replay(generation)
                     self.generate(generation)
+                    self.replay(generation)
                 for name in self.names(generation):
                     self.evaluate(name)
+                self.judge_pending()
                 self.update_notebook(generation)
-            except ServerUnreachable:
-                self.log("serveur injoignable : arrêt ; relancer le serveur, "
-                         "puis la même commande pour reprendre")
-                return
-            (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
-            self.log(f"génération {generation} terminée")
-        # les meilleurs de la dernière génération rejouent aussi : le haut du
-        # classement final ne repose pas sur une seule série
-        try:
+                if generation < generations:
+                    self.prepare_syntheses()
+                (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
+                self.log(f"génération {generation} terminée")
+            # les meilleurs de la dernière génération rejouent aussi : le haut
+            # du classement final ne repose pas sur une seule série
             self.replay(generations + 1)
+            self.judge_pending()
         except ServerUnreachable:
             self.log("serveur injoignable : arrêt ; relancer le serveur, "
                      "puis la même commande pour reprendre")
