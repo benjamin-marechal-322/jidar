@@ -420,6 +420,30 @@ Affiche le modèle servi, les précisions (`kv_cache_dtype`, `mamba_ssm_dtype`),
 la charge et si les priorités sont actives. Utile après un changement de
 serveur : le nom du modèle seul ne distingue pas deux configurations.
 
+## Le serveur lancé par l'optimiseur
+
+Avec `--serveurs`, l'optimiseur lance lui-même les serveurs, en arrière-plan,
+dans un conteneur nommé `jidar-sglang` (sans terminal à lui, donc sans
+Ctrl+C) ; il le laisse tourner quand il s'arrête. Pour le voir, suivre son
+journal ou l'arrêter, dans PowerShell :
+
+```powershell
+docker ps                          # ce qui tourne (le serveur : jidar-sglang)
+docker logs -f --tail 50 jidar-sglang   # son journal (Ctrl+C pour sortir)
+docker stop jidar-sglang           # l'arrêter
+docker rm -f jidar-sglang          # l'arrêter et le supprimer, s'il résiste
+```
+
+Pendant une optimisation, arrêter d'abord l'optimiseur (Ctrl+C dans son
+terminal), puis le serveur : l'optimiseur relance un serveur qui meurt
+(trois fois au plus).
+
+Arrêter le conteneur ne rend pas toute la mémoire vive : Docker Desktop
+tourne dans une machine virtuelle WSL 2 (`VmmemWSL` dans le Gestionnaire des
+tâches) qui garde en cache les fichiers lus — les poids des modèles, une
+quinzaine de gigaoctets chacun — et ne les rend pas d'elle-même à Windows.
+Pour tout rendre : quitter Docker Desktop, puis `wsl --shutdown`.
+
 ## Utiliser le serveur
 
 - **Démo des participants LLM** (Yoko et Zorro face à une MJ scriptée) :
