@@ -118,7 +118,7 @@ def rejudge(source: Path, dest: Path, service: InferenceService, workers: int = 
     run.log(f"rejugement de {source.name} : {copied} fichiers recopiés, {marked} parties "
             f"de plus à rejuger")
     started = clock()
-    run.judge_pending(workers)
+    run.judge_pending(workers=workers)
     (dest / "resume.md").write_text(run.summary(), encoding="utf-8")
     run.log(f"rejugement terminé en {clock() - started:.0f} s")
     return run

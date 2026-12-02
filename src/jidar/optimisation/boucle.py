@@ -26,7 +26,7 @@ import shutil
 import threading
 import time
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -393,13 +393,15 @@ class Optimisation:
                          f"{result.wall_seconds:.0f} s{' (arrêtée)' if result.stopped else ''}")
         return evaluation
 
-    def judge_pending(self, workers: int = JUDGE_WORKERS) -> int:
-        """Fait juger les parties jouées et pas encore jugées, de tous les
-        candidats, plusieurs à la fois, sur leur enregistrement
+    def judge_pending(self, names: Collection[str] | None = None,
+                      workers: int = JUDGE_WORKERS) -> int:
+        """Fait juger les parties jouées et pas encore jugées, des candidats
+        `names` (tous si None), plusieurs à la fois, sur leur enregistrement
         (`recorded_overview`) ; une partie sans enregistrement lisible est
         notée en échec (la boucle la rejouera). Rend le nombre de parties
         jugées. Un serveur injoignable arrête tout (conception 9.7)."""
-        evaluations = {name: self.evaluation(name) for name in self.names()}
+        evaluations = {name: self.evaluation(name) for name in self.names()
+                       if names is None or name in names}
         todo = [(name, index, game) for name, evaluation in evaluations.items()
                 for index, game in enumerate(evaluation.games) if _pending(game)]
         if not todo:
@@ -496,18 +498,29 @@ class Optimisation:
             return answer
         return ask
 
+    def missing(self, generation: int) -> list[str]:
+        """Les candidats de la génération qui restent à écrire (ni écrits, ni
+        abandonnés, ni écartés)."""
+        answers = self.folder / "generations" / f"g{generation:02d}"
+        aside = self.set_aside
+        return [name for name in (f"g{generation:02d}-{index:02d}"
+                                  for index in range(1, self.config.candidates + 1))
+                if not (self.candidates_dir / name / "candidat.json").exists()
+                and not (answers / f"{name}.abandon").exists() and name not in aside]
+
+    def replayed(self, generation: int) -> list[str]:
+        """Les candidats qui rejouent une série au début de la génération."""
+        path = self.folder / "generations" / f"g{generation:02d}" / "rejeux.json"
+        aside = self.set_aside
+        return [item["candidat"] for item in _read_json(path, [])
+                if item["candidat"] not in aside]
+
     def generate(self, generation: int) -> None:
         """Écrit les candidats de la génération qui ne le sont pas encore, au vu
         des meilleurs candidats des générations précédentes (conception 9.4) :
         un appel décide de leurs intentions, puis un appel par candidat, en
         parallèle, réalise la sienne."""
-        answers = self.folder / "generations" / f"g{generation:02d}"
-        missing = [f"g{generation:02d}-{index:02d}"
-                   for index in range(1, self.config.candidates + 1)]
-        aside = self.set_aside
-        missing = [name for name in missing
-                   if not (self.candidates_dir / name / "candidat.json").exists()
-                   and not (answers / f"{name}.abandon").exists() and name not in aside]
+        missing = self.missing(generation)
         if not missing:
             return  # rien à écrire : pas de synthèse à refaire pour rien
         evaluations = self.evaluated(until=generation)
@@ -732,23 +745,15 @@ class Optimisation:
         return ("# Optimisation — classement\n\n" + "\n".join(rows)
                 + "\n\n## Carnet d'enseignements\n\n" + (self.notebook() or "(vide)") + "\n")
 
-    def prepare_syntheses(self) -> None:
-        """Les synthèses des candidats que la génération suivante montrera au
-        générateur, faites tant que le juge est servi (9.7) : le générateur
-        les retrouvera dans leur dossier."""
-        evaluations = self.evaluated()
-        order = self.ranked(evaluations)
-        worst = order[self.config.best:][-self.config.contrast:] if self.config.contrast else []
-        for name in [*order[: self.config.best], *worst]:
-            self.synthesis(name, evaluations[name])
-
     def run(self, generations: int, seeds: list[Path]) -> bool:
         """Mène l'optimisation jusqu'à la génération `generations` comprise (0 :
-        les seuls candidats de départ), en reprenant où elle en était. Chaque
-        génération a deux temps (conception 9.7) : le modèle qui joue écrit
-        les candidats, puis les meilleurs rejouent une série et les nouveaux
-        jouent la leur ; le juge juge ensuite toutes ces parties, récrit le
-        carnet et prépare les synthèses de la génération suivante. Un serveur
+        les seuls candidats de départ), en reprenant où elle en était. Une
+        génération (conception 9.7) : les meilleurs rejouent une série, que
+        le juge juge ; le modèle qui joue écrit les candidats au vu de ces
+        notes fraîches (les synthèses, du juge, d'abord), puis les nouveaux
+        jouent leur série ; le juge la juge et récrit le carnet. Avec deux
+        modèles, quatre changements de serveur par génération (un peu moins
+        de deux minutes chacun, `exps/changement_serveur/`). Un serveur
         injoignable l'arrête proprement : une ligne dans le journal, puis la
         même commande, après la reprise du serveur, reprend (conception 9.5).
         Rend True si tout est fait, False après une panne du serveur."""
@@ -757,20 +762,22 @@ class Optimisation:
             raise ValueError("aucun candidat de départ")
         try:
             for generation in range(generations + 1):
+                # génération finie (son carnet écrit) : ce qui reste à juger —
+                # une partie en échec rejouée — le sera avec la première
+                # génération non finie, sans changer de serveur pour rien
+                finished = (self.folder / "carnets" / f"g{generation:02d}.md").exists()
                 if generation > 0:
-                    self.generate(generation)
                     self.replay(generation)
+                    if not finished and self.missing(generation):
+                        # le générateur voit les rejeux, jugés avant lui
+                        self.judge_pending(self.replayed(generation))
+                    self.generate(generation)
                 for name in self.names(generation):
                     self.evaluate(name)
-                if (self.folder / "carnets" / f"g{generation:02d}.md").exists():
-                    # génération finie : ce qui reste à juger (une partie en
-                    # échec rejouée) le sera avec la première génération non
-                    # finie, sans changer de serveur pour rien
+                if finished:
                     continue
                 self.judge_pending()
                 self.update_notebook(generation)
-                if generation < generations:
-                    self.prepare_syntheses()
                 (self.folder / "resume.md").write_text(self.summary(), encoding="utf-8")
                 self.log(f"génération {generation} terminée")
             # les meilleurs de la dernière génération rejouent aussi : le haut

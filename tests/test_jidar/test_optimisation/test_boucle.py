@@ -360,13 +360,11 @@ def test_the_generator_sees_a_synthesis_of_the_reports_redone_after_new_games(tm
     assert "— rapport :" not in first
     stored = json.loads((tmp_path / "candidats" / "g00-defaut" / "synthese.json").read_text(
         encoding="utf-8"))
-    # préparée par le juge à la fin de la génération 0 : la série rejouée vient
-    # après l'écriture des candidats (conception 9.7)
-    assert stored["parties"] == 1 and server.syntheses == 1
-    # refaite après la série rejouée, puis plus sans partie nouvelle
-    assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 2")
-    assert run.synthesis("g00-defaut", run.evaluation("g00-defaut")).startswith("Synthèse n° 2")
-    assert server.syntheses == 2
+    assert stored["parties"] == 2  # la série rejouée au début de la génération 1 comprise
+    # sans partie nouvelle, la synthèse n'est pas refaite
+    evaluation = run.evaluation("g00-defaut")
+    assert run.synthesis("g00-defaut", evaluation).startswith("Synthèse n° 1")
+    assert server.syntheses == 1
 
 
 def test_without_a_readable_synthesis_the_generator_sees_one_report_per_composition(tmp_path):
@@ -678,10 +676,12 @@ def test_one_model_plays_and_another_judges_with_two_switches_per_generation(tmp
     gemma, judge = run.sheet.model, run.judge_sheet.model
     assert judge == "RedHatAI/Qwen3.8-27B-INT4" != gemma
     run.run(2, [DEFAULT])
-    final = json.loads((tmp_path / "generations" / "g03" / "rejeux.json").read_text(
-        encoding="utf-8"))
-    # trois générations, puis les rejeux finaux s'il y en a
-    assert pilot.switches() == [gemma, judge] * (3 + bool(final))
+    replays = [bool(json.loads((tmp_path / "generations" / f"g{g:02d}" / "rejeux.json"
+                               ).read_text(encoding="utf-8"))) for g in (1, 2, 3)]
+    # chaque génération : les rejeux s'il y en a, puis les nouveaux candidats,
+    # chaque fois joués puis jugés ; enfin les rejeux finaux s'il y en a
+    expected = [gemma, judge] * (1 + replays[0] + 1 + replays[1] + 1 + replays[2])
+    assert pilot.switches() == expected and any(replays)
     assert all(not g.verdict.error for n in run.names() for g in run.evaluation(n).games)
     pilot.asked.clear()
     Optimisation.open(tmp_path, server.fake, log=lambda text: None, servers=pilot).run(
@@ -742,4 +742,4 @@ def test_resuming_a_generation_cut_while_playing_switches_only_once(tmp_path, mo
     again = Optimisation.open(tmp_path, server.fake, log=lambda text: None, servers=pilot)
     assert again.run(1, [DEFAULT])
     gemma, judge = again.sheet.model, again.judge_sheet.model
-    assert pilot.switches()[:2] == [gemma, judge]
+    assert pilot.switches() == [gemma, judge]

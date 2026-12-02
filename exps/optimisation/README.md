@@ -24,7 +24,7 @@ par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
 `--rapports` (3 rapports du juge par partie, dont il moyenne les notes),
 `--juge` (la fiche du modèle qui juge, fait les synthèses et le carnet, s'il
 n'est pas celui qui joue), `--serveurs` (`serveurs.toml` : l'optimiseur
-lance lui-même le serveur de chaque modèle, et passe de l'un à l'autre deux
+lance lui-même le serveur de chaque modèle, et passe de l'un à l'autre quatre
 fois par génération ; conception 9.7),
 `--duree` (150 s de jeu par partie), `--carnet` (le carnet de départ d'une
 optimisation neuve, celui d'une autre par exemple), `--facteur` (borne en temps réel : la

@@ -2185,10 +2185,10 @@ candidats : ce qui marche, ce qui ne marche pas, les pistes à essayer.
 ## 9.5 La boucle et son dossier
 
 `boucle.Optimisation` mène les générations 0 à N : écrire les départs, puis
-pour chaque génération écrire les candidats manquants, faire rejouer les
-meilleurs, jouer les parties manquantes, puis les faire juger, récrire le
-carnet, préparer les synthèses de la génération suivante et récrire le
-classement (9.7 : deux temps, un par modèle).
+pour chaque génération faire rejouer les meilleurs et juger ces parties,
+écrire les candidats manquants, jouer leurs parties et les faire juger,
+récrire le carnet, récrire le classement (9.7 : un modèle joue, un autre
+juge).
 
 **Séries rejouées.** Une partie varie beaucoup d'une graine à l'autre (0,8
 point d'impression en moyenne), le juge presque pas (`exps/optimisation/
@@ -2272,26 +2272,28 @@ critères du MJ, de la langue et des profils, contre 75 à 98 %). Ses rapports
 relèvent des fautes que Gemma laisse passer. Un seul serveur tient sur la
 carte.
 
-**Deux temps par génération.** Le modèle qui joue écrit les candidats (les
-synthèses, du juge, sont prêtes), puis les meilleurs rejouent une série et
-les nouveaux jouent la leur : chaque partie est enregistrée et notée « à
-juger » (`PENDING`). Puis le juge juge toutes ces parties sur leur
-enregistrement, plusieurs à la fois (`judge_pending`, six à la fois), récrit
-le carnet et prépare les synthèses des candidats que la génération suivante
-montrera (`prepare_syntheses`). Les séries rejouées viennent donc après
-l'écriture des candidats : le générateur en voit les notes une génération
-plus tard — le prix de deux changements de serveur par génération au lieu
-de quatre. Une partie à juger compte comme jouée pour sa série, pas dans les
-notes.
+**Quatre temps par génération.** Les meilleurs rejouent une série : chaque
+partie est enregistrée et notée « à juger » (`PENDING`) ; le juge la juge
+sur son enregistrement (`judge_pending`, six à la fois). Le modèle qui joue
+écrit les candidats au vu de ces notes fraîches — les synthèses, du juge,
+faites d'abord. Les nouveaux jouent leur série, que le juge juge ; il récrit
+le carnet. Avec deux modèles, quatre changements de serveur par génération
+(deux s'il n'y a pas de rejeux) : un changement prend un peu moins de deux
+minutes (`exps/changement_serveur/`, 2 décembre : 102 s pour Qwen, 105 s
+pour Gemma, 177 s pour le premier lancement), quelques minutes sur deux à
+trois heures de génération. Un ordre à deux changements, les rejeux joués
+après l'écriture des candidats, aurait montré au générateur les séries
+rejouées une génération plus tard : écarté (Benjamin). Une partie à juger
+compte comme jouée pour sa série, pas dans les notes.
 
 **Le pilote** (`serveurs.Servers`, `optimiser.py --serveurs
 exps/optimisation/serveurs.toml`). Avant toute étape qui interroge un modèle
 — jouer une partie, écrire les candidats, juger, une synthèse, le carnet —,
 l'optimisation demande ce modèle (`Optimisation.use`) ; seulement s'il y a
-quelque chose à faire ; et une génération finie (son carnet écrit) ne fait
-pas juger à la reprise ce qui resterait à juger — une partie en échec
-rejouée —, laissé à la première génération non finie : une reprise passe
-une fois de Gemma à Qwen, pas davantage. Si le serveur du port sert un autre modèle, le
+quelque chose à faire. À la reprise, une génération finie (son carnet
+écrit) ne fait rien juger — une partie en échec rejouée le sera avec la
+première génération non finie —, et les rejeux ne sont jugés à part que si
+des candidats restent à écrire : pas de changement de serveur pour rien. Si le serveur du port sert un autre modèle, le
 pilote arrête les conteneurs qui publient le port, lance celui du modèle
 (`docker run -d --name jidar-sglang`, options et commande du fichier,
 reprises de `doc/serveurs.md`), attend qu'il annonce ce modèle
