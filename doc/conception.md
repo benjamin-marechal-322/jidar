@@ -2137,6 +2137,11 @@ dont elle part, et pour intention ce qu'il dit avoir fait (sa partie
 INTENTION) : il peut s'écarter du plan pour rester dans le cadre (essai7,
 g03-01 : l'intention prévoyait un exposant de 0,0005, sous la borne de
 0,001). L'appel « intentions » rappelle d'ailleurs les bornes des réglages.
+Une intention qui ne part de rien porte sur les textes : le candidat reprend
+les réglages du mieux classé pour ceux qu'elle ne nomme pas, et l'exemple de
+réglages du message système ne propose aucune valeur d'exposant (essai9,
+g02-04 : parti de rien, il avait recopié les exposants de l'exemple, tous à
+1 — 1 700 gestes de la main en quatre parties, impression 1,02 partout).
 
 **Synthèse des rapports.** Pour chaque candidat montré, le générateur ne
 voit pas les rapports des parties un à un, mais leur synthèse, écrite par le

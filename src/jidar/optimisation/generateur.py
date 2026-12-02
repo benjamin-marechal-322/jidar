@@ -123,16 +123,19 @@ annuler_aparte = "…"
 # probabilité) ; mais une probabilité proche de 1 le reste : 0.9 devient
 # 0.21 avec k = 0.1, encore 0.023 avec k = 0.01, à chaque question. Mêmes
 # clés que les libellés hors « rien » et « _parle » : lever ou baisser la main
-# a le même exposant, qu'il ait la parole ou non.
-parole_silence = 1.0
-parole_coupe = 1.0
-lever_main = 1.0
-baisser_main = 1.0
-interrompre = 1.0
-penser = 1.0
-arreter_penser = 1.0
-aparte = 1.0
-annuler_aparte = 1.0
+# a le même exposant, qu'il ait la parole ou non. Une action fréquente
+# laissée à 1 se déclenche en boucle : à dix questions par seconde, la table
+# devient injouable (essai9, g02-04 : 1 partout, 1 700 gestes de la main en
+# quatre parties, impression 1).
+parole_silence = …
+parole_coupe = …
+lever_main = …
+baisser_main = …
+interrompre = …
+penser = …
+arreter_penser = …
+aparte = …
+annuler_aparte = …
 
 [tirage]
 # Le tirage des tokens de <parler> et de <penser> (pas de <agir>).
@@ -348,7 +351,9 @@ CANDIDATE_TAIL = """
 
 Écris le candidat {name}, nouveau et complet, qui réalise l'intention {index} — les autres \
 sont réalisées par d'autres : reste dans la tienne. Pars des candidats qu'elle nomme, \
-recopie ce qui ne change pas et fais les changements qu'elle décrit, dans le cadre. Puis, \
+recopie ce qui ne change pas et fais les changements qu'elle décrit, dans le cadre ; une \
+intention qui ne part de rien porte sur les textes : pour les réglages qu'elle ne nomme pas, \
+reprends ceux du candidat le mieux classé. Puis, \
 dans la partie INTENTION, à la fin, dis en deux à cinq phrases ce que tu as fait (si tu \
 t'es écarté de l'intention, par exemple pour respecter une borne, dis-le)."""
 

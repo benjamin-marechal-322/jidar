@@ -64,6 +64,12 @@ def test_the_task_describes_everything_a_candidate_holds():
         assert text in task, text
 
 
+def test_the_settings_example_suggests_no_exponent_value():
+    task = task_text([GameSpec(SCENARIOS / "train-de-minuit.md", ("Yoko",))], 150, 1)
+    block = task[task.index("[exposants]"): task.index("[tirage]")]
+    assert "lever_main = …" in block and "= 1.0" not in block
+
+
 def test_a_candidate_reads_back_from_its_own_text():
     candidate = seed()
     again = parse(candidate_text(candidate), "g01-01", ["g00-defaut"], 1)
@@ -294,6 +300,9 @@ def test_each_candidate_request_shares_the_context_and_lists_every_intention():
     assert "1. Part de : g01-02, g00-defaut." in request
     assert "2. Part de : rien" in request
     assert "Écris le candidat g02-02, nouveau et complet, qui réalise l'intention 2" in request
+    # une idée neuve garde les réglages du mieux classé (essai9, g02-04 : des
+    # exposants recopiés à 1 rendaient la table injouable)
+    assert "reprends ceux du candidat le mieux classé" in request
     # le repli, un à un, garde le même début
     assert user_text("g02-01", "- un point", [Shown(seed(), evaluation(4), 1)], 3, [],
                      150).startswith(context)
