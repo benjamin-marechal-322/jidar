@@ -2058,7 +2058,9 @@ le marché aux souvenirs avec Zorro seul (le réservé, seul face à la MJ).
 Le juge (`juge.py`) — le modèle du serveur, dans le gabarit de chat de
 `Optimisation.judge_sheet` (celle de l'optimisation par défaut) — reçoit le scénario,
 qui est à la table et le tempérament de chacun, la vue
-d'ensemble de la partie (2.9, pensées comprises) et sa durée atteinte. Il
+d'ensemble de la partie (2.9, pensées comprises) et sa durée de jeu
+atteinte — rien du calcul : ni la durée demandée, ni l'arrêt d'une partie
+trop lente (Benjamin, 3 décembre). Il
 sait qu'il ne voit que le début d'une partie, coupé à durée fixe — souvent
 au milieu d'une phrase, parfois avant la fin de l'introduction —, et qu'il
 ne doit compter ni cette coupure ni la brièveté comme des défauts de la
@@ -2071,8 +2073,13 @@ averti seulement de la coupure, il notait 5 presque partout (essai7
 rejugé : 5 à la langue, à la pertinence, aux profils et aux critères du MJ
 dans neuf parties sur dix).
 
-Il écrit d'abord un rapport, tiré (température 0,3), contraint à un
-paragraphe suivi de l'en-tête « Notes : ». Puis chaque note — les treize
+Il écrit d'abord un rapport, tiré (température 0,3) : complet sans être
+bavard, un paragraphe par axe — les critères lui sont présentés groupés par
+axe —, puis un sur l'impression d'ensemble, avec des exemples tirés du
+transcript, sans détail superflu ni résumé de l'histoire (Benjamin, 3
+décembre : un rapport plus complet rend les notes plus pertinentes ; avant,
+un seul paragraphe de quatre à huit phrases). Il est contraint à cinq
+paragraphes au plus, suivis de l'en-tête « Notes : ». Puis chaque note — les treize
 critères (`criteres.py`) et l'impression d'ensemble (« aurait-on envie de
 jouer à cette table ? ») — est **lue en probabilités** (Benjamin, 1er
 décembre), en une seule requête : une fin « - clé : » par note, après le
@@ -2093,9 +2100,12 @@ lire les notes en probabilités n'a pas réduit son bruit (0,52 par jugement,
 contre 0,49 en les tirant ; essai7 rejugé deux fois, 1er décembre). Pas de
 génération déterministe du rapport : prendre à chaque pas le token le plus
 probable donne parfois des textes étranges (Benjamin). Le juge écrit donc
-plusieurs rapports par partie (`Config.reports`, 3 par défaut, 1 pour un
-cadre d'avant), en même temps ; leurs probabilités sont moyennées, puis
-chaque note en est tirée, ce qui divise le bruit du rapport par √3. Le
+plusieurs rapports par partie (`Config.reports` : 10 depuis essai10,
+`optimiser.py --rapports` ; 3 avant, 1 pour un cadre plus ancien), en même
+temps ; leurs probabilités sont moyennées, puis chaque note en est tirée,
+ce qui divise le bruit du rapport par √10 (0,52 → 0,16 par jugement,
+attendu). Le bruit d'une partie à l'autre (0,6 à 0,8), lui, reste : c'est
+lui qui domine. Le
 premier rapport est le rapport de la partie, les autres sont gardés
 (`Verdict.reports`). Les notes sont aussi lues sans rapport, juste après la
 partie (`Verdict.direct`), à titre de mesure : quasi déterministes, valent-

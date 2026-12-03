@@ -105,7 +105,7 @@ def main() -> None:
     parser.add_argument("--sans-telemetrie", action="store_true",
                         help="sans la télémétrie de la carte et du serveur (dans "
                              "<dossier>/telemetrie/)")
-    parser.add_argument("--rapports", type=int, default=3,
+    parser.add_argument("--rapports", type=int, default=10,
                         help="rapports du juge par partie, dont il moyenne les notes")
     parser.add_argument("--carnet", default=None,
                         help="le carnet d'enseignements d'une optimisation neuve : un fichier "

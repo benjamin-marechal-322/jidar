@@ -1,5 +1,5 @@
 """Le juge (conception 9.3) : le modèle du serveur lit une partie — sa vue
-d'ensemble, pensées comprises —, écrit un court rapport, puis chaque note,
+d'ensemble, pensées comprises —, écrit un rapport, puis chaque note,
 critère par critère et l'impression d'ensemble, est lue en probabilités :
 l'espérance de la note sur 1 à 5, ou « non évaluable » (NA) quand NA
 l'emporte (Benjamin, 1er décembre : sans le hasard du tirage des chiffres)."""
@@ -14,7 +14,7 @@ from jidar.inference import CancelToken, Context, InferenceService, Sampling
 from jidar.participants.llm import ModelSheet
 
 from .cadre import briefs_text
-from .criteres import CRITERIA, KEYS, OVERALL
+from .criteres import AXES, CRITERIA, KEYS, OVERALL
 
 SYSTEM = """Tu es un juge expérimenté de parties de jeu de rôle, chargé d'évaluer une table \
 virtuelle où tous les participants sont des IA : une maîtresse du jeu, Vera, et un à quatre \
@@ -44,13 +44,16 @@ ce qu'on attend d'une IA. L'échelle, pour chaque critère comme pour l'impressi
 - 1 — ne fonctionne pas.
 Un défaut que tu relèves dans ton rapport interdit le 5 au critère qu'il touche.
 
-Les critères :
+Les critères, par axe :
+
 {criteria}
 
 Et une impression d'ensemble, notée à part : {overall}
 
-Ta réponse : d'abord ton rapport, en un seul paragraphe de quatre à huit phrases — ce qui \
-marche, ce qui ne marche pas, avec des exemples précis tirés du transcript. Puis une ligne \
+Ta réponse : d'abord ton rapport, complet sans être bavard : un paragraphe par axe — \
+{axes} —, puis un sur l'impression d'ensemble. Dans chacun, ce qui marche et ce qui ne \
+marche pas, au regard de chaque critère de l'axe, avec des exemples précis tirés du \
+transcript ; pas de détail superflu, pas de résumé de l'histoire. Puis une ligne \
 vide, la ligne « Notes : », et une ligne par critère, dans l'ordre : « - clé : note », la \
 note de 1 à 5, ou NA si la partie ne permet pas d'en juger ; enfin « - impression : note », \
 de 1 à 5, jamais NA :
@@ -111,9 +114,10 @@ NOTES = ("1", "2", "3", "4", "5")
 NA = "NA"
 NOTES_HEADER = "\n\nNotes :\n"
 OVERALL_KEY = "impression"
-#: Le rapport : un paragraphe, puis l'en-tête des notes (contrainte de
+#: Le rapport : un paragraphe par axe et un pour l'impression (au plus),
+#: puis l'en-tête des notes (contrainte de
 #: génération).
-REPORT_PATTERN = r"[^\n]+\n\nNotes :\n"
+REPORT_PATTERN = r"(?:[^\n]+\n\n){1,%d}Notes :\n" % (len(AXES) + 1)
 
 
 def _line(key: str) -> str:
@@ -121,22 +125,24 @@ def _line(key: str) -> str:
 
 
 def system_text() -> str:
-    criteria = "\n".join(f"- {c.key} — {c.text}" for c in CRITERIA)
+    # groupés par axe : le rapport en suit les axes
+    criteria = "\n\n".join(
+        f"{name} :\n" + "\n".join(f"- {c.key} — {c.text}" for c in CRITERIA if c.axis == axis)
+        for axis, name in AXES.items())
     lines = "\n".join(f"{_line(key)} …" for key in (*KEYS, OVERALL_KEY))
-    return SYSTEM.format(criteria=criteria, overall=OVERALL, lines=lines)
+    axes = ", ".join(name[0].lower() + name[1:] for name in AXES.values())
+    return SYSTEM.format(criteria=criteria, overall=OVERALL, lines=lines, axes=axes)
 
 
-def user_text(scenario: str, overview: str, game_seconds: float, duration: float,
-              stopped: bool, players: Sequence[str] | None = None) -> str:
+def user_text(scenario: str, overview: str, game_seconds: float,
+              players: Sequence[str] | None = None) -> str:
     """Le message du juge : le scénario, qui est à la table (Vera et les
-    joueurs nommés, tous si None) et le tempérament de chacun, la durée et la
-    vue d'ensemble de la partie."""
-    if stopped:
-        when = (f"La partie devait être montrée sur {duration:.0f} s de jeu ; trop lente à "
-                f"calculer, elle a été arrêtée à {game_seconds:.0f} s.")
-    else:
-        when = (f"Les {game_seconds:.0f} premières secondes de jeu de la partie, coupées là, "
-                f"quoi qu'il s'y passe.")
+    joueurs nommés, tous si None) et le tempérament de chacun, la durée de
+    jeu montrée et la vue d'ensemble de la partie. Rien du calcul : ni la
+    durée demandée, ni une partie arrêtée faute de temps (Benjamin, 3
+    décembre) — le juge ne voit que du temps de jeu."""
+    when = (f"Les {game_seconds:.0f} premières secondes de jeu de la partie, coupées là, "
+            f"quoi qu'il s'y passe.")
     names = None if players is None else ["Vera", *players]
     if players is not None and len(players) == 1:
         when += (f" Un seul joueur à cette table, {players[0]} : le critère joueurs_ensemble "
@@ -209,8 +215,6 @@ def judge(
     scenario: str,
     overview: str,
     game_seconds: float,
-    duration: float,
-    stopped: bool,
     players: Sequence[str] | None = None,
     *,
     sampling: Sampling,
@@ -221,7 +225,8 @@ def judge(
 ) -> Verdict:
     """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
     chat de `sheet`. `reports` rapports tirés (`sampling`, `tokens` au plus,
-    contraints à un paragraphe suivi de l'en-tête des notes), en même temps ;
+    contraints à un paragraphe par axe et un pour l'impression, au plus,
+    suivis de l'en-tête des notes), en même temps ;
     après chacun, toutes les notes lues en probabilités, en une requête — une
     fin « - clé : » par critère et pour l'impression, et par début de
     réponse quand une réponse tient en plusieurs tokens (`answer_paths`). Les
@@ -240,7 +245,7 @@ def judge(
     answers = [*NOTES, NA]
     skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
     prompt = (skeleton.before_system + system_text() + skeleton.system_to_user
-              + user_text(scenario, overview, game_seconds, duration, stopped, players)
+              + user_text(scenario, overview, game_seconds, players)
               + skeleton.user_to_assistant)
     keys = (*KEYS, OVERALL_KEY)
     # une fin par note et par début de réponse : tout se lit en une requête

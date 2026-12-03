@@ -425,7 +425,7 @@ class Optimisation:
                 overview = recorded_overview(folder / f"{stem}.json.gz")
                 verdict = self.judge_of(folder, stem)(
                     scenario_text(scenarios[game.scenario]), overview, game.game_seconds,
-                    game.stopped, game.players)
+                    game.players)
             except ServerUnreachable:
                 raise  # le serveur est mort : la partie reste à juger
             except Exception as error:  # une partie ne doit pas arrêter la nuit
@@ -465,10 +465,10 @@ class Optimisation:
                 folder.mkdir(parents=True, exist_ok=True)
                 (folder / f"{stem}-juge-{count}.txt").write_text(text, encoding="utf-8")
 
-        def judge_game(scenario: str, overview: str, game_seconds: float, stopped: bool,
+        def judge_game(scenario: str, overview: str, game_seconds: float,
                        players: Sequence[str]) -> Verdict:
             return judge(self.service, self.judge_sheet, scenario, overview, game_seconds,
-                         self.config.duration, stopped, players, sampling=JUDGE_SAMPLING,
+                         players, sampling=JUDGE_SAMPLING,
                          tokens=JUDGE_TOKENS, reports=self.judge_reports, record=record)
         return judge_game
 

@@ -36,19 +36,20 @@ def service(reports, notes):
 
 
 def run(fake, **options):
-    return judge(fake, GEMMA, "Le scénario.", "[Yoko parle] Bonjour.", 150.0, 150.0, False,
+    return judge(fake, GEMMA, "Le scénario.", "[Yoko parle] Bonjour.", 150.0,
                  sampling=Sampling(0.3), tokens=100, **options)
 
 
 def test_the_judge_knows_the_criteria_and_the_game():
     assert all(key in system_text() for key in KEYS)
-    text = user_text("Le scénario.", "[Yoko parle] Bonjour.", 63.0, 120.0, stopped=True)
-    assert "arrêtée à 63 s" in text and "Le scénario." in text and "Zorro" in text
-    two = user_text("S.", "[Yoko parle] Bonjour.", 10.0, 120.0, False, ("Yoko",))
+    text = user_text("Le scénario.", "[Yoko parle] Bonjour.", 63.0)
+    assert "Les 63 premières secondes de jeu" in text and "Le scénario." in text
+    assert "Zorro" in text
+    two = user_text("S.", "[Yoko parle] Bonjour.", 10.0, ("Yoko",))
     assert "- Vera :" in two and "- Yoko :" in two and "Zorro" not in two
     assert "Un seul joueur à cette table, Yoko : le critère joueurs_ensemble est non " \
         "évaluable" in two
-    assert "Un seul joueur" not in user_text("S.", "o", 1.0, 1.0, False, ("Yoko", "Zorro"))
+    assert "Un seul joueur" not in user_text("S.", "o", 1.0, ("Yoko", "Zorro"))
 
 
 
@@ -57,8 +58,27 @@ def test_the_judge_knows_the_game_is_cut_at_a_fixed_time_and_not_to_count_it():
     # une échelle calibrée : le juge saturait à 5 (essai7, 1er décembre)
     assert "- 4 — bonne : ça marche, avec au moins un défaut visible ;" in system_text()
     assert "interdit le 5 au critère qu'il touche" in system_text()
-    text = user_text("S.", "[Yoko parle] Bonjour.", 150.0, 150.0, False)
+    text = user_text("S.", "[Yoko parle] Bonjour.", 150.0)
     assert "Les 150 premières secondes de jeu de la partie, coupées là" in text
+
+
+def test_the_judge_sees_only_game_time_not_the_computation():
+    """Ni la durée demandée ni l'arrêt faute de temps : du temps de jeu
+    seulement (Benjamin, 3 décembre)."""
+    text = user_text("S.", "[Yoko parle] Bonjour.", 63.0)
+    assert "calcul" not in text and "arrêtée" not in text
+
+
+def test_the_report_has_a_paragraph_per_axis_then_the_overall_impression():
+    """Un rapport complet sans être bavard (Benjamin, 3 décembre) : un
+    paragraphe par axe, puis un sur l'impression."""
+    assert ("un paragraphe par axe — les tours de parole, le MJ, les joueurs, la langue et "
+            "le contenu —, puis un sur l'impression d'ensemble") in " ".join(
+                system_text().split())
+    five = "\n\n".join(f"Paragraphe {n}." for n in range(5)) + "\n\nNotes :\n"
+    assert re.fullmatch(REPORT_PATTERN, five)
+    assert re.fullmatch(REPORT_PATTERN, "Un seul.\n\nNotes :\n")
+    assert not re.fullmatch(REPORT_PATTERN, "Un.\n\n" + five)
 
 
 def test_each_note_is_the_expected_value_of_its_probabilities():

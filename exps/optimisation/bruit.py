@@ -106,7 +106,7 @@ def measure(args, games, sheet, model, service, out, log) -> None:
                                 meta={"candidat": name})
             overview = played.overview()
             verdicts = [judge(service, model, scenario_text(game.scenario), overview,
-                              played.game_seconds, args.duree, played.stopped, game.players,
+                              played.game_seconds, game.players,
                               sampling=JUDGE_SAMPLING, tokens=JUDGE_TOKENS)
                         for _ in range(args.jugements)]
             row = {"partie": game.key, "graine": seed, "jeu": played.game_seconds,

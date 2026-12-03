@@ -292,7 +292,7 @@ Une partie dont le \
 temps de calcul dépasse {limit} est arrêtée et jugée sur ce qu'elle montre : \
 ce qui multiplie les appels au modèle — par exemple, des coupures en cascade — se paie. \
 Un juge, le même modèle, lit le transcript avec les pensées ; il connaît le scénario et les \
-tempéraments. Il note chaque critère de 1 à 5, ou « non évaluable », avec un court rapport, \
+tempéraments. Il note chaque critère de 1 à 5, ou « non évaluable », avec un rapport, \
 et donne une impression d'ensemble : {overall}
 
 Les critères, par axe :

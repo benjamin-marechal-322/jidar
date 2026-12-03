@@ -21,7 +21,7 @@ parties au plus pour un meilleur candidat),
 `--parties` (chacune un scénario de `data/scenarios/` et ses joueurs :
 `"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
 par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
-`--rapports` (3 rapports du juge par partie, dont il moyenne les notes),
+`--rapports` (10 rapports du juge par partie, dont il moyenne les notes),
 `--tout-libre` (laisser tous les réglages au générateur : sinon la forme de
 la question, le tirage et les tokens par morceau sont fixés par le cadre et
 cachés au générateur, conception 9.2), `--sans-telemetrie` (sans la télémétrie de la carte et du serveur, que
