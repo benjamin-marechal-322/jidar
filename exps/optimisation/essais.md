@@ -282,6 +282,22 @@ uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/
 - Le juge tranche davantage : la note la plus probable de l'impression
   passe de 53 % à 65 % de probabilité en moyenne.
 
+## Essai 11 — 3 décembre, 21 h 04 → en cours : 600 s, juge corrigé
+
+**Code.** Celui d'essai10, avec les intitulés des paragraphes du rapport
+imposés au juge (05ab373).
+
+**Commande.**
+
+```
+uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resultats/essai11 --duree 600 --generations 4 --series 5 --juge data/modeles/qwen3.8-27b-int4.toml --serveurs exps/optimisation/serveurs.toml --carnet exps/optimisation/resultats/carnet-depart-essai10.md --depart exps/optimisation/resultats/essai9/candidats/g00-g04-03 exps/optimisation/resultats/essai9/candidats/g01-05 exps/optimisation/resultats/essai9/candidats/g00-g06-06
+```
+
+**Objectif.** Celui d'essai10 : des parties de 10 minutes, avec un juge
+dont les rapports couvrent tous les axes.
+
+**Résultat.** En cours.
+
 ## Mesure à part — le bruit (30 novembre)
 
 `bruit.py` (a25de9d), résultat dans `resultats/bruit-20261130-195832/` :
