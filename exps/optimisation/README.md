@@ -8,6 +8,9 @@ modèle, critère par critère. Une génération : un appel décide des intentio
 des six candidats, puis six appels, en parallèle, écrivent chacun le sien
 (conception 9.4).
 
+**Historique.** Les essais lancés, leur code, leur commande, leur objectif
+et leur résultat : `essais.md`, à tenir à jour à chaque essai.
+
 **Lancer** (serveur lancé, voir `doc/serveurs.md`), depuis la racine :
 
 ```
