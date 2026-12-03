@@ -267,6 +267,21 @@ imposés par la contrainte. Ce que l'essai a montré malgré tout :
   prévu (le serveur de Qwen ne fait tourner que 12 requêtes à la fois) ;
 - le journal du serveur filtré : moins de 1 Mo en 1 h 40.
 
+**Rejugé** (`essai10-rejuge`, 3 décembre au soir, pour vérifier la
+correction) :
+
+```
+uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/essai10 --dossier exps/optimisation/resultats/essai10-rejuge --serveurs exps/optimisation/serveurs.toml
+```
+
+- Les 240 rapports ont leurs cinq paragraphes de contenu (335 à 697 mots,
+  490 en médiane). Les 24 parties ont été jugées en 684 s.
+- Les notes montent : impression 3,01 → 3,35, langue 3,78 → 4,23, joueurs
+  3,82 → 4,02. L'ordre des parties change peu : corrélation de 0,82 à 0,94
+  avec les notes d'avant, selon l'axe.
+- Le juge tranche davantage : la note la plus probable de l'impression
+  passe de 53 % à 65 % de probabilité en moyenne.
+
 ## Mesure à part — le bruit (30 novembre)
 
 `bruit.py` (a25de9d), résultat dans `resultats/bruit-20261130-195832/` :
