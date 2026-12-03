@@ -220,7 +220,7 @@ partie, avec deux modèles qui se relaient sur la carte.
   moyenne de la première série tombe à 1,85.
 - Le journal du serveur fait 1,2 Go dans la télémétrie.
 
-## Essai 10 — 3 décembre, 15 h 58 → en cours : 600 s
+## Essai 10 — 3 décembre, 15 h 58 → 18 h 40 : 600 s, abandonné
 
 **Code.**
 
@@ -252,7 +252,20 @@ qui sont presque identiques (consignes semblables à 92–97 %, profils à
 étape vers des parties qui approchent les 30 000 tokens. Durée prévue :
 environ 28 h.
 
-**Résultat.** En cours.
+**Résultat.** Abandonné pendant la génération 1, à cause d'un défaut du
+juge. La contrainte laissait jusqu'à cinq paragraphes avant « Notes : », et
+Qwen les gaspillait en titres (« **Rapport d'évaluation** », « **Les tours
+de parole** ») et en lignes blanches. Sur 240 rapports, 201 n'avaient qu'un
+seul paragraphe de contenu, presque toujours sur les tours de parole, et 6
+n'en avaient aucun : les autres notes étaient lues après un rapport qui
+n'en parlait pas. Corrigé ensuite : les intitulés des cinq paragraphes sont
+imposés par la contrainte. Ce que l'essai a montré malgré tout :
+
+- une partie de 600 s se joue en 230 à 410 s ; une sur 24 a dépassé la
+  borne (463 s de jeu en 600 s) ;
+- juger 12 parties à 10 rapports prend environ 4 minutes, bien moins que
+  prévu (le serveur de Qwen ne fait tourner que 12 requêtes à la fois) ;
+- le journal du serveur filtré : moins de 1 Mo en 1 h 40.
 
 ## Mesure à part — le bruit (30 novembre)
 

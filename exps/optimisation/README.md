@@ -78,7 +78,8 @@ uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/
 Une partie se rejuge en une demi-minute environ ; six à la fois par défaut
 (`--paralleles`). `--meilleurs 12 --avec g00-pense-bete` : les seuls douze
 premiers du classement, et le meilleur départ pour référence ; les autres
-sont écartés du nouveau dossier.
+sont écartés du nouveau dossier. `--serveurs exps/optimisation/serveurs.toml` :
+le script lance lui-même le serveur du juge, comme l'optimiseur.
 
 Les dossiers des essais du 29 novembre (cadre sans joueurs) ne se reprennent
 pas : recommencer dans un dossier neuf.

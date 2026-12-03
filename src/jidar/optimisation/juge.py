@@ -50,13 +50,13 @@ Les critères, par axe :
 
 Et une impression d'ensemble, notée à part : {overall}
 
-Ta réponse : d'abord ton rapport, complet sans être bavard : un paragraphe par axe — \
-{axes} —, puis un sur l'impression d'ensemble. Dans chacun, ce qui marche et ce qui ne \
-marche pas, au regard de chaque critère de l'axe, avec des exemples précis tirés du \
-transcript ; pas de détail superflu, pas de résumé de l'histoire. Puis une ligne \
-vide, la ligne « Notes : », et une ligne par critère, dans l'ordre : « - clé : note », la \
-note de 1 à 5, ou NA si la partie ne permet pas d'en juger ; enfin « - impression : note », \
-de 1 à 5, jamais NA :
+Ta réponse : d'abord ton rapport, complet sans être bavard, sans titre ni mise en forme : \
+un paragraphe par axe, puis un sur l'impression d'ensemble, chacun commençant par son \
+intitulé — {sections}. Dans chacun, ce qui marche et ce qui ne marche pas, au regard de \
+chaque critère de l'axe, avec des exemples précis tirés du transcript ; pas de détail \
+superflu, pas de résumé de l'histoire. Puis une ligne vide, la ligne « Notes : », et une \
+ligne par critère, dans l'ordre : « - clé : note », la note de 1 à 5, ou NA si la partie \
+ne permet pas d'en juger ; enfin « - impression : note », de 1 à 5, jamais NA :
 {lines}"""
 
 USER = """## Le scénario (connu de la seule maîtresse du jeu)
@@ -114,10 +114,17 @@ NOTES = ("1", "2", "3", "4", "5")
 NA = "NA"
 NOTES_HEADER = "\n\nNotes :\n"
 OVERALL_KEY = "impression"
-#: Le rapport : un paragraphe par axe et un pour l'impression (au plus),
-#: puis l'en-tête des notes (contrainte de
-#: génération).
-REPORT_PATTERN = r"(?:[^\n]+\n\n){1,%d}Notes :\n" % (len(AXES) + 1)
+#: Les paragraphes du rapport, chacun ouvert par son intitulé : un par axe,
+#: puis l'impression d'ensemble.
+SECTIONS = (*AXES.values(), "L'impression d'ensemble")
+#: Le rapport (contrainte de génération) : ses paragraphes dans l'ordre,
+#: chacun ouvert par son intitulé et non vide, puis l'en-tête des notes.
+#: Des intitulés imposés : laissé libre de cinq paragraphes, Qwen les
+#: gaspillait en titres et en lignes blanches, et 201 rapports sur 240
+#: n'en avaient qu'un de contenu (essai10, 3 décembre). Les intitulés n'ont
+#: que des lettres, des espaces et des apostrophes : rien à échapper.
+REPORT_PATTERN = "".join(rf"{section} : [^ \n][^\n]*\n\n"
+                         for section in SECTIONS) + r"Notes :\n"
 
 
 def _line(key: str) -> str:
@@ -130,8 +137,8 @@ def system_text() -> str:
         f"{name} :\n" + "\n".join(f"- {c.key} — {c.text}" for c in CRITERIA if c.axis == axis)
         for axis, name in AXES.items())
     lines = "\n".join(f"{_line(key)} …" for key in (*KEYS, OVERALL_KEY))
-    axes = ", ".join(name[0].lower() + name[1:] for name in AXES.values())
-    return SYSTEM.format(criteria=criteria, overall=OVERALL, lines=lines, axes=axes)
+    sections = ", ".join(f"« {section} : »" for section in SECTIONS)
+    return SYSTEM.format(criteria=criteria, overall=OVERALL, lines=lines, sections=sections)
 
 
 def user_text(scenario: str, overview: str, game_seconds: float,
@@ -225,8 +232,8 @@ def judge(
 ) -> Verdict:
     """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
     chat de `sheet`. `reports` rapports tirés (`sampling`, `tokens` au plus,
-    contraints à un paragraphe par axe et un pour l'impression, au plus,
-    suivis de l'en-tête des notes), en même temps ;
+    contraints à un paragraphe par axe et un pour l'impression, chacun
+    ouvert par son intitulé, puis l'en-tête des notes), en même temps ;
     après chacun, toutes les notes lues en probabilités, en une requête — une
     fin « - clé : » par critère et pour l'impression, et par début de
     réponse quand une réponse tient en plusieurs tokens (`answer_paths`). Les

@@ -2078,8 +2078,14 @@ bavard, un paragraphe par axe — les critères lui sont présentés groupés pa
 axe —, puis un sur l'impression d'ensemble, avec des exemples tirés du
 transcript, sans détail superflu ni résumé de l'histoire (Benjamin, 3
 décembre : un rapport plus complet rend les notes plus pertinentes ; avant,
-un seul paragraphe de quatre à huit phrases). Il est contraint à cinq
-paragraphes au plus, suivis de l'en-tête « Notes : ». Puis chaque note — les treize
+un seul paragraphe de quatre à huit phrases). La contrainte de génération
+impose les cinq paragraphes dans l'ordre, chacun ouvert par son intitulé
+(« Les tours de parole : », « Le MJ : », « Les joueurs : », « La langue et
+le contenu : », « L'impression d'ensemble : ») et non vide, puis l'en-tête
+« Notes : » : laissé libre de cinq paragraphes au plus, Qwen les gaspillait
+en titres et en lignes blanches, et 201 rapports sur 240 n'avaient qu'un
+paragraphe de contenu (essai10, abandonné). Le générateur et la synthèse
+voient un rapport mis sur une ligne. Puis chaque note — les treize
 critères (`criteres.py`) et l'impression d'ensemble (« aurait-on envie de
 jouer à cette table ? ») — est **lue en probabilités** (Benjamin, 1er
 décembre), en une seule requête : une fin « - clé : » par note, après le
@@ -2339,7 +2345,7 @@ serveur qui meurt en pleine nuit, ou ne démarre pas — ne finit pas la
 nuit : `optimiser.py` arrête le serveur et reprend, trois fois au plus. Sans
 pilote, un juge autre que le modèle qui joue est refusé au départ ;
 `rejuger.py --fiche` refuse un serveur qui ne sert pas le modèle de la
-fiche.
+fiche ; `rejuger.py --serveurs` lance lui-même celui du juge.
 
 **La télémétrie** (`jidar.telemetrie`) tourne pendant toute l'optimisation,
 dans `<dossier>/telemetrie/<horodatage>/` : l'état de la carte (nvidia-smi),

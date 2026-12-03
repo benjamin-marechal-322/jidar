@@ -16,9 +16,20 @@ from jidar.optimisation.boucle import Config, Optimisation, seed_candidate, seed
 from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.evaluation import GameResult, GameSpec
 from jidar.optimisation.generateur import candidate_text, visible_settings
-from jidar.optimisation.juge import Verdict
+from jidar.optimisation.juge import SECTIONS, Verdict
 from jidar.optimisation.rejugement import contenders, rejudge
 from jidar.participants.llm import DATA_DIR
+
+
+def judge_answer(text: str) -> str:
+    """Une réponse du juge qui suit la contrainte du rapport : `text` dans
+    chacun de ses paragraphes, puis l'en-tête des notes."""
+    return "".join(f"{section} : {text}\n\n" for section in SECTIONS) + "Notes :\n"
+
+
+def judged_report(text: str) -> str:
+    """Le rapport que garde le verdict d'une réponse `judge_answer(text)`."""
+    return judge_answer(text).removesuffix("\n\nNotes :\n")
 
 GEMMA = DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"
 DEFAULT = DATA_DIR / "reglages" / "defaut.toml"
@@ -57,7 +68,7 @@ class Server:
     def answer(self, text):
         if "Tu es un juge expérimenté" in text:
             self.count("juge")
-            return "Correct.\n\nNotes :\n", True
+            return judge_answer("Correct."), True
         if "en écrivant leurs" in text:
             self.count("intentions")
             return self.intentions(text), True
@@ -111,7 +122,8 @@ def test_an_optimisation_runs_its_generations_and_resumes_where_it_was(tmp_path)
     recorded = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko.json.gz"
     assert recording.read(recorded)["meta"]["joueurs"] == ["Yoko"]
     judged = tmp_path / "candidats" / "g01-01" / "parties" / "station-thalassa-yoko-juge-1.txt"
-    assert judged.read_text(encoding="utf-8").startswith("Correct.\n\nNotes :\n- fluidite : 3.00")
+    expected = judge_answer("Correct.") + "- fluidite : 3.00"
+    assert judged.read_text(encoding="utf-8").startswith(expected)
     assert (tmp_path / "carnet.md").read_text(encoding="utf-8") == "- leçon 2"
     assert (tmp_path / "generations" / "g01" / "g01-01-1.txt").exists()
     summary = (tmp_path / "resume.md").read_text(encoding="utf-8")
@@ -373,7 +385,7 @@ def test_without_a_readable_synthesis_the_generator_sees_one_report_per_composit
                    candidates=1, best=1, contrast=0, series=1)
     run = Optimisation.open(tmp_path, server.fake, frame, log=lambda text: None)
     run.run(1, [DEFAULT])
-    assert "— rapport : Correct." in server.asked[0]
+    assert "— rapport : Les tours de parole : Correct. Le MJ : Correct." in server.asked[0]
     assert "synthèse illisible" in (tmp_path / "journal.txt").read_text(encoding="utf-8")
 
 
@@ -549,7 +561,7 @@ class Severe(Server):
     def answer(self, text):
         if "Tu es un juge expérimenté" in text:
             self.count("juge")
-            return "Rejugée.\n\nNotes :\n", True
+            return judge_answer("Rejugée."), True
         return super().answer(text)
 
     def score(self, text, candidates):
@@ -577,7 +589,7 @@ def test_an_optimisation_is_rejudged_in_a_new_folder_without_replaying(tmp_path)
         assert [g.seed for g in new.games] == [g.seed for g in old.games]
         failed, played = new.games
         assert failed == old.games[0] and "partie en échec" in failed.verdict.error
-        assert (played.verdict.overall, played.verdict.report) == (5, "Rejugée.")
+        assert (played.verdict.overall, played.verdict.report) == (5, judged_report("Rejugée."))
         assert played.wall_seconds == old.games[1].wall_seconds
         parties = dest / "candidats" / name / "parties"
         assert (parties / "train-de-minuit-yoko.json.gz").exists()

@@ -9,6 +9,7 @@ from jidar.inference import FakeInferenceService, Sampling
 from jidar.optimisation.criteres import KEYS
 from jidar.optimisation.juge import (
     REPORT_PATTERN,
+    SECTIONS,
     Verdict,
     answer_paths,
     judge,
@@ -24,6 +25,17 @@ from jidar.optimisation.selection import (
     ranking,
 )
 from jidar.participants.llm import DATA_DIR, ModelSheet
+
+
+def judge_answer(text: str) -> str:
+    """Une réponse du juge qui suit la contrainte du rapport : `text` dans
+    chacun de ses paragraphes, puis l'en-tête des notes."""
+    return "".join(f"{section} : {text}\n\n" for section in SECTIONS) + "Notes :\n"
+
+
+def judged_report(text: str) -> str:
+    """Le rapport que garde le verdict d'une réponse `judge_answer(text)`."""
+    return judge_answer(text).removesuffix("\n\nNotes :\n")
 
 GEMMA = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
 
@@ -69,16 +81,38 @@ def test_the_judge_sees_only_game_time_not_the_computation():
     assert "calcul" not in text and "arrêtée" not in text
 
 
+def report(*sections: str) -> str:
+    """Un rapport dont chaque paragraphe est ouvert par l'intitulé donné."""
+    return "".join(f"{section} : ce qui marche, ce qui ne marche pas.\n\n"
+                   for section in sections) + "Notes :\n"
+
+
 def test_the_report_has_a_paragraph_per_axis_then_the_overall_impression():
     """Un rapport complet sans être bavard (Benjamin, 3 décembre) : un
-    paragraphe par axe, puis un sur l'impression."""
-    assert ("un paragraphe par axe — les tours de parole, le MJ, les joueurs, la langue et "
-            "le contenu —, puis un sur l'impression d'ensemble") in " ".join(
-                system_text().split())
-    five = "\n\n".join(f"Paragraphe {n}." for n in range(5)) + "\n\nNotes :\n"
-    assert re.fullmatch(REPORT_PATTERN, five)
-    assert re.fullmatch(REPORT_PATTERN, "Un seul.\n\nNotes :\n")
-    assert not re.fullmatch(REPORT_PATTERN, "Un.\n\n" + five)
+    paragraphe par axe, puis un sur l'impression, chacun ouvert par son
+    intitulé, imposé par la contrainte."""
+    assert SECTIONS == ("Les tours de parole", "Le MJ", "Les joueurs",
+                        "La langue et le contenu", "L'impression d'ensemble")
+    assert ("chacun commençant par son intitulé — « Les tours de parole : », « Le MJ : », "
+            "« Les joueurs : », « La langue et le contenu : », « L'impression d'ensemble : »"
+            ) in " ".join(system_text().split())
+    assert re.fullmatch(REPORT_PATTERN, report(*SECTIONS))
+    assert not re.fullmatch(REPORT_PATTERN, report(*SECTIONS[:4]))
+    assert not re.fullmatch(REPORT_PATTERN, report(*SECTIONS[1:], SECTIONS[0]))
+    assert not re.fullmatch(REPORT_PATTERN, "Deux\nlignes.\n\n" + report(*SECTIONS))
+
+
+def test_the_report_cannot_spend_its_paragraphs_on_titles_or_blank_lines():
+    """Laissé libre de ses paragraphes, Qwen écrivait des titres et des
+    lignes blanches à leur place (essai10, 3 décembre : 201 rapports sur 240
+    avec un seul paragraphe de contenu)."""
+    seen = ("**Rapport d'évaluation**\n\n**Les tours de parole**\n\n     \n\n     \n\n"
+            "     \n\nNotes :\n")
+    assert not re.fullmatch(REPORT_PATTERN, seen)
+    empty = report(*SECTIONS).replace("Le MJ : ce qui", "Le MJ :  ce qui")
+    assert not re.fullmatch(REPORT_PATTERN, empty)
+    assert not re.fullmatch(REPORT_PATTERN, "**Les tours de parole** : bien.\n\n"
+                            + report(*SECTIONS[1:]))
 
 
 def test_each_note_is_the_expected_value_of_its_probabilities():
@@ -93,25 +127,25 @@ def test_each_note_is_the_expected_value_of_its_probabilities():
             return {by["NA"]: 0.7, by["5"]: 0.1, by["3"]: 0.1}
         return {by["4"]: 0.5, by["5"]: 0.3, "Oui": 0.2}
     records = []
-    verdict = run(service(["Un rapport.\n\nNotes :\n"], notes), record=records.append)
-    assert verdict.report == "Un rapport." and not verdict.error
+    verdict = run(service([judge_answer("Un rapport.")], notes), record=records.append)
+    assert verdict.report == judged_report("Un rapport.") and not verdict.error
     assert verdict.scores["fluidite"] == pytest.approx((4 * 0.5 + 5 * 0.3) / 0.8)
     assert verdict.scores["pensees"] is None
     assert verdict.overall == pytest.approx(4.0)  # l'impression n'est jamais NA
     assert verdict.probabilities["fluidite"]["autre"] == pytest.approx(0.2)
     assert Verdict.from_json(verdict.to_json()) == verdict
     [text] = records
-    assert text.startswith("Un rapport.\n\nNotes :\n- fluidite : 4.38")
+    assert text.startswith(judge_answer("Un rapport.") + "- fluidite : 4.38")
     assert "- pensees : NA" in text and "- impression : 4.00" in text
 
 
 def test_the_notes_are_read_in_one_request_after_the_report():
-    fake = service(["R.\n\nNotes :\n"], lambda text, c: {c[2]: 1.0})
+    fake = service([judge_answer("R.")], lambda text, c: {c[2]: 1.0})
     verdict = run(fake)
     after, straight = [call for call in fake.calls if call.kind == "score"]
     assert len(after.texts) == len(KEYS) + 1
     assert all(t.startswith(after.texts[0][: -len("- fluidite :")]) for t in after.texts)
-    assert after.texts[-1].endswith("R.\n\nNotes :\n- impression :")
+    assert after.texts[-1].endswith(judge_answer("R.") + "- impression :")
     # puis sans rapport, juste après la partie, à titre de mesure
     assert "R.\n" not in straight.texts[-1].split("Bonjour.", 1)[1]
     assert straight.texts[-1].endswith("Notes :\n- impression :")
@@ -121,7 +155,7 @@ def test_the_notes_are_read_in_one_request_after_the_report():
 def test_several_reports_are_averaged_through_their_probabilities():
     """Trois rapports, en même temps : leurs probabilités sont moyennées, puis
     chaque note en est tirée (conception 9.3)."""
-    reports = iter(["Bien.\n\nNotes :\n", "Moyen.\n\nNotes :\n", "Mal.\n\nNotes :\n"])
+    reports = iter([judge_answer("Bien."), judge_answer("Moyen."), judge_answer("Mal.")])
 
     def notes(text, candidates):
         by = {c.strip(): c for c in candidates}
@@ -134,7 +168,8 @@ def test_several_reports_are_averaged_through_their_probabilities():
     verdict = run(fake, reports=3)
     assert verdict.scores["fluidite"] == pytest.approx(11 / 3)
     assert verdict.scores["pensees"] == pytest.approx(4.5)  # NA : un tiers seulement
-    assert sorted([verdict.report, *verdict.reports]) == ["Bien.", "Mal.", "Moyen."]
+    expected = [judged_report(t) for t in ("Bien.", "Mal.", "Moyen.")]
+    assert sorted([verdict.report, *verdict.reports]) == expected
     assert verdict.probabilities["pensees"]["NA"] == pytest.approx(1 / 3)
 
 
@@ -146,9 +181,9 @@ def test_an_unreadable_judgement_is_asked_again_then_the_error_is_kept():
     def notes(text, candidates):
         calls.append(text)
         return {"Oui": 1.0} if len(calls) <= len(KEYS) + 1 else {candidates[0]: 1.0}
-    verdict = run(service(["R.\n\nNotes :\n"] * 2, notes))
+    verdict = run(service([judge_answer("R.")] * 2, notes))
     assert not verdict.error and verdict.overall == 1.0
-    nothing = run(service(["R.\n\nNotes :\n"] * 2, lambda text, c: {"Oui": 1.0}))
+    nothing = run(service([judge_answer("R.")] * 2, lambda text, c: {"Oui": 1.0}))
     assert nothing.error == "aucune probabilité sur les notes" and not nothing.scores
 
 
@@ -168,7 +203,7 @@ def test_an_answer_in_several_tokens_is_read_token_after_token():
         if text.endswith(": "):
             return {"4": 0.5, "5": 0.5}
         return {" ": 0.7, " NA": 0.3}
-    answers = iter(["R.\n\nNotes :\n"])
+    answers = iter([judge_answer("R.")])
     fake = CutDigits(scorer=notes, generator=lambda text: (next(answers), True))
     paths = answer_paths(fake)
     assert [[fake.token_text(t) for t in p] for p in paths] == [
@@ -188,8 +223,6 @@ def test_the_answers_and_the_notes():
     assert note_of({"3": 1.0}) == 3 and note_of({"NA": 0.5, "2": 0.4}) is None
     with pytest.raises(ValueError):
         note_of({"NA": 0.2}, overall=True)
-    assert re.fullmatch(REPORT_PATTERN, "Un rapport, en un paragraphe.\n\nNotes :\n")
-    assert not re.fullmatch(REPORT_PATTERN, "Deux\nlignes.\n\nNotes :\n")
     assert "- impression : …" in system_text() and "NA si la partie" in system_text()
 
 
@@ -235,7 +268,7 @@ def test_a_failed_report_is_left_aside_and_the_others_count():
     def report(text):  # deux rapports lisibles, puis plus que des illisibles
         with lock:
             calls.append(text)
-            return ("Bien." if len(calls) <= 2 else "Rien.") + "\n\nNotes :\n", True
+            return judge_answer("Bien." if len(calls) <= 2 else "Rien."), True
 
     def notes(text, candidates):
         if "Rien." in text:

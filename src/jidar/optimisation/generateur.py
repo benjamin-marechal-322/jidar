@@ -556,7 +556,8 @@ def evaluation_text(evaluation: Evaluation, duration: float,
                            f"trop lente" if game.stopped else "")
                 notes.append(f"{_number(game.verdict.overall)}{stopped}")
         judged = [game for game in games if not game.verdict.error]
-        report = f" — rapport : {judged[0].verdict.report}" if judged and not synthesis else ""
+        report = (f" — rapport : {one_line(judged[0].verdict.report)}"
+                  if judged and not synthesis else "")
         lines.append(f"- {where} : impression {' | '.join(notes)}{report}")
     if synthesis:
         lines.append(f"Synthèse des rapports de ses parties : {synthesis}")
@@ -566,6 +567,12 @@ def evaluation_text(evaluation: Evaluation, duration: float,
 def judged_count(evaluation: Evaluation) -> int:
     """Le nombre de parties jugées : ce que couvre une synthèse."""
     return sum(1 for game in evaluation.games if not game.verdict.error)
+
+
+def one_line(report: str) -> str:
+    """Un rapport du juge sur une ligne : ses paragraphes (un par axe, chacun
+    ouvert par son intitulé, conception 9.3) mis bout à bout."""
+    return " ".join(report.split())
 
 
 def synthesis_text(candidate: Candidate, evaluation: Evaluation, duration: float) -> str:
@@ -578,7 +585,8 @@ def synthesis_text(candidate: Candidate, evaluation: Evaluation, duration: float
                    if game.stopped else "")
         blocks.append(f"- {game.scenario.removesuffix('.md')}, avec "
                       f"{players_text(game.players)}, hasard n° {game.seed}{stopped} — "
-                      f"impression {_number(game.verdict.overall)} : {game.verdict.report}")
+                      f"impression {_number(game.verdict.overall)} : "
+                      f"{one_line(game.verdict.report)}")
     return SYNTHESIS_USER.format(intention=candidate.intention, games="\n".join(blocks))
 
 

@@ -12,6 +12,13 @@ from pathlib import Path
 import pytest
 
 from jidar.inference import FakeInferenceService
+from jidar.optimisation.juge import SECTIONS
+
+
+def judge_answer(text: str) -> str:
+    """Une réponse du juge qui suit la contrainte du rapport : `text` dans
+    chacun de ses paragraphes, puis l'en-tête des notes."""
+    return "".join(f"{section} : {text}\n\n" for section in SECTIONS) + "Notes :\n"
 
 EXPS = Path(__file__).resolve().parents[2] / "exps"
 
@@ -262,7 +269,7 @@ def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path,
     rng = random.Random(0)
 
     def generator(text):
-        return ("R.\n\nNotes :\n" if "Tu es un juge expérimenté" in text
+        return (judge_answer("R.") if "Tu es un juge expérimenté" in text
                 else " bonjour."), True
 
     def scorer(text, candidates):
@@ -294,3 +301,24 @@ def test_the_rejudging_script_refuses_the_same_folder(monkeypatch, tmp_path):
                                      "--dossier", str(tmp_path)])
     with pytest.raises(SystemExit, match="un autre dossier"):
         rejuger.main()
+
+
+def test_the_rejudging_script_can_launch_the_judge_server_itself(monkeypatch, tmp_path):
+    """Avec `--serveurs`, le script ne demande rien au serveur en place : le
+    pilote lancera celui du juge (3 décembre)."""
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import rejuger
+
+    seen = {}
+
+    def fake_rejudge(source, dest, service, workers, **options):
+        seen.update(options)
+
+    monkeypatch.setattr(rejuger, "rejudge", fake_rejudge)
+    monkeypatch.setattr(rejuger.SGLangService, "server_info",
+                        lambda self: pytest.fail("aucun serveur à interroger"))
+    monkeypatch.setattr("sys.argv", [
+        "rejuger.py", "--source", str(tmp_path / "a"), "--dossier", str(tmp_path / "b"),
+        "--serveurs", str(EXPS / "optimisation" / "serveurs.toml")])
+    rejuger.main()
+    assert "RedHatAI/Qwen3.8-27B-INT4" in seen["servers"].specs
