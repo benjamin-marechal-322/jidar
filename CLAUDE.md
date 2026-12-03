@@ -73,9 +73,13 @@ options et une recommandation argumentée, puis attendre la décision.
   et les fusions avec conflits, par Benjamin. Ne pas laisser de fichiers de
   verrou dans `.git` (demander si besoin l'autorisation de supprimer dans
   le dossier).
-- **Expériences** (mesures, essais de serveurs ou de modèles) : dans
-  `exps/<nom>/`, avec un README qui dit le but, comment lancer et ce qui
-  est mesuré ; leurs résultats bruts ne sont pas commités.
+- **Expériences** (mesures, essais de serveurs ou de modèles,
+  optimisations) : dans `exps/<nom>/`, avec un README qui dit le but,
+  comment lancer et ce qui est mesuré ; leurs résultats bruts ne sont pas
+  commités. Chaque lancement est consigné dans un historique de
+  l'expérience (comme `exps/optimisation/essais.md`) : les changements de
+  code qui le précèdent, la commande exacte, l'objectif et le résultat —
+  la commande dès le lancement, le résultat à la fin.
 - **Documents temporaires** (guide de review, notes de travail) : fichiers
   non commités, à supprimer une fois inutiles.
 - **Depuis la machine virtuelle de Claude** (le dépôt Windows monté sous
