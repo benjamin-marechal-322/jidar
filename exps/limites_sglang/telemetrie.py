@@ -21,7 +21,8 @@ largeur de ce texte)
 
 Écrit dans `resultats/telemetrie-<horodatage>/` (non commité) ce que décrit
 `jidar.telemetrie` (gpu.csv, memoire.csv, docker.csv, serveur.log — qui suit
-le conteneur du port quand il change), et `commande.log` : la sortie de la
+le conteneur du port quand il change, sans les lignes d'accès ni de
+précalcul —, requetes.csv — ces lignes comptées par minute), et `commande.log` : la sortie de la
 commande lancée, s'il y en a une. L'optimiseur n'a plus besoin d'être lancé
 par ce script : il tient lui-même sa télémétrie (conception 9.7).
 

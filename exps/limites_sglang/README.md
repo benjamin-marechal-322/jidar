@@ -211,7 +211,9 @@ python exps/limites_sglang/telemetrie.py -- python exps/limites_sglang/limites.p
 
 Tout va dans `resultats/telemetrie-<horodatage>/` (voir la docstring). La
 télémétrie elle-même est dans `jidar.telemetrie` (2 décembre) : quand le
-conteneur du port change, le journal du nouveau suit celui de l'ancien.
+conteneur du port change, le journal du nouveau suit celui de l'ancien ; les
+lignes d'accès HTTP et de précalcul n'y sont plus que comptées, par minute,
+dans `requetes.csv` (3 décembre : elles faisaient 1,2 Go sur une nuit).
 L'optimiseur la tient lui-même pendant une optimisation, dans
 `<dossier>/telemetrie/` : plus besoin de le lancer par ce script.
 

@@ -23,9 +23,9 @@ class Docker:
                 return SimpleNamespace(returncode=0, stdout="20GiB / 32GiB;62.5%;104%\n")
         return SimpleNamespace(returncode=1, stdout="")
 
-    def popen(self, command, stdout=None, stderr=None):
+    def popen(self, command, **options):
         self.followed.append(command[-1])
-        return SimpleNamespace(terminate=lambda: None)
+        return SimpleNamespace(terminate=lambda: None, stdout=[])
 
 
 def test_the_server_container_is_followed_when_it_changes(tmp_path):
@@ -51,3 +51,26 @@ def test_a_started_telemetry_stops_cleanly_without_its_windows_sources(tmp_path)
     telemetry.stop()
     assert (tmp_path / "t" / "docker.csv").read_text(encoding="utf-8").startswith(
         "instant,conteneur,memoire")
+
+
+def test_the_server_log_keeps_what_matters_and_counts_the_rest(tmp_path):
+    """Les lignes d'accès HTTP et de précalcul — plus de 95 % du journal —
+    sont comptées par minute au lieu d'être gardées."""
+    telemetry = Telemetry(tmp_path, note=lambda t: None, gpu=False, memory=False)
+    lines = [
+        '2026-12-02T14:48:06Z INFO:     172.17.0.1:5 - "POST /detokenize HTTP/1.1" 200 OK\n',
+        '2026-12-02T14:48:06Z INFO:     172.17.0.1:5 - "POST /detokenize HTTP/1.1" 200 OK\n',
+        '2026-12-02T14:48:06Z INFO:     172.17.0.1:5 - "POST /generate HTTP/1.1" 200 OK\n',
+        "2026-12-02T14:48:06Z [2026-12-02 14:48:06] Prefill batch, #new-seq: 1\n",
+        "2026-12-02T14:48:07Z [2026-12-02 14:48:07] Decode batch, #running-req: 3\n",
+        "2026-12-02T14:48:08Z WARNING: something odd\n",
+    ]
+    telemetry.filter_logs(lines)
+    kept = (tmp_path / "serveur.log").read_text(encoding="utf-8")
+    assert "Decode batch" in kept and "WARNING" in kept
+    assert "detokenize" not in kept and "Prefill" not in kept
+    with (tmp_path / "requetes.csv").open("w", encoding="utf-8") as out:
+        telemetry.flush_counts(out)
+    rows = sorted(r.split(",", 1)[1] for r in
+                  (tmp_path / "requetes.csv").read_text(encoding="utf-8").splitlines())
+    assert rows == ["/detokenize,2", "/generate,1", "prefill,1"]

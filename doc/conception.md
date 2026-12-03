@@ -2335,4 +2335,8 @@ fiche.
 dans `<dossier>/telemetrie/<horodatage>/` : l'état de la carte (nvidia-smi),
 la mémoire dédiée et partagée selon Windows, la mémoire du conteneur du port
 et son journal — le conteneur suivi quand il change (`--sans-telemetrie`
-pour s'en passer).
+pour s'en passer). Du journal, les lignes d'accès HTTP et celles de chaque
+précalcul (« Prefill batch ») ne sont que comptées, par minute et par sorte,
+dans `requetes.csv` : elles en faisaient plus de 95 % (1,2 Go pour essai9) ;
+les lignes de décodage, que lit `analyse_telemetrie.py`, les avertissements
+et les erreurs restent dans `serveur.log`.
