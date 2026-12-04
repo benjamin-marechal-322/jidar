@@ -418,6 +418,7 @@ def test_the_judge_script_reads_its_parameters_and_examples(monkeypatch):
     for path in sorted((EXPS / "juge" / "essais").glob("*.toml")):
         params = juger.load_parameters(path)
         assert params.path(params.juge).is_file() and len(params.parties) == 9
+        params.report_sampling()
     items = juger.example_items(["*"])
     assert len(items) == len(list((EXPS / "juge" / "exemples").glob("*.toml")))
     assert all(item.bounds and item.overview.startswith("[MJ Vera parle]") for item in items)
@@ -445,11 +446,15 @@ def test_the_judge_script_puts_the_notes_against_their_bounds(monkeypatch, tmp_p
     results = {name: {"verdict": verdict.to_json(), "secondes": 12.0}
                for name in ("exemple-x", "partie-g01-01-p")}
     text = juger.summary([example, game], results, "Juge : t")
+    hot = juger.Parameters("x", tirage_rapport={"temperature": 1.0, "top_k": 20})
+    assert (hot.report_sampling().temperature, hot.report_sampling().top_k) == (1.0, 20)
+    assert juger.Parameters("x").report_sampling().temperature == 0.3
     assert "0 sur 1 dans les bornes" in text
     assert "mj_laisse 2.50 [1–3], rythme 4.00 [1–3] ✗" in text
     assert "| g01-01-p | 4.50 | 3.20 | 4.00 | 3.62 | 4.00 | 4.00 | 12 s |" in text
     for wrong in ('dossier = "x"\nreflexions = 1\n', 'rapports = 3\n',
-                  'dossier = "x"\nreflexion = "oui"\n', 'dossier = "x"\nparties = [1]\n'):
+                  'dossier = "x"\nreflexion = "oui"\n', 'dossier = "x"\nparties = [1]\n',
+                  'dossier = "x"\ntirage_rapport = { temperatur = 1.0 }\n'):
         path = tmp_path / "p.toml"
         path.write_text(wrong, encoding="utf-8")
         with pytest.raises(ValueError):

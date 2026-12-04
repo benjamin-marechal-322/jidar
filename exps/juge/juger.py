@@ -14,8 +14,10 @@ commité), `juge` (la fiche du modèle qui juge), `serveurs` (le script lance
 alors lui-même le serveur du juge, comme l'optimiseur), `url`, `rapports`
 (par partie), `reflexion` (tokens de réflexion avant chaque rapport ; 0 :
 sans), `effort` (le niveau de réflexion de Qwen3.8 : `xhigh`, `medium` ou
-`low`), `exemples` (des motifs de noms de `exemples/`, tous par défaut),
-`parties` (des enregistrements de parties, `.json.gz`), `paralleles`.
+`low`), `tirage_rapport` (le tirage des rapports, une table `temperature`,
+`top_k`, `top_p` ; celui du juge de l'optimisation par défaut), `exemples`
+(des motifs de noms de `exemples/`, tous par défaut), `parties` (des
+enregistrements de parties, `.json.gz`), `paralleles`.
 
 Dans le dossier : chaque essai du juge (`<élément>-juge-N.txt` : la
 réflexion, le rapport, les notes), `resultats.json`, `resume.md` (pour chaque
@@ -29,12 +31,12 @@ import sys
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jidar.inference import SGLangService
+from jidar.inference import Sampling, SGLangService
 from jidar.optimisation.boucle import JUDGE_SAMPLING, JUDGE_TOKENS, warnings_to_file
 from jidar.optimisation.criteres import AXES, CRITERIA
 from jidar.optimisation.juge import OVERALL_KEY, Verdict, judge
@@ -68,6 +70,12 @@ class Parameters:
     reflexion: int = 0
     #: le niveau de réflexion de Qwen3.8 (`juge.EFFORTS`)
     effort: str = "xhigh"
+    #: le tirage des rapports : `temperature`, `top_k`, `top_p` (celui du juge
+    #: de l'optimisation, `JUDGE_SAMPLING`, par défaut)
+    tirage_rapport: dict[str, Any] = field(default_factory=dict)
+
+    def report_sampling(self) -> Sampling:
+        return replace(JUDGE_SAMPLING, **self.tirage_rapport)
     #: motifs de noms des exemples à juger (sans `.toml`)
     exemples: list[str] = field(default_factory=lambda: ["*"])
     #: enregistrements de parties à juger
@@ -80,7 +88,8 @@ class Parameters:
 
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "rapports": int,
-          "reflexion": int, "effort": str, "exemples": list, "parties": list, "paralleles": int}
+          "reflexion": int, "effort": str, "tirage_rapport": dict, "exemples": list,
+          "parties": list, "paralleles": int}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -98,6 +107,9 @@ def load_parameters(path: Path) -> Parameters:
     for key, value in data.items():
         if not isinstance(value, _TYPES[key]) or isinstance(value, bool):
             raise ValueError(f"{path} : `{key}` de type {_TYPES[key].__name__}, pas {value!r}")
+    unknown = sorted(set(data.get("tirage_rapport", {})) - {"temperature", "top_k", "top_p"})
+    if unknown:
+        raise ValueError(f"{path} : `tirage_rapport` : clés inconnues {unknown}")
     for key in ("exemples", "parties"):
         if not all(isinstance(item, str) for item in data.get(key, [])):
             raise ValueError(f"{path} : `{key}` est une liste de textes")
@@ -260,7 +272,8 @@ def main() -> None:
     results = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
     pending = [item for item in items if item.name not in results]
     log(f"paramètres : {sys.argv[1]} ; {len(pending)} éléments à juger sur {len(items)}, "
-        f"{params.rapports} rapports, réflexion {params.reflexion} tokens ({params.effort}), "
+        f"{params.rapports} rapports ({params.report_sampling()}), "
+        f"réflexion {params.reflexion} tokens ({params.effort}), "
         f"juge {sheet.model}")
 
     def one(item: Item) -> None:
@@ -274,7 +287,7 @@ def main() -> None:
         begun = time.monotonic()
         try:
             verdict = judge(service, sheet, scenario_text(item.scenario), item.overview,
-                            item.seconds, item.players, sampling=JUDGE_SAMPLING,
+                            item.seconds, item.players, sampling=params.report_sampling(),
                             tokens=JUDGE_TOKENS, reports=params.rapports, record=record,
                             thinking=params.reflexion, effort=params.effort)
         except ValueError as error:

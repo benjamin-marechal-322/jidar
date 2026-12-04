@@ -36,3 +36,19 @@ au fil du texte (Benjamin, 4 décembre) ? À comparer au juge actuel, avec le
 temps et le bruit.
 
 **Résultat.** À venir.
+
+## Juge avec réflexion, rapports à la température 1 — à lancer
+
+**Code.** Le juge avec réflexion, dont les rapports sont tirés comme la
+réflexion (température 1, top-k 20, top-p 0,95) au lieu de 0,3.
+
+**Commande.**
+
+```
+uv run python exps/juge/juger.py exps/juge/essais/reflexion-t1.toml
+```
+
+**Objectif.** Pour voir (Benjamin, 4 décembre) : un rapport plus libre
+relève-t-il davantage, et à quel prix en bruit ?
+
+**Résultat.** À venir.

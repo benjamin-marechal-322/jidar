@@ -1,0 +1,23 @@
+# Le juge d'essai11, avec réflexion avant chaque rapport, et les rapports
+# tirés à la température 1 comme la réflexion, pour voir (Benjamin, 4
+# décembre) ; cinq rapports au lieu de dix, sur la collection
+# d'exemples et la sélection de parties d'essai11 (exps/juge/README.md).
+
+dossier = "exps/juge/resultats/reflexion-t1"
+serveurs = "exps/optimisation/serveurs.toml"
+rapports = 5
+reflexion = 6000
+# le niveau par défaut de Qwen3.8 : « réfléchis soigneusement, vérifie tes hypothèses »
+effort = "xhigh"
+tirage_rapport = { temperature = 1.0, top_k = 20, top_p = 0.95 }
+parties = [
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/pont-des-corbeaux-yoko-xena.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g03-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g00-g06-06/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g00-g04-03/parties/station-thalassa-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g01-06/parties/station-thalassa-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/marche-aux-souvenirs-zorro.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-02/parties/marche-aux-souvenirs-zorro.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g01-05/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz",
+]
