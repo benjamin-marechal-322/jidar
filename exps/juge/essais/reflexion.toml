@@ -6,6 +6,8 @@ dossier = "exps/juge/resultats/reflexion"
 serveurs = "exps/optimisation/serveurs.toml"
 rapports = 5
 reflexion = 6000
+# le niveau par défaut de Qwen3.8 : « réfléchis soigneusement, vérifie tes hypothèses »
+effort = "xhigh"
 parties = [
     "exps/optimisation/resultats/essai11/candidats/g02-06/parties/pont-des-corbeaux-yoko-xena.json.gz",
     "exps/optimisation/resultats/essai11/candidats/g02-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",

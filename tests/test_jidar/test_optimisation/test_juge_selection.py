@@ -281,35 +281,71 @@ def test_a_failed_report_is_left_aside_and_the_others_count():
     assert len(calls) == 4  # le troisième rapport, essayé deux fois
 
 
-def test_the_judge_can_think_before_each_report():
-    """Avec `thinking`, le bloc de pensée vide du gabarit est rouvert : la
-    réflexion, libre, précède le rapport contraint ; elle est enregistrée,
-    pas gardée dans le verdict, et les notes sont lues après le rapport
-    (Benjamin, 4 décembre)."""
+def thinking_service(thought="Yoko ne parle presque pas.</think>\n\n"):
+    """Le double du serveur avec un gabarit sans raisonnement (le bloc de
+    pensée vide de Qwen) : la réflexion, puis le rapport."""
     from jidar.inference.fake import FAKE_SKELETON
 
     skeleton = replace(FAKE_SKELETON, user_to_assistant="\n</utilisateur><reponse>\n"
                                                         "<think>\n\n</think>\n\n")
-    asked = []
 
     def generator(text):
-        asked.append(text)
-        return "Yoko ne parle presque pas.</think>\n\n" + judge_answer("R."), True
+        return (thought if text.endswith("<think>\n") else judge_answer("R.")), True
 
-    fake = FakeInferenceService(scorer=lambda text, c: {c[2]: 1.0}, generator=generator,
+    return FakeInferenceService(scorer=lambda text, c: {c[2]: 1.0}, generator=generator,
                                 skeleton=skeleton)
+
+
+def test_the_judge_can_think_before_each_report():
+    """Avec `thinking`, comme le gabarit de Qwen quand il raisonne : le bloc
+    de pensée vide est rouvert ; la réflexion, tirée à part, précède le
+    rapport contraint ; elle est enregistrée, pas gardée dans le verdict, et
+    les notes sont lues après le rapport (Benjamin, 4 décembre)."""
+    from jidar.optimisation.juge import THINKING_SAMPLING
+
+    fake = thinking_service()
     records = []
     verdict = run(fake, record=records.append, thinking=500)
-    assert asked[0].endswith("<reponse>\n<think>\n") and "</think>" not in asked[0]
+    think, report = [call for call in fake.calls if call.kind == "generate"]
+    assert think.texts[0].endswith("<reponse>\n<think>\n") and think.max_tokens == 500
+    assert report.texts[0].endswith("<think>\nYoko ne parle presque pas.</think>\n\n")
     assert verdict.report == judged_report("R.") and not verdict.error
-    assert records[0].startswith("<think>\nYoko ne parle presque pas.</think>\n\n")
-    assert "Yoko ne parle" not in verdict.report
+    assert records[0].startswith("<think>\nYoko ne parle presque pas.</think>\n\n"
+                                 + judge_answer("R."))
     after, straight = [call for call in fake.calls if call.kind == "score"]
     # les notes, lues après la réflexion et le rapport
     assert after.texts[0].endswith("Yoko ne parle presque pas.</think>\n\n"
                                    + judge_answer("R.") + "- fluidite :")
     # sans rapport : sans réflexion, sur le bloc de pensée vide
     assert straight.texts[0].endswith("<think>\n\n</think>\n\nNotes :\n- fluidite :")
+    assert THINKING_SAMPLING.temperature == 1.0 and THINKING_SAMPLING.top_k == 20
+
+
+def test_the_level_of_thinking_is_qwens_instruction_in_the_system_message():
+    """Les niveaux de Qwen3.8 (`reasoning_effort`) : la consigne que son
+    gabarit met en tête du message système ; aucune pour `medium`."""
+    fake = thinking_service()
+    run(fake, thinking=500, effort="xhigh")
+    think = next(call for call in fake.calls if call.kind == "generate")
+    assert "<systeme>\nReasoning effort is set to xhigh. Please think carefully" in (
+        think.texts[0])
+    straight = [call for call in fake.calls if call.kind == "score"][-1]
+    assert "Reasoning effort" not in straight.texts[0]
+    fake = thinking_service()
+    run(fake, thinking=500)
+    assert "Reasoning effort" not in next(
+        call for call in fake.calls if call.kind == "generate").texts[0]
+    with pytest.raises(ValueError, match="niveau de réflexion inconnu"):
+        run(thinking_service(), thinking=500, effort="max")
+
+
+def test_a_thought_that_reaches_its_ceiling_is_closed():
+    fake = thinking_service("Un deux trois quatre cinq six sept huit.</think>\n\n")
+    records = []
+    verdict = run(fake, record=records.append, thinking=3)
+    report = [call for call in fake.calls if call.kind == "generate"][1]
+    assert report.texts[0].endswith("\n</think>\n\n") and not verdict.error
+    assert "huit" not in records[0] and verdict.report == judged_report("R.")
 
 
 def test_thinking_needs_an_empty_thinking_block_to_reopen():

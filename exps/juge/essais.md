@@ -22,7 +22,8 @@ uv run python exps/juge/juger.py exps/juge/essais/actuel.toml
 ## Juge avec réflexion — à lancer
 
 **Code.** Le même juge, qui réfléchit avant chaque rapport (6 000 tokens au
-plus) ; 5 rapports au lieu de 10, pour un coût comparable.
+plus, niveau `xhigh`, le défaut de Qwen3.8, tirage conseillé par Qwen pour
+la réflexion) ; 5 rapports au lieu de 10, pour un coût comparable.
 
 **Commande.**
 

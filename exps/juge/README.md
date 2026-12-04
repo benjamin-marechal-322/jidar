@@ -62,8 +62,14 @@ note. Ce que le rapport doit relever (`attendu`) se vérifie à la lecture.
 Interrompu, il reprend où il en était.
 
 `reflexion` (en tokens) fait réfléchir le juge avant chaque rapport
-(`juge.judge`, `thinking`) : le bloc de pensée vide qu'ouvre le gabarit de
-Qwen sans raisonnement est rouvert ; les notes restent lues en
-probabilités après le rapport.
+(`juge.judge`, `thinking`), comme le fait le gabarit de Qwen3.8 quand il
+raisonne : le bloc de pensée vide qu'il ouvre sans raisonnement est rouvert,
+et `effort` met en tête du message système la consigne de l'un de ses trois
+niveaux (`xhigh`, son défaut : réfléchir soigneusement, vérifier ses
+hypothèses, envisager d'autres lectures ; `medium` : aucune consigne ;
+`low` : réflexion brève). La réflexion est tirée comme Qwen le conseille
+(température 1, top-k 20, top-p 0,95), le rapport comme sans elle
+(température 0,3) ; les notes restent lues en probabilités après le
+rapport.
 
 Chaque lancement est consigné dans `essais.md` (CLAUDE.md, « Expériences »).

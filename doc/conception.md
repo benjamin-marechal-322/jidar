@@ -2116,9 +2116,12 @@ lui qui domine. Le
 premier rapport est le rapport de la partie, les autres sont gardés
 (`Verdict.reports`). Le juge peut réfléchir avant chaque rapport
 (`thinking`, en tokens ; Benjamin, 4 décembre, essayé dans `exps/juge/`) :
-le bloc de pensée vide qu'ouvre le gabarit de Qwen sans raisonnement est
-rouvert, la réflexion est libre, le rapport contraint comme sans elle ; elle
-reste dans le contexte des notes, lues comme sans elle. Les notes sont aussi lues sans rapport, juste après la
+comme le fait le gabarit de Qwen3.8 quand il raisonne — le bloc de pensée
+vide qu'il ouvre sans raisonnement est rouvert, la consigne d'un de ses
+trois niveaux (`effort`) mise en tête du message système. La réflexion est
+tirée à part, comme Qwen le conseille (température 1), le rapport contraint
+et tiré comme sans elle ; elle reste dans le contexte des notes, lues comme
+sans elle. Les notes sont aussi lues sans rapport, juste après la
 partie (`Verdict.direct`), à titre de mesure : quasi déterministes, valent-
 elles un jugement argumenté ? Un jugement sans masse sur les notes est redemandé une fois ;
 une partie non jugée, ou en échec, ne compte pas dans les notes. Les

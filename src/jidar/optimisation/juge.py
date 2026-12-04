@@ -129,11 +129,25 @@ REPORT_PATTERN = "".join(rf"{section} : [^ \n][^\n]*\n\n"
 #: Le bloc de pensée vide qui ouvre la réponse d'un gabarit sans
 #: raisonnement (Qwen, `enable_thinking = false`), à la fin de l'ouverture.
 EMPTY_THINKING = re.compile(r"<think>\s*</think>\s*$")
-#: L'ouverture d'un bloc de pensée, et sa fin avant le rapport : la
-#: réflexion, libre (sans chevron), puis le rapport contraint.
+#: L'ouverture d'un bloc de pensée, et sa fin avant le rapport ; la
+#: réflexion, libre (sans chevron) jusqu'à sa fin.
 THINKING_OPEN = "<think>\n"
 THINKING_CLOSE = "</think>\n\n"
-THINKING_PATTERN = r"[^<]*" + THINKING_CLOSE.replace("\n", r"\n") + REPORT_PATTERN
+THINKING_PATTERN = r"[^<]*" + THINKING_CLOSE.replace("\n", r"\n")
+#: Les niveaux de réflexion de Qwen3.8 : la consigne que son gabarit met en
+#: tête du message système quand il raisonne (`reasoning_effort` ; aucune
+#: pour `medium`), recopiée de son gabarit de chat (4 décembre).
+EFFORTS = {
+    "xhigh": "Reasoning effort is set to xhigh. Please think carefully through the task, "
+             "validate key assumptions, consider plausible alternatives, and prioritize "
+             "correctness, consistency, and clarity in the final answer.",
+    "medium": "",
+    "low": "Reasoning effort is set to low. Keep your thinking brief and focused, moving "
+           "directly to the conclusion without unnecessary elaboration.",
+}
+#: Le tirage conseillé pour Qwen3.8 en réflexion (sa fiche, 4 décembre) ;
+#: le rapport garde celui du juge.
+THINKING_SAMPLING = Sampling(temperature=1.0, top_k=20, top_p=0.95)
 
 
 def _line(key: str) -> str:
@@ -239,6 +253,8 @@ def judge(
     record: Callable[[str], None] | None = None,
     attempts: int = 2,
     thinking: int = 0,
+    effort: str = "medium",
+    thinking_sampling: Sampling = THINKING_SAMPLING,
 ) -> Verdict:
     """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
     chat de `sheet`. `reports` rapports tirés (`sampling`, `tokens` au plus,
@@ -258,29 +274,37 @@ def judge(
     probabilités.
 
     `thinking` > 0 : le juge réfléchit avant chaque rapport, `thinking`
-    tokens au plus (Benjamin, 4 décembre) — le bloc de pensée vide qui ouvre
-    la réponse (`EMPTY_THINKING`, un gabarit sans raisonnement) est rouvert,
-    la réflexion est libre, le rapport contraint comme sans elle. Les notes
-    restent lues en probabilités après le rapport, sans réflexion à elles :
-    la réflexion est seulement dans le contexte. Elle est enregistrée
-    (`record`), pas gardée dans le verdict."""
+    tokens au plus (Benjamin, 4 décembre), comme le fait le gabarit de Qwen
+    quand il raisonne : le bloc de pensée vide qui ouvre la réponse
+    (`EMPTY_THINKING`, un gabarit sans raisonnement) est rouvert, et la
+    consigne du niveau de réflexion (`effort`, `EFFORTS`) mise en tête du
+    message système. La réflexion est tirée à part (`thinking_sampling`,
+    jusqu'à la fin du bloc, refermé s'il atteint le plafond), puis le
+    rapport, contraint et tiré comme sans elle. Les notes restent lues en
+    probabilités après le rapport, sans réflexion à elles : la réflexion est
+    seulement dans le contexte. Elle est enregistrée (`record`), pas gardée
+    dans le verdict."""
     paths = answer_paths(service)
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
     answers = [*NOTES, NA]
     skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
-    prompt = (skeleton.before_system + system_text() + skeleton.system_to_user
-              + user_text(scenario, overview, game_seconds, players)
+    user = user_text(scenario, overview, game_seconds, players)
+    prompt = (skeleton.before_system + system_text() + skeleton.system_to_user + user
               + skeleton.user_to_assistant)
-    # avec réflexion, le bloc de pensée vide rouvert ; les notes lues sans
-    # rapport le sont sans lui (`plain`)
-    plain, pattern, budget = prompt, REPORT_PATTERN, tokens
+    # avec réflexion, la consigne de niveau et le bloc de pensée rouvert ;
+    # les notes lues sans rapport le sont sans eux (`plain`)
+    plain = prompt
     if thinking > 0:
+        if effort not in EFFORTS:
+            raise ValueError(f"niveau de réflexion inconnu : {effort} ({', '.join(EFFORTS)})")
         if not EMPTY_THINKING.search(prompt):
             raise ValueError("réflexion demandée, mais le gabarit n'ouvre pas la réponse par "
                              "un bloc de pensée vide")
-        prompt = EMPTY_THINKING.sub(THINKING_OPEN, prompt)
-        pattern, budget = THINKING_PATTERN, tokens + thinking
+        instruction = EFFORTS[effort] + "\n\n" if EFFORTS[effort] else ""
+        prompt = EMPTY_THINKING.sub(THINKING_OPEN, skeleton.before_system + instruction
+                                    + system_text() + skeleton.system_to_user + user
+                                    + skeleton.user_to_assistant)
     keys = (*KEYS, OVERALL_KEY)
     # une fin par note et par début de réponse : tout se lit en une requête
     branches = [[*service.tokenize(_line(key)), *prefix] for key in keys for prefix in prefixes]
@@ -302,19 +326,27 @@ def judge(
         for _ in range(attempts):
             context = service.context(service.tokenize(prompt))
             try:
-                generation = service.generate(context, [], budget, sampling, pattern,
+                thought, reply = "", context
+                if thinking > 0:
+                    thinking_generation = service.generate(
+                        context, [], thinking, thinking_sampling, THINKING_PATTERN, None,
+                        CancelToken())
+                    thought = thinking_generation.text
+                    added = list(thinking_generation.tokens)
+                    if not thought.endswith(THINKING_CLOSE):  # le plafond : refermé
+                        added += service.tokenize("\n" + THINKING_CLOSE)
+                        thought += "\n" + THINKING_CLOSE
+                    thought = THINKING_OPEN + thought
+                    reply = context.extend(added)
+                generation = service.generate(reply, [], tokens, sampling, REPORT_PATTERN,
                                               None, CancelToken())
                 text = generation.text
-                thought = ""
-                if thinking > 0 and THINKING_CLOSE in text:
-                    thought, text = text.split(THINKING_CLOSE, 1)
-                    thought = THINKING_OPEN + thought + THINKING_CLOSE
                 if not text.endswith(NOTES_HEADER):
                     error = "rapport inachevé"
                     if record is not None:
                         record(thought + text)
                     continue
-                probabilities = read(context.extend(generation.tokens))
+                probabilities = read(reply.extend(generation.tokens))
             finally:
                 service.release(context)
             try:

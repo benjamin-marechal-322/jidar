@@ -13,7 +13,8 @@ arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`, non
 commité), `juge` (la fiche du modèle qui juge), `serveurs` (le script lance
 alors lui-même le serveur du juge, comme l'optimiseur), `url`, `rapports`
 (par partie), `reflexion` (tokens de réflexion avant chaque rapport ; 0 :
-sans), `exemples` (des motifs de noms de `exemples/`, tous par défaut),
+sans), `effort` (le niveau de réflexion de Qwen3.8 : `xhigh`, `medium` ou
+`low`), `exemples` (des motifs de noms de `exemples/`, tous par défaut),
 `parties` (des enregistrements de parties, `.json.gz`), `paralleles`.
 
 Dans le dossier : chaque essai du juge (`<élément>-juge-N.txt` : la
@@ -65,6 +66,8 @@ class Parameters:
     rapports: int = 10
     #: tokens de réflexion avant chaque rapport (0 : sans réflexion)
     reflexion: int = 0
+    #: le niveau de réflexion de Qwen3.8 (`juge.EFFORTS`)
+    effort: str = "xhigh"
     #: motifs de noms des exemples à juger (sans `.toml`)
     exemples: list[str] = field(default_factory=lambda: ["*"])
     #: enregistrements de parties à juger
@@ -77,7 +80,7 @@ class Parameters:
 
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "rapports": int,
-          "reflexion": int, "exemples": list, "parties": list, "paralleles": int}
+          "reflexion": int, "effort": str, "exemples": list, "parties": list, "paralleles": int}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -257,7 +260,8 @@ def main() -> None:
     results = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
     pending = [item for item in items if item.name not in results]
     log(f"paramètres : {sys.argv[1]} ; {len(pending)} éléments à juger sur {len(items)}, "
-        f"{params.rapports} rapports, réflexion {params.reflexion} tokens, juge {sheet.model}")
+        f"{params.rapports} rapports, réflexion {params.reflexion} tokens ({params.effort}), "
+        f"juge {sheet.model}")
 
     def one(item: Item) -> None:
         count = 0
@@ -272,7 +276,7 @@ def main() -> None:
             verdict = judge(service, sheet, scenario_text(item.scenario), item.overview,
                             item.seconds, item.players, sampling=JUDGE_SAMPLING,
                             tokens=JUDGE_TOKENS, reports=params.rapports, record=record,
-                            thinking=params.reflexion)
+                            thinking=params.reflexion, effort=params.effort)
         except ValueError as error:
             verdict = Verdict(error=str(error))
         spent = time.monotonic() - begun
