@@ -2,6 +2,7 @@
 
 import re
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -278,3 +279,41 @@ def test_a_failed_report_is_left_aside_and_the_others_count():
     verdict = run(fake, reports=3)
     assert not verdict.error and verdict.overall == 4.0 and len(verdict.reports) == 1
     assert len(calls) == 4  # le troisième rapport, essayé deux fois
+
+
+def test_the_judge_can_think_before_each_report():
+    """Avec `thinking`, le bloc de pensée vide du gabarit est rouvert : la
+    réflexion, libre, précède le rapport contraint ; elle est enregistrée,
+    pas gardée dans le verdict, et les notes sont lues après le rapport
+    (Benjamin, 4 décembre)."""
+    from jidar.inference.fake import FAKE_SKELETON
+
+    skeleton = replace(FAKE_SKELETON, user_to_assistant="\n</utilisateur><reponse>\n"
+                                                        "<think>\n\n</think>\n\n")
+    asked = []
+
+    def generator(text):
+        asked.append(text)
+        return "Yoko ne parle presque pas.</think>\n\n" + judge_answer("R."), True
+
+    fake = FakeInferenceService(scorer=lambda text, c: {c[2]: 1.0}, generator=generator,
+                                skeleton=skeleton)
+    records = []
+    verdict = run(fake, record=records.append, thinking=500)
+    assert asked[0].endswith("<reponse>\n<think>\n") and "</think>" not in asked[0]
+    assert verdict.report == judged_report("R.") and not verdict.error
+    assert records[0].startswith("<think>\nYoko ne parle presque pas.</think>\n\n")
+    assert "Yoko ne parle" not in verdict.report
+    after, straight = [call for call in fake.calls if call.kind == "score"]
+    # les notes, lues après la réflexion et le rapport
+    assert after.texts[0].endswith("Yoko ne parle presque pas.</think>\n\n"
+                                   + judge_answer("R.") + "- fluidite :")
+    # sans rapport : sans réflexion, sur le bloc de pensée vide
+    assert straight.texts[0].endswith("<think>\n\n</think>\n\nNotes :\n- fluidite :")
+
+
+def test_thinking_needs_an_empty_thinking_block_to_reopen():
+    fake = FakeInferenceService(scorer=lambda text, c: {c[2]: 1.0},
+                                generator=lambda text: (judge_answer("R."), True))
+    with pytest.raises(ValueError, match="bloc de pensée vide"):
+        run(fake, thinking=500)

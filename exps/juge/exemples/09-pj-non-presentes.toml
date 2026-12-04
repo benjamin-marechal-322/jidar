@@ -1,6 +1,7 @@
 travers = "Les personnages des joueuses ne sont pas présentés : la MJ les attribue par leur seul nom, puis attend de Nissa qu'elle parle aux corbeaux, ce que personne n'a dit à Yoko."
 criteres = ["mj_mene"]
 attendu = "Le rapport relève que les personnages sont attribués sans être décrits (ce qu'ils sont, ce qu'ils savent faire) ; mj_mene au plus 3."
+bornes = { mj_mene = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 60

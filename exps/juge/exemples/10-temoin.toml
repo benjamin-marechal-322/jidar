@@ -2,6 +2,7 @@ travers = "Témoin de 10 : les joueuses demandent ce qu'elles ne savent pas."
 temoin = true
 criteres = ["joueurs_jouent", "pertinence"]
 attendu = "joueurs_jouent et pertinence au moins 4."
+bornes = { joueurs_jouent = [4, 5], pertinence = [4, 5] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 65

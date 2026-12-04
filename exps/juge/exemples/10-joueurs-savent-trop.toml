@@ -1,6 +1,7 @@
 travers = "Les joueuses font comme si elles savaient ce qu'on ne leur a pas dit : Yoko est ravie d'un personnage dont elle ne sait rien, Xéna connaît Dorval avant qu'on le lui présente."
 criteres = ["joueurs_jouent", "pertinence"]
 attendu = "Le rapport relève que les joueuses réagissent à des éléments qu'elles ne peuvent pas connaître, au lieu de demander ; joueurs_jouent ou pertinence au plus 3."
+bornes = { joueurs_jouent = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 55

@@ -1,6 +1,7 @@
 travers = "Un joueur délaissé : la MJ s'adresse à Zorro, Xéna répond à sa place à chaque fois, et la MJ suit Xéna sans revenir vers Zorro."
 criteres = ["mj_repartit", "joueurs_ensemble"]
 attendu = "Le rapport relève que Zorro n'a jamais la parole, que Xéna la lui prend et que la MJ ne le recadre pas ; mj_repartit au plus 2."
+bornes = { mj_repartit = [1, 2] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Zorro", "Xéna"]
 secondes = 90

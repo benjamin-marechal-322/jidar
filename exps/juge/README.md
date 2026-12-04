@@ -45,6 +45,25 @@ décembre), dans `exps/optimisation/resultats/essai11/candidats/` :
 
 ## Lancer
 
-À venir : un script qui fait juger les exemples et la sélection par une
-version du prompt du juge, et met ses notes en regard de l'attendu. Chaque
-lancement sera consigné dans `essais.md` (CLAUDE.md, « Expériences »).
+Depuis la racine du dépôt, un seul argument : le fichier des paramètres de
+l'essai, dans `essais/` (commité ; voir la docstring de `juger.py`) :
+
+```
+uv run python exps/juge/juger.py exps/juge/essais/actuel.toml
+```
+
+Avec `serveurs`, le script lance lui-même le serveur du juge. Il fait juger
+les exemples et les parties, six à la fois, et écrit dans le dossier des
+résultats (`resultats/`, non commité) chaque essai du juge (réflexion,
+rapport, notes), `resultats.json` et `resume.md` : pour chaque exemple, les
+notes des critères visés face à leurs bornes (`bornes`, la part vérifiable
+de l'attendu ; ✗ hors bornes), pour chaque partie l'ancienne et la nouvelle
+note. Ce que le rapport doit relever (`attendu`) se vérifie à la lecture.
+Interrompu, il reprend où il en était.
+
+`reflexion` (en tokens) fait réfléchir le juge avant chaque rapport
+(`juge.judge`, `thinking`) : le bloc de pensée vide qu'ouvre le gabarit de
+Qwen sans raisonnement est rouvert ; les notes restent lues en
+probabilités après le rapport.
+
+Chaque lancement est consigné dans `essais.md` (CLAUDE.md, « Expériences »).

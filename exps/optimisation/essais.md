@@ -301,7 +301,22 @@ uv run python exps/optimisation/optimiser.py exps/optimisation/essais/essai11.to
 **Objectif.** Celui d'essai10 : des parties de 10 minutes, avec un juge
 dont les rapports couvrent tous les axes.
 
-**Résultat.** En cours.
+**Résultat.** Fini le 4 décembre à 21 h 10, après un redémarrage du PC à
+9 h 03 (rien de suspect dans la télémétrie : tout s'arrête net, en charge
+normale) et une reprise vers 11 h 25.
+
+- En tête : g02-01 (3,82, 16 parties), g03-04 (3,72), g03-06 (3,71) ; le
+  meilleur départ, g00-g04-03, est à 3,61 sur 20 parties. Un progrès
+  modeste, de l'ordre du bruit.
+- Aucun candidat catastrophique ; le générateur a baissé de lui-même
+  `lever_main` (0,01 à 0,03 chez les meilleurs) après les mains levées
+  frénétiques de g00-g04-03 (0,5).
+- Mais le juge passe à côté de travers essentiels : la partie qu'il note
+  4,95 (g02-06, pont-des-corbeaux) vaut environ 3 pour Benjamin et pour
+  Claude — une MJ qui dit 71 % des mots et fait les découvertes à la place
+  des joueuses, une joueuse presque absente. Sur les 168 parties jugées, la
+  MJ dit en moyenne 78 % des mots, sans effet sur la note. D'où
+  l'expérience `exps/juge/` : optimiser d'abord le juge.
 
 ## Mesure à part — le bruit (30 novembre)
 

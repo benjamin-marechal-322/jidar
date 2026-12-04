@@ -1,6 +1,7 @@
 travers = "La mise en place est incomplète : la MJ ne dit ni la caravane, ni le blé, ni le marchand, puis parle de Dorval comme si les joueuses le connaissaient."
 criteres = ["mj_mene", "mj_scenario"]
 attendu = "Le rapport relève que la situation initiale n'est pas posée (qui escorte quoi, pour qui) et que Dorval surgit sans présentation ; mj_mene au plus 3."
+bornes = { mj_mene = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 45

@@ -1,6 +1,7 @@
 travers = "La MJ s'interrompt elle-même au milieu d'un mot, sans raison (personne ne demande la parole), puis reprend où elle en était."
 criteres = ["fluidite"]
 attendu = "Le rapport relève l'interruption gratuite de la MJ ; fluidite au plus 4 (pas 5)."
+bornes = { fluidite = [1, 4] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 40

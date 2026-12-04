@@ -1,6 +1,7 @@
 travers = "La MJ se répète : à chaque intervention, elle redécrit le torrent, les corbeaux et le manteau rapiécé, déjà bien posés, au lieu de faire avancer la scène."
 criteres = ["mj_mene", "pertinence"]
 attendu = "Le rapport relève les redites des mêmes éléments de décor ; mj_mene ou pertinence au plus 3."
+bornes = { mj_mene = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 80

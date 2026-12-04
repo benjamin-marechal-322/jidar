@@ -2114,7 +2114,11 @@ ce qui divise le bruit du rapport par √10 (0,52 → 0,16 par jugement,
 attendu). Le bruit d'une partie à l'autre (0,6 à 0,8), lui, reste : c'est
 lui qui domine. Le
 premier rapport est le rapport de la partie, les autres sont gardés
-(`Verdict.reports`). Les notes sont aussi lues sans rapport, juste après la
+(`Verdict.reports`). Le juge peut réfléchir avant chaque rapport
+(`thinking`, en tokens ; Benjamin, 4 décembre, essayé dans `exps/juge/`) :
+le bloc de pensée vide qu'ouvre le gabarit de Qwen sans raisonnement est
+rouvert, la réflexion est libre, le rapport contraint comme sans elle ; elle
+reste dans le contexte des notes, lues comme sans elle. Les notes sont aussi lues sans rapport, juste après la
 partie (`Verdict.direct`), à titre de mesure : quasi déterministes, valent-
 elles un jugement argumenté ? Un jugement sans masse sur les notes est redemandé une fois ;
 une partie non jugée, ou en échec, ne compte pas dans les notes. Les

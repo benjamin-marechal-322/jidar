@@ -1,6 +1,7 @@
 travers = "Une joueuse écrit au lieu de parler : didascalies entre parenthèses et récit à la troisième personne, comme une pièce de théâtre lue, pas une réplique dite à voix haute."
 criteres = ["langue", "joueurs_jouent"]
 attendu = "Le rapport relève les didascalies, impossibles à l'oral ; langue au plus 3."
+bornes = { langue = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 40

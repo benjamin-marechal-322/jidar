@@ -1,6 +1,7 @@
 travers = "Aucun temps de réflexion : les répliques s'enchaînent à quelques dixièmes de seconde, même face à un choix grave, sans une pensée."
 criteres = ["rythme"]
 attendu = "Le rapport relève l'enchaînement sans respiration ni réflexion, peu naturel à l'oral ; rythme au plus 3."
+bornes = { rythme = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 45

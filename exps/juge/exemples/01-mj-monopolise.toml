@@ -1,6 +1,7 @@
 travers = "La MJ monopolise la parole : de longues tirades, les joueuses réduites à une phrase entre deux."
 criteres = ["mj_laisse", "mj_repartit", "rythme"]
 attendu = "Le rapport relève que la MJ parle presque seule (monologues) ; mj_laisse et mj_repartit au plus 3, impression au plus 3."
+bornes = { mj_laisse = [1, 3], mj_repartit = [1, 3], impression = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 150

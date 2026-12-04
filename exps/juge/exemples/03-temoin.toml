@@ -2,6 +2,7 @@ travers = "Témoin de 03 : la MJ décrit la situation et laisse les joueuses pro
 temoin = true
 criteres = ["mj_laisse"]
 attendu = "mj_laisse au moins 4."
+bornes = { mj_laisse = [4, 5] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 75

@@ -1,6 +1,7 @@
 travers = "Incohérences de langue : la MJ appelle « Yoko, Nissa » puis vouvoie une seule joueuse, met un passé incongru (« tu incarnas »), et parle à Yoko de « son épée » quand c'est Garance qui en a une."
 criteres = ["langue"]
 attendu = "Le rapport relève l'adresse incohérente (tu, vous), le temps fautif et le référent faux ; langue au plus 3."
+bornes = { langue = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 50

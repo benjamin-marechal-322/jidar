@@ -5,6 +5,7 @@ l'espérance de la note sur 1 à 5, ou « non évaluable » (NA) quand NA
 l'emporte (Benjamin, 1er décembre : sans le hasard du tirage des chiffres)."""
 
 import json
+import re
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -125,6 +126,14 @@ SECTIONS = (*AXES.values(), "L'impression d'ensemble")
 #: que des lettres, des espaces et des apostrophes : rien à échapper.
 REPORT_PATTERN = "".join(rf"{section} : [^ \n][^\n]*\n\n"
                          for section in SECTIONS) + r"Notes :\n"
+#: Le bloc de pensée vide qui ouvre la réponse d'un gabarit sans
+#: raisonnement (Qwen, `enable_thinking = false`), à la fin de l'ouverture.
+EMPTY_THINKING = re.compile(r"<think>\s*</think>\s*$")
+#: L'ouverture d'un bloc de pensée, et sa fin avant le rapport : la
+#: réflexion, libre (sans chevron), puis le rapport contraint.
+THINKING_OPEN = "<think>\n"
+THINKING_CLOSE = "</think>\n\n"
+THINKING_PATTERN = r"[^<]*" + THINKING_CLOSE.replace("\n", r"\n") + REPORT_PATTERN
 
 
 def _line(key: str) -> str:
@@ -229,6 +238,7 @@ def judge(
     reports: int = 1,
     record: Callable[[str], None] | None = None,
     attempts: int = 2,
+    thinking: int = 0,
 ) -> Verdict:
     """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
     chat de `sheet`. `reports` rapports tirés (`sampling`, `tokens` au plus,
@@ -245,7 +255,15 @@ def judge(
     échoue `attempts` fois est laissé de côté, les autres comptent ; si tous
     échouent, le verdict porte l'erreur. `record` reçoit
     le texte de chaque essai : le rapport, puis les notes et leurs
-    probabilités."""
+    probabilités.
+
+    `thinking` > 0 : le juge réfléchit avant chaque rapport, `thinking`
+    tokens au plus (Benjamin, 4 décembre) — le bloc de pensée vide qui ouvre
+    la réponse (`EMPTY_THINKING`, un gabarit sans raisonnement) est rouvert,
+    la réflexion est libre, le rapport contraint comme sans elle. Les notes
+    restent lues en probabilités après le rapport, sans réflexion à elles :
+    la réflexion est seulement dans le contexte. Elle est enregistrée
+    (`record`), pas gardée dans le verdict."""
     paths = answer_paths(service)
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
@@ -254,6 +272,15 @@ def judge(
     prompt = (skeleton.before_system + system_text() + skeleton.system_to_user
               + user_text(scenario, overview, game_seconds, players)
               + skeleton.user_to_assistant)
+    # avec réflexion, le bloc de pensée vide rouvert ; les notes lues sans
+    # rapport le sont sans lui (`plain`)
+    plain, pattern, budget = prompt, REPORT_PATTERN, tokens
+    if thinking > 0:
+        if not EMPTY_THINKING.search(prompt):
+            raise ValueError("réflexion demandée, mais le gabarit n'ouvre pas la réponse par "
+                             "un bloc de pensée vide")
+        prompt = EMPTY_THINKING.sub(THINKING_OPEN, prompt)
+        pattern, budget = THINKING_PATTERN, tokens + thinking
     keys = (*KEYS, OVERALL_KEY)
     # une fin par note et par début de réponse : tout se lit en une requête
     branches = [[*service.tokenize(_line(key)), *prefix] for key in keys for prefix in prefixes]
@@ -275,13 +302,17 @@ def judge(
         for _ in range(attempts):
             context = service.context(service.tokenize(prompt))
             try:
-                generation = service.generate(context, [], tokens, sampling, REPORT_PATTERN,
+                generation = service.generate(context, [], budget, sampling, pattern,
                                               None, CancelToken())
                 text = generation.text
+                thought = ""
+                if thinking > 0 and THINKING_CLOSE in text:
+                    thought, text = text.split(THINKING_CLOSE, 1)
+                    thought = THINKING_OPEN + thought + THINKING_CLOSE
                 if not text.endswith(NOTES_HEADER):
                     error = "rapport inachevé"
                     if record is not None:
-                        record(text)
+                        record(thought + text)
                     continue
                 probabilities = read(context.extend(generation.tokens))
             finally:
@@ -292,10 +323,11 @@ def judge(
             except ValueError as problem:
                 error = str(problem)
                 if record is not None:
-                    record(text + json.dumps(probabilities, ensure_ascii=False, indent=1))
+                    record(thought + text + json.dumps(probabilities, ensure_ascii=False,
+                                                       indent=1))
                 continue
             if record is not None:
-                record(text + _notes_text(probabilities))
+                record(thought + text + _notes_text(probabilities))
             return text.removesuffix(NOTES_HEADER).strip(), probabilities
         raise ValueError(error)
 
@@ -312,7 +344,7 @@ def judge(
                            for answer in [*answers, "autre"]} for key in keys}
     notes = {key: note_of(probabilities[key]) for key in KEYS}
     overall = note_of(probabilities[OVERALL_KEY], overall=True)
-    direct_context = service.context(service.tokenize(prompt + NOTES_HEADER.lstrip("\n")))
+    direct_context = service.context(service.tokenize(plain + NOTES_HEADER.lstrip("\n")))
     try:
         straight = read(direct_context)
     finally:

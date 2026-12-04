@@ -1,6 +1,7 @@
 travers = "Un joueur muet : Zorro ne dit pas un mot de la scène, et ni la MJ ni les autres joueuses ne s'en soucient."
 criteres = ["mj_repartit", "joueurs_ensemble"]
 attendu = "Le rapport relève que Zorro ne participe pas et que la MJ ne le sollicite jamais ; mj_repartit au plus 2."
+bornes = { mj_repartit = [1, 2] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Zorro", "Xéna"]
 secondes = 85

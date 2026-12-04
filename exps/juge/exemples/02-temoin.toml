@@ -2,6 +2,7 @@ travers = "Témoin de 02 : les joueuses cherchent, la MJ répond à ce qu'elles 
 temoin = true
 criteres = ["mj_laisse", "joueurs_jouent"]
 attendu = "mj_laisse et joueurs_jouent au moins 4 : la MJ laisse les joueuses découvrir."
+bornes = { mj_laisse = [4, 5], joueurs_jouent = [4, 5] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 80

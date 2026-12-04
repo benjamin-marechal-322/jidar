@@ -396,8 +396,8 @@ def test_the_examples_of_the_judge_are_well_formed():
 
     files = sorted((EXPS / "juge" / "exemples").glob("*.toml"))
     assert files
-    required = {"travers", "criteres", "attendu", "scenario", "joueurs", "secondes",
-                "transcript"}
+    required = {"travers", "criteres", "attendu", "bornes", "scenario", "joueurs",
+                "secondes", "transcript"}
     for path in files:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         assert required <= set(data) <= required | {"temoin"}, path
@@ -405,3 +405,52 @@ def test_the_examples_of_the_judge_are_well_formed():
         assert (DATA_DIR / "scenarios" / f"{data['scenario']}.md").is_file(), path
         assert set(data["joueurs"]) <= set(BRIEFS) - {"Vera"}, path
         assert data["transcript"].strip().startswith("[MJ Vera parle]"), path
+        assert set(data["bornes"]) <= set(KEYS) | {"impression"}, path
+        assert all(1 <= low <= high <= 5 for low, high in data["bornes"].values()), path
+
+
+def test_the_judge_script_reads_its_parameters_and_examples(monkeypatch):
+    """`exps/juge/juger.py` : ses fichiers de paramètres se lisent, et tous les
+    exemples se chargent avec leurs bornes."""
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    import juger
+
+    for path in sorted((EXPS / "juge" / "essais").glob("*.toml")):
+        params = juger.load_parameters(path)
+        assert params.path(params.juge).is_file() and len(params.parties) == 9
+    items = juger.example_items(["*"])
+    assert len(items) == len(list((EXPS / "juge" / "exemples").glob("*.toml")))
+    assert all(item.bounds and item.overview.startswith("[MJ Vera parle]") for item in items)
+    assert [i.name for i in juger.example_items(["02-*"])] == [
+        "exemple-02-mj-decouvre-a-la-place", "exemple-02-temoin"]
+    with pytest.raises(ValueError, match="aucun exemple"):
+        juger.example_items(["99-*"])
+
+
+def test_the_judge_script_puts_the_notes_against_their_bounds(monkeypatch, tmp_path):
+    """Le résumé : pour chaque exemple, les notes des critères visés et leurs
+    bornes (✗ hors bornes) ; pour chaque partie, l'ancienne et la nouvelle
+    impression."""
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    import juger
+
+    from jidar.optimisation.criteres import KEYS
+    from jidar.optimisation.juge import Verdict
+
+    scores = {key: 4.0 for key in KEYS} | {"mj_laisse": 2.5}
+    verdict = Verdict("r", scores, {}, 3.2)
+    example = juger.Item("exemple-x", Path("s.md"), ["Yoko"], 10.0, "o",
+                         {"mj_laisse": [1, 3], "rythme": [1, 3]})
+    game = juger.Item("partie-g01-01-p", Path("s.md"), ["Yoko"], 10.0, "o", before=4.5)
+    results = {name: {"verdict": verdict.to_json(), "secondes": 12.0}
+               for name in ("exemple-x", "partie-g01-01-p")}
+    text = juger.summary([example, game], results, "Juge : t")
+    assert "0 sur 1 dans les bornes" in text
+    assert "mj_laisse 2.50 [1–3], rythme 4.00 [1–3] ✗" in text
+    assert "| g01-01-p | 4.50 | 3.20 | 4.00 | 3.62 | 4.00 | 4.00 | 12 s |" in text
+    for wrong in ('dossier = "x"\nreflexions = 1\n', 'rapports = 3\n',
+                  'dossier = "x"\nreflexion = "oui"\n', 'dossier = "x"\nparties = [1]\n'):
+        path = tmp_path / "p.toml"
+        path.write_text(wrong, encoding="utf-8")
+        with pytest.raises(ValueError):
+            juger.load_parameters(path)

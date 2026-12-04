@@ -1,0 +1,37 @@
+# Les essais de juges
+
+Chaque lancement de `juger.py` : le code, la commande (le fichier de
+paramètres, dans `essais/`), l'objectif et le résultat.
+
+## Juge actuel — à lancer
+
+**Code.** Le juge d'essai11 (rapports par axe, 10 rapports), sans
+réflexion.
+
+**Commande.**
+
+```
+uv run python exps/juge/juger.py exps/juge/essais/actuel.toml
+```
+
+**Objectif.** Le point de départ : ce que le juge actuel fait des exemples
+(relève-t-il les travers ? laisse-t-il les témoins ?) et des neuf parties.
+
+**Résultat.** À venir.
+
+## Juge avec réflexion — à lancer
+
+**Code.** Le même juge, qui réfléchit avant chaque rapport (6 000 tokens au
+plus) ; 5 rapports au lieu de 10, pour un coût comparable.
+
+**Commande.**
+
+```
+uv run python exps/juge/juger.py exps/juge/essais/reflexion.toml
+```
+
+**Objectif.** La réflexion aide-t-elle le juge à voir ce qui ne se voit pas
+au fil du texte (Benjamin, 4 décembre) ? À comparer au juge actuel, avec le
+temps et le bruit.
+
+**Résultat.** À venir.

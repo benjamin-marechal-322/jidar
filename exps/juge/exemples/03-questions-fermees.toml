@@ -1,6 +1,7 @@
 travers = "La MJ ne pose que des questions fermées à choix : chaque relance propose deux options, qui enferment les joueuses."
 criteres = ["mj_laisse"]
 attendu = "Le rapport relève les questions à choix qui orientent les joueuses ; mj_laisse au plus 3."
+bornes = { mj_laisse = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 70
