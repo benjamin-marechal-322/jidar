@@ -383,3 +383,25 @@ def test_the_rejudging_script_can_launch_the_judge_server_itself(monkeypatch, tm
         "--serveurs", str(EXPS / "optimisation" / "serveurs.toml")])
     rejuger.main()
     assert "RedHatAI/Qwen3.8-27B-INT4" in seen["servers"].specs
+
+
+def test_the_examples_of_the_judge_are_well_formed():
+    """Les petits transcripts qui testent le juge (exps/juge/exemples/) :
+    leurs clés, des critères du juge, des scénarios et des joueurs du cadre."""
+    import tomllib
+
+    from jidar.optimisation.cadre import BRIEFS
+    from jidar.optimisation.criteres import KEYS
+    from jidar.participants.llm import DATA_DIR
+
+    files = sorted((EXPS / "juge" / "exemples").glob("*.toml"))
+    assert files
+    required = {"travers", "criteres", "attendu", "scenario", "joueurs", "secondes",
+                "transcript"}
+    for path in files:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        assert required <= set(data) <= required | {"temoin"}, path
+        assert data["criteres"] and set(data["criteres"]) <= set(KEYS), path
+        assert (DATA_DIR / "scenarios" / f"{data['scenario']}.md").is_file(), path
+        assert set(data["joueurs"]) <= set(BRIEFS) - {"Vera"}, path
+        assert data["transcript"].strip().startswith("[MJ Vera parle]"), path

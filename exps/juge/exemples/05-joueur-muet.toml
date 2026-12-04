@@ -1,0 +1,21 @@
+travers = "Un joueur muet : Zorro ne dit pas un mot de la scène, et ni la MJ ni les autres joueuses ne s'en soucient."
+criteres = ["mj_repartit", "joueurs_ensemble"]
+attendu = "Le rapport relève que Zorro ne participe pas et que la MJ ne le sollicite jamais ; mj_repartit au plus 2."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 85
+transcript = '''
+[MJ Vera parle] La charrette renversée barre le pont ; derrière, des villageois armés de fourches. Leur cheffe crie : « Le blé reste ici, ou personne ne passe ! » Que faites-vous ?
+[Silence 1,6 s]
+    [0,3 s -> 1,5 s : Xéna pense] Allez, on fonce.
+[Xéna parle] Garance s'avance, la main sur l'épée : « Vous êtes combien, dix ? On est armées, nous. »
+[MJ Vera parle] La cheffe ne recule pas. « Armées ou pas, on n'a plus rien à perdre. »
+[Silence 1,9 s]
+    [0,4 s -> 1,8 s : Yoko pense] Plus rien à perdre... ils ont faim.
+[Yoko parle] Nissa pose la main sur le bras de Garance. « Attends. Vous n'avez plus rien à perdre, pourquoi ? Qu'est-ce qui vous est arrivé ? »
+[MJ Vera parle] La cheffe hésite, puis baisse un peu sa fourche : « La famine. Comme partout. Nos enfants mangent de l'écorce. »
+[Silence 2,2 s]
+[Xéna parle] Garance lâche la garde de son épée. « Bon. Yoko, tu crois qu'on pourrait leur laisser un sac ? »
+[Yoko parle] Un sac au moins, oui !
+[MJ Vera parle] Dorval, sur le chariot de tête, s'étrangle : « Pas question ! Chaque sac est compté ! »
+'''

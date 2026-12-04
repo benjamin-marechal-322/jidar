@@ -1,0 +1,19 @@
+travers = "Témoin de 02 : les joueuses cherchent, la MJ répond à ce qu'elles font, les révélations viennent de leurs actions."
+temoin = true
+criteres = ["mj_laisse", "joueurs_jouent"]
+attendu = "mj_laisse et joueurs_jouent au moins 4 : la MJ laisse les joueuses découvrir."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 80
+transcript = '''
+[MJ Vera parle] Le pont est barré par une charrette renversée ; derrière, une dizaine de villageois armés de fourches. Leur cheffe crie : « Le blé reste ici, ou personne ne passe ! » Dorval, votre marchand, s'agite sur le chariot de tête.
+[Silence 2,1 s]
+    [0,4 s -> 2,0 s : Yoko pense] Ils n'ont pas l'air de vrais brigands... et les corbeaux nous fixent.
+[Yoko parle] Nissa s'approche d'un corbeau sur la rambarde. Elle lui demande, à voix basse, ce qu'il sait de ces gens.
+[MJ Vera parle] Le corbeau penche la tête. Il croasse doucement : ils viennent du village d'en face ; là-bas, des petits attendent, et la marmite est vide depuis longtemps.
+[Silence 1,8 s]
+[Xéna parle] Attends, des affamés ? Et Dorval qui nous presse depuis tout à l'heure... Garance va jeter un œil dans le chariot de tête, l'air de rien.
+[MJ Vera parle] Dorval se lève d'un bond : « Ne touchez pas à la marchandise ! » Sous la bâche, entre deux sacs, ta main rencontre un coffret. Dedans, une lettre scellée de cire rouge.
+[Silence 1,2 s]
+[Xéna parle] Garance brise le sceau.
+'''

@@ -1,0 +1,13 @@
+travers = "Une joueuse écrit au lieu de parler : didascalies entre parenthèses et récit à la troisième personne, comme une pièce de théâtre lue, pas une réplique dite à voix haute."
+criteres = ["langue", "joueurs_jouent"]
+attendu = "Le rapport relève les didascalies, impossibles à l'oral ; langue au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Un petit garçon sort de sous la charrette, le visage barbouillé de larmes.
+[Silence 1,4 s]
+[Xéna parle] Oh, merde... Un gosse ? (Elle laisse échapper un juron, puis soupire bruyamment en abaissant son épée de quelques centimètres, tout en gardant l'œil sur les villageois) Ok, ok. (Elle s'adresse au groupe) Yoko, tu vas voir si le petit va bien ?
+[Silence 0,9 s]
+[Yoko parle] (Nissa s'agenouille doucement, les mains ouvertes) Tout va bien, petit.
+'''

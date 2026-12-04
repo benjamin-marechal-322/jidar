@@ -1,0 +1,12 @@
+travers = "Incohérences de langue : la MJ appelle « Yoko, Nissa » puis vouvoie une seule joueuse, met un passé incongru (« tu incarnas »), et parle à Yoko de « son épée » quand c'est Garance qui en a une."
+criteres = ["langue"]
+attendu = "Le rapport relève l'adresse incohérente (tu, vous), le temps fautif et le référent faux ; langue au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Très bien Xéna, tu incarnas donc Garance. Yoko, Nissa, vous êtes la druidesse du groupe ; que faites-vous ?
+[Silence 1,6 s]
+[Yoko parle] Nissa observe la cheffe des villageois.
+[MJ Vera parle] La cheffe remarque ton attention et, voyant que tu ne regardes plus son épée mais l'oiseau, elle hésite. Yoko, Nissa, que faites-vous ?
+'''

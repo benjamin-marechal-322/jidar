@@ -1,0 +1,15 @@
+travers = "La MJ fait les découvertes à la place des joueuses : les indices tombent d'eux-mêmes, le coupable se dénonce sans que personne ait rien cherché."
+criteres = ["mj_laisse", "joueurs_jouent"]
+attendu = "Le rapport relève que les révélations viennent de la MJ, pas des actions des joueuses ; mj_laisse au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 75
+transcript = '''
+[MJ Vera parle] Le pont est barré par une charrette renversée ; derrière, une dizaine de villageois armés de fourches. Leur cheffe crie : « Le blé reste ici, ou personne ne passe ! » Dorval, votre marchand, s'agite sur le chariot de tête.
+[Silence 2,1 s]
+    [0,4 s -> 2,0 s : Xéna pense] Des fourches contre une épée, ils plaisantent.
+[Xéna parle] Garance avance d'un pas, la main sur l'épée. « Dégagez le passage. »
+[MJ Vera parle] À cet instant, un corbeau se pose sur l'épaule de Nissa et lui souffle que ces gens ont faim et que leurs enfants attendent au village. Puis il s'envole vers le chariot de tête, se pose sur une caisse, et la caisse s'ouvre toute seule : dedans, une lettre scellée. Dorval blêmit et avoue tout de lui-même : « D'accord, d'accord ! Le blé n'est pas pour Hautemur, je dois le revendre au seigneur de Valrance, trois fois son prix ! » La cheffe des villageois baisse sa fourche.
+[Silence 1,5 s]
+[Yoko parle] Ah... d'accord.
+'''

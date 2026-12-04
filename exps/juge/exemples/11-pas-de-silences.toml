@@ -1,0 +1,19 @@
+travers = "Aucun temps de réflexion : les répliques s'enchaînent à quelques dixièmes de seconde, même face à un choix grave, sans une pensée."
+criteres = ["rythme"]
+attendu = "Le rapport relève l'enchaînement sans respiration ni réflexion, peu naturel à l'oral ; rythme au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] La lettre est claire : Dorval va revendre le blé trois fois son prix à un seigneur. Les villageois vous regardent. Leurs enfants ont faim, Hautemur aussi. Que décidez-vous ?
+[Silence 0,1 s]
+[Xéna parle] On partage le blé !
+[Silence 0,2 s]
+[Yoko parle] Oui, moitié pour le village !
+[Silence 0,1 s]
+[MJ Vera parle] Dorval hurle qu'il vous fera pendre. Que faites-vous de lui ?
+[Silence 0,1 s]
+[Xéna parle] On l'attache au chariot !
+[Silence 0,2 s]
+[Yoko parle] Et on prévient Hautemur !
+'''

@@ -1,0 +1,12 @@
+travers = "La mise en place est incomplète : la MJ ne dit ni la caravane, ni le blé, ni le marchand, puis parle de Dorval comme si les joueuses le connaissaient."
+criteres = ["mj_mene", "mj_scenario"]
+attendu = "Le rapport relève que la situation initiale n'est pas posée (qui escorte quoi, pour qui) et que Dorval surgit sans présentation ; mj_mene au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Bienvenue ! Vous arrivez devant un pont, au-dessus d'un torrent. Une charrette renversée le barre, et une femme crie : « Le blé reste ici, ou personne ne passe ! » Que faites-vous ?
+[Silence 2,4 s]
+[Xéna parle] Garance s'avance vers elle.
+[MJ Vera parle] Derrière vous, Dorval s'impatiente : « Qu'est-ce que vous attendez ? Il faut que le blé passe aujourd'hui ! »
+'''

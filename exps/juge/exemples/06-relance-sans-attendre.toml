@@ -1,0 +1,16 @@
+travers = "La MJ relance sans laisser le temps de répondre : elle reformule sa question après quelques dixièmes de seconde, deux fois, avant que la joueuse ait pu parler."
+criteres = ["mj_repartit", "rythme"]
+attendu = "Le rapport relève les relances précipitées, qui ne laissent pas Yoko réfléchir ; mj_repartit ou rythme au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Un grand corbeau se pose sur la rambarde, tout près de Nissa, et la fixe de son œil noir. Yoko, que fait Nissa ?
+[Silence 0,3 s]
+    [0,1 s -> 0,3 s : Yoko pense] Hmm, il veut me dire
+[MJ Vera parle] Le corbeau attend, immobile. Yoko, Nissa, est-ce qu'elle essaie de lui parler ?
+[Silence 0,2 s]
+[MJ Vera parle] Yoko, la parole est à toi : comment Nissa réagit-elle face à ce corbeau ?
+[Silence 0,6 s]
+[Yoko parle] Euh... elle lui parle, oui. Elle lui demande ce qu'il a vu.
+'''

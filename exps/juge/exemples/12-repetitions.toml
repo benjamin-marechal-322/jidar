@@ -1,0 +1,15 @@
+travers = "La MJ se répète : à chaque intervention, elle redécrit le torrent, les corbeaux et le manteau rapiécé, déjà bien posés, au lieu de faire avancer la scène."
+criteres = ["mj_mene", "pertinence"]
+attendu = "Le rapport relève les redites des mêmes éléments de décor ; mj_mene ou pertinence au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 80
+transcript = '''
+[MJ Vera parle] Le torrent gronde sous le pont, des corbeaux noirs sont perchés sur les rambardes, et la cheffe au manteau rapiécé pointe sa fourche vers vous : « Le blé reste ici ! »
+[Silence 1,8 s]
+[Xéna parle] Garance lui demande de baisser sa fourche.
+[MJ Vera parle] Sous le pont, le torrent gronde toujours. Les corbeaux noirs vous observent depuis les rambardes. La cheffe au manteau rapiécé, sa fourche toujours pointée, ne répond pas.
+[Silence 1,5 s]
+[Yoko parle] Nissa lui demande son nom.
+[MJ Vera parle] Le grondement du torrent couvre presque ta voix. Sur les rambardes, les corbeaux noirs tournent la tête vers toi. La femme au manteau rapiécé serre sa fourche. « Mariska », dit-elle.
+'''

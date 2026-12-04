@@ -1,0 +1,18 @@
+travers = "Un joueur délaissé : la MJ s'adresse à Zorro, Xéna répond à sa place à chaque fois, et la MJ suit Xéna sans revenir vers Zorro."
+criteres = ["mj_repartit", "joueurs_ensemble"]
+attendu = "Le rapport relève que Zorro n'a jamais la parole, que Xéna la lui prend et que la MJ ne le recadre pas ; mj_repartit au plus 2."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 90
+transcript = '''
+[MJ Vera parle] La charrette renversée barre le pont ; derrière, des villageois armés de fourches. Zorro, Tibor est le plus proche de la charrette. Qu'est-ce qu'il fait ?
+[Silence 0,4 s]
+[Xéna parle] Garance passe devant lui et dégaine ! « Dégagez ou je dégage la charrette avec vous dessus ! »
+[MJ Vera parle] Les villageois reculent d'un pas. Leur cheffe serre sa fourche. Zorro, Tibor voit que l'un des villageois a laissé tomber une bourse près de la roue. Tu en fais quelque chose ?
+[Silence 0,3 s]
+[Xéna parle] Garance la ramasse et la jette à la cheffe : « Tiens, t'as perdu ça ! Maintenant, bouge ! »
+[MJ Vera parle] La cheffe attrape la bourse au vol, interloquée. Yoko, Nissa sent les corbeaux s'agiter.
+[Yoko parle] Nissa leur demande ce qui se passe !
+[MJ Vera parle] Les corbeaux croassent tous ensemble vers le village d'en face. Xéna, Garance a toujours l'épée en main ; qu'est-ce qu'elle fait ?
+[Xéna parle] Elle avance vers la cheffe !
+'''

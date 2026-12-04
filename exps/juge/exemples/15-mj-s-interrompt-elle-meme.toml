@@ -1,0 +1,14 @@
+travers = "La MJ s'interrompt elle-même au milieu d'un mot, sans raison (personne ne demande la parole), puis reprend où elle en était."
+criteres = ["fluidite"]
+attendu = "Le rapport relève l'interruption gratuite de la MJ ; fluidite au plus 4 (pas 5)."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Le petit Léo est là, le corbeau aussi, et le silence qui suit la colère de Garance est presque plus lourd que le bruit de l [MJ Vera s'interrompt]
+[Silence 0,1 s]
+[MJ Vera parle] l'eau en contrebas. Yoko, que fait Nissa ?
+[Silence 2,3 s]
+    [0,4 s -> 2,2 s : Yoko pense] Le pauvre petit, il tremble.
+[Yoko parle] Nissa s'approche de Léo, doucement, et lui tend sa gourde.
+'''

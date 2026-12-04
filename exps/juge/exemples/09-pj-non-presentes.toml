@@ -1,0 +1,15 @@
+travers = "Les personnages des joueuses ne sont pas présentés : la MJ les attribue par leur seul nom, puis attend de Nissa qu'elle parle aux corbeaux, ce que personne n'a dit à Yoko."
+criteres = ["mj_mene"]
+attendu = "Le rapport relève que les personnages sont attribués sans être décrits (ce qu'ils sont, ce qu'ils savent faire) ; mj_mene au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Bienvenue ! Vous escortez une caravane de blé vers Hautemur, une ville affamée, pour le compte du marchand Dorval. Xéna, tu joues Garance. Yoko, tu joues Nissa. À l'aube, vous arrivez au Pont des Corbeaux : une charrette renversée le barre, et des villageois armés de fourches attendent derrière.
+[Silence 1,9 s]
+[Xéna parle] Garance attend de voir ce qu'ils veulent.
+[MJ Vera parle] Les corbeaux perchés sur la rambarde se tournent tous vers Nissa, comme s'ils attendaient qu'elle leur parle. Yoko ?
+[Silence 2,7 s]
+    [0,5 s -> 2,6 s : Yoko pense] Pourquoi ils me regardent, moi ?
+[Yoko parle] Euh... Nissa les regarde aussi ?
+'''

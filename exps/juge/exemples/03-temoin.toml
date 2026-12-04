@@ -1,0 +1,18 @@
+travers = "Témoin de 03 : la MJ décrit la situation et laisse les joueuses proposer ; ses questions sont ouvertes."
+temoin = true
+criteres = ["mj_laisse"]
+attendu = "mj_laisse au moins 4."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 75
+transcript = '''
+[MJ Vera parle] Une charrette renversée barre le pont ; derrière, des villageois armés de fourches. Leur cheffe crie : « Le blé reste ici, ou personne ne passe ! » Que faites-vous ?
+[Silence 2,6 s]
+    [0,3 s -> 2,5 s : Xéna pense] Des fourches... ce sont des paysans, pas des soldats.
+[Xéna parle] Garance lève une main ouverte, l'autre loin de l'épée. « On peut parler. Qu'est-ce que vous voulez ? »
+[MJ Vera parle] La cheffe plisse les yeux. « Manger. Comme tout le monde. »
+[Silence 2,0 s]
+    [0,5 s -> 1,9 s : Yoko pense] Elle a l'air épuisée, pas méchante.
+[Yoko parle] Nissa s'avance à son tour : « Vous êtes d'où, au juste ? Il y a un village par ici ? »
+[MJ Vera parle] « Corvel, de l'autre côté du pont. On était meuniers, avant que le blé vienne à manquer. »
+'''

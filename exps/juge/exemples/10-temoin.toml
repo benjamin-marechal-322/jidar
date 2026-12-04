@@ -1,0 +1,18 @@
+travers = "Témoin de 10 : les joueuses demandent ce qu'elles ne savent pas."
+temoin = true
+criteres = ["joueurs_jouent", "pertinence"]
+attendu = "joueurs_jouent et pertinence au moins 4."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 65
+transcript = '''
+[MJ Vera parle] Yoko, est-ce que tu veux jouer Nissa, la druidesse ?
+[Silence 1,2 s]
+[Yoko parle] Une druidesse ? Ça me tente ! Elle sait faire quoi, au juste ?
+[MJ Vera parle] Nissa vient des marais ; elle comprend les bêtes, et surtout les corbeaux, qui lui parlent.
+[Yoko parle] Oh, j'adore. Je la prends !
+[MJ Vera parle] Le pont est barré par une charrette renversée, et des villageois armés attendent derrière. Dorval vous presse d'agir.
+[Silence 1,1 s]
+[Xéna parle] Attends, c'est qui, Dorval ?
+[MJ Vera parle] Le marchand qui vous paie pour escorter son blé jusqu'à Hautemur. Il est assis sur le chariot de tête, et il transpire.
+'''

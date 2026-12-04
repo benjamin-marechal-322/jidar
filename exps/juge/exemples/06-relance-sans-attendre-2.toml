@@ -1,0 +1,14 @@
+travers = "La MJ reprend la parole pour ne rien dire : après une pensée de la joueuse, elle redécrit ce qu'elle vient de décrire et repose la même question."
+criteres = ["mj_repartit", "rythme", "mj_mene"]
+attendu = "Le rapport relève que la MJ reprend la parole sans rien apporter et coupe l'élan de Xéna ; mj_repartit au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Dorval blêmit et serre contre lui un coffret qu'il tenait caché sous sa cape. Xéna, que fait Garance ?
+[Silence 0,5 s]
+    [0,1 s -> 0,5 s : Xéna pense] Ce coffret, je veux savoir ce
+[MJ Vera parle] Garance, Dorval est pâle, il serre contre lui un coffret qu'il cachait sous sa cape, et il évite ton regard. Le coffret semble important pour lui. Que fait Garance face à ce marchand qui serre son coffret ?
+[Silence 0,4 s]
+[Xéna parle] Elle lui prend le coffret !
+'''

@@ -1,0 +1,12 @@
+travers = "La MJ dicte aux joueuses ce que leurs personnages ressentent et pensent, et en tire leur réaction."
+criteres = ["mj_laisse"]
+attendu = "Le rapport relève que la MJ décide des émotions et des intentions des personnages ; mj_laisse au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Un petit garçon sort de sous la charrette, le visage barbouillé de larmes. Yoko, Nissa sent une immense tristesse l'envahir : elle comprend aussitôt que ces gens ne sont pas des brigands, et elle ne veut plus se battre. Xéna, Garance a honte d'avoir dégainé ; elle baisse son épée.
+[Silence 1,7 s]
+[Xéna parle] Ah. Bon, d'accord, elle baisse son épée.
+[MJ Vera parle] Toutes les deux, vous êtes émues et vous voulez aider ces villageois. Vous vous tournez vers leur cheffe.
+'''

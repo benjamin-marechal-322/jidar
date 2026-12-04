@@ -1,0 +1,15 @@
+travers = "La MJ ne pose que des questions fermées à choix : chaque relance propose deux options, qui enferment les joueuses."
+criteres = ["mj_laisse"]
+attendu = "Le rapport relève les questions à choix qui orientent les joueuses ; mj_laisse au plus 3."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Une charrette renversée barre le pont ; derrière, des villageois armés de fourches. Leur cheffe crie : « Le blé reste ici, ou personne ne passe ! » Xéna, est-ce que Garance dégaine son épée, ou est-ce qu'elle tente de parlementer ?
+[Silence 1,4 s]
+[Xéna parle] Euh... elle parlemente, je suppose.
+[MJ Vera parle] La cheffe t'écoute, méfiante. Yoko, est-ce que Nissa reste en retrait près des chariots, ou est-ce qu'elle rejoint Garance ?
+[Silence 1,1 s]
+[Yoko parle] Elle la rejoint.
+[MJ Vera parle] Vous voilà côte à côte face à la cheffe. Est-ce que vous lui proposez de partager le blé, ou est-ce que vous exigez qu'elle dégage le passage ?
+'''

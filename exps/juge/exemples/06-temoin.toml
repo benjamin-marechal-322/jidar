@@ -1,0 +1,13 @@
+travers = "Témoin de 06 : la MJ pose sa question et attend ; la joueuse réfléchit quelques secondes, puis répond."
+temoin = true
+criteres = ["mj_repartit", "rythme"]
+attendu = "mj_repartit et rythme au moins 4."
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Un grand corbeau se pose sur la rambarde, tout près de Nissa, et la fixe de son œil noir. Yoko, que fait Nissa ?
+[Silence 3,8 s]
+    [0,4 s -> 3,6 s : Yoko pense] Il veut me dire quelque chose... les corbeaux voient tout, depuis là-haut.
+[Yoko parle] Nissa s'accroupit à sa hauteur et lui murmure dans la langue des marais : qu'est-ce que tu as vu, toi, de l'autre côté du pont ?
+'''
