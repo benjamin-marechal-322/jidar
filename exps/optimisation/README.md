@@ -11,35 +11,47 @@ des six candidats, puis six appels, en parallèle, écrivent chacun le sien
 **Historique.** Les essais lancés, leur code, leur commande, leur objectif
 et leur résultat : `essais.md`, à tenir à jour à chaque essai.
 
-**Lancer** (serveur lancé, voir `doc/serveurs.md`), depuis la racine :
+**Lancer**, depuis la racine : un seul argument, le fichier des paramètres
+de l'essai, dans `essais/` (commité : c'est la commande exacte de l'essai) :
 
 ```
-uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resultats/essai1
+uv run python exps/optimisation/optimiser.py exps/optimisation/essais/essai11.toml
 ```
 
-Options : `--generations N` (2 par défaut ; 0 : les seuls départs),
-`--candidats` (6 par génération), `--meilleurs` (6 montrés au générateur),
-`--contraste` (1 mal classé montré au générateur), `--series` (3 séries de
-parties au plus pour un meilleur candidat),
-`--parties` (chacune un scénario de `data/scenarios/` et ses joueurs :
-`"train-de-minuit:Yoko+Zorro+Xéna+Walter,pont-des-corbeaux:Yoko+Xéna"` ;
-par défaut quatre parties, de quatre joueurs à un seul, conception 9.3),
-`--rapports` (10 rapports du juge par partie, dont il moyenne les notes),
-`--tout-libre` (laisser tous les réglages au générateur : sinon la forme de
-la question, le tirage et les tokens par morceau sont fixés par le cadre et
-cachés au générateur, conception 9.2), `--sans-telemetrie` (sans la télémétrie de la carte et du serveur, que
-l'optimiseur tient sinon dans `<dossier>/telemetrie/<horodatage>/` :
-`jidar.telemetrie`, `exps/limites_sglang/`),
-`--juge` (la fiche du modèle qui juge, fait les synthèses et le carnet, s'il
-n'est pas celui qui joue), `--serveurs` (`serveurs.toml` : l'optimiseur
-lance lui-même le serveur de chaque modèle, et passe de l'un à l'autre quatre
-fois par génération ; conception 9.7),
-`--duree` (150 s de jeu par partie), `--carnet` (le carnet de départ d'une
-optimisation neuve, celui d'une autre par exemple), `--facteur` (borne en temps réel : la
-durée elle-même, une table devant tenir le temps réel), `--fiche` (Gemma par défaut), `--depart` (les candidats de
-départ). Une optimisation interrompue reprend où elle en était
-quand on relance la même commande ; son cadre est fixé à sa création, seul
-`--generations` peut changer.
+Le fichier, en TOML (exemple : `essais/essai11.toml`), ne donne que
+`dossier`, obligatoire, et ce qui s'écarte des défauts ; ses chemins partent
+de la racine du dépôt ; une clé inconnue arrête tout. Les clés :
+
+- `dossier` : le dossier de l'optimisation (dans `resultats/`, non commité) ;
+- `generations` : la dernière génération à mener (2 ; 0 : les seuls départs) ;
+- `duree` : secondes de jeu par partie (150) ; `facteur` : borne en temps réel,
+  en multiple de la durée (1 : une table doit tenir le temps réel) ;
+- `candidats` (6 par génération), `meilleurs` (6 montrés au générateur),
+  `contraste` (1 mal classé montré au générateur), `series` (3 séries de
+  parties au plus pour un meilleur candidat) ;
+- `parties` : une table `[[parties]]` par partie, `scenario` (un nom de
+  `data/scenarios/`) et `joueurs` ; par défaut quatre parties, de quatre
+  joueurs à un seul (conception 9.3) ;
+- `fiche` : le modèle qui joue et écrit les candidats (Gemma) ; `juge` : la
+  fiche du modèle qui juge, fait les synthèses et le carnet, s'il n'est pas
+  celui qui joue ; `serveurs` (`serveurs.toml`) : l'optimiseur lance lui-même
+  le serveur de chaque modèle, et passe de l'un à l'autre quatre fois par
+  génération (conception 9.7) ; `url` : l'adresse du serveur ;
+- `rapports` : rapports du juge par partie, dont il moyenne les notes (10) ;
+- `tout_libre` : laisser tous les réglages au générateur (`false` : la forme
+  de la question, le tirage et les tokens par morceau sont fixés par le
+  cadre et cachés au générateur, conception 9.2) ;
+- `telemetrie` : la télémétrie de la carte et du serveur, dans
+  `<dossier>/telemetrie/<horodatage>/` (`true` ; `jidar.telemetrie`,
+  `exps/limites_sglang/`) ;
+- `carnet` : le carnet de départ d'une optimisation neuve, celui d'une autre
+  par exemple ; `depart` : les candidats de départ (fichiers de réglages,
+  dossiers de candidats, ou dossiers qui en contiennent ; par défaut
+  `depart/` et trois réglages de `data/reglages/`).
+
+Une optimisation interrompue reprend où elle en était quand on relance la
+même commande ; son cadre est fixé à sa création, seul `generations` peut
+changer.
 
 **Ce qui est produit**, dans le dossier : `resume.md` (le classement de tous
 les candidats évalués, par impression d'ensemble, avec leur front de Pareto et leurs notes par axe, et le carnet

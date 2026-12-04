@@ -1985,7 +1985,8 @@ Le modèle du serveur optimise lui-même les consignes, les profils et les
 réglages de jeu de la table LLM (`jidar.optimisation`), en alternant
 génération et évaluation. Rien ne se mesure : un juge LLM lit les parties.
 Le script est `exps/optimisation/optimiser.py` ; Benjamin le lance, sans le
-relais.
+relais, avec pour seul argument le fichier des paramètres de l'essai
+(`exps/optimisation/essais/<essai>.toml`, commité).
 
 ## 9.1 La table et le cadre
 
@@ -2030,7 +2031,7 @@ Les autres n'apparaissent nulle part dans ses prompts — ni dans la
 description des réglages (`settings_doc`), ni dans les candidats montrés
 (`visible_settings`), ni dans la contrainte de format (`answer_pattern`) —,
 et chaque candidat les reçoit à son écriture (`with_fixed`) ; les départs y
-sont ramenés. Par défaut (`optimiser.py`, `--tout-libre` pour tout laisser) :
+sont ramenés. Par défaut (`optimiser.py`, `tout_libre` pour tout laisser) :
 la forme de la question (« question », tranchée : tous les bons candidats de
 l'essai 7 et de l'essai 9 l'avaient), le tirage (température 1, Gemma étant
 déjà très déterministe ; top-k 64, top-p 0,95, les valeurs conseillées pour
@@ -2107,7 +2108,7 @@ contre 0,49 en les tirant ; essai7 rejugé deux fois, 1er décembre). Pas de
 génération déterministe du rapport : prendre à chaque pas le token le plus
 probable donne parfois des textes étranges (Benjamin). Le juge écrit donc
 plusieurs rapports par partie (`Config.reports` : 10 depuis essai10,
-`optimiser.py --rapports` ; 3 avant, 1 pour un cadre plus ancien), en même
+`rapports` du fichier de paramètres d'`optimiser.py` ; 3 avant, 1 pour un cadre plus ancien), en même
 temps ; leurs probabilités sont moyennées, puis chaque note en est tirée,
 ce qui divise le bruit du rapport par √10 (0,52 → 0,16 par jugement,
 attendu). Le bruit d'une partie à l'autre (0,6 à 0,8), lui, reste : c'est
@@ -2305,7 +2306,7 @@ gestes au-delà de la durée de jeu, que le juge lisait jusque-là.
 ## 9.7 Un modèle joue, un autre juge
 
 Gemma joue et écrit les candidats ; Qwen3.8-27B juge, fait les synthèses et
-récrit le carnet (`Config.judge`, sa fiche ; `--juge`) : un juge distinct de
+récrit le carnet (`Config.judge`, sa fiche ; la clé `juge`) : un juge distinct de
 celui qui écrit ne récompense pas ce qui lui ressemble, et Qwen sature moins
 que Gemma (essai7 rejugé, 1er décembre : 5 dans 40 à 66 % des parties aux
 critères du MJ, de la langue et des profils, contre 75 à 98 %). Ses rapports
@@ -2326,8 +2327,8 @@ après l'écriture des candidats, aurait montré au générateur les séries
 rejouées une génération plus tard : écarté (Benjamin). Une partie à juger
 compte comme jouée pour sa série, pas dans les notes.
 
-**Le pilote** (`serveurs.Servers`, `optimiser.py --serveurs
-exps/optimisation/serveurs.toml`). Avant toute étape qui interroge un modèle
+**Le pilote** (`serveurs.Servers` ; la clé `serveurs` du fichier de
+paramètres d'`optimiser.py`, `exps/optimisation/serveurs.toml`). Avant toute étape qui interroge un modèle
 — jouer une partie, écrire les candidats, juger, une synthèse, le carnet —,
 l'optimisation demande ce modèle (`Optimisation.use`) ; seulement s'il y a
 quelque chose à faire. À la reprise, une génération finie (son carnet

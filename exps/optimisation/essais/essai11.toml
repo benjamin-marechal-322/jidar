@@ -1,0 +1,17 @@
+# Essai 11 (3 décembre 2026) : des parties de 10 minutes, juge Qwen aux
+# rapports par axe, en partant des trois candidats les plus différents des
+# six premiers d'essai9. Voir exps/optimisation/essais.md.
+
+dossier = "exps/optimisation/resultats/essai11"
+generations = 4
+duree = 600
+series = 5
+juge = "data/modeles/qwen3.8-27b-int4.toml"
+serveurs = "exps/optimisation/serveurs.toml"
+# le carnet d'essai9, sans ses lignes sur des réglages désormais fixés
+carnet = "exps/optimisation/essais/carnet-depart-essai10.md"
+depart = [
+    "exps/optimisation/resultats/essai9/candidats/g00-g04-03",
+    "exps/optimisation/resultats/essai9/candidats/g01-05",
+    "exps/optimisation/resultats/essai9/candidats/g00-g06-06",
+]

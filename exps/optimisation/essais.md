@@ -7,7 +7,9 @@ une fois la première génération finie, `resume.md` (le classement) et
 `carnet.md`. Les heures sont celles de Paris ; les commits cités sont ceux
 qui précèdent l'essai ou tombent pendant celui-ci.
 
-Pour les essais 1 à 7, la commande est reconstituée d'après `config.json`
+Depuis l'essai 11, l'optimiseur prend un seul argument, le fichier des
+paramètres de l'essai, commité dans `essais/` : ce fichier est la commande
+exacte. Pour les essais 1 à 7, la commande est reconstituée d'après `config.json`
 et `journal.txt`, sauf pour les essais 2 à 4, dont la sortie de la console
 est gardée. Jusqu'à l'essai 8, les candidats jouent et jugent avec le même
 modèle, Gemma 4 26B A4B (NVFP4) ; à partir de l'essai 9, Qwen3.8-27B
@@ -287,10 +289,13 @@ uv run python exps/optimisation/rejuger.py --source exps/optimisation/resultats/
 **Code.** Celui d'essai10, avec les intitulés des paragraphes du rapport
 imposés au juge (05ab373).
 
-**Commande.**
+**Commande.** Lancé avec les options de la ligne de commande, puis repris
+le 4 décembre au matin, après un redémarrage du PC, avec le fichier de
+paramètres équivalent, `essais/essai11.toml` (même cadre ; le carnet de
+départ y est la copie commitée, `essais/carnet-depart-essai10.md`) :
 
 ```
-uv run python exps/optimisation/optimiser.py --dossier exps/optimisation/resultats/essai11 --duree 600 --generations 4 --series 5 --juge data/modeles/qwen3.8-27b-int4.toml --serveurs exps/optimisation/serveurs.toml --carnet exps/optimisation/resultats/carnet-depart-essai10.md --depart exps/optimisation/resultats/essai9/candidats/g00-g04-03 exps/optimisation/resultats/essai9/candidats/g01-05 exps/optimisation/resultats/essai9/candidats/g00-g06-06
+uv run python exps/optimisation/optimiser.py exps/optimisation/essais/essai11.toml
 ```
 
 **Objectif.** Celui d'essai10 : des parties de 10 minutes, avec un juge

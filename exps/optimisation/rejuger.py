@@ -17,7 +17,8 @@ le serveur du juge, comme `optimiser.py`, au lieu d'exiger qu'il soit lancé.
 
 Interrompu (Ctrl-C, panne), il reprend où il en était : on relance la même
 commande. La suite de l'optimisation :
-    uv run python exps/optimisation/optimiser.py --dossier …/essai7-rejuge --generations 10
+    uv run python exps/optimisation/optimiser.py exps/optimisation/essais/<essai>.toml
+(un fichier de paramètres dont `dossier` est le nouveau dossier).
 """
 
 import argparse

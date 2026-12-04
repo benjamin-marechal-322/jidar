@@ -12,7 +12,8 @@ Usage (serveur lancé), depuis la racine :
 (une seule ligne pour PowerShell).
 
 Options : `--graines 3`, `--jugements 3`, `--duree 150`, `--facteur 1`,
-`--parties` (comme `optimiser.py`). Les parties et les jugements sont
+`--parties` (« scénario:Joueur+Joueur,… », par défaut celles de
+`optimiser.py`). Les parties et les jugements sont
 écrits dans `resultats/bruit-<horodatage>/` (non commité), le résumé à la
 fin de `resume.txt`.
 """
@@ -54,12 +55,24 @@ def spread(values: list[float]) -> str:
     return f"{statistics.mean(values):.2f} ± {statistics.stdev(values):.2f}"
 
 
+def games_of(text: str) -> list[dict]:
+    """Les parties de `--parties`, « scénario:Joueur+Joueur,… », dans la
+    forme du fichier de paramètres d'`optimiser.py`."""
+    games = []
+    for item in filter(None, (part.strip() for part in text.split(","))):
+        scenario, _, players = item.partition(":")
+        games.append({"scenario": scenario.strip(),
+                      "joueurs": [p.strip() for p in players.split("+") if p.strip()]})
+    return games
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("candidat", help="le dossier d'un candidat (candidat.json, reglages.toml…)")
     parser.add_argument("--url", default="http://localhost:30000")
     parser.add_argument("--fiche", default=str(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml"))
-    parser.add_argument("--parties", default=DEFAULT_GAMES)
+    parser.add_argument("--parties", default=None,
+                        help="« scénario:Joueur+Joueur,… » (celles d'optimiser.py par défaut)")
     parser.add_argument("--graines", type=int, default=3)
     parser.add_argument("--jugements", type=int, default=3)
     parser.add_argument("--duree", type=float, default=150.0)
@@ -69,7 +82,7 @@ def main() -> None:
     folder = Path(args.candidat)
     sheet = check(folder, Path(args.fiche))
     model = ModelSheet.load(Path(args.fiche))
-    games = parse_games(args.parties)
+    games = parse_games(DEFAULT_GAMES if args.parties is None else games_of(args.parties))
     service = SGLangService(args.url, priority=True, top_logprobs=TOP_LOGPROBS)
     out = RESULTS / f"bruit-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True)

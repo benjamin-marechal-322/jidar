@@ -17,7 +17,7 @@ les mesures sont ailleurs : `doc/service-llm.md` (attentes et choix),
 
 Un seul serveur à la fois : ils écoutent tous sur le port 30000 et occupent
 toute la carte. L'optimiseur sait lancer lui-même ceux de Gemma et de
-Qwen3.8-27B W4A16, et passer de l'un à l'autre (`optimiser.py --serveurs`) :
+Qwen3.8-27B W4A16, et passer de l'un à l'autre (clé `serveurs` d'`optimiser.py`) :
 leurs commandes sont reprises dans `exps/optimisation/serveurs.toml`, à
 tenir à jour avec celles d'ici. Ninfer (Qwen en local, pour un agent de code local) occupe
 aussi la carte quand il tourne : le couper avant de lancer un de ces

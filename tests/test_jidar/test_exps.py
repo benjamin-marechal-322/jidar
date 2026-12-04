@@ -250,9 +250,70 @@ def test_the_optimiser_reads_its_games(monkeypatch):
     assert [len(game.players) for game in games] == [4, 3, 2, 1]
     assert all(game.scenario.is_file() for game in games)
     assert games[2].key == "pont-des-corbeaux-yoko-xena"
-    for wrong in ("inconnu:Yoko", "train-de-minuit:Alice", "train-de-minuit:"):
+    for wrong in ({"scenario": "inconnu", "joueurs": ["Yoko"]},
+                  {"scenario": "train-de-minuit", "joueurs": ["Alice"]},
+                  {"scenario": "train-de-minuit", "joueurs": []},
+                  {"scenario": "train-de-minuit"}, "train-de-minuit:Yoko"):
         with pytest.raises(ValueError):
-            optimiser.parse_games(wrong)
+            optimiser.parse_games([wrong])
+
+
+def test_the_optimiser_takes_a_single_parameter_file(monkeypatch, tmp_path):
+    """Un seul argument, le fichier des paramètres de l'essai (Benjamin, 4
+    décembre) : ses chemins partent de la racine du dépôt, ce qu'il ne dit
+    pas prend sa valeur par défaut."""
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import optimiser
+
+    path = tmp_path / "essai.toml"
+    path.write_text('dossier = "exps/optimisation/resultats/x"\nduree = 600\n'
+                    'depart = ["exps/optimisation/depart/pense-bete"]\n'
+                    '[[parties]]\nscenario = "marche-aux-souvenirs"\njoueurs = ["Zorro"]\n',
+                    encoding="utf-8")
+    params = optimiser.load_parameters(path)
+    assert params.duree == 600 and params.series == 3 and params.telemetrie
+    assert params.path(params.dossier) == EXPS / "optimisation" / "resultats" / "x"
+    assert params.path(params.depart[0]).is_dir()
+    assert params.path(params.fiche).is_file() and params.juge is None
+    assert [g.key for g in optimiser.parse_games(params.parties)] == [
+        "marche-aux-souvenirs-zorro"]
+
+
+def test_a_wrong_parameter_file_stops_the_optimiser(monkeypatch, tmp_path):
+    """Une clé inconnue (une faute de frappe), une clé manquante ou un mauvais
+    type arrêtent tout, au lieu d'être ignorés."""
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import optimiser
+
+    path = tmp_path / "essai.toml"
+    for text, message in (('dossier = "x"\nserie = 5\n', "clés inconnues"),
+                          ("duree = 600\n", "il manque `dossier`"),
+                          ('dossier = "x"\nseries = "5"\n', "`series`"),
+                          ('dossier = "x"\ntelemetrie = 1\n', "`telemetrie`"),
+                          ('dossier = "x"\ngenerations = true\n', "`generations`"),
+                          ('dossier = "x"\ndepart = [1]\n', "`depart`"),
+                          ('dossier = "x\n', "essai.toml")):
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            optimiser.load_parameters(path)
+    monkeypatch.setattr("sys.argv", ["optimiser.py", "--dossier", "x"])
+    with pytest.raises(SystemExit, match="usage"):
+        optimiser.main()
+
+
+def test_the_parameter_files_of_the_trials_are_readable(monkeypatch):
+    """Les fichiers des essais, dans exps/optimisation/essais/ : lisibles, et
+    leurs chemins d'entrée existent."""
+    monkeypatch.syspath_prepend(str(EXPS / "optimisation"))
+    import optimiser
+
+    files = sorted((EXPS / "optimisation" / "essais").glob("*.toml"))
+    assert files
+    for path in files:
+        params = optimiser.load_parameters(path)
+        optimiser.parse_games(params.parties)
+        for value in (params.fiche, params.juge, params.serveurs, params.carnet):
+            assert value is None or params.path(value).is_file(), (path, value)
 
 
 def test_the_noise_measure_replays_and_judges_a_candidate(monkeypatch, tmp_path, capsys):
