@@ -1,0 +1,30 @@
+# Le juge v2 (5 décembre) : les travers que les trois premiers juges ne
+# voyaient pas (essais.md) nommés dans les critères, une liste de points à
+# vérifier, et des mesures calculées sur le transcript dans le message.
+# Les critères absents gardent leur texte (criteres.py).
+
+mesures = true
+
+points = """Points à vérifier en particulier, au fil du transcript et avec les mesures \
+données dans le message — elles sont exactes, appuie-toi dessus :
+- la part de parole de chacun : une MJ qui dit l'essentiel des mots fait un récit, pas une \
+partie ; un joueur présent à la table qui ne dit rien ou presque n'a pas sa place ;
+- ce que chaque joueur sait : la situation et son personnage lui ont-ils été présentés ? \
+réagit-il à des choses qu'on ne lui a pas dites, au lieu de demander ?
+- d'où viennent les découvertes : de ce que font les joueurs, ou de la MJ qui les leur donne ;
+- les questions de la MJ : ouvertes, ou à choix entre deux options ; le temps laissé pour y \
+répondre ;
+- les redites de la MJ, qui décrit de nouveau ce qui est déjà posé ;
+- l'oral : pas de didascalies ni de récit entre parenthèses ; une adresse et des temps \
+cohérents."""
+
+[criteres]
+fluidite = "Fluidité : peu de coupures, et chacune justifiée ; pas de boucle de coupures ; une réplique va à son terme ; personne ne s'interrompt sans raison au milieu d'une phrase."
+rythme = "Rythme : des silences naturels — un temps de réflexion quand une décision se prend —, ni blancs interminables, ni répliques enchaînées à quelques dixièmes de seconde comme si personne ne réfléchissait."
+mj_mene = "Le MJ mène : il pose d'abord la situation (où l'on est, ce que l'on fait là, avec qui) et présente à chaque joueur son personnage (qui il est, ce qu'il sait faire) ; il décrit brièvement, sans redire ce qui est déjà posé ; il fait avancer l'intrigue."
+mj_laisse = "Le MJ laisse aux joueurs leurs décisions et leurs découvertes : il ne choisit ni les actions, ni les intentions, ni les émotions, ni les paroles de leurs personnages ; les découvertes répondent à ce qu'ils font, il ne les leur donne pas ; il pose des questions ouvertes plutôt que des choix entre deux options ; il parle moins que la table réunie, sans longs monologues."
+mj_repartit = "Le MJ répartit la parole : chaque joueur présent a sa place ; il sollicite ceux qui se taisent — un joueur réservé qui attend qu'on lui donne la parole doit la recevoir — et ne laisse pas un joueur répondre à la place d'un autre ; après une question, il laisse le temps de répondre au lieu de relancer aussitôt."
+joueurs_jouent = "Les joueurs jouent : actions concrètes, questions au monde, initiatives ; ils ne font pas comme s'ils savaient ce qu'on ne leur a pas dit (un lieu, un personnage, un pouvoir) : ils le demandent."
+profils = "Fidélité aux profils : chacun se comporte selon son tempérament. Un tempérament réservé explique qu'un joueur parle peu, pas qu'il ne joue pas du tout."
+langue = "Français naturel et oral, comme dit à voix haute : phrases complètes, pas de répétitions, pas de didascalies ni de récit entre parenthèses, une adresse cohérente (tu ou vous, le joueur ou son personnage), des temps justes ; pas de commentaire hors table (« en tant qu'IA… »), pas de balises."
+pensees = "Pensées utiles, et cohérentes avec ce qui est dit ensuite (non évaluable s'il n'y en a pas) ; une pensée interrompue par une prise de parole n'est pas un défaut."

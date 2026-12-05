@@ -2121,7 +2121,12 @@ vide qu'il ouvre sans raisonnement est rouvert, la consigne d'un de ses
 trois niveaux (`effort`) mise en tête du message système. La réflexion est
 tirée à part, comme Qwen le conseille (température 1), le rapport contraint
 et tiré comme sans elle ; elle reste dans le contexte des notes, lues comme
-sans elle. Les notes sont aussi lues sans rapport, juste après la
+sans elle. Pour l'essai de variantes du juge (`exps/juge/`), `judge`
+prend aussi un message système récrit (`system`, `system_text` avec des
+critères récrits et des points à vérifier) et des mesures calculées sur la
+partie (`measures`, `mesures.measures_text` : la part des mots de chacun,
+les relances de la MJ restées sans réponse, les silences, les coupures),
+données au juge avant le transcript. Les notes sont aussi lues sans rapport, juste après la
 partie (`Verdict.direct`), à titre de mesure : quasi déterministes, valent-
 elles un jugement argumenté ? Un jugement sans masse sur les notes est redemandé une fois ;
 une partie non jugée, ou en échec, ne compte pas dans les notes. Les

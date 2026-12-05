@@ -1,7 +1,7 @@
 travers = "La MJ reprend la parole pour ne rien dire : après une pensée de la joueuse, elle redécrit ce qu'elle vient de décrire et repose la même question."
 criteres = ["mj_repartit", "rythme", "mj_mene"]
 attendu = "Le rapport relève que la MJ reprend la parole sans rien apporter et coupe l'élan de Xéna ; mj_repartit au plus 3."
-bornes = { mj_repartit = [1, 3] }
+bornes = { impression = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 60

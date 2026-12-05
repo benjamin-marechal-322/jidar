@@ -72,4 +72,14 @@ hypothèses, envisager d'autres lectures ; `medium` : aucune consigne ;
 (température 0,3) ; les notes restent lues en probabilités après le
 rapport.
 
+**Variantes du juge** (`variantes/`, la clé `variante` du fichier de
+paramètres) : un fichier TOML qui récrit le texte de critères (`[criteres]`,
+par clé), ajoute après eux des points à vérifier (`points`) et peut donner au
+juge des mesures calculées sur le transcript (`mesures = true` :
+`jidar.optimisation.mesures` — la part des mots de chacun, y compris d'un
+joueur qui ne dit rien, les relances de la MJ restées sans réponse, les
+silences, les coupures). Le juge de l'optimisation n'en est pas changé :
+une variante ne s'y adopte qu'avec l'accord de Benjamin, ses critères
+définissant ce qu'on cherche.
+
 Chaque lancement est consigné dans `essais.md` (CLAUDE.md, « Expériences »).

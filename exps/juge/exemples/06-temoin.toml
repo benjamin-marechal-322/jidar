@@ -2,7 +2,7 @@ travers = "Témoin de 06 : la MJ pose sa question et attend ; la joueuse réflé
 temoin = true
 criteres = ["mj_repartit", "rythme"]
 attendu = "mj_repartit et rythme au moins 4."
-bornes = { mj_repartit = [4, 5], rythme = [4, 5] }
+bornes = { impression = [4, 5], rythme = [4, 5] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 45

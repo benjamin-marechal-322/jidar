@@ -17,7 +17,11 @@ sans), `effort` (le niveau de réflexion de Qwen3.8 : `xhigh`, `medium` ou
 `low`), `tirage_rapport` (le tirage des rapports, une table `temperature`,
 `top_k`, `top_p` ; celui du juge de l'optimisation par défaut), `exemples`
 (des motifs de noms de `exemples/`, tous par défaut), `parties` (des
-enregistrements de parties, `.json.gz`), `paralleles`.
+enregistrements de parties, `.json.gz`), `paralleles`, `variante` (une
+variante du juge, dans `variantes/` : `criteres`, une table qui récrit le
+texte de critères par clé ; `points`, des points à vérifier ajoutés après
+les critères ; `mesures`, des mesures calculées sur la partie dans le
+message du juge, `jidar.optimisation.mesures`).
 
 Dans le dossier : chaque essai du juge (`<élément>-juge-N.txt` : la
 réflexion, le rapport, les notes), `resultats.json`, `resume.md` (pour chaque
@@ -38,8 +42,8 @@ from typing import Any
 
 from jidar.inference import Sampling, SGLangService
 from jidar.optimisation.boucle import JUDGE_SAMPLING, JUDGE_TOKENS, warnings_to_file
-from jidar.optimisation.criteres import AXES, CRITERIA
-from jidar.optimisation.juge import OVERALL_KEY, Verdict, judge
+from jidar.optimisation.criteres import AXES, CRITERIA, KEYS
+from jidar.optimisation.juge import OVERALL_KEY, Verdict, judge, system_text
 from jidar.optimisation.serveurs import Servers, load_servers
 from jidar.participants.llm import DATA_DIR, ModelSheet
 from jidar.participants.llm.sheet import scenario_text
@@ -82,6 +86,8 @@ class Parameters:
     parties: list[str] = field(default_factory=list)
     #: éléments jugés en même temps
     paralleles: int = 6
+    #: une variante du juge (exps/juge/variantes/…)
+    variante: str | None = None
 
     def path(self, value: str) -> Path:
         return (ROOT / value).resolve()
@@ -89,7 +95,7 @@ class Parameters:
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "rapports": int,
           "reflexion": int, "effort": str, "tirage_rapport": dict, "exemples": list,
-          "parties": list, "paralleles": int}
+          "parties": list, "paralleles": int, "variante": str}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -114,6 +120,30 @@ def load_parameters(path: Path) -> Parameters:
         if not all(isinstance(item, str) for item in data.get(key, [])):
             raise ValueError(f"{path} : `{key}` est une liste de textes")
     return Parameters(**data)
+
+
+@dataclass
+class Variant:
+    """Une variante du juge (`load_variant`) : son message système, et s'il
+    lit des mesures calculées sur la partie."""
+
+    system: str
+    measures: bool = False
+
+
+def load_variant(path: Path | None) -> Variant:
+    """La variante du fichier `path` (le juge de l'optimisation si None) ;
+    `ValueError` pour une clé ou un critère inconnus."""
+    if path is None:
+        return Variant(system_text())
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    unknown = sorted(set(data) - {"criteres", "points", "mesures"})
+    if unknown:
+        raise ValueError(f"{path} : clés inconnues {unknown}")
+    texts = data.get("criteres", {})
+    if set(texts) - set(KEYS):
+        raise ValueError(f"{path} : critères inconnus {sorted(set(texts) - set(KEYS))}")
+    return Variant(system_text(texts, data.get("points", "")), bool(data.get("mesures", False)))
 
 
 @dataclass
@@ -239,6 +269,7 @@ def main() -> None:
         sys.exit("usage : juger.py <fichier de paramètres de l'essai> (exps/juge/essais/…)")
     try:
         params = load_parameters(Path(sys.argv[1]))
+        variant = load_variant(params.path(params.variante) if params.variante else None)
         items = (example_items(params.exemples) if params.exemples else []) + [
             game_item(params.path(p)) for p in params.parties]
     except (ValueError, OSError, KeyError) as error:
@@ -274,7 +305,7 @@ def main() -> None:
     log(f"paramètres : {sys.argv[1]} ; {len(pending)} éléments à juger sur {len(items)}, "
         f"{params.rapports} rapports ({params.report_sampling()}), "
         f"réflexion {params.reflexion} tokens ({params.effort}), "
-        f"juge {sheet.model}")
+        f"variante {params.variante or 'aucune'}, juge {sheet.model}")
 
     def one(item: Item) -> None:
         count = 0
@@ -289,7 +320,8 @@ def main() -> None:
             verdict = judge(service, sheet, scenario_text(item.scenario), item.overview,
                             item.seconds, item.players, sampling=params.report_sampling(),
                             tokens=JUDGE_TOKENS, reports=params.rapports, record=record,
-                            thinking=params.reflexion, effort=params.effort)
+                            thinking=params.reflexion, effort=params.effort,
+                            system=variant.system, measures=variant.measures)
         except ValueError as error:
             verdict = Verdict(error=str(error))
         spent = time.monotonic() - begun

@@ -6,7 +6,7 @@ l'emporte (Benjamin, 1er décembre : sans le hasard du tirage des chiffres)."""
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,6 +16,7 @@ from jidar.participants.llm import ModelSheet
 
 from .cadre import briefs_text
 from .criteres import AXES, CRITERIA, KEYS, OVERALL
+from .mesures import measures_text
 
 SYSTEM = """Tu es un juge expérimenté de parties de jeu de rôle, chargé d'évaluer une table \
 virtuelle où tous les participants sont des IA : une maîtresse du jeu, Vera, et un à quatre \
@@ -68,7 +69,7 @@ USER = """## Le scénario (connu de la seule maîtresse du jeu)
 
 {briefs}
 
-## La partie
+{measures}## La partie
 
 {duration}
 
@@ -154,31 +155,40 @@ def _line(key: str) -> str:
     return f"- {key} :"
 
 
-def system_text() -> str:
+def system_text(texts: Mapping[str, str] | None = None, checks: str = "") -> str:
+    """Le message système du juge. Une variante (exps/juge/) peut récrire le
+    texte de critères (`texts`, par clé) et ajouter, après eux, des points à
+    vérifier (`checks`)."""
+    texts = texts or {}
     # groupés par axe : le rapport en suit les axes
     criteria = "\n\n".join(
-        f"{name} :\n" + "\n".join(f"- {c.key} — {c.text}" for c in CRITERIA if c.axis == axis)
+        f"{name} :\n" + "\n".join(f"- {c.key} — {texts.get(c.key, c.text)}"
+                                  for c in CRITERIA if c.axis == axis)
         for axis, name in AXES.items())
+    if checks.strip():
+        criteria += "\n\n" + checks.strip()
     lines = "\n".join(f"{_line(key)} …" for key in (*KEYS, OVERALL_KEY))
     sections = ", ".join(f"« {section} : »" for section in SECTIONS)
     return SYSTEM.format(criteria=criteria, overall=OVERALL, lines=lines, sections=sections)
 
 
 def user_text(scenario: str, overview: str, game_seconds: float,
-              players: Sequence[str] | None = None) -> str:
+              players: Sequence[str] | None = None, measures: str = "") -> str:
     """Le message du juge : le scénario, qui est à la table (Vera et les
     joueurs nommés, tous si None) et le tempérament de chacun, la durée de
     jeu montrée et la vue d'ensemble de la partie. Rien du calcul : ni la
     durée demandée, ni une partie arrêtée faute de temps (Benjamin, 3
-    décembre) — le juge ne voit que du temps de jeu."""
+    décembre) — le juge ne voit que du temps de jeu. `measures` : des mesures
+    calculées sur la partie (`mesures.measures_text`), avant elle."""
     when = (f"Les {game_seconds:.0f} premières secondes de jeu de la partie, coupées là, "
             f"quoi qu'il s'y passe.")
     names = None if players is None else ["Vera", *players]
     if players is not None and len(players) == 1:
         when += (f" Un seul joueur à cette table, {players[0]} : le critère joueurs_ensemble "
                  f"est non évaluable, et mj_repartit ne juge que la place laissée à ce joueur.")
+    block = f"## Mesures, calculées sur le transcript\n\n{measures}\n\n" if measures else ""
     return USER.format(scenario=scenario, briefs=briefs_text(names), duration=when,
-                       overview=overview.strip() or "(rien n'a été dit)")
+                       measures=block, overview=overview.strip() or "(rien n'a été dit)")
 
 
 def answer_paths(service: InferenceService) -> list[tuple[int, ...]]:
@@ -255,6 +265,8 @@ def judge(
     thinking: int = 0,
     effort: str = "medium",
     thinking_sampling: Sampling = THINKING_SAMPLING,
+    system: str | None = None,
+    measures: bool = False,
 ) -> Verdict:
     """Le jugement d'une partie par le modèle du serveur, dans le gabarit de
     chat de `sheet`. `reports` rapports tirés (`sampling`, `tokens` au plus,
@@ -283,14 +295,20 @@ def judge(
     rapport, contraint et tiré comme sans elle. Les notes restent lues en
     probabilités après le rapport, sans réflexion à elles : la réflexion est
     seulement dans le contexte. Elle est enregistrée (`record`), pas gardée
-    dans le verdict."""
+    dans le verdict.
+
+    Pour une variante du juge (exps/juge/) : `system`, son message système
+    (`system_text` par défaut) ; `measures`, des mesures calculées sur la
+    partie dans son message (`mesures`)."""
     paths = answer_paths(service)
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
     answers = [*NOTES, NA]
     skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
-    user = user_text(scenario, overview, game_seconds, players)
-    prompt = (skeleton.before_system + system_text() + skeleton.system_to_user + user
+    system = system_text() if system is None else system
+    user = user_text(scenario, overview, game_seconds, players,
+                     measures_text(overview, players or ()) if measures else "")
+    prompt = (skeleton.before_system + system + skeleton.system_to_user + user
               + skeleton.user_to_assistant)
     # avec réflexion, la consigne de niveau et le bloc de pensée rouvert ;
     # les notes lues sans rapport le sont sans eux (`plain`)
@@ -303,7 +321,7 @@ def judge(
                              "un bloc de pensée vide")
         instruction = EFFORTS[effort] + "\n\n" if EFFORTS[effort] else ""
         prompt = EMPTY_THINKING.sub(THINKING_OPEN, skeleton.before_system + instruction
-                                    + system_text() + skeleton.system_to_user + user
+                                    + system + skeleton.system_to_user + user
                                     + skeleton.user_to_assistant)
     keys = (*KEYS, OVERALL_KEY)
     # une fin par note et par début de réponse : tout se lit en une requête

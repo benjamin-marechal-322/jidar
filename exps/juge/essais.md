@@ -86,3 +86,26 @@ pas), et ce qui ne se dit pas — un joueur muet — ne se voit pas dans un
 transcript. Les bornes de mj_repartit pour les exemples à deux joueuses
 (06) sont mal choisies : le juge le juge non évaluable ; l'impression, elle,
 relève le travers.
+
+## Juge v2 — à lancer
+
+**Code.** `variantes/v2.toml` : les travers que les trois premiers juges ne
+voyaient pas nommés dans les critères (mise en place et personnages
+présentés, pas de redites, découvertes laissées aux joueurs, questions
+ouvertes, pas de monologues, chaque joueur présent sollicité, temps laissé
+pour répondre, joueurs qui demandent ce qu'ils ne savent pas, oral sans
+didascalies) ; une liste de points à vérifier ; des mesures calculées sur
+le transcript dans le message (`jidar.optimisation.mesures`). Sans
+réflexion, 10 rapports. Les bornes des exemples 06 portent désormais sur
+l'impression (mj_repartit y était jugé non évaluable).
+
+**Commande.**
+
+```
+uv run python exps/juge/juger.py exps/juge/essais/v2.toml
+```
+
+**Objectif.** Que le juge voie les travers de la collection, sans devenir
+sévère avec les témoins, et revoie la partie à 4,95 vers 3.
+
+**Résultat.** À venir.

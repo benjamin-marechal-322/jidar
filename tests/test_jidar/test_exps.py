@@ -419,6 +419,7 @@ def test_the_judge_script_reads_its_parameters_and_examples(monkeypatch):
         params = juger.load_parameters(path)
         assert params.path(params.juge).is_file() and len(params.parties) == 9
         params.report_sampling()
+        juger.load_variant(params.path(params.variante) if params.variante else None)
     items = juger.example_items(["*"])
     assert len(items) == len(list((EXPS / "juge" / "exemples").glob("*.toml")))
     assert all(item.bounds and item.overview.startswith("[MJ Vera parle]") for item in items)
@@ -459,3 +460,18 @@ def test_the_judge_script_puts_the_notes_against_their_bounds(monkeypatch, tmp_p
         path.write_text(wrong, encoding="utf-8")
         with pytest.raises(ValueError):
             juger.load_parameters(path)
+
+
+def test_a_variant_of_the_judge_is_checked(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    import juger
+
+    v2 = juger.load_variant(EXPS / "juge" / "variantes" / "v2.toml")
+    assert v2.measures and "Points à vérifier" in v2.system
+    assert "un joueur réservé qui attend qu'on lui donne la parole doit la recevoir" in v2.system
+    assert not juger.load_variant(None).measures
+    for wrong in ('mesure = true\n', '[criteres]\nmj_mener = "x"\n'):
+        path = tmp_path / "v.toml"
+        path.write_text(wrong, encoding="utf-8")
+        with pytest.raises(ValueError):
+            juger.load_variant(path)

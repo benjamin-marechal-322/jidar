@@ -353,3 +353,23 @@ def test_thinking_needs_an_empty_thinking_block_to_reopen():
                                 generator=lambda text: (judge_answer("R."), True))
     with pytest.raises(ValueError, match="bloc de pensée vide"):
         run(fake, thinking=500)
+
+
+def test_a_variant_rewrites_criteria_adds_checks_and_reads_measures():
+    """Une variante du juge (exps/juge/) : des critères récrits, des points à
+    vérifier, des mesures dans le message ; sans elle, le juge est inchangé."""
+    plain = system_text()
+    variant = system_text({"mj_mene": "Le MJ pose la situation."}, "Points à vérifier : X.")
+    assert "- mj_mene — Le MJ pose la situation." in variant
+    assert "- mj_mene — Le MJ mène" in plain and "Points à vérifier" not in plain
+    assert variant.index("Points à vérifier : X.") > variant.index("- pensees —")
+    assert variant.index("Points à vérifier : X.") < variant.index("Et une impression")
+    measured = user_text("S.", "[Yoko parle] Bonjour.", 10.0, ("Yoko",), "- Part des mots : …")
+    assert "## Mesures, calculées sur le transcript\n\n- Part des mots : …\n\n## La partie" in (
+        measured)
+    assert "Mesures" not in user_text("S.", "[Yoko parle] Bonjour.", 10.0, ("Yoko",))
+    fake = service([judge_answer("R.")], lambda text, c: {c[2]: 1.0})
+    run(fake, system="SYSTÈME VARIANTE", measures=True)
+    prompt = next(call for call in fake.calls if call.kind == "generate").texts[0]
+    assert "SYSTÈME VARIANTE" in prompt and "Tu es un juge expérimenté" not in prompt
+    assert "## Mesures, calculées sur le transcript\n\n- Part des mots dits : Vera 0 %" in prompt

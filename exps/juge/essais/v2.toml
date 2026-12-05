@@ -1,0 +1,20 @@
+# Le juge v2 (variantes/v2.toml) : travers nommés dans les critères, points
+# à vérifier, mesures calculées sur le transcript ; sans réflexion, sur la
+# collection d'exemples et la sélection de parties d'essai11.
+
+dossier = "exps/juge/resultats/v2"
+serveurs = "exps/optimisation/serveurs.toml"
+rapports = 10
+reflexion = 0
+variante = "exps/juge/variantes/v2.toml"
+parties = [
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/pont-des-corbeaux-yoko-xena.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g03-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g00-g06-06/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g00-g04-03/parties/station-thalassa-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g01-06/parties/station-thalassa-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/marche-aux-souvenirs-zorro.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-02/parties/marche-aux-souvenirs-zorro.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g01-05/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz",
+]
