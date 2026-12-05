@@ -129,3 +129,26 @@ que leurs noms (exemple 09, partie à 4,95). Et un défaut relevé ne fait
 pas baisser la note au-dessous de 4 : il relève les redites (exemple 12),
 la part de parole de 72 % (partie à 4,95), puis les excuse — l'échelle dit
 « 4 : bonne, avec au moins un défaut visible ».
+
+## Juge v3 — à lancer
+
+**Code.** `variantes/v3.toml` : le v2, avec trois points à vérifier
+récrits ou ajoutés — ce que savent les joueurs (le scénario n'est connu que
+de la MJ ; un personnage nommé n'est pas présenté ; ce dont un joueur se
+sert doit lui avoir été dit) ; la part de parole de la MJ, que le juge dit
+justifiée ou non, et pourquoi (pas de repère chiffré : au juge d'en
+décider, Benjamin) ; la gravité (un travers qui revient ou pèse interdit
+plus de 3 au critère qu'il touche). Dans mj_laisse, « il parle moins que
+la table réunie » devient « il ne garde pas la parole sans raison, en longs
+monologues qui ne laissent pas la main aux joueurs ».
+
+**Commande.**
+
+```
+uv run python exps/juge/juger.py exps/juge/essais/v3.toml
+```
+
+**Objectif.** Les personnages non présentés, les joueurs qui savent trop,
+les redites et la partie à 4,95, sans perdre les témoins.
+
+**Résultat.** À venir.
