@@ -130,7 +130,7 @@ pas baisser la note au-dessous de 4 : il relève les redites (exemple 12),
 la part de parole de 72 % (partie à 4,95), puis les excuse — l'échelle dit
 « 4 : bonne, avec au moins un défaut visible ».
 
-## Juge v3 — à lancer
+## Juge v3 — 5 décembre, 19 h 14 (12 min)
 
 **Code.** `variantes/v3.toml` : le v2, avec trois points à vérifier
 récrits ou ajoutés — ce que savent les joueurs (le scénario n'est connu que
@@ -151,4 +151,13 @@ uv run python exps/juge/juger.py exps/juge/essais/v3.toml
 **Objectif.** Les personnages non présentés, les joueurs qui savent trop,
 les redites et la partie à 4,95, sans perdre les témoins.
 
-**Résultat.** À venir.
+**Résultat.** 11 exemples sur 20, comme le v2, mais un juge plus indulgent
+dans l'ensemble : la MJ qui monopolise remonte (mj_laisse 3,81 au lieu de
+2,72, impression 4,09), le joueur muet aussi (mj_repartit 3,56), la partie
+à 4,95 remonte à 4,64 (4,08 avec le v2) ; les témoins montent (4,30 à
+4,88). La latitude donnée sur la part de parole sert d'excuse : « 72 %…
+cela se justifie par le besoin de décrire les réactions des PNJ ». Le point
+sur ce que savent les joueurs n'a rien changé : la MJ « attribue les
+personnages de manière claire » (exemple 09, mj_mene 4,82). La règle de
+gravité ne mord pas (redites : 4,15). Un juge qui peut justifier justifie ;
+une vérification demandée n'est pas faite d'elle-même.
