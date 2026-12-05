@@ -81,4 +81,18 @@ joueur qui ne dit rien, les silences, les coupures). Le juge de l'optimisation n
 une variante ne s'y adopte qu'avec l'accord de Benjamin, ses critères
 définissant ce qu'on cherche.
 
+**Détecteurs** (`detecter.py`, `detecteurs.toml`) : le modèle interrogé sur
+un seul travers à la fois, pour savoir s'il sait le reconnaître quand on
+lui pose la question (Benjamin, 5 décembre). Un détecteur par travers : une
+question générale (elle ne parle pas des exemples), ses exemples et ses
+témoins. Pour chaque question et chaque élément : quelques analyses tirées
+(un paragraphe, puis « Réponse : »), la probabilité de « oui » lue après
+chacune et moyennée, et lue aussi sans analyse. Le résumé donne, pour
+chaque détecteur, cette probabilité sur ses exemples, ses témoins, les
+autres exemples et les parties, puis la matrice détecteur × élément :
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs.toml
+```
+
 Chaque lancement est consigné dans `essais.md` (CLAUDE.md, « Expériences »).

@@ -191,18 +191,19 @@ def user_text(scenario: str, overview: str, game_seconds: float,
                        measures=block, overview=overview.strip() or "(rien n'a été dit)")
 
 
-def answer_paths(service: InferenceService) -> list[tuple[int, ...]]:
-    """Les tokens de chaque réponse (1 à 5, puis NA) après « - clé : » —
-    sans l'espace : elle se tokenise avec la réponse. Un tokeniseur peut
-    couper l'espace d'un chiffre et la coller à des lettres (Qwen : « » puis
-    « 4 », mais « NA » d'un seul token) : une réponse peut tenir en
-    plusieurs tokens, lus de proche en proche (`answer_probabilities`).
-    `ValueError` si le texte avant la réponse change en la tokenisant, ou si
-    une réponse commence comme une autre."""
-    sample = _line(KEYS[0])
+def answer_paths(service: InferenceService, sample: str | None = None,
+                 answers: Sequence[str] = (*NOTES, NA)) -> list[tuple[int, ...]]:
+    """Les tokens de chaque réponse (1 à 5, puis NA ; ou `answers`) après
+    « - clé : » (ou `sample`) — sans l'espace : elle se tokenise avec la
+    réponse. Un tokeniseur peut couper l'espace d'un chiffre et la coller à
+    des lettres (Qwen : « » puis « 4 », mais « NA » d'un seul token) : une
+    réponse peut tenir en plusieurs tokens, lus de proche en proche
+    (`answer_probabilities`). `ValueError` si le texte avant la réponse
+    change en la tokenisant, ou si une réponse commence comme une autre."""
+    sample = _line(KEYS[0]) if sample is None else sample
     base = service.tokenize(sample)
     paths = []
-    for answer in (*NOTES, NA):
+    for answer in answers:
         tokens = service.tokenize(f"{sample} {answer}")
         if tokens[: len(base)] != base or len(tokens) == len(base):
             raise ValueError(f"la réponse {answer!r} change le texte qui la précède : "

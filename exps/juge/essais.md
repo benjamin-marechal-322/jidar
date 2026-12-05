@@ -161,3 +161,22 @@ sur ce que savent les joueurs n'a rien changé : la MJ « attribue les
 personnages de manière claire » (exemple 09, mj_mene 4,82). La règle de
 gravité ne mord pas (redites : 4,15). Un juge qui peut justifier justifie ;
 une vérification demandée n'est pas faite d'elle-même.
+
+## Détecteurs, un par travers — à lancer
+
+**Code.** `detecter.py` et `detecteurs.toml` : quinze questions, une par
+travers de la collection, posées seules à Qwen sur chaque exemple et
+chaque partie de la sélection ; 5 analyses tirées par question (température
+0,3), la probabilité de « oui » lue après chacune ; sans mesures.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs.toml
+```
+
+**Objectif.** Savoir si Qwen sait reconnaître chaque travers quand on
+l'interroge sur lui seul (Benjamin, 5 décembre) : si oui, le juge peut
+s'appuyer sur des questions ciblées ; sinon, ce travers dépasse ce juge.
+
+**Résultat.** À venir.

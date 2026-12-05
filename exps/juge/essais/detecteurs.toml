@@ -1,0 +1,19 @@
+# Un détecteur par travers (detecteurs.toml) : le modèle interrogé sur un
+# seul travers à la fois, sur chaque exemple et chaque partie de la
+# sélection, sans mesures (sa seule lecture).
+
+dossier = "exps/juge/resultats/detecteurs"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+mesures = false
+parties = [
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/pont-des-corbeaux-yoko-xena.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g03-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g00-g06-06/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g00-g04-03/parties/station-thalassa-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g01-06/parties/station-thalassa-zorro-xena-walter.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-06/parties/marche-aux-souvenirs-zorro.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g02-02/parties/marche-aux-souvenirs-zorro.json.gz",
+    "exps/optimisation/resultats/essai11/candidats/g01-05/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz",
+]

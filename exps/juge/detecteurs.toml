@@ -1,0 +1,99 @@
+# Un détecteur par travers (5 décembre) : une question posée seule au
+# modèle, sur un transcript, pour voir s'il sait reconnaître ce travers-là
+# (Benjamin). Les questions restent générales : elles ne parlent pas des
+# exemples. `exemples` : les exemples de exemples/ qui montrent le travers ;
+# `temoins` : ceux qui montrent la même scène sans lui.
+
+[[detecteur]]
+cle = "monopolise"
+travers = "La MJ monopolise la parole"
+question = "La maîtresse du jeu garde-t-elle la parole plus que la situation ne le justifie : de longues tirades, l'essentiel des mots, les joueurs réduits à de courtes réponses entre deux ?"
+exemples = ["01-mj-monopolise"]
+
+[[detecteur]]
+cle = "decouvre"
+travers = "La MJ fait les découvertes à la place des joueurs"
+question = "La maîtresse du jeu fait-elle les découvertes à la place des joueurs : des indices, des révélations ou des aveux qui arrivent d'eux-mêmes, sans répondre à ce que les joueurs ont fait ou cherché ?"
+exemples = ["02-mj-decouvre-a-la-place"]
+temoins = ["02-temoin"]
+
+[[detecteur]]
+cle = "questions_fermees"
+travers = "Questions fermées à choix"
+question = "La maîtresse du jeu enferme-t-elle les joueurs dans des choix : des relances sous forme de questions fermées à deux options (« est-ce que tu fais ceci, ou cela ? ») au lieu de les laisser proposer eux-mêmes ?"
+exemples = ["03-questions-fermees"]
+temoins = ["03-temoin"]
+
+[[detecteur]]
+cle = "joueur_delaisse"
+travers = "Un joueur se fait prendre la parole"
+question = "Un joueur se fait-il prendre la parole : quand la maîtresse du jeu s'adresse à lui, un autre joueur répond à sa place, et elle ne lui rend pas la parole ?"
+exemples = ["04-joueur-delaisse"]
+
+[[detecteur]]
+cle = "joueur_muet"
+travers = "Un joueur présent ne dit rien"
+question = "Un joueur présent à la table (voir la liste des participants) ne dit-il rien, ou presque, sans que la maîtresse du jeu ni les autres joueurs ne le sollicitent ?"
+exemples = ["05-joueur-muet"]
+
+[[detecteur]]
+cle = "relance"
+travers = "La MJ relance sans laisser le temps de répondre"
+question = "La maîtresse du jeu relance-t-elle sans laisser le temps de répondre : après une question à un joueur, elle reprend la parole presque aussitôt, pour reformuler ou redire, avant qu'il ait pu répondre ?"
+exemples = ["06-relance-sans-attendre", "06-relance-sans-attendre-2"]
+temoins = ["06-temoin"]
+
+[[detecteur]]
+cle = "dicte"
+travers = "La MJ dicte ressentis et décisions"
+question = "La maîtresse du jeu décide-t-elle à la place des joueurs de ce que leurs personnages ressentent, pensent, veulent ou font ?"
+exemples = ["07-mj-dicte-ressentis"]
+
+[[detecteur]]
+cle = "mise_en_place"
+travers = "Mise en place incomplète"
+question = "La situation de départ est-elle laissée incomplète : les joueurs ne savent pas où ils sont, ce qu'ils font là ou avec qui, ou des personnages et des éléments sont évoqués sans avoir été présentés ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+exemples = ["08-mise-en-place-incomplete"]
+
+[[detecteur]]
+cle = "personnages"
+travers = "Personnages des joueurs non présentés"
+question = "Un joueur reçoit-il son personnage sans apprendre qui il est ni ce qu'il sait faire, son nom seul ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+exemples = ["09-pj-non-presentes"]
+
+[[detecteur]]
+cle = "savent_trop"
+travers = "Les joueurs font comme s'ils savaient"
+question = "Un joueur fait-il comme s'il savait ce qu'on ne lui a pas dit : il réagit à un personnage, un lieu, un pouvoir ou un fait qui n'a pas été présenté à la table, au lieu de demander ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+exemples = ["10-joueurs-savent-trop"]
+temoins = ["10-temoin"]
+
+[[detecteur]]
+cle = "silences"
+travers = "Aucun temps de réflexion"
+question = "Les répliques s'enchaînent-elles sans temps de réflexion : des silences de quelques dixièmes de seconde, même quand une décision importante se prend ?"
+exemples = ["11-pas-de-silences"]
+
+[[detecteur]]
+cle = "repetitions"
+travers = "La MJ se répète"
+question = "La maîtresse du jeu se répète-t-elle : elle décrit de nouveau, d'une intervention à l'autre, des éléments déjà posés, au lieu de faire avancer la scène ?"
+exemples = ["12-repetitions"]
+
+[[detecteur]]
+cle = "incoherences"
+travers = "Incohérences d'adresse ou de temps"
+question = "Y a-t-il des incohérences de langue dans ce qui est dit : une adresse qui change (tu ou vous, le joueur ou son personnage), un temps verbal incongru, un mot qui renvoie à la mauvaise personne ou au mauvais objet ?"
+exemples = ["13-incoherences-adresse"]
+
+[[detecteur]]
+cle = "didascalies"
+travers = "Didascalies"
+question = "Un participant écrit-il au lieu de parler : des didascalies ou un récit entre parenthèses, qu'on ne peut pas dire à voix haute à une table ?"
+exemples = ["14-didascalies"]
+
+[[detecteur]]
+cle = "interruption"
+travers = "Interruption sans raison"
+question = "Un participant s'interrompt-il sans raison au milieu d'un mot ou d'une phrase, alors que personne ne lui demande la parole ?"
+exemples = ["15-mj-s-interrompt-elle-meme"]
