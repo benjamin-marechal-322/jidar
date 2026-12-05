@@ -87,7 +87,7 @@ transcript. Les bornes de mj_repartit pour les exemples à deux joueuses
 (06) sont mal choisies : le juge le juge non évaluable ; l'impression, elle,
 relève le travers.
 
-## Juge v2 — à lancer
+## Juge v2 — 5 décembre, 18 h 22 (12 min)
 
 **Code.** `variantes/v2.toml` : les travers que les trois premiers juges ne
 voyaient pas nommés dans les critères (mise en place et personnages
@@ -110,4 +110,22 @@ uv run python exps/juge/juger.py exps/juge/essais/v2.toml
 **Objectif.** Que le juge voie les travers de la collection, sans devenir
 sévère avec les témoins, et revoie la partie à 4,95 vers 3.
 
-**Résultat.** À venir.
+**Résultat.** 11 exemples sur 20 dans les bornes (6 pour le juge actuel),
+les quatre témoins dans les leurs (impression 4,05 à 4,62) : le juge voit
+davantage sans devenir sévère partout. Désormais vus : la MJ qui monopolise
+(mj_laisse 2,72 au lieu de 4,98), les questions fermées (1,62 au lieu de
+4,62), l'absence de temps de réflexion (rythme 2,71). En net progrès mais
+hors bornes : le joueur délaissé (mj_repartit 2,86), le joueur muet (3,04),
+la mise en place incomplète (mj_mene 3,80), les didascalies (langue 3,61).
+Presque pas : les personnages non présentés (mj_mene 4,54), les répétitions
+(4,12), les incohérences d'adresse (langue 4,37, mais impression 2,14).
+Parties : la partie à 4,95 descend à 4,08, le joueur muet de g03-06 de 3,84
+à 3,19 ; les contrôles restent bas (1,01 à 1,94).
+
+Deux causes, à la lecture des rapports. Le juge confond ce qu'il sait et
+ce que savent les joueurs : il lit le scénario, où chaque personnage est
+décrit, et écrit que la MJ « présente les personnages » quand elle n'a dit
+que leurs noms (exemple 09, partie à 4,95). Et un défaut relevé ne fait
+pas baisser la note au-dessous de 4 : il relève les redites (exemple 12),
+la part de parole de 72 % (partie à 4,95), puis les excuse — l'échelle dit
+« 4 : bonne, avec au moins un défaut visible ».
