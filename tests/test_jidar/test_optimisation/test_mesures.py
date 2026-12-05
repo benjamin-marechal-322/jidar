@@ -24,8 +24,6 @@ def test_the_measures_count_who_speaks_even_a_silent_player():
     assert (vera.interventions, yoko.interventions, zorro.interventions) == (5, 1, 0)
     assert xena.words == [4]  # sans le geste inséré ni le « ! » isolé
     assert yoko.words == [3]
-    # deux relances après « que fait Nissa ? » et « Yoko ? », restées sans réponse
-    assert found.unanswered == 2
     assert found.silences == [0.3, 0.2, 12.0]
     assert found.self_cuts == {"Vera": 1} and found.cuts == {"Xéna": 1} and found.hands == 2
 
@@ -35,8 +33,8 @@ def test_the_measures_as_the_judge_reads_them():
     assert "Zorro 0 % (aucune intervention)" in text
     assert "Vera 83 % (5 interventions, 7 mots en moyenne, 11 au plus)" in text
     assert "Yoko 7 % (1 intervention)" in text
-    assert "question restée sans réponse d'un joueur : 2." in text
     assert "Silences : 3, médiane 0,3 s ; 2 de moins d'une demi-seconde, 1 de 10 s ou plus." in text
     assert "Coupures de parole : Xéna 1 ; interruptions de soi-même : Vera 1 ; gestes de la " \
         "main : 2." in text
     assert "Silences : aucun." in measures_text("[MJ Vera parle] Bonjour.", [])
+    assert "Relances" not in text  # retirée : une mesure fragile (Benjamin, 5 décembre)

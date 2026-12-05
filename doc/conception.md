@@ -2125,7 +2125,8 @@ sans elle. Pour l'essai de variantes du juge (`exps/juge/`), `judge`
 prend aussi un message système récrit (`system`, `system_text` avec des
 critères récrits et des points à vérifier) et des mesures calculées sur la
 partie (`measures`, `mesures.measures_text` : la part des mots de chacun,
-les relances de la MJ restées sans réponse, les silences, les coupures),
+les silences, les coupures ; pas les relances de la MJ, une mesure jugée
+fragile par Benjamin),
 données au juge avant le transcript. Les notes sont aussi lues sans rapport, juste après la
 partie (`Verdict.direct`), à titre de mesure : quasi déterministes, valent-
 elles un jugement argumenté ? Un jugement sans masse sur les notes est redemandé une fois ;

@@ -1,7 +1,7 @@
 """Des mesures calculées sur la vue d'ensemble d'une partie, pour le juge
 (conception 9.3) : ce qu'un juge LLM voit mal en lisant — qui parle et
-combien, un joueur qui ne dit rien, les relances de la MJ restées sans
-réponse, les silences (exps/juge/, 5 décembre : le juge écrivait
+combien, un joueur qui ne dit rien, les silences, les coupures
+(exps/juge/, 5 décembre : le juge écrivait
 « interventions courtes » face à une MJ qui disait 71 % des mots, et ne
 voyait pas un joueur absent du transcript)."""
 
@@ -37,9 +37,6 @@ class Measures:
     """Les mesures d'une partie (`measure`)."""
 
     speakers: dict[str, Speaker]
-    #: les interventions de la MJ qui suivent une question à elle restée
-    #: sans réponse d'un joueur
-    unanswered: int = 0
     silences: list[float] = field(default_factory=list)
     self_cuts: dict[str, int] = field(default_factory=dict)
     cuts: dict[str, int] = field(default_factory=dict)
@@ -53,7 +50,6 @@ def measure(overview: str, players: Sequence[str]) -> Measures:
     part) ; ses mots, sans les gestes insérés ni la ponctuation isolée."""
     speakers = {name: Speaker() for name in (GAME_MASTER, *players)}
     found = Measures(speakers)
-    asked = False  # la dernière intervention, de la MJ, finissait par une question
     for line in overview.splitlines():
         found.hands += len(_HAND.findall(line))
         for name in _SELF_CUT.findall(line):
@@ -76,12 +72,6 @@ def measure(overview: str, players: Sequence[str]) -> Measures:
         speaker = speakers.setdefault(name, Speaker())
         speaker.interventions += 1
         speaker.words.append(len(words))
-        if name == GAME_MASTER:
-            if asked:
-                found.unanswered += 1
-            asked = said.endswith("?")
-        else:
-            asked = False
     return found
 
 
@@ -107,9 +97,7 @@ def measures_text(overview: str, players: Sequence[str]) -> str:
             detail += (f", {round(speaker.total / speaker.interventions)} mots en moyenne, "
                        f"{max(speaker.words)} au plus")
         shares.append(f"{name} {_percent(speaker.total, total)} ({detail})")
-    lines = [f"- Part des mots dits : {' ; '.join(shares)}.",
-             f"- Relances de {GAME_MASTER} après une question restée sans réponse d'un "
-             f"joueur : {found.unanswered}."]
+    lines = [f"- Part des mots dits : {' ; '.join(shares)}."]
     if found.silences:
         silences = found.silences
         lines.append(f"- Silences : {len(silences)}, médiane "

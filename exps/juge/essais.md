@@ -95,7 +95,9 @@ présentés, pas de redites, découvertes laissées aux joueurs, questions
 ouvertes, pas de monologues, chaque joueur présent sollicité, temps laissé
 pour répondre, joueurs qui demandent ce qu'ils ne savent pas, oral sans
 didascalies) ; une liste de points à vérifier ; des mesures calculées sur
-le transcript dans le message (`jidar.optimisation.mesures`). Sans
+le transcript dans le message (`jidar.optimisation.mesures` : part des
+mots de chacun, silences, coupures ; sans les relances de la MJ restées
+sans réponse, une mesure trop fragile, Benjamin). Sans
 réflexion, 10 rapports. Les bornes des exemples 06 portent désormais sur
 l'impression (mj_repartit y était jugé non évaluable).
 
