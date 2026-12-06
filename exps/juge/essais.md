@@ -362,7 +362,7 @@ réflexion, soit environ 6 minutes par partie ; une génération de
 l'optimisation (près de 48 parties) demanderait près de 5 heures de
 détecteurs.
 
-## Quatre questions reformulées, et « les joueurs inventent des faits » — à lancer
+## Quatre questions reformulées, et « les joueurs inventent des faits » — 6 décembre, 21 h 55 (16 min)
 
 **Code.** Après les désaccords sur les parties réelles et l'avis de
 Benjamin (6 décembre) :
@@ -390,4 +390,18 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v2-elements.toml
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v2-parties.toml
 ```
 
-**Résultat.** À venir.
+**Résultat.** Sur leurs propres éléments : 30 sur 30, rien de perdu, et le
+nouveau détecteur fait 6 sur 6. Sur les parties : 12 accords sur 17.
+joueur_envahissant (4 sur 4) et personnages (3 sur 3) tiennent avec leurs
+nouvelles questions. Restent :
+- mise_en_place, 0 sur 2 : sur le pont, « une petite escorte », « la
+  caravane approche enfin de son but » et l'enjeu du blé suffisent à Qwen ;
+  sur le marché, l'enjeu, dit plus tard par Ortie, lui suffit aussi —
+  c'est la question de ce qu'une mise en place doit contenir, et de quand ;
+- savent_trop sur le pont : Qwen ne relève pas « la druidesse me plaît » —
+  la MJ venait de dire « la chevalière Garance ou la druidesse Nissa »,
+  l'article renvoie donc à ce qu'elle a dit ;
+- savent_trop sur la station : Qwen y voit le « niveau ivoire » de Walter,
+  que joueurs_inventent relève aussi — les deux questions se recouvrent ;
+- joueurs_inventent sur le pont : « on est encerclées » de Xéna, qu'il lit
+  comme une situation tactique inventée et non reprise.
