@@ -301,7 +301,7 @@ fois » et « la MJ lit un roman » font 6 sur 6. En mode réflexion, les 17
 détecteurs font maintenant 6 sur 6 (7 sur 7 pour la monopolisation) sur
 leurs propres éléments.
 
-## « Un joueur accapare la parole » — à lancer
+## « Un joueur accapare la parole » — 6 décembre, 19 h 54 (2 min)
 
 **Code.** Benjamin, 6 décembre, après la partie de la station : le
 problème n'est ni Walter ni Zorro, c'est Xéna qui ne laisse le temps à
@@ -316,7 +316,10 @@ chacun parle), et son étiquette pour les quatre parties.
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-envahissant.toml
 ```
 
-**Résultat.** À venir.
+**Résultat.** 6 sur 6 : 1,00, 1,00 et 0,80 sur les éléments avec le
+travers, 0,00 sur les trois autres. Les 18 détecteurs font maintenant tous
+6 sur 6 (7 sur 7 pour la monopolisation) sur leurs propres éléments, en
+mode réflexion.
 
 ## Détecteurs sur des parties réelles — étiquettes à valider, puis à lancer
 
