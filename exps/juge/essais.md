@@ -214,7 +214,7 @@ Ce que ça change : le juge global ne manque pas de la capacité de voir ces
 travers, mais de l'attention — il ne les cherche pas tous à la fois. Des
 questions ciblées, posées une à une, les voient.
 
-## Détecteurs en mode réflexion — à lancer
+## Détecteurs en mode réflexion — 6 décembre, 2 h 48 (16 min)
 
 **Code.** Les quinze détecteurs, inchangés, mais Qwen réfléchit avant
 chaque analyse (`reflexion`, 6 000 tokens au plus, niveau `xhigh`,
@@ -232,4 +232,14 @@ maîtrise efficacement… ») et justifie ensuite ; en réflexion, il peut
 hésiter et se contredire avant de répondre (Benjamin, 6 décembre). Les
 détecteurs qui échouent en tirent-ils profit, sans perdre les autres ?
 
-**Résultat.** À venir.
+**Résultat.** 88 réponses justes sur 90 (77 sans réflexion), en 16 minutes
+(4 sans). Quatorze détecteurs sur quinze font 6 sur 6, dont les quatre qui
+échouaient : interruption, incohérences, joueur à qui l'on prend la parole,
+et les joueurs qui savent trop. La réflexion fait environ 470 mots en
+médiane (4 200 au plus) ; Qwen y vérifie, hésite, se reprend. Seule la
+monopolisation reste à 4 sur 6 : sur deux de ses trois éléments, Qwen juge
+la longueur des tirades justifiée (« la première description est un peu
+longue mais pose la scène ; la seconde donne les indices »). C'est une
+question de définition plus que de lecture : ces éléments sont-ils de la
+monopolisation ? La réflexion ne resserre pas les réponses ici comme elle
+resserrait les notes du juge : chaque question a sa réponse nette.
