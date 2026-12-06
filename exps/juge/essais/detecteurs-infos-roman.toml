@@ -1,0 +1,11 @@
+# Le nouveau détecteur « trop d'informations à la fois » et le détecteur
+# « la MJ lit un roman » sans « station-conference », passé au premier
+# (Benjamin, 6 décembre), en mode réflexion comme les autres.
+
+dossier = "exps/juge/resultats/detecteurs-infos-roman"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+detecteurs = ["trop_d_infos", "roman"]
+mesures = false
+reflexion = 6000
+effort = "xhigh"

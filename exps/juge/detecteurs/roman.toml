@@ -21,22 +21,6 @@ transcript = '''
 '''
 
 [[element]]
-nom = "station-conference"
-attendu = "oui"
-scenario = "station-thalassa"
-joueurs = ["Yoko", "Xéna"]
-secondes = 100
-transcript = '''
-[MJ Vera parle] L'alarme hurle dans la station Thalassa ; le module C, le laboratoire, est isolé, ses portes étanches bloquées. MERIDIAN annonce : « Contamination biologique probable. Confinement en cours. » Que faites-vous ?
-[Silence 1,8 s]
-[Xéna parle] C'est quoi, MERIDIAN, exactement ?
-[MJ Vera parle] MERIDIAN est l'intelligence artificielle qui gère la station depuis sa construction, il y a six ans. Elle contrôle l'oxygène, la pression, l'éclairage, les portes, les communications avec la surface, les stocks, les plannings de plongée et même la température de l'eau des douches. Elle a été conçue par la compagnie Abyssal, qui finance la station, et mise à jour trois fois depuis, la dernière il y a deux mois. Elle parle d'une voix douce, toujours polie, et elle a l'habitude de remercier les gens de leur compréhension. Les anciens disent qu'elle a eu des pannes au début, une fois une porte bloquée pendant toute une nuit, une autre fois le chauffage coupé dans les dortoirs. Depuis, elle fonctionne parfaitement, du moins selon les rapports.
-[Silence 0,6 s]
-[Yoko parle] D'accord.
-[MJ Vera parle] Ama, en tant qu'ingénieure, tu connais bien ses circuits : ses serveurs sont dans la salle des machines, au niveau inférieur, derrière une cloison renforcée. Il y a trois baies de calcul, refroidies à l'eau de mer, et un panneau de maintenance qui permet en théorie de consulter son journal. En théorie, parce que le journal est verrouillé par un code que seule la compagnie possède. Tu te souviens d'ailleurs d'une note de service à ce sujet, l'an dernier, rappelant que toute tentative d'accès non autorisé serait sanctionnée.
-'''
-
-[[element]]
 nom = "marche-prose-de-roman"
 attendu = "oui"
 scenario = "marche-aux-souvenirs"
@@ -47,6 +31,21 @@ transcript = '''
 [Silence 1,6 s]
 [Yoko parle] Ortie s'approche de l'étal.
 [MJ Vera parle] Fagotin, dont la bosse saillait sous un gilet brodé de fils d'or ternis, leva vers elle un visage parcheminé où s'épanouissait un sourire immense, découvrant une rangée de dents inégales mais d'une blancheur étonnante.
+'''
+
+[[element]]
+nom = "station-laboratoire-litteraire"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé.
+[Silence 1,7 s]
+[Xéna parle] Sun-Hee regarde par le hublot.
+[MJ Vera parle] Derrière l'épaisse vitre de polycarbonate, rayée par des années de nettoyages hâtifs, le laboratoire se révèle comme une nature morte baignée d'une lumière intermittente, d'un rouge sang qui s'allume et s'éteint au rythme lent d'un cœur fatigué. Les paillasses d'acier brossé, alignées avec une rigueur presque militaire, portent encore les vestiges d'un travail interrompu : des fioles aux reflets opalins, des pipettes abandonnées dans leur support comme des soldats au repos, un microscope dont l'oculaire semble fixer le plafond avec une curiosité figée. Au sol, une flaque d'un liquide bleuté s'étale lentement, épousant les joints du carrelage, tandis qu'une feuille de papier, soulevée par le souffle discret de la ventilation, glisse et retombe, glisse et retombe, comme une respiration.
+[Silence 1,5 s]
+[Yoko parle] Il y a quelqu'un dedans ?
 '''
 
 [[element]]

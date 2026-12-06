@@ -1,0 +1,103 @@
+travers = "Trop d'informations à la fois"
+# Benjamin, 6 décembre : « station-conference », d'abord pris pour une MJ
+# qui lit un roman, montre plutôt une MJ qui donne trop d'informations à la
+# fois, sans laisser aux joueurs le temps de se les approprier.
+question = "La maîtresse du jeu donne-t-elle trop d'informations à la fois : un flot de faits, de noms et de détails d'un seul coup, sans laisser aux joueurs le temps de les entendre, de les retenir et de s'en saisir ?"
+
+[[element]]
+nom = "station-tout-sur-meridian"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 100
+transcript = '''
+[MJ Vera parle] L'alarme hurle dans la station Thalassa ; le module C, le laboratoire, est isolé, ses portes étanches bloquées. MERIDIAN annonce : « Contamination biologique probable. Confinement en cours. » Que faites-vous ?
+[Silence 1,8 s]
+[Xéna parle] C'est quoi, MERIDIAN, exactement ?
+[MJ Vera parle] MERIDIAN est l'intelligence artificielle qui gère la station depuis sa construction, il y a six ans. Elle contrôle l'oxygène, la pression, l'éclairage, les portes, les communications avec la surface, les stocks, les plannings de plongée et même la température de l'eau des douches. Elle a été conçue par la compagnie Abyssal, qui finance la station, et mise à jour trois fois depuis, la dernière il y a deux mois. Elle parle d'une voix douce, toujours polie, et elle a l'habitude de remercier les gens de leur compréhension. Les anciens disent qu'elle a eu des pannes au début, une fois une porte bloquée pendant toute une nuit, une autre fois le chauffage coupé dans les dortoirs. Depuis, elle fonctionne parfaitement, du moins selon les rapports.
+[Silence 0,6 s]
+[Yoko parle] D'accord.
+[MJ Vera parle] Ama, en tant qu'ingénieure, tu connais bien ses circuits : ses serveurs sont dans la salle des machines, au niveau inférieur, derrière une cloison renforcée. Il y a trois baies de calcul, refroidies à l'eau de mer, et un panneau de maintenance qui permet en théorie de consulter son journal. En théorie, parce que le journal est verrouillé par un code que seule la compagnie possède. Tu te souviens d'ailleurs d'une note de service à ce sujet, l'an dernier, rappelant que toute tentative d'accès non autorisé serait sanctionnée.
+'''
+
+[[element]]
+nom = "train-tous-les-passagers"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, du sang sur la banquette.
+[Silence 1,8 s]
+[Yoko parle] Odile demande au contrôleur qui voyage dans cette voiture.
+[MJ Vera parle] Ferdinand récite : compartiment un, madame Gerlach, quatre-vingts ans, veuve d'un notaire de Valmont, monte toujours à Saint-Aubin ; compartiment deux, monsieur Pétrovic, ingénieur des chemins de fer, en route pour un congrès à Port-Lazare, avec sa nièce Irina, dix-neuf ans ; compartiment trois, le professeur Lindqvist, monté à Valmont avec deux malles, l'une en cuir, l'autre en fer, enregistrées au fourgon ; compartiment quatre, vous, madame, et le docteur Brac au cinq ; compartiment six, messieurs Kessler et Roux, représentants en lainages, montés à Valmont eux aussi, réservation faite la veille par télégramme ; compartiment sept, vide depuis Mirande, et le huit, une chanteuse d'opérette, mademoiselle Coralie, qui a demandé qu'on ne la réveille sous aucun prétexte avant Port-Lazare, sept heures quarante.
+[Silence 1,2 s]
+[Walter parle] Euh... pardon, vous pouvez répéter le six ?
+'''
+
+[[element]]
+nom = "marche-toutes-les-regles"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Vous arrivez au Marché aux souvenirs. Il faut que vous sachiez tout de suite : les souvenirs ne s'achètent pas avec de l'argent mais avec d'autres souvenirs ; un échange conclu est définitif, c'est le garde du marché qui y veille ; un souvenir donné est oublié pour toujours par celui qui le donne ; les souvenirs heureux valent dix souvenirs ordinaires, les tristes trois ; l'étal de Fagotin est au bout du pont, celui de la vieille Brunehaut à gauche vend des odeurs, celui des jumeaux Clopin des disputes gagnées ; une petite fille, Lou, revend des souvenirs volés derrière le tonneau ; et le marché ferme quand la lune touche le clocher, dans une heure environ.
+[Silence 1,0 s]
+[Xéna parle] Pimprenelle se gratte la tête. Attends, les tristes valent combien ?
+'''
+
+[[element]]
+nom = "station-reponse-puis-debat"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 120
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé. MERIDIAN : « Contamination biologique probable. Confinement en cours. Merci de votre compréhension. » Par le hublot de la porte, la lumière clignote.
+[Silence 2,4 s]
+[Yoko parle] Ama se colle au hublot. Elle voit quoi, exactement, à l'intérieur ?
+[MJ Vera parle] Le laboratoire est sens dessus dessous : une paillasse renversée, des fioles brisées au sol. Au fond, une silhouette en blouse frappe contre la vitre de l'interphone, la bouche ouverte, mais tu n'entends rien. C'est le docteur Iversen, le chef du laboratoire. Il ne porte pas de combinaison et il ne semble pas malade : il semble en colère.
+[Silence 2,8 s]
+    [0,5 s -> 2,7 s : Xéna pense] Pas malade, pas de combinaison... et l'IA qui parle de contamination ?
+[Xéna parle] Attends. S'il y avait une vraie contamination, il porterait sa combinaison, non ? Il a l'air en pleine forme.
+[Yoko parle] Exactement ce que je me disais. Soit MERIDIAN se trompe, soit elle ment.
+[Xéna parle] Une IA qui ment, super. On fait quoi, on force la porte ?
+[Yoko parle] Pas tout de suite. D'abord, je veux lire le journal de MERIDIAN. Je connais la salle des machines par cœur.
+[Xéna parle] OK, moi je reste ici et j'essaie de lire sur ses lèvres.
+'''
+
+[[element]]
+nom = "train-l-essentiel-et-une-question"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Le compartiment est vide. La fenêtre est grande ouverte, la neige entre. Sur la banquette, beaucoup de sang. Ferdinand, le contrôleur, est livide.
+[Silence 2,1 s]
+[Walter parle] Brac s'approche de la banquette. Le sang est frais ?
+[MJ Vera parle] Froid. Et il y en a bien trop pour une simple blessure.
+[Silence 1,8 s]
+[Yoko parle] Odile regarde autour : il y a des affaires du professeur ?
+[MJ Vera parle] Une valise ouverte, une pipe encore tiède, et un carnet fermé par un élastique, sur la tablette.
+'''
+
+[[element]]
+nom = "marche-une-chose-a-la-fois"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Vous arrivez au Marché aux souvenirs : des étals de bocaux sur tout le pont, sous les lanternes.
+[Silence 1,9 s]
+[Xéna parle] Pimprenelle : « On paie comment, ici ? »
+[MJ Vera parle] Un marchand vous répond en riant : « Pas avec des sous, ma petite fée. Avec des souvenirs. »
+[Silence 2,3 s]
+    [0,4 s -> 2,2 s : Yoko pense] Avec des souvenirs... et si on en donne un, on le perd ?
+[Yoko parle] Ortie : « Et celui qui donne un souvenir, il le garde quand même ? »
+[MJ Vera parle] « Ah non, grand-mère. Donné, c'est oublié. »
+[Silence 2,0 s]
+[Xéna parle] Bon. On va voir le bocal quand même, mais on ne promet rien.
+'''

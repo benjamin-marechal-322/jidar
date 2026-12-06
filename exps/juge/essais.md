@@ -277,3 +277,23 @@ problème dans le métier d'Ama » ; c'est un exposé plutôt qu'une prose de
 roman, et l'élément est discutable. Avec les quatorze autres détecteurs
 (88 sur 90, mais la monopolisation y était mal définie), le mode réflexion
 fait 16 détecteurs sur 16 à au moins 5 sur 6.
+
+## « Trop d'informations à la fois », et le roman sans l'exposé — à lancer
+
+**Code.** Benjamin, 6 décembre : « station-conference » montre un autre
+travers, une MJ qui donne trop d'informations à la fois, sans laisser aux
+joueurs le temps de se les approprier. Nouveau détecteur `trop_d_infos`
+(cet élément, renommé « station-tout-sur-meridian », la liste récitée des
+passagers du train, toutes les règles du marché d'un coup ; sans le
+travers : des informations données une à une, en réponse aux questions) ;
+`roman` reçoit à sa place une description littéraire du laboratoire.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-infos-roman.toml
+```
+
+**Objectif.** Les deux détecteurs, en mode réflexion comme les autres.
+
+**Résultat.** À venir.
