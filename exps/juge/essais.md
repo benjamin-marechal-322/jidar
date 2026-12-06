@@ -361,3 +361,32 @@ Le coût : 25 minutes pour 4 parties, 72 questions de 3 tirages en
 réflexion, soit environ 6 minutes par partie ; une génération de
 l'optimisation (près de 48 parties) demanderait près de 5 heures de
 détecteurs.
+
+## Quatre questions reformulées, et « les joueurs inventent des faits » — à lancer
+
+**Code.** Après les désaccords sur les parties réelles et l'avis de
+Benjamin (6 décembre) :
+- `personnages` : non plus « son nom seul », mais un nom ou une simple
+  étiquette (« la druidesse »), sans ce qu'il sait faire ;
+- `mise_en_place` : « pourquoi ils sont là — leur but, l'enjeu — » au lieu
+  de « ce qu'ils font là » ;
+- `savent_trop` : parler d'une chose comme d'une chose déjà connue (« la
+  druidesse », « comme d'habitude ») compte (Benjamin : « Oh oui, la
+  druidesse me plaît énormément ! » renvoie à un propos qui n'a pas eu
+  lieu ; « une druidesse, ça me plaît » aurait été différent) ;
+- `joueur_envahissant` : « la plupart du temps » ; un coup de frein isolé
+  ne suffit pas (Benjamin : l'intervention de Vera est une exception, la
+  partie de la station reste un échec) ;
+- nouveau `joueurs_inventent` : un joueur affirme comme établis des faits
+  que la MJ n'a pas posés, et la MJ ne les reprend pas (Benjamin, sur la
+  station) ; étiqueté sur les quatre parties ;
+- étiquette corrigée : questions_fermees sur le marché passe à « oui ».
+
+**Commandes.** Sur leurs propres éléments, puis sur les parties :
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v2-elements.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v2-parties.toml
+```
+
+**Résultat.** À venir.

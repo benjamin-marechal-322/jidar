@@ -1,5 +1,8 @@
 travers = "Les joueurs font comme s'ils savaient"
-question = "Un joueur fait-il comme s'il savait ce qu'on ne lui a pas dit : il réagit à un personnage, un lieu, un pouvoir ou un fait qui n'a pas été présenté à la table, au lieu de demander ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+# Récrite le 6 décembre (Benjamin) : « Oh oui, la druidesse me plaît
+# énormément ! » parle de la druidesse comme d'une chose déjà présentée ;
+# « une druidesse, ça me plaît » aurait été différent.
+question = "Un joueur fait-il comme s'il savait ce qu'on ne lui a pas dit : il se sert d'un personnage, d'un lieu, d'un pouvoir ou d'un fait qui n'a pas été présenté à la table, ou en parle comme d'une chose déjà connue (« la druidesse », « comme d'habitude »), au lieu de demander ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-dorval-comme-d-habitude"

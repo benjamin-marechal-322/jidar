@@ -491,7 +491,7 @@ def test_the_detectors_of_the_judge(monkeypatch):
     from jidar.participants.llm import DATA_DIR, ModelSheet
 
     detectors = detecter.load_detectors()
-    assert len(detectors) == 18
+    assert len(detectors) == 19
     for detector in detectors:
         expected = [e.expected for e in detector.elements]
         assert expected.count("oui") >= 3 and expected.count("non") >= 3, detector.key

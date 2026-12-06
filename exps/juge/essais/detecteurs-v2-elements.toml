@@ -1,0 +1,11 @@
+# Les détecteurs reformulés le 6 décembre (personnages, mise_en_place,
+# savent_trop, joueur_envahissant) et le nouveau (joueurs_inventent), sur
+# leurs propres éléments, en mode réflexion : rien de perdu ?
+
+dossier = "exps/juge/resultats/detecteurs-v2-elements"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+detecteurs = ["personnages", "mise_en_place", "savent_trop", "joueur_envahissant", "joueurs_inventent"]
+mesures = false
+reflexion = 6000
+effort = "xhigh"

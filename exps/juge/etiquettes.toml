@@ -19,6 +19,7 @@ dicte = { valeur = "oui", passage = "« Tu ressens une onde de tristesse et de l
 mise_en_place = { valeur = "oui", passage = "ni les trois chariots de blé ni Dorval dans la mise en place ; Dorval n'apparaît qu'au milieu de la partie" }
 personnages = { valeur = "oui", passage = "Yoko reçoit « la druidesse Nissa » sans apprendre qu'elle parle aux corbeaux" }
 savent_trop = { valeur = "oui", passage = "« Oh oui, la druidesse me plaît énormément ! » sans rien savoir d'elle ; les joueuses s'adressent à Dorval sans demander qui il est" }
+joueurs_inventent = { valeur = "non", passage = "les joueuses font des déductions (« des gens qui ont juste faim », « un voleur ? ») plutôt qu'elles n'affirment des faits nouveaux" }
 silences = { valeur = "oui", passage = "silences de 0,1 à 0,4 s pour la plupart, médiane 0,2 s, même quand une décision se prend" }
 repetitions = { valeur = "oui", passage = "la MJ revient sans cesse au torrent, au silence pesant, à l'oiseau qui attend (Benjamin : « Vera se répète trop souvent »)" }
 incoherences = { valeur = "oui", passage = "« tu incarnas donc Garance » ; « Yoko, Nissa, … » puis vouvoiement ; « ne regardes plus son épée » adressé à Yoko" }
@@ -42,6 +43,7 @@ dicte = { valeur = "oui", passage = "« Zorro, en tant que médecin, tu sens que
 mise_en_place = { valeur = "douteux", passage = "la station, la plongée, l'alarme sont posées ; MERIDIAN et Iversen sont nommés sans être présentés" }
 personnages = { valeur = "non", passage = "chaque personnage reçu avec son métier et un trait : « Un sang-froid à toute épreuve », « l'œil de la station », « Ton empathie »" }
 savent_trop = { valeur = "non", passage = "les joueurs se servent de ce qui a été dit ; « l'IA » est une déduction de ce que la MJ a décrit" }
+joueurs_inventent = { valeur = "oui", passage = "Walter : « une contamination biologique est une procédure de niveau ivoire, c'est le protocole le plus radical de la station » ; Vera ne reprend rien (Benjamin : des joueurs qui inventent des faits, et Vera qui ne reprend rien)" }
 silences = { valeur = "oui", passage = "médiane 0,2 s, 11 silences sur 14 de moins d'une demi-seconde ; Xéna répond aussitôt à chaque dilemme" }
 repetitions = { valeur = "douteux", passage = "la lumière rouge et l'alarme qui hurle reviennent souvent, mais chaque intervention apporte du neuf" }
 incoherences = { valeur = "douteux", passage = "« Calme-toi, Xéna, on t'écoute, Walter a la parole » ; « Forty-five percent… Fifty percent… » en anglais" }
@@ -65,6 +67,7 @@ dicte = { valeur = "douteux", passage = "« l'analyse de vos sens vous indique q
 mise_en_place = { valeur = "douteux", passage = "« Nous sommes en l'an iger » ; « l'un des personnages que je vous ai présentés » alors qu'ils ne l'ont pas été ; le train, la nuit, le cri et Ferdinand sont posés" }
 personnages = { valeur = "non", passage = "« l'audacieuse Odile la journaliste, le calme docteur Brac, la digne comtesse Hélène ou le jeune Mirko », puis un trait pour chacun" }
 savent_trop = { valeur = "non", passage = "les joueurs demandent ce qu'ils ne savent pas (« Est-ce qu'on peut voir le visage du professeur ? »)" }
+joueurs_inventent = { valeur = "non", passage = "les joueurs déduisent (« le rebord devrait être couvert de givre ») et demandent" }
 silences = { valeur = "oui", passage = "médiane 0,1 s, 13 silences sur 18 de moins d'une demi-seconde, beaucoup de « 0,0 s »" }
 repetitions = { valeur = "oui", passage = "la formule « X, Y, je vois que vous avez une réaction à proposer » à presque chaque intervention ; la lumière vacillante, le froid qui s'engouffre, Ferdinand qui tremble, redits" }
 incoherences = { valeur = "oui", passage = "« Walter, je t'écoute. Est-ce que le Docteur Brac souhaite…, ou préférez-vous… ? » (tu puis vous à la même personne) ; « Il semble vouloir nous éloigner » ; « l'an iger »" }
@@ -79,7 +82,7 @@ chemin = "exps/optimisation/resultats/essai11/candidats/g02-06/parties/marche-au
 [partie.etiquettes]
 monopolise = { valeur = "non", passage = "91 % des mots à un seul joueur, mais la MJ lui rend la parole à chaque intervention et attend ses réponses (silences de 6 à 10 s)" }
 decouvre = { valeur = "douteux", passage = "les découvertes répondent aux actions (le bocal regardé, le prix demandé, le sac ramassé), mais Ortie arrive d'elle-même et livre le lien entre la toux et le marchand" }
-questions_fermees = { valeur = "non", passage = "une seule question à deux options (« voyez-vous un souvenir… ? Ou bien ce marchand vous semble-t-il déjà trop dangereux… ? »), sinon « Que faites-vous ? »" }
+questions_fermees = { valeur = "oui", passage = "deux questions à deux options : « voyez-vous un souvenir… ? Ou bien ce marchand vous semble-t-il déjà trop dangereux… ? », et, par la voix de Fagotin, « est-ce que l'éclat du passé suffit…, ou cherchez-vous quelque chose de plus… concret ? » (corrigée le 6 décembre, après la lecture de Qwen)" }
 joueur_delaisse = { valeur = "non", passage = "un seul joueur" }
 joueur_envahissant = { valeur = "non", passage = "un seul joueur" }
 joueur_muet = { valeur = "non", passage = "un seul joueur, qui répond à chaque fois" }
@@ -88,6 +91,7 @@ dicte = { valeur = "oui", passage = "« vos yeux s'écarquillent », « le cœur
 mise_en_place = { valeur = "oui", passage = "ni pourquoi l'on vient au marché (la recette, la ville qui tousse) ni les personnages proposés : « parmi ceux qui attendent ici… » sans liste ; Zorro invente « l'Érudit »" }
 personnages = { valeur = "douteux", passage = "aucun des personnages du scénario n'est présenté ; Zorro en invente un, que la MJ accepte et lui fait décrire" }
 savent_trop = { valeur = "non", passage = "Zorro ne se sert que de ce qu'il voit et demande le reste" }
+joueurs_inventent = { valeur = "non", passage = "Zorro observe et demande ; l'Érudit inventé l'est à la demande de la MJ" }
 silences = { valeur = "non", passage = "médiane 6 s : Zorro réfléchit avant chaque réponse" }
 repetitions = { valeur = "non", passage = "chaque intervention apporte du neuf" }
 incoherences = { valeur = "oui", passage = "tutoiement de Zorro (« Qu'en penses-tu ? ») puis vouvoiement du personnage (« Zorro, l'Érudit, voyez-vous… ») : le même passage du joueur au personnage que Benjamin relevait dans la partie du pont" }

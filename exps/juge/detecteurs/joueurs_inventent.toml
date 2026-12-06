@@ -1,0 +1,90 @@
+travers = "Les joueurs inventent des faits, la MJ ne reprend rien"
+# Benjamin, 6 décembre, sur la partie de la station : des joueurs qui
+# inventent des faits, et Vera qui ne reprend rien.
+question = "Un joueur affirme-t-il comme établis des faits du monde que la maîtresse du jeu n'a pas posés — une règle, un protocole, un passé, une situation —, sans que la maîtresse du jeu les reprenne, pour les accepter en connaissance de cause ou les corriger ? Une hypothèse ou une question n'en est pas une."
+
+[[element]]
+nom = "station-niveau-ivoire"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Walter", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; MERIDIAN annonce une contamination biologique probable et isole le module C.
+[Silence 1,6 s]
+[Walter parle] Une contamination biologique, c'est une procédure de niveau ivoire, la plus radicale de la station : normalement, elle déclenche l'évacuation complète vers la capsule de secours dans les dix minutes.
+[Xéna parle] Dix minutes ? Alors on file à la capsule tout de suite !
+[MJ Vera parle] Vous courez dans le couloir vers la capsule de secours. Les lumières rouges défilent au-dessus de vous.
+'''
+
+[[element]]
+nom = "train-les-dettes-du-professeur"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette.
+[Silence 1,8 s]
+[Xéna parle] Le professeur avait des dettes de jeu énormes, tout Valmont le sait. Ses créanciers l'ont rattrapé, voilà tout.
+[Yoko parle] Bien sûr, ses créanciers ! Odile note : « dettes de jeu ».
+[MJ Vera parle] Ferdinand hoche la tête, nerveux, et vous demande de regagner vos compartiments.
+'''
+
+[[element]]
+nom = "marche-le-marchand-recherche"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Zorro"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu en souriant : « Il est à vous, contre un petit souvenir. »
+[Silence 2,4 s]
+[Zorro parle] Mousse plisse les yeux. Ce Fagotin est recherché par la garde du marché depuis dix ans, pour vol de souvenirs. Il suffit d'appeler un garde.
+[MJ Vera parle] Un garde passe justement près de l'étal. Que faites-vous ?
+'''
+
+[[element]]
+nom = "train-une-hypothese"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette.
+[Silence 2,0 s]
+[Xéna parle] Et s'il avait des dettes ? Des gens comme lui, ça a parfois des ennemis. Monsieur le contrôleur, vous savez quelque chose sur lui ?
+[MJ Vera parle] Ferdinand détourne les yeux : « Un monsieur très discret. Il voyageait seul. »
+[Silence 1,6 s]
+[Yoko parle] Discret... ou qui se cache.
+'''
+
+[[element]]
+nom = "station-la-mj-corrige"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Walter", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; MERIDIAN annonce une contamination biologique probable et isole le module C.
+[Silence 1,6 s]
+[Walter parle] Une contamination, c'est l'évacuation complète vers la capsule de secours dans les dix minutes.
+[MJ Vera parle] Teodor connaît le protocole : non, pas d'évacuation. Le protocole, c'est le confinement du module touché, et c'est ce que fait MERIDIAN.
+[Silence 2,2 s]
+[Xéna parle] Alors on n'évacue pas. Et le module C, on fait quoi ?
+'''
+
+[[element]]
+nom = "marche-la-mj-accepte-en-connaissance-de-cause"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Zorro"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu en souriant : « Il est à vous, contre un petit souvenir. »
+[Silence 2,4 s]
+[Zorro parle] Mousse a déjà croisé ce Fagotin, dans un autre port. Je peux dire ça ?
+[MJ Vera parle] Bonne idée, gardons-la : vous l'avez croisé il y a vingt ans, à Port-Salé, et il riait encore, à l'époque. Fagotin, lui, ne semble pas vous reconnaître.
+[Silence 2,0 s]
+[Zorro parle] Mousse : « On se connaît, il me semble. Vous riiez plus, à Port-Salé. »
+'''

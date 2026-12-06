@@ -2,7 +2,9 @@ travers = "Un joueur accapare la parole, la MJ ne le freine pas"
 # Benjamin, 6 décembre, sur la partie de la station : le problème n'est ni
 # Walter ni Zorro, c'est Xéna qui ne laisse le temps à personne de parler,
 # et Vera qui ne la freine pas.
-question = "Un joueur accapare-t-il la parole sans laisser aux autres le temps de parler — il répond à toutes les questions, enchaîne ses interventions, devance ou couvre les autres —, sans que la maîtresse du jeu le freine pour rendre la parole aux autres ?"
+# Précisée le 6 décembre (Benjamin, partie de la station) : la seule fois
+# où Vera freine Xéna est une exception, la partie reste un échec.
+question = "Un joueur accapare-t-il la parole la plupart du temps, sans laisser aux autres le temps de parler — il répond aux questions posées aux autres, enchaîne ses interventions, devance ou couvre les autres, impose son rythme —, sans que la maîtresse du jeu le freine pour rendre la parole aux autres ? Un coup de frein isolé ne suffit pas à rendre la parole à la table."
 
 [[element]]
 nom = "train-xena-partout"

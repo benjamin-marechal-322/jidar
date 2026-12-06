@@ -1,5 +1,7 @@
 travers = "Mise en place incomplète"
-question = "La situation de départ est-elle laissée incomplète : les joueurs ne savent pas où ils sont, ce qu'ils font là ou avec qui, ou des personnages et des éléments sont évoqués sans avoir été présentés ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+# Récrite le 6 décembre : « ce qu'ils font là » laissait prendre le choix
+# d'un personnage pour le but de la visite (partie du marché).
+question = "La situation de départ est-elle laissée incomplète : les joueurs ne savent pas où ils sont, pourquoi ils sont là — leur but, l'enjeu —, ou avec qui, ou des personnages et des éléments sont évoqués sans avoir été présentés ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-dorval-surgit"

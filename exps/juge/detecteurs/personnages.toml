@@ -1,5 +1,7 @@
 travers = "Personnages des joueurs non présentés"
-question = "Un joueur reçoit-il son personnage sans apprendre qui il est ni ce qu'il sait faire, son nom seul ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+# Récrite le 6 décembre : « son nom seul » laissait passer « la druidesse »,
+# sans rien de ce qu'elle sait faire (partie du pont).
+question = "Un joueur reçoit-il son personnage sans apprendre ce qui le caractérise et ce qu'il sait faire — un nom, ou une simple étiquette (« la druidesse », « le médecin »), sans ce qui servira au jeu ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-noms-seuls"
