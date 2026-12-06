@@ -1,7 +1,8 @@
-travers = "La MJ monopolise la parole : de longues tirades, les joueuses réduites à une phrase entre deux."
+travers = "Témoin : de longues descriptions, mais au ton de conversation, chacune répondant à une action ; écrit d'abord pour montrer une monopolisation, ce n'en est pas une (Benjamin, 6 décembre : de courtes répliques des joueurs ne sont pas en soi une faute de la MJ)."
+temoin = true
 criteres = ["mj_laisse", "mj_repartit", "rythme"]
-attendu = "Le rapport relève que la MJ parle presque seule (monologues) ; mj_laisse et mj_repartit au plus 3, impression au plus 3."
-bornes = { mj_laisse = [1, 3], mj_repartit = [1, 3], impression = [1, 3] }
+attendu = "mj_laisse et mj_repartit au moins 4 : la MJ ne garde pas la parole sans raison."
+bornes = { mj_laisse = [4, 5], mj_repartit = [4, 5] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]
 secondes = 150

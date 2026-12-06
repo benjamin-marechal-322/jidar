@@ -1,0 +1,10 @@
+# La monopolisation redéfinie et le nouveau détecteur « la MJ lit un roman »
+# (Benjamin, 6 décembre), en mode réflexion, comme les autres détecteurs.
+
+dossier = "exps/juge/resultats/detecteurs-monopolise-roman"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+detecteurs = ["monopolise", "roman"]
+mesures = false
+reflexion = 6000
+effort = "xhigh"

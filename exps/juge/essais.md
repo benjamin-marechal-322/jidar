@@ -243,3 +243,30 @@ longue mais pose la scène ; la seconde donne les indices »). C'est une
 question de définition plus que de lecture : ces éléments sont-ils de la
 monopolisation ? La réflexion ne resserre pas les réponses ici comme elle
 resserrait les notes du juge : chaque question a sa réponse nette.
+
+## Monopolisation redéfinie, et « la MJ lit un roman » — à lancer
+
+**Code.** Benjamin, 6 décembre : les deux éléments de monopolisation où
+Qwen disait « non » n'en sont pas. « train-tout-decrire » montre un autre
+travers — une MJ qui décrit avec trop de précision, comme on lit un roman,
+plutôt que de parler avec les joueurs —, et « pont-trois-tirades » (exemple
+01) a un ton de conversation naturel ; de courtes répliques des joueurs ne
+sont pas en soi une faute de la MJ. D'où : la question de `monopolise`
+récrite (garder la parole sans la laisser : enchaîner ses interventions,
+passer outre une main levée, couper la parole, raconter quand un joueur
+voudrait agir), trois nouveaux éléments avec le travers, et l'exemple 01
+parmi ceux sans ; un nouveau détecteur `roman` (« train-tout-decrire » et
+« station-conference » repris de la monopolisation, une prose de roman au
+passé simple, et trois descriptions brèves ou au ton de conversation).
+L'exemple 01 de la collection devient un témoin (mj_laisse et mj_repartit
+au moins 4), ce qui change les bornes des essais de juges déjà faits.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-monopolise-roman.toml
+```
+
+**Objectif.** Les deux détecteurs, en mode réflexion comme les autres.
+
+**Résultat.** À venir.

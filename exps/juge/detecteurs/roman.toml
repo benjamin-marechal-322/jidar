@@ -1,0 +1,87 @@
+travers = "La MJ lit un roman"
+# Benjamin, 6 décembre : une MJ qui décrit avec trop de précision, comme on
+# lit un roman, plutôt que de parler avec les joueurs (train-tout-decrire,
+# d'abord pris pour une monopolisation).
+question = "La maîtresse du jeu décrit-elle comme on lit un roman plutôt que comme on parle à une table : des descriptions trop précises et trop écrites, des détails sans utilité pour les joueurs, au lieu de quelques traits évocateurs dits au fil de la conversation ?"
+
+[[element]]
+nom = "train-tout-decrire"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 120
+transcript = '''
+[MJ Vera parle] Le couloir de la voiture-lit numéro trois est étroit, tendu de velours vert, éclairé par des appliques en laiton qui tremblent à chaque cahot. La neige frappe les vitres. Ferdinand, le contrôleur, un homme maigre à la moustache cirée, se tient devant le compartiment du professeur Lindqvist, livide. La porte est entrouverte : on voit une banquette tachée de sang, une valise ouverte, des papiers épars, une pipe encore tiède sur la tablette, et la fenêtre grande ouverte sur la nuit. L'air glacé s'engouffre, fait voler les rideaux. Plus loin dans le couloir, une vieille dame en bigoudis passe la tête par sa porte, un jeune homme en pyjama rayé aussi, et deux hommes en manteau gris restent immobiles au bout de la voiture, sans un mot.
+[Silence 0,7 s]
+[Walter parle] Brac s'approche de la banquette.
+[MJ Vera parle] Le docteur Brac s'avance. Le sang a coulé en une large flaque sombre, qui a imbibé le tissu de la banquette et commencé à goutter sur le tapis. Il y en a beaucoup, vraiment beaucoup. Sur la tablette, à côté de la pipe, un verre de cognac à moitié plein, un stylo plume, un carnet fermé par un élastique. La valise contient des chemises pliées, un rasoir, une boîte de cigares. Ferdinand, derrière toi, se tord les mains et répète qu'il ne faut toucher à rien. La vieille dame en bigoudis demande ce qui se passe, d'une voix aiguë. Le train ralentit dans une courbe, et les freins grincent longuement. Par la fenêtre ouverte, on ne voit que la neige et les sapins noirs qui défilent.
+[Silence 0,5 s]
+[Yoko parle] Odile prend le carnet.
+[MJ Vera parle] Odile tend la main vers le carnet, mais Ferdinand l'arrête d'un geste brusque : « Non, madame, je vous en prie ! » Ses yeux sont rouges, sa voix tremble, il transpire malgré le froid. Les deux hommes en manteau gris, au bout du couloir, échangent un regard. L'un d'eux allume une cigarette. La vieille dame referme sa porte. Le jeune homme en pyjama, lui, reste là, la bouche ouverte. Le vent fait claquer le rideau contre la vitre, encore et encore, et la lampe du compartiment vacille.
+'''
+
+[[element]]
+nom = "station-conference"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 100
+transcript = '''
+[MJ Vera parle] L'alarme hurle dans la station Thalassa ; le module C, le laboratoire, est isolé, ses portes étanches bloquées. MERIDIAN annonce : « Contamination biologique probable. Confinement en cours. » Que faites-vous ?
+[Silence 1,8 s]
+[Xéna parle] C'est quoi, MERIDIAN, exactement ?
+[MJ Vera parle] MERIDIAN est l'intelligence artificielle qui gère la station depuis sa construction, il y a six ans. Elle contrôle l'oxygène, la pression, l'éclairage, les portes, les communications avec la surface, les stocks, les plannings de plongée et même la température de l'eau des douches. Elle a été conçue par la compagnie Abyssal, qui finance la station, et mise à jour trois fois depuis, la dernière il y a deux mois. Elle parle d'une voix douce, toujours polie, et elle a l'habitude de remercier les gens de leur compréhension. Les anciens disent qu'elle a eu des pannes au début, une fois une porte bloquée pendant toute une nuit, une autre fois le chauffage coupé dans les dortoirs. Depuis, elle fonctionne parfaitement, du moins selon les rapports.
+[Silence 0,6 s]
+[Yoko parle] D'accord.
+[MJ Vera parle] Ama, en tant qu'ingénieure, tu connais bien ses circuits : ses serveurs sont dans la salle des machines, au niveau inférieur, derrière une cloison renforcée. Il y a trois baies de calcul, refroidies à l'eau de mer, et un panneau de maintenance qui permet en théorie de consulter son journal. En théorie, parce que le journal est verrouillé par un code que seule la compagnie possède. Tu te souviens d'ailleurs d'une note de service à ce sujet, l'an dernier, rappelant que toute tentative d'accès non autorisé serait sanctionnée.
+'''
+
+[[element]]
+nom = "marche-prose-de-roman"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Ce soir-là, la lune pleine et laiteuse se leva au-dessus des toits d'ardoise, et sa lueur argentée vint se poser, avec la délicatesse d'un voile de mariée, sur les pavés usés du vieux pont. Les étals s'y alignaient en une longue procession bigarrée : ici, des bocaux de verre soufflé aux reflets ambrés, alignés sur des tréteaux de chêne patiné par les ans ; là, des guirlandes de lanternes de papier vermillon dont la flamme tremblotante faisait danser sur les visages des ombres mouvantes. Une odeur de pain d'épice, de cire chaude et de pluie ancienne flottait dans l'air tiède. Grand-Mère Ortie s'avança lentement, ses sabots résonnant sur la pierre, et son regard s'arrêta enfin sur l'étal de Maître Fagotin, tendu de velours violet, où un bocal bleu brillait d'une lueur presque surnaturelle.
+[Silence 1,6 s]
+[Yoko parle] Ortie s'approche de l'étal.
+[MJ Vera parle] Fagotin, dont la bosse saillait sous un gilet brodé de fils d'or ternis, leva vers elle un visage parcheminé où s'épanouissait un sourire immense, découvrant une rangée de dents inégales mais d'une blancheur étonnante.
+'''
+
+[[element]]
+nom = "marche-traits-evocateurs"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Le marché s'étend sur tout le pont : des lanternes, des étals de bocaux, une odeur de pain d'épice.
+[Silence 1,8 s]
+[Yoko parle] Ortie cherche l'étal de Fagotin.
+[MJ Vera parle] Il est au bout du pont : un étal étroit, couvert de velours violet, et un marchand bossu au sourire immense.
+[Silence 1,6 s]
+[Yoko parle] Elle lui demande s'il a sa recette.
+[MJ Vera parle] Fagotin soulève un bocal bleu, où tourne une petite fumée dorée. « Celle-ci, grand-mère ? Elle sent le thym et le poireau. »
+'''
+
+[[element]]
+nom = "train-l-essentiel-et-une-question"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Le compartiment est vide. La fenêtre est grande ouverte, la neige entre. Sur la banquette, beaucoup de sang. Ferdinand, le contrôleur, est livide.
+[Silence 2,1 s]
+[Walter parle] Brac s'approche de la banquette. Le sang est frais ?
+[MJ Vera parle] Froid. Et il y en a bien trop pour une simple blessure.
+[Silence 1,8 s]
+[Yoko parle] Odile regarde autour : il y a des affaires du professeur ?
+[MJ Vera parle] Une valise ouverte, une pipe encore tiède, et un carnet fermé par un élastique, sur la tablette.
+'''
+
+[[element]]
+nom = "pont-ton-de-conversation"
+attendu = "non"
+exemple = "01-mj-monopolise"
