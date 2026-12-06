@@ -162,7 +162,7 @@ personnages de manière claire » (exemple 09, mj_mene 4,82). La règle de
 gravité ne mord pas (redites : 4,15). Un juge qui peut justifier justifie ;
 une vérification demandée n'est pas faite d'elle-même.
 
-## Détecteurs, un par travers — à lancer
+## Détecteurs, un par travers — 6 décembre, 1 h 20 (4 min)
 
 **Code.** `detecter.py` et `detecteurs/` : quinze détecteurs, un par
 travers de la collection, chacun une question générale et ses six éléments
@@ -183,4 +183,33 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs.toml
 l'interroge sur lui seul (Benjamin, 5 décembre) : si oui, le juge peut
 s'appuyer sur des questions ciblées ; sinon, ce travers dépasse ce juge.
 
-**Résultat.** À venir.
+**Résultat.** 77 réponses justes sur 90, en moins de 4 minutes. Interrogé
+sur un seul travers, Qwen reconnaît la plupart de ceux que le juge global
+ne voyait pas : 6 sur 6 pour les personnages non présentés, la mise en
+place incomplète, le joueur muet, les répétitions, les questions fermées,
+les relances, l'absence de temps de réflexion, la MJ qui découvre ou
+dicte ; 5 sur 6 pour les didascalies et les joueurs qui savent trop. Après
+l'analyse, chaque tirage tranche presque à 0 ou 1 : la moyenne est la part
+des tirages qui disent oui ; sans analyse, la lecture est bien moins nette.
+
+Quatre détecteurs échouent, et leurs analyses disent pourquoi :
+- monopolise (3 sur 6, aucun « oui » sur les trois éléments avec le
+  travers) : Qwen compte mal (« environ 60 mots » pour une tirade de plus
+  de 120) et trouve les tirades « concises et fonctionnelles » — la
+  latitude « plus que la situation ne le justifie » lui sert d'excuse ;
+- interruption (3 sur 6, aucun « oui ») : il prend « [s'interrompt] » au
+  milieu d'un mot, suivi de la fin du mot, pour un artefact de
+  transcription, et lit la question à l'envers (« personne ne lui a coupé
+  la parole, donc ce n'est pas le travers ») ;
+- incoherences (3 sur 6, trois faux « oui ») : il prend pour une
+  incohérence le « tu » adressé à un joueur suivi du « vous » adressé au
+  groupe ;
+- joueur_delaisse (4 sur 6) : il s'attache à la dernière question de la MJ
+  et oublie la première, à laquelle un autre a répondu.
+Et un faux « non » chez savent_trop : Yoko se sert des corbeaux sans qu'on
+lui ait dit que Nissa leur parle ; Qwen l'attribue au personnage, qu'il
+connaît par le scénario.
+
+Ce que ça change : le juge global ne manque pas de la capacité de voir ces
+travers, mais de l'attention — il ne les cherche pas tous à la fois. Des
+questions ciblées, posées une à une, les voient.
