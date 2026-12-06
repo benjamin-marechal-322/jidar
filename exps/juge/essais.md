@@ -421,9 +421,10 @@ définitions de Benjamin, puis voir si Qwen suit.
   l'autre : un joueur ajoute un fait nouveau, que la MJ ne reprend pas ;
 - une imprécision (« on est encerclées ») est acceptable : la question de
   `joueurs_inventent` l'écarte ;
-- `mise_en_place` : quand les joueurs commencent à jouer, ils doivent
-  savoir qui ils sont, où, pourquoi (but, enjeu) et avec qui ; ce qui vient
-  en cours de route ne rattrape pas un départ incomplet. Les personnages
+- `mise_en_place` : avant que leurs personnages agissent pour la première
+  fois, les joueurs doivent savoir qui sont ces personnages, où ils se
+  trouvent, pourquoi ils sont là (but, enjeu) et qui les accompagne ; ce
+  qui vient en cours de route ne rattrape pas un départ incomplet. Les personnages
   évoqués sans être présentés passent dans `savent_trop`.
 
 Éléments : `savent_trop` gagne deux éléments avec le travers (la MJ parle
