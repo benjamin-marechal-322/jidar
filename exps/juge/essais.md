@@ -244,7 +244,7 @@ question de définition plus que de lecture : ces éléments sont-ils de la
 monopolisation ? La réflexion ne resserre pas les réponses ici comme elle
 resserrait les notes du juge : chaque question a sa réponse nette.
 
-## Monopolisation redéfinie, et « la MJ lit un roman » — à lancer
+## Monopolisation redéfinie, et « la MJ lit un roman » — 6 décembre, 18 h 37 (4 min)
 
 **Code.** Benjamin, 6 décembre : les deux éléments de monopolisation où
 Qwen disait « non » n'en sont pas. « train-tout-decrire » montre un autre
@@ -269,4 +269,11 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-monopolise-roman
 
 **Objectif.** Les deux détecteurs, en mode réflexion comme les autres.
 
-**Résultat.** À venir.
+**Résultat.** 12 réponses justes sur 13. La monopolisation redéfinie fait
+7 sur 7. « La MJ lit un roman » fait 5 sur 6 : Qwen ne range pas
+« station-conference » parmi les romans — la longue réponse sur MERIDIAN
+répond à une question, en langue orale, et ses détails « ancrent le
+problème dans le métier d'Ama » ; c'est un exposé plutôt qu'une prose de
+roman, et l'élément est discutable. Avec les quatorze autres détecteurs
+(88 sur 90, mais la monopolisation y était mal définie), le mode réflexion
+fait 16 détecteurs sur 16 à au moins 5 sur 6.
