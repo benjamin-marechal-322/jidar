@@ -380,7 +380,8 @@ Benjamin (6 décembre) :
 - nouveau `joueurs_inventent` : un joueur affirme comme établis des faits
   que la MJ n'a pas posés, et la MJ ne les reprend pas (Benjamin, sur la
   station) ; étiqueté sur les quatre parties ;
-- étiquette corrigée : questions_fermees sur le marché passe à « oui ».
+- étiquettes corrigées : questions_fermees sur le marché passe à « oui » ;
+  dicte sur le pont à « non » (l'émotion perçue est celle des villageois).
 
 **Commandes.** Sur leurs propres éléments, puis sur les parties :
 

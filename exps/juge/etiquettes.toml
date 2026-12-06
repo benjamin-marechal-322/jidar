@@ -15,7 +15,7 @@ joueur_delaisse = { valeur = "oui", passage = "la MJ s'adresse à Yoko (« Yoko,
 joueur_envahissant = { valeur = "oui", passage = "Xéna répond quand la MJ s'adresse à Yoko (deux fois), dit trois fois plus de mots qu'elle, et la MJ ne la freine jamais" }
 joueur_muet = { valeur = "non", passage = "Yoko parle peu (7 % des mots) mais parle, et la MJ la sollicite" }
 relance = { valeur = "oui", passage = "« Yoko, la balle est dans ton camp… » puis, 0,1 s après, « Yoko, la parole est à toi » ; après la pensée « … » de Yoko, la MJ reprend aussitôt" }
-dicte = { valeur = "oui", passage = "« Tu ressens une onde de tristesse et de lassitude », « vous sentez une présence étouffante »" }
+dicte = { valeur = "non", passage = "« Tu ressens une onde de tristesse et de lassitude émaner de ce groupe » : l'émotion des villageois, perçue par Nissa, pas celle de Nissa ; « la cible de votre colère » reprend la colère que Xéna a jouée (corrigée le 6 décembre)" }
 mise_en_place = { valeur = "oui", passage = "ni les trois chariots de blé ni Dorval dans la mise en place ; Dorval n'apparaît qu'au milieu de la partie" }
 personnages = { valeur = "oui", passage = "Yoko reçoit « la druidesse Nissa » sans apprendre qu'elle parle aux corbeaux" }
 savent_trop = { valeur = "oui", passage = "« Oh oui, la druidesse me plaît énormément ! » sans rien savoir d'elle ; les joueuses s'adressent à Dorval sans demander qui il est" }
