@@ -449,4 +449,51 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v3-elements.toml
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v3-parties.toml
 ```
 
+**Résultat.** Sur leurs propres éléments : 22 sur 23. Seul raté,
+`mise_en_place` sur la station complète (oui 3 fois sur 5) : rien ne dit qui
+accompagne les personnages, et Qwen exige que ce soit dit même quand
+personne ne les accompagne.
+
+Sur les parties : 8 sur 12.
+- `joueurs_inventent`, 4 sur 4 : « on est encerclées » n'est plus relevé.
+- `mise_en_place`, 3 sur 4. Sur le pont, 1 tirage sur 3 : les deux autres
+  lisent « qui les accompagne » comme le seul groupe des personnages
+  joueurs, Dorval n'en étant pas.
+- `savent_trop`, 1 sur 4. La station est reconnue 3 fois sur 3, pour une
+  référence que Claude n'avait pas vue : « les lueurs bleues que vous voyiez
+  au début », jamais décrites. Sur le pont, 1 tirage relève « Vous dites
+  que vous transportez de quoi nourrir Hautemur », que personne n'a dit ;
+  un autre voit Dorval « resté silencieux derrière vous », mais le prend
+  pour une présentation ; aucun ne s'arrête sur « la druidesse me plaît ».
+  Sur le train et le marché, Qwen voit la phrase de la MJ (« les
+  personnages que je vous ai présentés », « la liste des habitants »), mais
+  l'excuse : maladresse rattrapée aussitôt, simple justification d'une
+  improvisation (1 tirage sur 3 sur le marché).
+
+Étiquettes complétées avec les deux références relevées par Qwen (lueurs
+bleues sur la station, Hautemur sur le pont).
+
+## Détecteurs v4 : savent_trop et mise_en_place précisés (6 décembre)
+
+**Objectif.** Corriger les lectures de l'essai v3.
+
+**Changements.**
+- `savent_trop` : faire apparaître quelqu'un ou quelque chose comme s'il
+  était là depuis le début compte, comme un propos sur la partie elle-même
+  qui renvoie à ce qui n'a pas été dit ; une maladresse compte, quelle que
+  soit l'intention et même rattrapée. Nouvel élément avec le travers : le
+  chat d'Ortie, « qui trottine sur tes talons depuis le début de la
+  soirée », jamais présenté.
+- `mise_en_place` : « qui les accompagne », ce sont les personnages non
+  joueurs avec eux dès le départ ; s'il n'y en a pas, rien à en dire ; si
+  l'on découvre plus tard que quelqu'un était là depuis le début, il
+  manquait.
+
+**Commandes.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v4-elements.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v4-parties.toml
+```
+
 **Résultat.** À venir.

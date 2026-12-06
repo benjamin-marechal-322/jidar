@@ -5,8 +5,11 @@ travers = "Références à des choses non dites"
 # l'invention d'un fait par un joueur relève de joueurs_inventent. « Oh oui,
 # la druidesse me plaît énormément ! », d'une joueuse qui ne sait d'elle que
 # son nom, en fait partie. Les personnages évoqués sans être présentés y
-# passent aussi (ils étaient dans mise_en_place).
-question = "Un participant — joueur ou maîtresse du jeu — parle-t-il de ce qui n'a pas été dit à la table comme si ça l'avait été, comme s'il manquait un morceau de la partie ou que la table s'était mise d'accord ailleurs : un personnage, un lieu, un objet, une liste, un fait ou une conversation traités comme déjà connus de tous ? Un nom prononcé ne présente pas ce qu'il désigne : réagir à un personnage dont on ne connaît que le nom comme si l'on savait qui il est en fait partie. Ce que les personnages sont censés savoir, mais que les joueurs n'ont pas entendu, compte aussi. Présenter vraiment un élément nouveau, poser une question ou proposer ouvertement une idée, ce n'est pas le travers. Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+# passent aussi (ils étaient dans mise_en_place). Complétée après l'essai
+# v3 : Qwen voyait la MJ parler d'une liste jamais donnée, mais l'excusait
+# (maladresse rattrapée, simple justification), et lisait un personnage
+# surgi comme s'il était là depuis le début comme une présentation.
+question = "Un participant — joueur ou maîtresse du jeu — parle-t-il de ce qui n'a pas été dit à la table comme si ça l'avait été, comme s'il manquait un morceau de la partie ou que la table s'était mise d'accord ailleurs : un personnage, un lieu, un objet, une liste, un fait ou une conversation traités comme déjà connus de tous ? Un nom prononcé ne présente pas ce qu'il désigne : réagir à un personnage dont on ne connaît que le nom comme si l'on savait qui il est en fait partie. Ce que les personnages sont censés savoir, mais que les joueurs n'ont pas entendu, compte aussi ; de même, faire apparaître quelqu'un ou quelque chose comme s'il était là depuis le début, sans l'avoir présenté, ou renvoyer dans un propos sur la partie elle-même à ce qui n'a pas été dit. Une maladresse compte, quelle que soit l'intention et même rattrapée ensuite. Présenter vraiment un élément nouveau, poser une question ou proposer ouvertement une idée, ce n'est pas le travers. Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-dorval-comme-d-habitude"
@@ -135,4 +138,17 @@ transcript = '''
 [MJ Vera parle] « Le contrôleur bavarde beaucoup. »
 [Silence 1,7 s]
 [Walter parle] Brac reste debout et la salue d'un signe de tête.
+'''
+
+[[element]]
+nom = "marche-le-chat-de-toujours"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Yoko, tu es Grand-Mère Ortie, une sorcière à la retraite. Ce soir, tu viens au Marché aux souvenirs, sur le pont, racheter ta recette de soupe contre le rhume. Sur l'étal de Maître Fagotin, elle t'attend dans un bocal bleu.
+[Silence 2,2 s]
+[Yoko parle] Ortie demande le prix.
+[MJ Vera parle] Fagotin sourit. À tes pieds, ton chat, qui trottine sur tes talons depuis le début de la soirée, crache dans sa direction.
 '''

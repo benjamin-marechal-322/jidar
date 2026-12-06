@@ -1,0 +1,10 @@
+# Les mêmes détecteurs sur les quatre parties étiquetées, trois tirages.
+
+dossier = "exps/juge/resultats/detecteurs-v4-parties"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+detecteurs = ["savent_trop", "mise_en_place"]
+mesures = false
+reflexion = 6000
+effort = "xhigh"
+etiquettes = "exps/juge/etiquettes.toml"

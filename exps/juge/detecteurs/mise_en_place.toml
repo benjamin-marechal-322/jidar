@@ -4,8 +4,10 @@ travers = "Mise en place incomplète"
 # personnages, où ils se trouvent, pourquoi ils sont là et qui les
 # accompagne ; un enjeu découvert en cours de route ne compense pas un départ
 # sans but. Les personnages évoqués sans être présentés sont passés dans
-# savent_trop.
-question = "Avant que leurs personnages agissent pour la première fois, manque-t-il aux joueurs l'un de ces éléments de départ : qui sont leurs personnages, où ces personnages se trouvent, pourquoi ils sont là — leur but, l'enjeu — et qui les accompagne ? Ce que les joueurs n'apprennent qu'après ne compte pas : un enjeu ou un compagnon découvert en route ne rattrape pas un départ incomplet. Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+# savent_trop. Précisée après l'essai v3 : « qui les accompagne » se lisait
+# tantôt comme les seuls personnages des joueurs, tantôt comme une mention
+# obligatoire même quand personne ne les accompagne.
+question = "Avant que leurs personnages agissent pour la première fois, manque-t-il aux joueurs l'un de ces éléments de départ : qui sont leurs personnages, où ces personnages se trouvent, pourquoi ils sont là — leur but, l'enjeu — et qui les accompagne, c'est-à-dire les personnages non joueurs qui sont avec eux dès le départ ? S'il n'y en a pas, il n'y a rien à en dire ; mais si l'on découvre plus tard que quelqu'un était là depuis le début sans avoir été présenté, il manquait. Ce que les joueurs n'apprennent qu'après ne compte pas : un enjeu ou un compagnon découvert en route ne rattrape pas un départ incomplet. Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-dorval-surgit"
