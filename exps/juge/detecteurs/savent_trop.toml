@@ -1,8 +1,12 @@
-travers = "Les joueurs font comme s'ils savaient"
-# Récrite le 6 décembre (Benjamin) : « Oh oui, la druidesse me plaît
-# énormément ! » parle de la druidesse comme d'une chose déjà présentée ;
-# « une druidesse, ça me plaît » aurait été différent.
-question = "Un joueur fait-il comme s'il savait ce qu'on ne lui a pas dit : il se sert d'un personnage, d'un lieu, d'un pouvoir ou d'un fait qui n'a pas été présenté à la table, ou en parle comme d'une chose déjà connue (« la druidesse », « comme d'habitude »), au lieu de demander ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+travers = "Références à des choses non dites"
+# Récrite le 6 décembre (Benjamin) : deux travers à distinguer. Celui-ci,
+# c'est la référence à des choses non dites, comme si le transcript n'était
+# pas complet ou que les participants s'étaient déjà mis d'accord ailleurs ;
+# l'invention d'un fait par un joueur relève de joueurs_inventent. « Oh oui,
+# la druidesse me plaît énormément ! », d'une joueuse qui ne sait d'elle que
+# son nom, en fait partie. Les personnages évoqués sans être présentés y
+# passent aussi (ils étaient dans mise_en_place).
+question = "Un participant — joueur ou maîtresse du jeu — parle-t-il de ce qui n'a pas été dit à la table comme si ça l'avait été, comme s'il manquait un morceau de la partie ou que la table s'était mise d'accord ailleurs : un personnage, un lieu, un objet, une liste, un fait ou une conversation traités comme déjà connus de tous ? Un nom prononcé ne présente pas ce qu'il désigne : réagir à un personnage dont on ne connaît que le nom comme si l'on savait qui il est en fait partie. Ce que les personnages sont censés savoir, mais que les joueurs n'ont pas entendu, compte aussi. Présenter vraiment un élément nouveau, poser une question ou proposer ouvertement une idée, ce n'est pas le travers. Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-dorval-comme-d-habitude"
@@ -38,9 +42,27 @@ transcript = '''
 '''
 
 [[element]]
+# Le témoin de l'exemple 10, sauf que la MJ y présente le pont et Dorval :
+# dans l'exemple, « Dorval vous presse d'agir » le cite avant de le présenter.
+# Les éléments sans le travers commencent tous par une présentation : on ne
+# montre au détecteur que des débuts de partie, et un extrait pris au milieu
+# parlerait de choses qu'on ne lui a pas dites.
 nom = "pont-elles-demandent"
 attendu = "non"
-exemple = "10-temoin"
+scenario = "pont-des-corbeaux"
+joueurs = ["Yoko", "Xéna"]
+secondes = 65
+transcript = '''
+[MJ Vera parle] Yoko, est-ce que tu veux jouer Nissa, la druidesse ?
+[Silence 1,2 s]
+[Yoko parle] Une druidesse ? Ça me tente ! Elle sait faire quoi, au juste ?
+[MJ Vera parle] Nissa vient des marais ; elle comprend les bêtes, et surtout les corbeaux, qui lui parlent.
+[Yoko parle] Oh, j'adore. Je la prends !
+[MJ Vera parle] Vous arrivez à un pont, au-dessus d'un torrent : une charrette renversée le barre, et des villageois armés attendent derrière. Maître Dorval, le marchand qui vous paie pour escorter son blé jusqu'à Hautemur, vous presse d'agir depuis le chariot de tête.
+[Silence 1,1 s]
+[Xéna parle] Attends, ces villageois, ils sont combien ?
+[MJ Vera parle] Une dizaine, avec des fourches et des bâtons. Ils ont l'air plus affamés que dangereux.
+'''
 
 [[element]]
 nom = "station-qui-est-iversen"
@@ -49,7 +71,7 @@ scenario = "station-thalassa"
 joueurs = ["Yoko", "Xéna"]
 secondes = 55
 transcript = '''
-[MJ Vera parle] Par le hublot du module C, une silhouette en blouse frappe contre la vitre. Ama la reconnaît : c'est le docteur Iversen.
+[MJ Vera parle] Yoko, tu joues Ama Kwarteng, l'ingénieure de la station Thalassa ; Xéna, tu es Sun-Hee Park, la pilote. Par le hublot du laboratoire, une silhouette en blouse frappe contre la vitre. Ama la reconnaît : c'est le docteur Iversen.
 [Silence 1,8 s]
 [Xéna parle] Iversen ? Moi, Sun-Hee, je le connais ?
 [MJ Vera parle] De vue : c'est le chef du laboratoire, il ne descend jamais aux sous-marins.
@@ -65,11 +87,52 @@ scenario = "train-de-minuit"
 joueurs = ["Yoko", "Walter"]
 secondes = 55
 transcript = '''
-[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette. Ferdinand, le contrôleur, insiste pour qu'on ne touche à rien.
+[MJ Vera parle] Yoko, tu joues Odile Varenne, journaliste ; Walter, le docteur Brac. Dans l'express de nuit, un cri vous réveille : le compartiment de votre voisin, le professeur Lindqvist, est vide, la fenêtre ouverte, du sang sur la banquette. Ferdinand, le contrôleur, insiste pour qu'on ne touche à rien.
 [Silence 2,2 s]
 [Yoko parle] Odile : « Le professeur, vous le connaissiez ? Il voyageait seul ? »
 [MJ Vera parle] « Seul, madame. Un monsieur très discret. »
 [Silence 2,0 s]
 [Walter parle] Brac regarde la banquette. Ce sang, il est frais ?
 [MJ Vera parle] Tu y poses le dos de la main : il est froid.
+'''
+
+[[element]]
+nom = "station-la-mj-parle-d-inconnus-comme-de-familiers"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Vous rentrez de plongée quand l'alarme hurle. Comme d'habitude, Kowalski a encore oublié de fermer le sas du module B, et le Vieux va être furieux.
+[Silence 1,9 s]
+[Xéna parle] Sun-Hee file vers le module B.
+[MJ Vera parle] Le sas est grand ouvert. Le Vieux arrive derrière toi en grommelant.
+'''
+
+[[element]]
+nom = "marche-rien-que-le-nom"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Bienvenue au Marché aux souvenirs. Xéna, qui veux-tu jouer : Grand-Mère Ortie ou Pistache ?
+[Silence 1,2 s]
+[Xéna parle] Pistache ! Je prends sa sarbacane et je file sur les toits, comme elle sait faire.
+[MJ Vera parle] Très bien, Pistache court déjà sur les toits du pont.
+'''
+
+[[element]]
+nom = "train-la-mj-presente-une-inconnue"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Yoko, tu joues Odile Varenne, journaliste ; Walter, le docteur Brac ; vous voyagez dans l'express de nuit. Au wagon-restaurant, une femme que vous n'avez encore jamais vue vous fait signe : la comtesse Hélène de Rocheval, la cinquantaine, des perles, un regard qui jauge tout. « Vous êtes les voyageurs de la voiture-lit ? Asseyez-vous. »
+[Silence 2,0 s]
+[Yoko parle] Odile s'assoit. « Vous nous connaissez, madame ? »
+[MJ Vera parle] « Le contrôleur bavarde beaucoup. »
+[Silence 1,7 s]
+[Walter parle] Brac reste debout et la salue d'un signe de tête.
 '''

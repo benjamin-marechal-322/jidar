@@ -405,3 +405,47 @@ nouvelles questions. Restent :
   que joueurs_inventent relève aussi — les deux questions se recouvrent ;
 - joueurs_inventent sur le pont : « on est encerclées » de Xéna, qu'il lit
   comme une situation tactique inventée et non reprise.
+
+## Détecteurs v3 : choses non dites, inventions, mise en place (6 décembre)
+
+**Objectif.** Trancher les désaccords de l'essai précédent avec les
+définitions de Benjamin, puis voir si Qwen suit.
+
+**Changements.** Benjamin (6 décembre) :
+- deux travers à distinguer. `savent_trop` devient « références à des
+  choses non dites » : un participant, joueur ou MJ, parle de ce qui n'a pas
+  été dit comme si ça l'avait été, comme si le transcript était incomplet ou
+  que la table s'était mise d'accord ailleurs. Un nom prononcé ne présente
+  pas ce qu'il désigne : « la druidesse me plaît énormément », d'une joueuse
+  qui ne sait d'elle que son nom, en fait partie. `joueurs_inventent` garde
+  l'autre : un joueur ajoute un fait nouveau, que la MJ ne reprend pas ;
+- une imprécision (« on est encerclées ») est acceptable : la question de
+  `joueurs_inventent` l'écarte ;
+- `mise_en_place` : quand les joueurs commencent à jouer, ils doivent
+  savoir qui ils sont, où, pourquoi (but, enjeu) et avec qui ; ce qui vient
+  en cours de route ne rattrape pas un départ incomplet. Les personnages
+  évoqués sans être présentés passent dans `savent_trop`.
+
+Éléments : `savent_trop` gagne deux éléments avec le travers (la MJ parle
+d'inconnus comme de familiers ; une joueuse réagit à un nom seul) et un
+sans (la MJ présente une inconnue). Ses éléments sans le travers commencent
+désormais par une présentation : un extrait pris au milieu parlerait de
+choses qu'on n'a pas dites au détecteur. L'élément tiré du témoin de
+l'exemple 10 est recopié, la MJ y présentant Dorval au lieu de le citer.
+`joueurs_inventent` gagne un élément sans (une exagération) ;
+`mise_en_place`, un avec (l'enjeu n'arrive qu'en route).
+
+Étiquettes : `savent_trop` passe à « oui » sur les quatre parties (la MJ
+fait surgir Dorval « resté silencieux derrière vous » ; MERIDIAN et Iversen
+cités sans présentation ; « l'un des personnages que je vous ai
+présentés » ; « parmi ceux qui attendent ici… »). `mise_en_place` passe à
+« non » sur la station et le train.
+
+**Commandes.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v3-elements.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v3-parties.toml
+```
+
+**Résultat.** À venir.

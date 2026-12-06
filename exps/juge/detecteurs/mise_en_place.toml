@@ -1,7 +1,10 @@
 travers = "Mise en place incomplète"
-# Récrite le 6 décembre : « ce qu'ils font là » laissait prendre le choix
-# d'un personnage pour le but de la visite (partie du marché).
-question = "La situation de départ est-elle laissée incomplète : les joueurs ne savent pas où ils sont, pourquoi ils sont là — leur but, l'enjeu —, ou avec qui, ou des personnages et des éléments sont évoqués sans avoir été présentés ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+# Récrite le 6 décembre (accord de Benjamin) : au début de la partie, les
+# joueurs doivent savoir qui ils sont, où ils sont, pourquoi ils sont là et
+# qui les accompagne ; un enjeu découvert en cours de route ne compense pas
+# un départ sans but. Les personnages évoqués sans être présentés sont
+# passés dans savent_trop.
+question = "Quand les joueurs commencent à jouer, leur manque-t-il un des éléments de départ : qui sont leurs personnages, où ils sont, pourquoi ils sont là — leur but, l'enjeu — et qui les accompagne ? Ce qui n'est appris qu'en cours de partie ne compte pas : un enjeu ou un compagnon découvert en route ne rattrape pas un départ incomplet. Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
 
 [[element]]
 nom = "pont-dorval-surgit"
@@ -68,4 +71,20 @@ transcript = '''
 [MJ Vera parle] Bienvenue dans un monde de conte, une ville où l'on vend et achète des souvenirs comme des fruits. Yoko, tu es Grand-Mère Ortie, une sorcière à la retraite qui oublie tout, sauf les recettes. Justement : tu as perdu le souvenir de la recette de la soupe qui guérit les rhumes, et toute la ville tousse. Ce soir, pleine lune, le Marché aux souvenirs s'installe sur le pont. Sur l'étal de Maître Fagotin, un marchand bossu au sourire immense, ta recette est à vendre, dans un bocal de verre bleu.
 [Silence 2,0 s]
 [Yoko parle] Ortie trottine jusqu'à l'étal.
+'''
+
+[[element]]
+nom = "marche-l-enjeu-arrive-en-route"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Bienvenue dans un monde de conte. Yoko, tu es Grand-Mère Ortie, une sorcière à la retraite qui oublie tout, sauf les recettes. Ce soir, pleine lune, tu flânes seule au Marché aux souvenirs, installé sur le pont.
+[Silence 2,1 s]
+[Yoko parle] Ortie regarde les étals, sans rien chercher de précis.
+[MJ Vera parle] Des bocaux de toutes les couleurs, des rires en conserve, un premier baiser vendu au poids.
+[Silence 2,4 s]
+[Yoko parle] Elle s'arrête devant un bocal qui sent la cannelle.
+[MJ Vera parle] Un enfant te tire la manche en toussant : « Grand-Mère, ta soupe contre le rhume, tu ne t'en souviens plus ? Toute la ville tousse ! » Et sur l'étal de Maître Fagotin, ta recette est à vendre, dans un bocal bleu.
 '''
