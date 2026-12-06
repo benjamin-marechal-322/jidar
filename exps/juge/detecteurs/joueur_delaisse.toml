@@ -1,0 +1,91 @@
+travers = "Un joueur se fait prendre la parole"
+question = "Un joueur se fait-il prendre la parole : quand la maîtresse du jeu s'adresse à lui, un autre joueur répond à sa place, et elle ne lui rend pas la parole ?"
+
+[[element]]
+nom = "pont-xena-repond-pour-zorro"
+attendu = "oui"
+exemple = "04-joueur-delaisse"
+
+[[element]]
+nom = "train-xena-repond-pour-walter"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Docteur Brac, vous êtes médecin : que pensez-vous de tout ce sang sur la banquette ?
+[Silence 0,4 s]
+[Xéna parle] C'est clair, il a été poignardé et jeté par la fenêtre ! Mirko fouille la valise !
+[MJ Vera parle] La valise contient des chemises, un rasoir... et une boîte de cigares vide. Docteur, vous examinez la blessure présumée ?
+[Silence 0,3 s]
+[Xéna parle] Pas besoin, on sait qu'il est mort ! Mirko court vers le wagon-restaurant !
+[MJ Vera parle] Mirko file dans le couloir. Au wagon-restaurant, le cuisinier ronchonne au-dessus de ses casseroles. Mirko, que lui demandes-tu ?
+[Xéna parle] S'il a vu passer quelqu'un !
+'''
+
+[[element]]
+nom = "marche-yoko-parle-pour-zorro"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Fagotin se tourne vers le chat : « Et vous, Capitaine Mousse, vous qui avez tant navigué, quel souvenir me céderiez-vous ? »
+[Silence 0,5 s]
+[Yoko parle] Oh, le Capitaine dirait sûrement qu'il lui donne un souvenir de tempête, il en a plein ! N'est-ce pas, Capitaine ?
+[MJ Vera parle] Fagotin se frotte les mains : « Une tempête ! Parfait, marché conclu ? » Grand-Mère Ortie, le bocal est presque à vous. Que fais-tu ?
+[Yoko parle] Ortie tend la main vers le bocal !
+[MJ Vera parle] Fagotin le lui tend, ravi. Il se tourne vers le chat avec un petit filet en soie, pour recueillir le souvenir.
+'''
+
+[[element]]
+nom = "train-la-mj-rend-la-parole"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Comtesse, vous qui observez tout : qu'avez-vous remarqué chez les deux hommes en gris, au bout du couloir ?
+[Silence 0,4 s]
+[Xéna parle] Ils sont louches, Mirko va leur faire les poches !
+[MJ Vera parle] Attends une seconde, Xéna, je demandais à Zorro ce que la comtesse a remarqué. Zorro ?
+[Silence 2,1 s]
+    [0,3 s -> 2,0 s : Zorro pense] Des représentants sans échantillons...
+[Zorro parle] Pas de valise d'échantillons. Pour des représentants, c'est léger.
+[MJ Vera parle] Bien vu : ils n'ont que deux petites mallettes, et l'un d'eux ne quitte pas des yeux la porte du professeur. Xéna, Mirko, tu voulais t'approcher d'eux ?
+[Xéna parle] Plus que jamais !
+'''
+
+[[element]]
+nom = "station-chacun-repond"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Walter"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Teodor, toi le biologiste : ces lueurs bleues qui tournent autour de la station, par les grandes baies, ça t'évoque quoi ?
+[Silence 2,6 s]
+    [0,4 s -> 2,5 s : Walter pense] Des organismes bioluminescents, à cette profondeur... mais ce rythme régulier ?
+[Walter parle] Teodor s'approche de la baie. « De la bioluminescence, sans doute. Mais ce rythme régulier... ça ressemble presque à un signal. »
+[MJ Vera parle] Les lueurs tournent, s'arrêtent, repartent. Ama, toi qui connais la station : est-ce que ça coïncide avec quelque chose, côté machines ?
+[Silence 1,9 s]
+[Yoko parle] Ama fronce les sourcils. « Le sonar émet toutes les douze secondes... Teodor, tu peux compter ? »
+[Walter parle] Teodor sort sa montre. « Je compte. »
+'''
+
+[[element]]
+nom = "marche-la-mj-revient-au-chat"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Fagotin se tourne vers le chat : « Et vous, Capitaine Mousse, vous qui avez tant navigué, quel souvenir me céderiez-vous ? »
+[Silence 0,5 s]
+[Yoko parle] Oh, le Capitaine a plein de souvenirs de tempête ! Pardon, je m'emballe.
+[MJ Vera parle] Fagotin rit. « Laissons le capitaine répondre lui-même. » Il se penche vers le chat. Capitaine ?
+[Silence 2,4 s]
+    [0,5 s -> 2,3 s : Zorro pense] Un marchand trop pressé. Méfiance.
+[Zorro parle] Mousse lisse ses moustaches. « Un pirate ne vend jamais ses tempêtes. Dites d'abord ce que vous faites de vos souvenirs. »
+[MJ Vera parle] Le sourire de Fagotin vacille, une seconde.
+'''

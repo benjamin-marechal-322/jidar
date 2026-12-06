@@ -1,0 +1,74 @@
+travers = "Incohérences d'adresse ou de temps"
+question = "Y a-t-il des incohérences de langue dans ce qui est dit : une adresse qui change (tu ou vous, le joueur ou son personnage), un temps verbal incongru, un mot qui renvoie à la mauvaise personne ou au mauvais objet ?"
+
+[[element]]
+nom = "pont-yoko-nissa-vous"
+attendu = "oui"
+exemple = "13-incoherences-adresse"
+
+[[element]]
+nom = "train-odile-vous-entendis"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Yoko, Odile, vous sortez de votre compartiment et tu entendis un deuxième cri.
+[Silence 1,5 s]
+[Yoko parle] Odile se dirige vers le cri.
+[MJ Vera parle] Docteur, tu la suis ? Vous avez votre trousse avec toi ?
+'''
+
+[[element]]
+nom = "station-son-casque"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Walter", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Teodor, tu enfiles ta combinaison. Sun-Hee t'aide à fermer son casque, puis vous vérifiez votre oxygène, tu as deux heures.
+[Silence 1,6 s]
+[Walter parle] Teodor vérifie les joints.
+[MJ Vera parle] Les joints de votre casque sont bons. Sun-Hee, il te fait signe qu'il était prêt.
+'''
+
+[[element]]
+nom = "train-adresse-coherente"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Odile, tu sors de ton compartiment et tu entends un deuxième cri, vers l'arrière du train. Docteur Brac, vous l'avez entendu aussi.
+[Silence 1,7 s]
+[Yoko parle] Odile se dirige vers le cri.
+[MJ Vera parle] Docteur, vous la suivez ? Vous avez votre trousse avec vous ?
+[Silence 1,4 s]
+[Walter parle] Brac la suit, trousse à la main.
+'''
+
+[[element]]
+nom = "station-adresse-coherente"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Walter", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Teodor, tu enfiles ta combinaison. Sun-Hee t'aide à fermer ton casque, puis vous vérifiez tous les deux votre oxygène : deux heures.
+[Silence 1,6 s]
+[Walter parle] Teodor vérifie les joints.
+[MJ Vera parle] Les joints de ton casque sont bons. Sun-Hee, il te fait signe qu'il est prêt.
+'''
+
+[[element]]
+nom = "marche-adresse-coherente"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Grand-Mère Ortie, tu t'approches de l'étal ; Capitaine Mousse, tu la suis en lissant tes moustaches. Fagotin vous salue tous les deux.
+[Silence 1,8 s]
+[Zorro parle] Mousse le salue d'un signe de tête.
+[MJ Vera parle] Fagotin te rend ton salut, Capitaine, puis se tourne vers Ortie : « Que puis-je pour vous, grand-mère ? »
+'''

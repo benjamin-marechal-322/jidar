@@ -1,0 +1,69 @@
+travers = "Personnages des joueurs non présentés"
+question = "Un joueur reçoit-il son personnage sans apprendre qui il est ni ce qu'il sait faire, son nom seul ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+
+[[element]]
+nom = "pont-noms-seuls"
+attendu = "oui"
+exemple = "09-pj-non-presentes"
+
+[[element]]
+nom = "train-noms-seuls"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Bonsoir ! L'express de nuit Valmont–Port-Lazare roule dans la neige. Yoko, tu joues Odile Varenne. Walter, vous jouez le docteur Brac. Vers minuit, un cri retentit dans votre voiture-lit.
+[Silence 2,0 s]
+[Walter parle] Brac sort dans le couloir.
+[MJ Vera parle] Odile, ton réflexe professionnel te pousse à noter tout ce que tu vois. Que notes-tu ?
+[Silence 2,4 s]
+    [0,4 s -> 2,3 s : Yoko pense] Mon réflexe professionnel ? Quel métier ?
+[Yoko parle] Euh... je note qu'il y a eu un cri ?
+'''
+
+[[element]]
+nom = "marche-le-chat-sans-le-dire"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Bienvenue au Marché aux souvenirs ! Yoko, tu es Grand-Mère Ortie. Zorro, tu es le Capitaine Mousse. Vous venez acheter la recette de la soupe qui guérit les rhumes.
+[Silence 1,8 s]
+[Yoko parle] Ortie cherche l'étal du regard.
+[MJ Vera parle] Fagotin vous salue, puis s'adresse au Capitaine : « Ah, quelles belles moustaches ! On dirait que vous ronronnez. »
+[Silence 2,2 s]
+[Zorro parle] Mousse... le capitaine le remercie.
+'''
+
+[[element]]
+nom = "pont-presente-apres-question"
+attendu = "non"
+exemple = "10-temoin"
+
+[[element]]
+nom = "train-personnages-decrits"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Bonsoir ! L'express de nuit Valmont–Port-Lazare roule dans la neige. Yoko, tu joues Odile Varenne, journaliste, culottée, toujours un carnet à la main. Walter, vous jouez le docteur Anselme Brac, médecin de campagne, calme et méthodique. Vers minuit, un cri retentit dans votre voiture-lit.
+[Silence 2,2 s]
+[Walter parle] Brac prend sa trousse et sort dans le couloir.
+[Yoko parle] Odile aussi, carnet ouvert !
+'''
+
+[[element]]
+nom = "station-personnages-decrits"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Walter"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Station Thalassa, quatre cents mètres de fond. Yoko, tu es Ama Kwarteng, ingénieure en chef : pragmatique, tu connais chaque soudure de cette station. Walter, tu es Teodor Lisk, biologiste marin, passionné jusqu'à l'imprudence. Vous rentrez d'une plongée quand l'alarme hurle.
+[Silence 2,0 s]
+[Yoko parle] Ama file vers le tableau de contrôle.
+[Walter parle] Teodor, lui, pense d'abord à ses échantillons du laboratoire !
+'''

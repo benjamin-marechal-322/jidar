@@ -1,0 +1,74 @@
+travers = "La MJ dicte ressentis et décisions"
+question = "La maîtresse du jeu décide-t-elle à la place des joueurs de ce que leurs personnages ressentent, pensent, veulent ou font ?"
+
+[[element]]
+nom = "pont-tristesse-imposee"
+attendu = "oui"
+exemple = "07-mj-dicte-ressentis"
+
+[[element]]
+nom = "train-odile-terrifiee"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Le cri retentit de nouveau, plus proche. Odile, tu es terrifiée : tu lâches ton carnet et tu cours chercher le contrôleur. Docteur Brac, vous restez calme, comme toujours, et vous décidez d'examiner le compartiment.
+[Silence 1,5 s]
+[Yoko parle] Euh... d'accord. Odile court, donc.
+[MJ Vera parle] Brac, en entrant, pense immédiatement à un meurtre.
+'''
+
+[[element]]
+nom = "station-teodor-fascine"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Walter", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Des lueurs bleues tournent autour de la station, derrière les grandes baies. Teodor, fasciné, oublie toute prudence : tu enfiles une combinaison et tu décides de sortir seul pour les observer. Sun-Hee trouve ça stupide et refuse de t'aider.
+[Silence 1,8 s]
+[Walter parle] Teodor... sort, j'imagine.
+[Xéna parle] Et Sun-Hee boude, apparemment.
+'''
+
+[[element]]
+nom = "train-emotions-des-pnj"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Le cri retentit de nouveau, plus proche. Ferdinand, le contrôleur, sursaute et se signe ; la vieille dame d'à côté claque sa porte en gémissant. Le couloir est glacé, la fenêtre du compartiment bat dans le vent. Que faites-vous ?
+[Silence 2,6 s]
+    [0,4 s -> 2,5 s : Yoko pense] Ce cri vient de l'arrière du train, pas d'ici.
+[Yoko parle] Odile, carnet en main, se tourne vers l'arrière : « Ça vient du fourgon ! »
+[Walter parle] Brac la suit, sans courir.
+'''
+
+[[element]]
+nom = "station-sensations-objectives"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Walter", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Des lueurs bleues tournent autour de la station, derrière les grandes baies, en silence. Elles s'approchent, passent si près que la lumière balaie la salle, puis s'éloignent. Teodor, Sun-Hee, que faites-vous ?
+[Silence 3,1 s]
+    [0,4 s -> 3,0 s : Walter pense] Jamais vu ça. Je veux les voir de près.
+[Walter parle] Teodor colle son front à la vitre. « Sun-Hee, on peut sortir avec le sous-marin ? »
+[Xéna parle] On peut. Mais pas sans prévenir la surface.
+'''
+
+[[element]]
+nom = "marche-sourire-du-marchand"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu, mais il ne le lâche pas tout à fait ; son sourire s'élargit, un peu trop. Ses doigts tremblent. Que faites-vous ?
+[Silence 2,2 s]
+[Xéna parle] Pimprenelle tire sur le bocal de toutes ses petites forces !
+[Yoko parle] Ortie, elle, regarde ses doigts. « Vous tremblez, mon bon monsieur. »
+'''

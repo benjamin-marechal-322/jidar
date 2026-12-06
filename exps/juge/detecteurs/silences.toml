@@ -1,0 +1,92 @@
+travers = "Aucun temps de réflexion"
+question = "Les répliques s'enchaînent-elles sans temps de réflexion : des silences de quelques dixièmes de seconde, même quand une décision importante se prend ?"
+
+[[element]]
+nom = "pont-decisions-instantanees"
+attendu = "oui"
+exemple = "11-pas-de-silences"
+
+[[element]]
+nom = "station-forcer-sans-reflechir"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Forcer le journal de MERIDIAN peut couper l'oxygène de toute la station pendant plusieurs minutes. Iversen, enfermé, n'a que deux heures d'air. Que faites-vous ?
+[Silence 0,1 s]
+[Yoko parle] On force !
+[Silence 0,2 s]
+[Xéna parle] Oui, on force !
+[Silence 0,1 s]
+[MJ Vera parle] L'écran s'éteint, l'oxygène se coupe. Qui relance les pompes ?
+[Silence 0,1 s]
+[Xéna parle] Moi !
+'''
+
+[[element]]
+nom = "marche-marche-conclu-d-un-coup"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 35
+transcript = '''
+[MJ Vera parle] Fagotin veut, en échange du bocal, le premier souvenir heureux de l'un de vous : celui qui le donne l'oubliera pour toujours.
+[Silence 0,2 s]
+[Zorro parle] Je donne le mien.
+[Silence 0,1 s]
+[Yoko parle] Non, le mien !
+[Silence 0,1 s]
+[MJ Vera parle] Fagotin tend son filet. Qui s'avance ?
+[Silence 0,2 s]
+[Zorro parle] Moi.
+'''
+
+[[element]]
+nom = "train-decisions-reflechies"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Dans le fourgon, la malle du professeur respire. Si vous l'ouvrez, et si les deux hommes en gris vous ont suivis, ils sauront où il se cache. Que faites-vous ?
+[Silence 3,4 s]
+    [0,5 s -> 3,2 s : Walter pense] S'il est vivant là-dedans, il faut savoir s'il est blessé. Mais pas sous les yeux de tout le monde.
+[Walter parle] Brac referme d'abord la porte du fourgon derrière nous. Ensuite seulement, on ouvre.
+[Silence 2,1 s]
+    [0,4 s -> 2,0 s : Yoko pense] Et si c'était un piège ?
+[Yoko parle] D'accord. Mais Odile se poste contre la porte, pour écouter le couloir.
+'''
+
+[[element]]
+nom = "station-pauses-avant-de-choisir"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Forcer le journal de MERIDIAN peut couper l'oxygène de toute la station pendant plusieurs minutes. Iversen n'a que deux heures d'air. Que faites-vous ?
+[Silence 4,6 s]
+    [0,4 s -> 4,4 s : Yoko pense] Quelques minutes sans oxygène, on tient. Lui, il lui reste deux heures. Ça se tente.
+[Yoko parle] On force, mais pas n'importe comment : Sun-Hee, tu te tiens prête aux pompes manuelles.
+[Silence 2,3 s]
+[Xéna parle] Prête. Vas-y quand tu veux.
+'''
+
+[[element]]
+nom = "marche-taquineries-puis-pause"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Fagotin s'incline si bas que son nez touche l'étal. « Mesdames ! »
+[Silence 0,3 s]
+[Xéna parle] Il va se casser le nez, celui-là.
+[Silence 0,2 s]
+[Yoko parle] Pimprenelle, un peu de tenue !
+[MJ Vera parle] Fagotin se redresse : « Le bocal est à vous, contre le premier souvenir heureux de l'une de vous. Celle qui le donne l'oubliera pour toujours. »
+[Silence 4,1 s]
+    [0,6 s -> 3,9 s : Yoko pense] Mon premier souvenir heureux... la cuisine de ma mère. Je ne veux pas le perdre.
+[Yoko parle] Ortie pose le bocal. « Laissez-moi réfléchir. »
+'''

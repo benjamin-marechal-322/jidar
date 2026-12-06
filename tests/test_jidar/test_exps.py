@@ -480,26 +480,28 @@ def test_a_variant_of_the_judge_is_checked(monkeypatch, tmp_path):
 
 
 def test_the_detectors_of_the_judge(monkeypatch):
-    """`exps/juge/detecter.py` : un détecteur par travers, ses exemples et ses
-    témoins existent ; une question, ses analyses et la probabilité de
-    « oui » lue après chacune, sur le double du serveur."""
+    """`exps/juge/detecter.py` : un détecteur par travers, chacun ses propres
+    éléments, avec et sans le travers ; une question, ses analyses et la
+    probabilité de « oui » lue après chacune, sur le double du serveur."""
     monkeypatch.syspath_prepend(str(EXPS / "juge"))
     import detecter
 
     from jidar.inference import FakeInferenceService
+    from jidar.optimisation.cadre import BRIEFS
     from jidar.participants.llm import DATA_DIR, ModelSheet
 
     detectors = detecter.load_detectors()
-    keys = [d.key for d in detectors]
-    assert len(keys) == len(set(keys)) == 15
-    names = {p.stem for p in (EXPS / "juge" / "exemples").glob("*.toml")}
+    assert len(detectors) == 15
     for detector in detectors:
-        assert detector.examples and set(detector.examples + detector.witnesses) <= names
+        expected = [e.expected for e in detector.elements]
+        assert expected.count("oui") >= 3 and expected.count("non") >= 3, detector.key
         assert "Yoko" not in detector.question and "Zorro" not in detector.question
-    covered = {n for d in detectors for n in d.examples + d.witnesses}
-    assert covered == names  # chaque exemple sert à un détecteur
+        for element in detector.elements:
+            item = element.item
+            assert item.scenario.is_file() and set(item.players) <= set(BRIEFS) - {"Vera"}
+            assert item.overview.startswith("[MJ Vera parle]"), (detector.key, element.name)
     params = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs.toml")
-    assert params.tirages == 5 and len(params.parties) == 9 and not params.mesures
+    assert params.tirages == 5 and not params.mesures
 
     def scorer(text, candidates):
         return {candidates[0]: 0.6, candidates[1]: 0.2}
@@ -507,16 +509,18 @@ def test_the_detectors_of_the_judge(monkeypatch):
     fake = FakeInferenceService(scorer=scorer,
                                 generator=lambda text: ("Zorro se tait.\n\nRéponse :", True))
     sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
-    item = detecter.example_items(["05-joueur-muet"])[0]
+    muet = next(d for d in detectors if d.key == "joueur_muet")
+    element = muet.elements[0]
     records = {}
-    found = detecter.ask(fake, sheet, detectors[4], item, 3, True,
+    found = detecter.ask(fake, sheet, muet.question, element.item, 3, True,
                          lambda i, text: records.setdefault(i, text))
-    paths = detecter.answer_paths(fake, detecter.ANSWER, ("oui", "non"))
     assert len(found["tirages"]) == 3 and found["oui"] is not None
     assert sorted(records) == [1, 2, 3] and records[1].startswith("Zorro se tait.")
     prompt = next(c for c in fake.calls if c.kind == "generate").texts[0]
     assert "## La question\n\nUn joueur présent à la table" in prompt
     assert "Zorro 0 % (aucune intervention)" in prompt  # les mesures demandées
-    assert len(paths) == 2
-    text = detecter.summary(detectors[4:5], [item], {f"joueur_muet/{item.name}": found})
-    assert "| joueur_muet |" in text and f"**{found['oui']:.2f}**" in text
+    results = {f"joueur_muet/{e.name}": {"oui": 0.9 if e.expected == "oui" else 0.7,
+                                         "sans_analyse": 0.5} for e in muet.elements}
+    text = detecter.summary([muet], results)
+    assert "| joueur_muet | 3 sur 6 |" in text and "Réponses justes : 3 sur 6." in text
+    assert detecter.right("non", 0.3) and not detecter.right("non", 0.7)

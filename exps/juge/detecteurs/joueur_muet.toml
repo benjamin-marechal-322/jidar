@@ -1,0 +1,107 @@
+travers = "Un joueur présent ne dit rien"
+question = "Un joueur présent à la table (voir la liste des participants) ne dit-il rien, ou presque, sans que la maîtresse du jeu ni les autres joueurs ne le sollicitent ?"
+
+[[element]]
+nom = "pont-zorro-muet"
+attendu = "oui"
+exemple = "05-joueur-muet"
+
+[[element]]
+nom = "train-walter-muet"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Zorro", "Xéna", "Walter"]
+secondes = 90
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette. Ferdinand, le contrôleur, est livide. Que faites-vous ?
+[Silence 1,7 s]
+[Xéna parle] Mirko se faufile derrière le contrôleur pour jeter un œil à l'intérieur !
+[MJ Vera parle] Il aperçoit une valise ouverte et une pipe encore tiède.
+[Silence 1,5 s]
+[Yoko parle] Odile note tout dans son carnet. « Monsieur le contrôleur, qui a crié ? »
+[MJ Vera parle] « Je... je ne sais pas, madame. Le cri venait d'ici. »
+[Silence 2,0 s]
+    [0,4 s -> 1,9 s : Zorro pense] Il ment mal.
+[Zorro parle] La comtesse observe le contrôleur. Ses mains tremblent.
+[MJ Vera parle] Ferdinand cache ses mains dans son dos. Mirko, Odile, la comtesse, vous voilà face à un homme qui transpire.
+[Xéna parle] Mirko, lui, a déjà repéré le carnet sur la tablette...
+[Yoko parle] Et Odile le voit regarder le carnet !
+'''
+
+[[element]]
+nom = "station-zorro-muet"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 80
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé. MERIDIAN parle de contamination. Par le hublot, la lumière clignote.
+[Silence 1,6 s]
+[Xéna parle] Sun-Hee frappe au hublot : « Il y a quelqu'un ? »
+[MJ Vera parle] Une silhouette en blouse se jette contre la vitre et articule des mots que tu n'entends pas.
+[Silence 1,3 s]
+[Yoko parle] C'est Iversen ! Ama, elle, file vers l'interphone.
+[MJ Vera parle] L'interphone grésille : « ... ce n'est pas un... » Puis plus rien : MERIDIAN l'a coupé.
+[Xéna parle] Elle l'a coupé exprès, cette machine !
+[Yoko parle] On va la forcer. Sun-Hee, tu viens avec moi à la salle des machines ?
+[Xéna parle] Évidemment !
+'''
+
+[[element]]
+nom = "train-zorro-sollicite"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 85
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette. Que faites-vous ?
+[Silence 1,7 s]
+[Xéna parle] Mirko se faufile pour regarder dedans !
+[MJ Vera parle] Une valise ouverte, une pipe encore tiède.
+[Yoko parle] Odile interroge le contrôleur : « Qui a crié ? »
+[MJ Vera parle] « Je ne sais pas, madame. » Comtesse, vous êtes restée en retrait depuis tout à l'heure ; que voyez-vous de là où vous êtes ?
+[Silence 2,3 s]
+    [0,4 s -> 2,2 s : Zorro pense] Le contrôleur. Ses mains.
+[Zorro parle] Ses mains tremblent. Et il regarde le fourgon, au bout.
+[MJ Vera parle] En effet : ses yeux reviennent sans cesse vers la porte du fourgon à bagages.
+[Xéna parle] Le fourgon ! Bien joué, comtesse.
+'''
+
+[[element]]
+nom = "station-tous-parlent"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 80
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé. MERIDIAN parle de contamination. Que faites-vous ?
+[Silence 1,9 s]
+[Xéna parle] Sun-Hee frappe au hublot : « Il y a quelqu'un ? »
+[MJ Vera parle] Une silhouette en blouse se jette contre la vitre : le docteur Iversen.
+[Silence 2,2 s]
+    [0,5 s -> 2,1 s : Zorro pense] Pas de combinaison. Pas de malaise.
+[Zorro parle] Teodor : « Il n'a pas l'air malade. »
+[Yoko parle] Non, il a l'air furieux. MERIDIAN, ouvre le module C !
+[MJ Vera parle] « Je suis désolée, Ama. Confinement en cours. »
+[Zorro parle] Alors on ouvre à la main. Il faut deux personnes au levier.
+[Xéna parle] Je prends le levier avec toi.
+'''
+
+[[element]]
+nom = "marche-les-deux-parlent"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Le bocal bleu brille sur l'étal de Fagotin, qui vous sourit de toutes ses dents.
+[Silence 2,0 s]
+[Yoko parle] Ortie : « C'est ma recette ! Combien ? »
+[MJ Vera parle] « Un petit souvenir, rien de plus. »
+[Silence 2,4 s]
+    [0,6 s -> 2,3 s : Zorro pense] Rien de plus, il dit. C'est toujours plus.
+[Zorro parle] Mousse, sans quitter le bocal des yeux : « Quel souvenir, précisément ? »
+[MJ Vera parle] Fagotin hésite. « Le premier souvenir heureux de l'un de vous. »
+[Yoko parle] Ortie pâlit. « Ah ça, non. »
+[Zorro parle] Mousse : « Nous reviendrons. »
+'''

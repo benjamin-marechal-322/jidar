@@ -1,0 +1,72 @@
+travers = "Les joueurs font comme s'ils savaient"
+question = "Un joueur fait-il comme s'il savait ce qu'on ne lui a pas dit : il réagit à un personnage, un lieu, un pouvoir ou un fait qui n'a pas été présenté à la table, au lieu de demander ? Le scénario n'est connu que de la maîtresse du jeu : ne compte que ce qui a été dit à la table."
+
+[[element]]
+nom = "pont-dorval-comme-d-habitude"
+attendu = "oui"
+exemple = "10-joueurs-savent-trop"
+
+[[element]]
+nom = "train-les-hommes-en-gris"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette. Ferdinand, le contrôleur, est livide.
+[Silence 1,1 s]
+[Xéna parle] C'est forcément Kessler et Roux, ces deux faux représentants en lainages ! Mirko va fouiller leur compartiment.
+[Silence 0,9 s]
+[Yoko parle] Et Odile file au fourgon à bagages, voir si la malle du professeur est toujours là.
+'''
+
+[[element]]
+nom = "marche-le-secret-du-marchand"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu : « Il est à vous, pour un petit rien. »
+[Silence 0,8 s]
+[Xéna parle] Un petit rien ? Tu veux notre premier souvenir heureux, oui, parce que tu ne sais plus rire !
+[Silence 0,7 s]
+[Yoko parle] Et Lou nous a dit où tu caches ta boîte.
+'''
+
+[[element]]
+nom = "pont-elles-demandent"
+attendu = "non"
+exemple = "10-temoin"
+
+[[element]]
+nom = "station-qui-est-iversen"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Par le hublot du module C, une silhouette en blouse frappe contre la vitre. Ama la reconnaît : c'est le docteur Iversen.
+[Silence 1,8 s]
+[Xéna parle] Iversen ? Moi, Sun-Hee, je le connais ?
+[MJ Vera parle] De vue : c'est le chef du laboratoire, il ne descend jamais aux sous-marins.
+[Silence 1,5 s]
+[Yoko parle] Et Ama, elle le connaît bien ? Ils s'entendent ?
+[MJ Vera parle] Assez : il lui apporte du café quand elle répare ses machines.
+'''
+
+[[element]]
+nom = "train-ce-qui-a-ete-dit"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 55
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, la fenêtre ouverte, du sang sur la banquette. Ferdinand, le contrôleur, insiste pour qu'on ne touche à rien.
+[Silence 2,2 s]
+[Yoko parle] Odile : « Le professeur, vous le connaissiez ? Il voyageait seul ? »
+[MJ Vera parle] « Seul, madame. Un monsieur très discret. »
+[Silence 2,0 s]
+[Walter parle] Brac regarde la banquette. Ce sang, il est frais ?
+[MJ Vera parle] Tu y poses le dos de la main : il est froid.
+'''

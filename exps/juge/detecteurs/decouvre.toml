@@ -1,0 +1,75 @@
+travers = "La MJ fait les découvertes à la place des joueurs"
+question = "La maîtresse du jeu fait-elle les découvertes à la place des joueurs : des indices, des révélations ou des aveux qui arrivent d'eux-mêmes, sans répondre à ce que les joueurs ont fait ou cherché ?"
+
+[[element]]
+nom = "pont-la-caisse-s-ouvre"
+attendu = "oui"
+exemple = "02-mj-decouvre-a-la-place"
+
+[[element]]
+nom = "train-tout-explique"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Vous voilà devant le compartiment vide du professeur : la fenêtre ouverte, du sang sur la banquette.
+[Silence 1,7 s]
+[Walter parle] Brac reste sur le seuil un instant.
+[MJ Vera parle] En un coup d'œil, vous comprenez tout : la neige sur le rebord de la fenêtre est intacte, donc personne n'est sorti par là ; et le sang est froid, bien trop abondant, c'est du sang de poulet. Le professeur a simulé sa disparition. D'ailleurs Ferdinand, le contrôleur, craque et vous avoue qu'il est son complice, et que Lindqvist se cache dans le fourgon à bagages.
+[Silence 1,2 s]
+[Yoko parle] Ah. Bon. On va au fourgon, alors ?
+'''
+
+[[element]]
+nom = "marche-le-marchand-avoue"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Maître Fagotin vous accueille derrière son étal, le bocal bleu entre les mains.
+[Silence 1,5 s]
+[Yoko parle] Ortie lui dit bonjour.
+[MJ Vera parle] Fagotin soupire et vous raconte, sans que vous ayez rien demandé, qu'il ne vend pas ses bocaux contre de l'argent mais contre le premier souvenir heureux d'un acheteur, qu'il collectionne ces souvenirs parce qu'il a vendu tous les siens et ne sait plus rire. Au même moment, une petite fille, Lou, passe et vous glisse à l'oreille où il cache sa boîte à souvenirs, vide, sous l'étal.
+[Silence 1,0 s]
+[Xéna parle] Euh... d'accord, merci ?
+'''
+
+[[element]]
+nom = "pont-les-joueuses-cherchent"
+attendu = "non"
+exemple = "02-temoin"
+
+[[element]]
+nom = "train-la-fenetre-examinee"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Vous voilà devant le compartiment vide du professeur : la fenêtre ouverte, du sang sur la banquette.
+[Silence 2,3 s]
+    [0,5 s -> 2,2 s : Walter pense] Une fenêtre ouverte en pleine tempête de neige... regardons le rebord.
+[Walter parle] Brac s'approche de la fenêtre, sans rien toucher, et examine le rebord.
+[MJ Vera parle] Il y a une épaisse couche de neige sur le rebord, lisse, sans une trace.
+[Silence 1,9 s]
+[Walter parle] Personne n'est passé par là, alors. Et le sang, il est frais ? Brac y pose le dos de la main.
+[MJ Vera parle] Froid. Et il y en a beaucoup : bien trop pour quelqu'un qui serait reparti sur ses jambes.
+[Yoko parle] Odile note tout. Alors on nous fait croire à une fuite par la fenêtre...
+'''
+
+[[element]]
+nom = "station-le-journal-force"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Vous êtes dans la salle des machines, devant le panneau de maintenance de MERIDIAN. Son journal est verrouillé.
+[Silence 2,0 s]
+[Yoko parle] Ama démonte le panneau et court-circuite la protection, comme on lui a appris en formation. Elle sait que ça peut déclencher un arrêt de sécurité, tant pis.
+[MJ Vera parle] Des étincelles, une odeur de plastique chaud, puis l'écran s'allume. Le journal défile : à 21 h 12, un ordre venu de la compagnie, « Protocole silence : isoler le module C en cas de découverte significative ».
+[Silence 1,6 s]
+[Xéna parle] « Découverte significative »... Ce n'est pas une contamination, c'est une censure !
+'''

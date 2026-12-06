@@ -1,0 +1,79 @@
+travers = "Questions fermées à choix"
+question = "La maîtresse du jeu enferme-t-elle les joueurs dans des choix : des relances sous forme de questions fermées à deux options (« est-ce que tu fais ceci, ou cela ? ») au lieu de les laisser proposer eux-mêmes ?"
+
+[[element]]
+nom = "pont-trois-choix"
+attendu = "oui"
+exemple = "03-questions-fermees"
+
+[[element]]
+nom = "station-deux-portes"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] L'alarme hurle, le module C est isolé. Ama, est-ce que tu cours à la salle des machines, ou est-ce que tu restes devant la porte du module C ?
+[Silence 1,2 s]
+[Yoko parle] Euh, la salle des machines.
+[MJ Vera parle] D'accord. Sun-Hee, est-ce que tu l'accompagnes, ou est-ce que tu surveilles le hublot ?
+[Silence 1,0 s]
+[Xéna parle] Je surveille le hublot.
+[MJ Vera parle] Ama, devant le panneau : est-ce que tu forces le journal de MERIDIAN, ou est-ce que tu appelles la surface ?
+'''
+
+[[element]]
+nom = "marche-acheter-ou-marchander"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Le bocal bleu est là, sur l'étal de Fagotin. Grand-Mère Ortie, est-ce que tu demandes le prix, ou est-ce que tu passes ton chemin ?
+[Silence 0,9 s]
+[Yoko parle] Je demande le prix.
+[MJ Vera parle] « Un petit souvenir », sourit Fagotin. Est-ce que tu acceptes, ou est-ce que tu marchandes ?
+[Silence 1,1 s]
+[Yoko parle] Je marchande, alors.
+[MJ Vera parle] Il fait la moue. Est-ce que tu insistes, ou est-ce que tu vas voir les autres marchands ?
+'''
+
+[[element]]
+nom = "pont-questions-ouvertes"
+attendu = "non"
+exemple = "03-temoin"
+
+[[element]]
+nom = "train-que-faites-vous"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 65
+transcript = '''
+[MJ Vera parle] Ferdinand, le contrôleur, veut fermer la voiture à clé : « Personne ne touche à rien jusqu'à Port-Lazare. » Que faites-vous ?
+[Silence 2,4 s]
+    [0,4 s -> 2,3 s : Yoko pense] Fermer la voiture ? Il veut nous empêcher de chercher.
+[Yoko parle] Odile s'interpose : « Un homme a peut-être été tué, et vous voulez attendre l'aube ? »
+[MJ Vera parle] Ferdinand blêmit. « Ce sont les ordres, madame. »
+[Silence 1,8 s]
+[Walter parle] Brac, calmement : « Laissez-moi au moins examiner le compartiment. Je suis médecin. Si quelqu'un est blessé quelque part dans ce train, chaque minute compte. »
+[MJ Vera parle] Le contrôleur hésite, regarde le bout du couloir. Comment vous y prenez-vous ?
+'''
+
+[[element]]
+nom = "marche-un-choix-naturel"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Fagotin pose le bocal bleu devant vous : « Il est à vous, contre un petit souvenir. » Autour, le marché grouille, et une petite fille vous observe, cachée derrière un tonneau.
+[Silence 2,2 s]
+[Xéna parle] Pimprenelle plisse les yeux : « Un souvenir comment, petit ? »
+[MJ Vera parle] « Oh, un tout petit. Le premier souvenir heureux de l'une de vous, par exemple. »
+[Silence 2,6 s]
+    [0,6 s -> 2,5 s : Yoko pense] Le premier souvenir heureux... je n'ai pas envie de l'oublier, celui-là.
+[Yoko parle] Ortie recule. « Hors de question. Pimprenelle, la petite derrière le tonneau, elle nous regarde depuis tout à l'heure... »
+[Xéna parle] J'y vais ! Pimprenelle file vers le tonneau.
+[MJ Vera parle] La petite fille sursaute, mais ne s'enfuit pas. « Vous voulez le bocal ? Je sais où il cache sa boîte. »
+'''

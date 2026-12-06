@@ -1,6 +1,13 @@
-"""Pose au modèle, sur chaque exemple et chaque partie, une seule question
-par travers (`detecteurs.toml`) : sait-il reconnaître ce travers-là, quand
-on l'interroge sur lui seul (Benjamin, 5 décembre) ?
+"""Pose au modèle une seule question par travers, sur des éléments propres à
+chaque travers : sait-il reconnaître ce travers-là, quand on l'interroge
+sur lui seul (Benjamin, 5 décembre) ?
+
+Un détecteur par fichier de `detecteurs/` : `travers`, `question` (générale :
+elle ne parle pas des éléments), puis ses éléments (`[[element]]`), environ
+trois qui montrent le travers (`attendu = "oui"`) et trois qui ne le
+montrent pas (`"non"`), des scènes proches bien jouées sur ce point. Un
+élément a son transcript (`scenario`, `joueurs`, `secondes`, `transcript`,
+comme les exemples de `exemples/`), ou reprend un exemple (`exemple`).
 
 Usage, depuis la racine du dépôt : un seul argument, le fichier des
 paramètres de l'essai, dans `exps/juge/essais/` (commité) :
@@ -11,19 +18,17 @@ Le fichier (TOML), chemins depuis la racine du dépôt, une clé inconnue
 arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`),
 `juge` (la fiche du modèle interrogé), `serveurs`, `url`, `tirages`
 (analyses tirées par question, dont les probabilités sont moyennées),
-`detecteurs` (des clés de `detecteurs.toml`, tous par défaut), `exemples`
-(motifs de noms, tous par défaut), `parties` (enregistrements),
+`detecteurs` (des noms de fichiers de `detecteurs/`, tous par défaut),
 `mesures` (les mesures calculées sur le transcript dans le message),
 `paralleles`.
 
 Pour chaque question : quelques analyses tirées (un paragraphe, puis
-« Réponse : »), et après chacune la probabilité de « oui » (le travers est
-là) et de « non », lues comme les notes du juge (conception 9.3) et
-moyennées ; la probabilité de « oui » lue aussi sans analyse, à titre de
-mesure. Dans le dossier : chaque analyse (`<détecteur>-<élément>-N.txt`),
-`resultats.json`, `resume.md` (pour chaque détecteur, la probabilité de
-« oui » sur ses exemples, ses témoins et les autres ; puis la matrice) et
-`journal.txt`. Interrompu, il reprend.
+« Réponse : »), après chacune la probabilité de « oui » (le travers est là)
+contre « non », lue comme les notes du juge (conception 9.3), et leur
+moyenne ; la probabilité de « oui » lue aussi sans analyse, à titre de
+mesure. Une réponse est juste quand la moyenne passe 0,5 du bon côté. Dans
+le dossier : chaque analyse (`<détecteur>-<élément>-N.txt`),
+`resultats.json`, `resume.md` et `journal.txt`. Interrompu, il reprend.
 """
 
 import json
@@ -36,18 +41,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from juger import ROOT, Item, example_items, game_item
+from juger import EXAMPLES, ROOT, Item
 
 from jidar.inference import CancelToken, SGLangService
 from jidar.optimisation.boucle import JUDGE_SAMPLING
 from jidar.optimisation.juge import _prefixes, answer_paths, answer_probabilities, user_text
 from jidar.optimisation.mesures import measures_text
 from jidar.optimisation.serveurs import Servers, load_servers
-from jidar.participants.llm import ModelSheet
+from jidar.participants.llm import DATA_DIR, ModelSheet
 from jidar.participants.llm.sheet import scenario_text
 
 HERE = Path(__file__).resolve().parent
-DETECTORS = HERE / "detecteurs.toml"
+DETECTORS = HERE / "detecteurs"
 #: La réponse après l'analyse, et ses deux valeurs.
 ANSWER = "Réponse :"
 YES, NO = "oui", "non"
@@ -75,24 +80,56 @@ si le travers est présent, « Réponse : non » sinon."""
 
 
 @dataclass
+class Element:
+    """Un élément d'un détecteur : un transcript, et la réponse attendue."""
+
+    name: str
+    expected: str
+    item: Item
+
+
+@dataclass
 class Detector:
     key: str
     travers: str
     question: str
-    examples: list[str]
-    witnesses: list[str] = field(default_factory=list)
+    elements: list[Element] = field(default_factory=list)
 
 
-def load_detectors(path: Path = DETECTORS) -> list[Detector]:
+_ELEMENT_KEYS = {"nom", "attendu", "exemple", "scenario", "joueurs", "secondes", "transcript"}
+
+
+def load_detector(path: Path) -> Detector:
+    """Le détecteur du fichier `path` ; `ValueError` s'il est mal formé."""
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    out = []
-    for item in data["detecteur"]:
-        unknown = set(item) - {"cle", "travers", "question", "exemples", "temoins"}
-        if unknown:
-            raise ValueError(f"{path} : clés inconnues {sorted(unknown)}")
-        out.append(Detector(item["cle"], item["travers"], item["question"], item["exemples"],
-                            item.get("temoins", [])))
-    return out
+    if set(data) != {"travers", "question", "element"}:
+        raise ValueError(f"{path} : il faut `travers`, `question` et des `[[element]]`")
+    detector = Detector(path.stem, data["travers"], data["question"])
+    for raw in data["element"]:
+        unknown = set(raw) - _ELEMENT_KEYS
+        if unknown or raw.get("attendu") not in (YES, NO) or "nom" not in raw:
+            raise ValueError(f"{path} : élément mal formé {raw.get('nom')!r}")
+        if "exemple" in raw:
+            raw = tomllib.loads((EXAMPLES / f"{raw['exemple']}.toml").read_text(
+                encoding="utf-8")) | raw
+        item = Item(f"{detector.key}-{raw['nom']}",
+                    DATA_DIR / "scenarios" / f"{raw['scenario']}.md", list(raw["joueurs"]),
+                    float(raw["secondes"]), raw["transcript"].strip())
+        detector.elements.append(Element(raw["nom"], raw["attendu"], item))
+    names = [e.name for e in detector.elements]
+    if len(names) != len(set(names)):
+        raise ValueError(f"{path} : deux éléments du même nom")
+    return detector
+
+
+def load_detectors(keys: list[str] | None = None) -> list[Detector]:
+    paths = sorted(DETECTORS.glob("*.toml"))
+    if keys:
+        paths = [p for p in paths if p.stem in keys]
+        missing = set(keys) - {p.stem for p in paths}
+        if missing:
+            raise ValueError(f"détecteurs inconnus : {sorted(missing)}")
+    return [load_detector(path) for path in paths]
 
 
 @dataclass
@@ -103,8 +140,6 @@ class Parameters:
     url: str = "http://localhost:30000"
     tirages: int = 5
     detecteurs: list[str] = field(default_factory=list)
-    exemples: list[str] = field(default_factory=lambda: ["*"])
-    parties: list[str] = field(default_factory=list)
     mesures: bool = False
     paralleles: int = 6
 
@@ -113,8 +148,7 @@ class Parameters:
 
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
-          "detecteurs": list, "exemples": list, "parties": list, "mesures": bool,
-          "paralleles": int}
+          "detecteurs": list, "mesures": bool, "paralleles": int}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -134,10 +168,10 @@ def load_parameters(path: Path) -> Parameters:
     return Parameters(**data)
 
 
-def ask(service: Any, sheet: ModelSheet, detector: Detector, item: Item, samples: int,
+def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int,
         measures: bool, record: Any) -> dict[str, Any]:
-    """La question du détecteur sur l'élément : `samples` analyses, la
-    probabilité de « oui » après chacune (moyennée), et sans analyse."""
+    """La question sur l'élément : `samples` analyses, la probabilité de
+    « oui » après chacune (moyennée), et sans analyse."""
     paths = answer_paths(service, ANSWER, (YES, NO))
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
@@ -145,7 +179,7 @@ def ask(service: Any, sheet: ModelSheet, detector: Detector, item: Item, samples
     skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
     user = (user_text(scenario_text(item.scenario), item.overview, item.seconds, item.players,
                       measures_text(item.overview, item.players) if measures else "")
-            + f"\n\n## La question\n\n{detector.question}")
+            + f"\n\n## La question\n\n{question}")
     prompt = (skeleton.before_system + SYSTEM + skeleton.system_to_user + user
               + skeleton.user_to_assistant)
 
@@ -183,39 +217,43 @@ def _p(value: float | None) -> str:
     return "—" if value is None else f"{value:.2f}"
 
 
-def summary(detectors: list[Detector], items: list[Item], results: dict[str, Any]) -> str:
+def right(expected: str, p: float | None) -> bool:
+    return p is not None and (p > 0.5) == (expected == YES)
+
+
+def summary(detectors: list[Detector], results: dict[str, Any]) -> str:
+    """Le résumé : pour chaque détecteur, ses réponses justes, la probabilité
+    de « oui » sur ses éléments avec et sans le travers, puis élément par
+    élément."""
+    total = held = 0
     lines = ["# Détecteurs", "",
              "P(oui) : la probabilité moyenne que le modèle dise le travers présent, après "
-             "analyse ; « sans » : lue sans analyse.", "",
-             "| détecteur | ses exemples | ses témoins | autres exemples (moyenne) | parties |",
-             "| --- | --- | --- | --- | --- |"]
+             "analyse (entre parenthèses : sans analyse). Juste : du bon côté de 0,5.", "",
+             "| détecteur | justes | P(oui), avec le travers | P(oui), sans le travers |",
+             "| --- | --- | --- | --- |"]
+    details = []
     for detector in detectors:
-        def cell(names: list[str]) -> str:
-            got = [(n, results.get(f"{detector.key}/exemple-{n}")) for n in names]
-            return ", ".join(f"{_p(r['oui'])} (sans {_p(r['sans_analyse'])})"
-                             for _, r in got if r) or "—"
-        mine = set(detector.examples) | set(detector.witnesses)
-        others = [results[f"{detector.key}/{i.name}"]["oui"] for i in items
-                  if i.name.startswith("exemple-") and i.name.removeprefix("exemple-") not in mine
-                  and f"{detector.key}/{i.name}" in results
-                  and results[f"{detector.key}/{i.name}"]["oui"] is not None]
-        games = [results[f"{detector.key}/{i.name}"]["oui"] for i in items
-                 if i.name.startswith("partie-") and f"{detector.key}/{i.name}" in results
-                 and results[f"{detector.key}/{i.name}"]["oui"] is not None]
-        lines.append(f"| {detector.key} | {cell(detector.examples)} | {cell(detector.witnesses)} | "
-                     f"{_p(sum(others) / len(others)) if others else '—'} | "
-                     f"{_p(sum(games) / len(games)) if games else '—'} |")
-    lines += ["", "## La matrice : P(oui) de chaque détecteur sur chaque élément", "",
-              "| élément | " + " | ".join(d.key for d in detectors) + " |",
-              "| --- | " + " | ".join("---" for _ in detectors) + " |"]
-    for item in items:
-        row = []
-        for detector in detectors:
-            r = results.get(f"{detector.key}/{item.name}")
-            mark = "**" if item.name.removeprefix("exemple-") in detector.examples else ""
-            row.append(f"{mark}{_p(r['oui']) if r else '—'}{mark}")
-        lines.append(f"| {item.name} | " + " | ".join(row) + " |")
-    return "\n".join(lines) + "\n"
+        done = [(e, results[f"{detector.key}/{e.name}"]) for e in detector.elements
+                if f"{detector.key}/{e.name}" in results]
+        good = sum(right(e.expected, r["oui"]) for e, r in done)
+        total += len(done)
+        held += good
+
+        def cell(expected: str) -> str:
+            return ", ".join(f"{_p(r['oui'])} ({_p(r['sans_analyse'])})"
+                             for e, r in done if e.expected == expected) or "—"
+
+        lines.append(f"| {detector.key} | {good} sur {len(done)} | {cell(YES)} | {cell(NO)} |")
+        details += ["", f"## {detector.key} — {detector.travers}", "", detector.question, "",
+                    "| élément | attendu | P(oui) | sans analyse | juste |",
+                    "| --- | --- | --- | --- | --- |"]
+        for element, r in done:
+            details.append(f"| {element.name} | {element.expected} | {_p(r['oui'])} | "
+                           f"{_p(r['sans_analyse'])} | "
+                           f"{'oui' if right(element.expected, r['oui']) else '**non**'} |")
+    lines.insert(2, f"Réponses justes : {held} sur {total}.")
+    lines.insert(3, "")
+    return "\n".join(lines + details) + "\n"
 
 
 def main() -> None:
@@ -223,11 +261,7 @@ def main() -> None:
         sys.exit("usage : detecter.py <fichier de paramètres> (exps/juge/essais/…)")
     try:
         params = load_parameters(Path(sys.argv[1]))
-        detectors = load_detectors()
-        if params.detecteurs:
-            detectors = [d for d in detectors if d.key in params.detecteurs]
-        items = (example_items(params.exemples) if params.exemples else []) + [
-            game_item(params.path(p)) for p in params.parties]
+        detectors = load_detectors(params.detecteurs)
     except (ValueError, OSError, KeyError) as error:
         sys.exit(str(error))
     folder = params.path(params.dossier)
@@ -252,28 +286,30 @@ def main() -> None:
         service = make_service()
     store = folder / "resultats.json"
     results = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
-    tasks = [(d, i) for d in detectors for i in items if f"{d.key}/{i.name}" not in results]
-    log(f"paramètres : {sys.argv[1]} ; {len(tasks)} questions sur "
-        f"{len(detectors) * len(items)}, {params.tirages} tirages, mesures "
+    tasks = [(d, e) for d in detectors for e in d.elements
+             if f"{d.key}/{e.name}" not in results]
+    log(f"paramètres : {sys.argv[1]} ; {len(tasks)} questions à poser, "
+        f"{len(detectors)} détecteurs, {params.tirages} tirages, mesures "
         f"{'oui' if params.mesures else 'non'}, modèle {sheet.model}")
 
-    def one(task: tuple[Detector, Item]) -> None:
-        detector, item = task
+    def one(task: tuple[Detector, Element]) -> None:
+        detector, element = task
 
         def record(index: int, text: str) -> None:
-            (folder / f"{detector.key}-{item.name}-{index}.txt").write_text(text,
-                                                                           encoding="utf-8")
+            (folder / f"{element.item.name}-{index}.txt").write_text(text, encoding="utf-8")
 
         begun = time.monotonic()
         try:
-            found = ask(service, sheet, detector, item, params.tirages, params.mesures, record)
+            found = ask(service, sheet, detector.question, element.item, params.tirages,
+                        params.mesures, record)
         except ValueError as error:
             found = {"oui": None, "tirages": [], "sans_analyse": None, "erreur": str(error)}
+        found["attendu"] = element.expected
         found["secondes"] = time.monotonic() - begun
-        results[f"{detector.key}/{item.name}"] = found
+        results[f"{detector.key}/{element.name}"] = found
         store.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
-        log(f"{detector.key} / {item.name} : P(oui) {_p(found['oui'])} "
-            f"(sans analyse {_p(found['sans_analyse'])})")
+        log(f"{detector.key} / {element.name} (attendu {element.expected}) : P(oui) "
+            f"{_p(found['oui'])}, sans analyse {_p(found['sans_analyse'])}")
 
     begun = time.monotonic()
     try:
@@ -284,7 +320,7 @@ def main() -> None:
         log("interrompu : relancer la même commande pour reprendre")
         return
     finally:
-        (folder / "resume.md").write_text(summary(detectors, items, results), encoding="utf-8")
+        (folder / "resume.md").write_text(summary(detectors, results), encoding="utf-8")
     log(f"{len(tasks)} questions en {time.monotonic() - begun:.0f} s ; "
         f"résumé dans {folder / 'resume.md'}")
 

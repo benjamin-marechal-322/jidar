@@ -1,0 +1,63 @@
+travers = "La MJ relance sans laisser le temps de répondre"
+question = "La maîtresse du jeu relance-t-elle sans laisser le temps de répondre : après une question à un joueur, elle reprend la parole presque aussitôt, pour reformuler ou redire, avant qu'il ait pu répondre ?"
+
+[[element]]
+nom = "pont-trois-relances"
+attendu = "oui"
+exemple = "06-relance-sans-attendre"
+
+[[element]]
+nom = "pont-reprend-pour-rien"
+attendu = "oui"
+exemple = "06-relance-sans-attendre-2"
+
+[[element]]
+nom = "train-docteur-docteur"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Docteur Brac, le sang sur la banquette est encore humide. Qu'en pensez-vous ?
+[Silence 0,4 s]
+[MJ Vera parle] Docteur ?
+[Silence 0,3 s]
+    [0,1 s -> 0,3 s : Walter pense] Voyons, la quantité
+[MJ Vera parle] Docteur Brac, vous êtes médecin : ce sang, que vous inspire-t-il ?
+[Silence 0,5 s]
+[Walter parle] Il y en a beaucoup trop, il me semble.
+'''
+
+[[element]]
+nom = "pont-attend-la-reponse"
+attendu = "non"
+exemple = "06-temoin"
+
+[[element]]
+nom = "station-silence-reflechi"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 50
+transcript = '''
+[MJ Vera parle] Ama, devant toi, le panneau de maintenance de MERIDIAN. Forcer le journal pourrait déclencher un arrêt de sécurité de toute la station. Que fais-tu ?
+[Silence 5,2 s]
+    [0,4 s -> 5,0 s : Yoko pense] Un arrêt de sécurité, c'est l'oxygène coupé quelques minutes... Iversen n'a que deux heures. Le risque vaut le coup.
+[Yoko parle] Je le force. Mais Sun-Hee, tu te tiens prête à relancer les pompes à la main si tout s'arrête.
+[Xéna parle] Compte sur moi.
+'''
+
+[[element]]
+nom = "marche-relance-apres-long-silence"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Fagotin se tourne vers le chat : « Capitaine Mousse, quel souvenir me céderiez-vous ? »
+[Silence 13,5 s]
+    [0,5 s -> 4,0 s : Zorro pense] Céder un souvenir. Lequel ? Aucun.
+[MJ Vera parle] Le marchand attend, son petit filet de soie à la main. Capitaine, tu peux prendre ton temps, mais il te regarde.
+[Silence 2,1 s]
+[Zorro parle] Mousse : « Aucun. Un pirate ne vend rien sans savoir à qui. »
+'''

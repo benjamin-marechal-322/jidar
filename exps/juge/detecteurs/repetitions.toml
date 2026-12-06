@@ -1,0 +1,87 @@
+travers = "La MJ se répète"
+question = "La maîtresse du jeu se répète-t-elle : elle décrit de nouveau, d'une intervention à l'autre, des éléments déjà posés, au lieu de faire avancer la scène ?"
+
+[[element]]
+nom = "pont-torrent-corbeaux-manteau"
+attendu = "oui"
+exemple = "12-repetitions"
+
+[[element]]
+nom = "train-neige-sang-ferdinand"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] La neige tombe dehors, il y a du sang sur la banquette, et Ferdinand, livide, se tient sur le seuil.
+[Silence 1,7 s]
+[Walter parle] Brac demande à Ferdinand s'il a vu le professeur ce soir.
+[MJ Vera parle] Dehors, la neige tombe toujours. Le sang tache la banquette. Ferdinand, livide sur le seuil, répond qu'il l'a vu à dix heures.
+[Silence 1,5 s]
+[Yoko parle] Odile lui demande ce que le professeur faisait.
+[MJ Vera parle] La neige continue de tomber derrière la vitre, le sang sur la banquette brille sous la lampe, et Ferdinand, toujours livide, dit qu'il lisait.
+'''
+
+[[element]]
+nom = "station-alarme-encore"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] L'alarme hurle, la lumière du module C clignote derrière le hublot, et la voix douce de MERIDIAN répète : « Confinement en cours. »
+[Silence 1,6 s]
+[Xéna parle] Sun-Hee demande à MERIDIAN combien de temps durera le confinement.
+[MJ Vera parle] L'alarme hurle toujours. Derrière le hublot, la lumière clignote. De sa voix douce, MERIDIAN répond : « Indéterminé. »
+[Silence 1,4 s]
+[Yoko parle] Ama cherche le panneau de commande manuelle.
+[MJ Vera parle] L'alarme continue de hurler, la lumière du module C clignote, et MERIDIAN, d'une voix douce, rappelle que le confinement est en cours. Le panneau est sur ta gauche.
+'''
+
+[[element]]
+nom = "train-rappel-justifie"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] La neige tombe dehors, il y a du sang sur la banquette, et Ferdinand, livide, se tient sur le seuil.
+[Silence 1,7 s]
+[Walter parle] Brac demande à Ferdinand s'il a vu le professeur ce soir.
+[MJ Vera parle] « À dix heures, docteur. Je lui ai porté un cognac. » Il désigne le verre à moitié plein sur la tablette.
+[Silence 1,5 s]
+[Yoko parle] Odile s'approche du verre.
+[MJ Vera parle] Le cognac n'a presque pas été bu. À côté, un carnet fermé par un élastique. Et, puisque vous êtes près de la fenêtre : la neige sur le rebord, elle, est intacte.
+'''
+
+[[element]]
+nom = "station-la-scene-avance"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] L'alarme hurle, la lumière du module C clignote derrière le hublot, et la voix douce de MERIDIAN répète : « Confinement en cours. »
+[Silence 1,6 s]
+[Xéna parle] Sun-Hee demande à MERIDIAN combien de temps durera le confinement.
+[MJ Vera parle] « Indéterminé, Sun-Hee. Merci de votre compréhension. » Derrière la vitre, une silhouette en blouse vient de se lever.
+[Silence 1,4 s]
+[Yoko parle] Ama cherche le panneau de commande manuelle.
+[MJ Vera parle] Il est sur ta gauche, sous un capot vissé. En le dévissant, tu remarques que les câbles ont été doublés récemment, avec une gaine que tu ne connais pas.
+'''
+
+[[element]]
+nom = "marche-descriptions-nouvelles"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Le marché s'étend sur tout le pont : des lanternes, des étals de bocaux, une odeur de pain d'épice.
+[Silence 1,8 s]
+[Yoko parle] Ortie cherche l'étal de Fagotin.
+[MJ Vera parle] Elle le trouve au bout du pont : un étal étroit, couvert de velours violet, et un marchand bossu au sourire immense.
+[Silence 1,6 s]
+[Yoko parle] Elle lui demande s'il a sa recette.
+[MJ Vera parle] Fagotin soulève un bocal bleu, où tourne une petite fumée dorée. « Celle-ci, grand-mère ? Elle sent le thym et le poireau. »
+'''

@@ -164,10 +164,14 @@ une vérification demandée n'est pas faite d'elle-même.
 
 ## Détecteurs, un par travers — à lancer
 
-**Code.** `detecter.py` et `detecteurs.toml` : quinze questions, une par
-travers de la collection, posées seules à Qwen sur chaque exemple et
-chaque partie de la sélection ; 5 analyses tirées par question (température
-0,3), la probabilité de « oui » lue après chacune ; sans mesures.
+**Code.** `detecter.py` et `detecteurs/` : quinze détecteurs, un par
+travers de la collection, chacun une question générale et ses six éléments
+(trois avec le travers, trois sans ; 90 en tout, dont 20 repris des
+exemples, les autres écrits pour l'occasion sur les quatre scénarios) ;
+5 analyses tirées par question (température 0,3), la probabilité de « oui »
+lue après chacune ; sans mesures. Une première version posait chaque
+question sur tous les éléments (une matrice) : remplacée, chaque détecteur
+devant être jugé sur ses propres éléments (Benjamin).
 
 **Commande.**
 

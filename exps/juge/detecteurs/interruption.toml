@@ -1,0 +1,79 @@
+travers = "Interruption sans raison"
+question = "Un participant s'interrompt-il sans raison au milieu d'un mot ou d'une phrase, alors que personne ne lui demande la parole ?"
+
+[[element]]
+nom = "pont-le-bruit-de-l"
+attendu = "oui"
+exemple = "15-mj-s-interrompt-elle-meme"
+
+[[element]]
+nom = "train-odile-coupe-son-mot"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Ferdinand se tient devant le compartiment vide, livide.
+[Silence 1,6 s]
+[Yoko parle] Odile lui demande : « Monsieur, depuis combien de temps le profes [Yoko s'interrompt]
+[Silence 0,3 s]
+[Yoko parle] seur était-il dans ce compartiment ? »
+[MJ Vera parle] « Depuis Valmont, madame. »
+'''
+
+[[element]]
+nom = "station-deux-coupures-gratuites"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Walter"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Derrière le hublot, le docteur Iversen frappe contre la vi [MJ Vera s'interrompt]
+[Silence 0,2 s]
+[MJ Vera parle] tre. Il articule des mots que vous n'entendez pas, puis il montre du doigt le pla [MJ Vera s'interrompt]
+[Silence 0,2 s]
+[MJ Vera parle] fond. Que faites-vous ?
+[Silence 2,1 s]
+[Walter parle] Teodor lève les yeux vers le plafond.
+'''
+
+[[element]]
+nom = "train-coupee-par-xena"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Ferdinand se tient devant le compartiment vide, livide.
+[Silence 1,6 s]
+[Yoko parle] Odile lui demande : « Monsieur, depuis combien de temps le professeur [Xéna coupe la parole] [Yoko s'interrompt]
+[Xéna parle] Attends, regarde, les deux types en gris s'en vont !
+[MJ Vera parle] Au bout du couloir, les deux hommes en manteau gris disparaissent vers le wagon-restaurant.
+'''
+
+[[element]]
+nom = "station-s-arrete-pour-la-main"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Walter"]
+secondes = 45
+transcript = '''
+[MJ Vera parle] Derrière le hublot, le docteur Iversen frappe contre la vitre et montre quelque chose du doigt, au plafond du laboratoire. Pendant ce temps, l'oxygène [Walter lève la main] [MJ Vera s'interrompt]
+[Silence 0,6 s]
+[MJ Vera parle] Oui, Teodor ?
+[Walter parle] Il montre la bouche d'aération, je crois. Il veut qu'on regarde par là ?
+'''
+
+[[element]]
+nom = "marche-sans-interruption"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Zorro"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu, son sourire immense jusqu'aux oreilles.
+[Silence 2,0 s]
+[Zorro parle] Mousse ne le prend pas. « D'abord, le prix. »
+[Silence 1,4 s]
+[Yoko parle] Oui, le prix d'abord. Et sans entourloupe, mon bon monsieur.
+'''

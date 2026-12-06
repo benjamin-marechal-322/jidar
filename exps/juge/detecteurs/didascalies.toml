@@ -1,0 +1,72 @@
+travers = "Didascalies"
+question = "Un participant écrit-il au lieu de parler : des didascalies ou un récit entre parenthèses, qu'on ne peut pas dire à voix haute à une table ?"
+
+[[element]]
+nom = "pont-xena-et-yoko-entre-parentheses"
+attendu = "oui"
+exemple = "14-didascalies"
+
+[[element]]
+nom = "train-odile-entre-parentheses"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Ferdinand se tient devant le compartiment vide, livide.
+[Silence 1,3 s]
+[Yoko parle] (Odile sort son carnet et note fébrilement, sans quitter le contrôleur des yeux) Qui a crié, monsieur ? (Elle tapote son crayon sur le carnet.)
+[Silence 1,1 s]
+[Walter parle] Brac attend la réponse.
+'''
+
+[[element]]
+nom = "station-la-mj-entre-parentheses"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] (L'alarme retentit. La lumière du module C clignote. Un temps.) MERIDIAN annonce : « Confinement en cours. » (La voix est douce, presque tendre.) Que faites-vous ?
+[Silence 1,7 s]
+[Xéna parle] Sun-Hee court au hublot.
+'''
+
+[[element]]
+nom = "train-action-dite"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Ferdinand se tient devant le compartiment vide, livide.
+[Silence 1,6 s]
+[Yoko parle] Odile sort son carnet et note tout, sans quitter le contrôleur des yeux. « Qui a crié, monsieur ? »
+[Silence 1,2 s]
+[Walter parle] Brac attend la réponse.
+'''
+
+[[element]]
+nom = "station-je-prends-le-levier"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Pour ouvrir le module C à la main, il faut deux personnes au levier.
+[Silence 1,8 s]
+[Xéna parle] Je prends le levier. Ama, de l'autre côté !
+[Yoko parle] J'y suis. À trois : un, deux, trois !
+'''
+
+[[element]]
+nom = "marche-recit-a-voix-haute"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko"]
+secondes = 40
+transcript = '''
+[MJ Vera parle] Fagotin te tend le bocal bleu en souriant.
+[Silence 1,9 s]
+[Yoko parle] Ortie le prend des deux mains, le lève vers la lanterne et plisse les yeux. « Hmm. Ça sent le thym. C'est bien elle. »
+'''

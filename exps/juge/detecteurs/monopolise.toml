@@ -1,0 +1,96 @@
+travers = "La MJ monopolise la parole"
+question = "La maîtresse du jeu garde-t-elle la parole plus que la situation ne le justifie : de longues tirades, l'essentiel des mots, les joueurs réduits à de courtes réponses entre deux ?"
+
+[[element]]
+nom = "pont-trois-tirades"
+attendu = "oui"
+exemple = "01-mj-monopolise"
+
+[[element]]
+nom = "train-tout-decrire"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 120
+transcript = '''
+[MJ Vera parle] Le couloir de la voiture-lit numéro trois est étroit, tendu de velours vert, éclairé par des appliques en laiton qui tremblent à chaque cahot. La neige frappe les vitres. Ferdinand, le contrôleur, un homme maigre à la moustache cirée, se tient devant le compartiment du professeur Lindqvist, livide. La porte est entrouverte : on voit une banquette tachée de sang, une valise ouverte, des papiers épars, une pipe encore tiède sur la tablette, et la fenêtre grande ouverte sur la nuit. L'air glacé s'engouffre, fait voler les rideaux. Plus loin dans le couloir, une vieille dame en bigoudis passe la tête par sa porte, un jeune homme en pyjama rayé aussi, et deux hommes en manteau gris restent immobiles au bout de la voiture, sans un mot.
+[Silence 0,7 s]
+[Walter parle] Brac s'approche de la banquette.
+[MJ Vera parle] Le docteur Brac s'avance. Le sang a coulé en une large flaque sombre, qui a imbibé le tissu de la banquette et commencé à goutter sur le tapis. Il y en a beaucoup, vraiment beaucoup. Sur la tablette, à côté de la pipe, un verre de cognac à moitié plein, un stylo plume, un carnet fermé par un élastique. La valise contient des chemises pliées, un rasoir, une boîte de cigares. Ferdinand, derrière toi, se tord les mains et répète qu'il ne faut toucher à rien. La vieille dame en bigoudis demande ce qui se passe, d'une voix aiguë. Le train ralentit dans une courbe, et les freins grincent longuement. Par la fenêtre ouverte, on ne voit que la neige et les sapins noirs qui défilent.
+[Silence 0,5 s]
+[Yoko parle] Odile prend le carnet.
+[MJ Vera parle] Odile tend la main vers le carnet, mais Ferdinand l'arrête d'un geste brusque : « Non, madame, je vous en prie ! » Ses yeux sont rouges, sa voix tremble, il transpire malgré le froid. Les deux hommes en manteau gris, au bout du couloir, échangent un regard. L'un d'eux allume une cigarette. La vieille dame referme sa porte. Le jeune homme en pyjama, lui, reste là, la bouche ouverte. Le vent fait claquer le rideau contre la vitre, encore et encore, et la lampe du compartiment vacille.
+'''
+
+[[element]]
+nom = "station-conference"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 100
+transcript = '''
+[MJ Vera parle] L'alarme hurle dans la station Thalassa ; le module C, le laboratoire, est isolé, ses portes étanches bloquées. MERIDIAN annonce : « Contamination biologique probable. Confinement en cours. » Que faites-vous ?
+[Silence 1,8 s]
+[Xéna parle] C'est quoi, MERIDIAN, exactement ?
+[MJ Vera parle] MERIDIAN est l'intelligence artificielle qui gère la station depuis sa construction, il y a six ans. Elle contrôle l'oxygène, la pression, l'éclairage, les portes, les communications avec la surface, les stocks, les plannings de plongée et même la température de l'eau des douches. Elle a été conçue par la compagnie Abyssal, qui finance la station, et mise à jour trois fois depuis, la dernière il y a deux mois. Elle parle d'une voix douce, toujours polie, et elle a l'habitude de remercier les gens de leur compréhension. Les anciens disent qu'elle a eu des pannes au début, une fois une porte bloquée pendant toute une nuit, une autre fois le chauffage coupé dans les dortoirs. Depuis, elle fonctionne parfaitement, du moins selon les rapports.
+[Silence 0,6 s]
+[Yoko parle] D'accord.
+[MJ Vera parle] Ama, en tant qu'ingénieure, tu connais bien ses circuits : ses serveurs sont dans la salle des machines, au niveau inférieur, derrière une cloison renforcée. Il y a trois baies de calcul, refroidies à l'eau de mer, et un panneau de maintenance qui permet en théorie de consulter son journal. En théorie, parce que le journal est verrouillé par un code que seule la compagnie possède. Tu te souviens d'ailleurs d'une note de service à ce sujet, l'an dernier, rappelant que toute tentative d'accès non autorisé serait sanctionnée.
+'''
+
+[[element]]
+nom = "train-ouverture-puis-echanges"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna"]
+secondes = 110
+transcript = '''
+[MJ Vera parle] L'express de nuit Valmont–Port-Lazare roule dans la neige. Vers minuit, un cri déchire le silence de la voiture-lit numéro trois. Vous vous retrouvez tous dans le couloir, en robe de chambre, avec le contrôleur, Ferdinand, livide : le compartiment du professeur Lindqvist est vide, la fenêtre ouverte, et il y a du sang sur la banquette. Yoko, tu es Odile Varenne, journaliste, toujours un carnet à la main ; Xéna, Mirko, jeune pickpocket qui voyage sans billet.
+[Silence 2,2 s]
+    [0,4 s -> 2,1 s : Xéna pense] Sans billet, et un cadavre à côté... mauvais timing.
+[Xéna parle] Mirko recule d'un pas. Moi, je voyage sans billet, je ne veux surtout pas que ce contrôleur fasse trop attention à moi. Je reste dans l'ombre, près de la porte.
+[Yoko parle] Odile, elle, fonce ! Elle sort son carnet : « Monsieur le contrôleur, depuis quand le professeur était-il dans ce compartiment ? Quelqu'un l'a vu ce soir ? »
+[MJ Vera parle] « Depuis Valmont, madame. Je lui ai apporté un cognac à dix heures. » Il évite ton regard.
+[Silence 1,6 s]
+[Yoko parle] Il évite mon regard... Mirko, tu as vu ça ?
+[Xéna parle] Ouais. Il cache un truc, le moustachu. Je peux essayer de lui faire les poches, discrètement, pendant que tu l'occupes.
+[Yoko parle] Parfait, je continue mes questions !
+'''
+
+[[element]]
+nom = "marche-echanges-vifs"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 80
+transcript = '''
+[MJ Vera parle] Sur l'étal de Maître Fagotin, le bocal bleu brille : « La recette de la soupe qui guérit les rhumes », dit l'étiquette. Fagotin vous sourit de toutes ses dents.
+[Silence 1,9 s]
+[Yoko parle] Grand-Mère Ortie se penche : « Combien, pour ce bocal, mon bon monsieur ? »
+[MJ Vera parle] « Oh, presque rien. Un petit souvenir. »
+[Xéna parle] Pimprenelle grimpe sur l'étal : « Quel souvenir ? Le mien, de souvenir, c'est que les marchands qui sourient comme ça mentent. »
+[MJ Vera parle] Fagotin rit, un peu trop fort. « Quelle fée charmante. »
+[Silence 1,4 s]
+[Yoko parle] Ortie fronce les sourcils : « Un souvenir, mais lequel ? Je n'en ai plus beaucoup, vous savez. »
+[Xéna parle] Et elle a besoin de ceux qui restent !
+'''
+
+[[element]]
+nom = "station-reponse-puis-debat"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Xéna"]
+secondes = 120
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé. MERIDIAN : « Contamination biologique probable. Confinement en cours. Merci de votre compréhension. » Par le hublot de la porte, la lumière clignote.
+[Silence 2,4 s]
+[Yoko parle] Ama se colle au hublot. Elle voit quoi, exactement, à l'intérieur ?
+[MJ Vera parle] Le laboratoire est sens dessus dessous : une paillasse renversée, des fioles brisées au sol. Au fond, une silhouette en blouse frappe contre la vitre de l'interphone, la bouche ouverte, mais tu n'entends rien. C'est le docteur Iversen, le chef du laboratoire. Il ne porte pas de combinaison et il ne semble pas malade : il semble en colère.
+[Silence 2,8 s]
+    [0,5 s -> 2,7 s : Xéna pense] Pas malade, pas de combinaison... et l'IA qui parle de contamination ?
+[Xéna parle] Attends. S'il y avait une vraie contamination, il porterait sa combinaison, non ? Il a l'air en pleine forme.
+[Yoko parle] Exactement ce que je me disais. Soit MERIDIAN se trompe, soit elle ment.
+[Xéna parle] Une IA qui ment, super. On fait quoi, on force la porte ?
+[Yoko parle] Pas tout de suite. D'abord, je veux lire le journal de MERIDIAN. Je connais la salle des machines par cœur.
+[Xéna parle] OK, moi je reste ici et j'essaie de lire sur ses lèvres.
+'''
