@@ -321,7 +321,7 @@ travers, 0,00 sur les trois autres. Les 18 détecteurs font maintenant tous
 6 sur 6 (7 sur 7 pour la monopolisation) sur leurs propres éléments, en
 mode réflexion.
 
-## Détecteurs sur des parties réelles — étiquettes à valider, puis à lancer
+## Détecteurs sur des parties réelles — 6 décembre, 19 h 58 (25 min)
 
 **Code.** `etiquettes.toml` : quatre parties d'essai11 (le pont à deux
 joueuses, noté 4,95 ; la station où Zorro ne dit rien ; le train à quatre
@@ -340,4 +340,24 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-parties.toml
 **Objectif.** Les détecteurs, justes sur de courts extraits écrits pour
 eux, le restent-ils sur dix minutes de jeu réel ?
 
-**Résultat.** À venir.
+**Résultat.** Lancé avant que Benjamin ait relu les étiquettes : 50
+accords sur 56 avec les étiquettes de Claude (16 « douteux » à part). Les
+six désaccords, à la lecture des analyses :
+- deux erreurs probables d'étiquette : questions_fermees sur le marché (la
+  MJ y pose bien deux questions à deux options, dont une par la voix de
+  Fagotin ; étiqueté « non ») ; dicte sur le pont (« tu ressens une onde de
+  tristesse émaner de ce groupe » perçoit l'émotion des autres, sans
+  dicter celle du personnage ; Qwen le dit, à deux tirages sur trois) ;
+- deux questions trop étroites : personnages (« son nom seul » : Qwen
+  compte « la druidesse » comme une présentation, sans voir qu'on n'a pas
+  dit ce qu'elle sait faire) ; mise_en_place (Qwen prend « quel personnage
+  tu souhaites incarner » pour ce que le joueur fait là, quand le but de la
+  visite n'est jamais dit) ;
+- deux questions de degré : joueur_envahissant sur la station (Vera freine
+  Xéna une fois et Walter parle longuement : « pas pleinement présent ») ;
+  savent_trop sur le pont (Qwen voit des déductions, pas des
+  connaissances).
+Le coût : 25 minutes pour 4 parties, 72 questions de 3 tirages en
+réflexion, soit environ 6 minutes par partie ; une génération de
+l'optimisation (près de 48 parties) demanderait près de 5 heures de
+détecteurs.
