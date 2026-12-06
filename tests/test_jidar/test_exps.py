@@ -560,3 +560,22 @@ def test_a_detector_can_think_before_its_analysis(monkeypatch):
     assert straight.texts[0].endswith("<think>\n\n</think>\n\nRéponse :")
     params = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs-reflexion.toml")
     assert params.reflexion == 6000 and params.effort == "xhigh"
+
+
+def test_the_labels_of_real_games_are_complete(monkeypatch):
+    """Les étiquettes des parties réelles (exps/juge/etiquettes.toml) : une
+    par détecteur et par partie ; « douteux » ne compte pas dans le score."""
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    import tomllib
+
+    import detecter
+
+    data = tomllib.loads((EXPS / "juge" / "etiquettes.toml").read_text(encoding="utf-8"))
+    keys = {d.key for d in detecter.load_detectors()}
+    for game in data["partie"]:
+        assert set(game["etiquettes"]) == keys, game["nom"]
+        assert all(v["valeur"] in ("oui", "non", "douteux") and v["passage"]
+                   for v in game["etiquettes"].values())
+    assert not detecter.right("douteux", 0.9) and not detecter.right("douteux", 0.1)
+    params = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs-parties.toml")
+    assert params.etiquettes and params.tirages == 3

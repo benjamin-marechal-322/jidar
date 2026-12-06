@@ -300,3 +300,24 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-infos-roman.toml
 fois » et « la MJ lit un roman » font 6 sur 6. En mode réflexion, les 17
 détecteurs font maintenant 6 sur 6 (7 sur 7 pour la monopolisation) sur
 leurs propres éléments.
+
+## Détecteurs sur des parties réelles — étiquettes à valider, puis à lancer
+
+**Code.** `etiquettes.toml` : quatre parties d'essai11 (le pont à deux
+joueuses, noté 4,95 ; la station où Zorro ne dit rien ; le train à quatre
+joueurs ; le marché à un joueur, noté 4,91), une étiquette par détecteur —
+« oui », « non » ou « douteux », avec le passage qui le montre —,
+proposées par Claude, à valider par Benjamin. `detecter.py` (clé
+`etiquettes`) pose alors chaque détecteur sur ces parties et le juge sur
+leurs étiquettes, les « douteux » à part ; trois tirages par question.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-parties.toml
+```
+
+**Objectif.** Les détecteurs, justes sur de courts extraits écrits pour
+eux, le restent-ils sur dix minutes de jeu réel ?
+
+**Résultat.** À venir.

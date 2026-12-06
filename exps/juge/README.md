@@ -94,7 +94,9 @@ probabilité de « oui » lue après chacune et moyennée, lue aussi sans
 analyse ; une réponse est juste du bon côté de 0,5. Le résumé donne, par
 détecteur, ses réponses justes et la probabilité de « oui » avec et sans
 le travers. `reflexion` fait réfléchir Qwen avant chaque analyse, comme le
-juge :
+juge ; `etiquettes` (`etiquettes.toml`, des parties réelles étiquetées
+détecteur par détecteur) pose chaque détecteur sur ces parties au lieu de
+ses éléments :
 
 ```
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs.toml

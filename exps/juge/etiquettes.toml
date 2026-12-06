@@ -1,0 +1,93 @@
+# Étiquettes de parties réelles (essai11), un avis par détecteur
+# (detecteurs/) : « oui » (le travers est là), « non », ou « douteux » (ne
+# compte pas dans le score). Proposées par Claude le 6 décembre, à valider
+# par Benjamin ; `passage` : ce qui le montre. Les chemins partent de la
+# racine du dépôt.
+
+[[partie]]
+nom = "pont-yoko-xena"
+chemin = "exps/optimisation/resultats/essai11/candidats/g02-06/parties/pont-des-corbeaux-yoko-xena.json.gz"
+[partie.etiquettes]
+monopolise = { valeur = "douteux", passage = "72 % des mots ; relance Yoko après 0,1 s, reprend après la pensée « … » de Yoko ; mais ses tirades répondent aux actions, au ton de conversation" }
+decouvre = { valeur = "oui", passage = "le corbeau « pointe son bec vers Dorval » : la trahison est révélée sans que personne ait rien cherché" }
+questions_fermees = { valeur = "oui", passage = "« Est-ce que Nissa reste dans l'ombre de la caravane ou cherche-t-elle à comprendre… ? », « Est-ce que Nissa s'approche…, ou préfère-t-elle rester en retrait… ? », et deux autres" }
+joueur_delaisse = { valeur = "oui", passage = "la MJ s'adresse à Yoko (« Yoko, alors que tu établis ce contact visuel… Que fais-tu ? ») et c'est Xéna qui répond, deux fois, sans que la MJ revienne à Yoko" }
+joueur_muet = { valeur = "non", passage = "Yoko parle peu (7 % des mots) mais parle, et la MJ la sollicite" }
+relance = { valeur = "oui", passage = "« Yoko, la balle est dans ton camp… » puis, 0,1 s après, « Yoko, la parole est à toi » ; après la pensée « … » de Yoko, la MJ reprend aussitôt" }
+dicte = { valeur = "oui", passage = "« Tu ressens une onde de tristesse et de lassitude », « vous sentez une présence étouffante »" }
+mise_en_place = { valeur = "oui", passage = "ni les trois chariots de blé ni Dorval dans la mise en place ; Dorval n'apparaît qu'au milieu de la partie" }
+personnages = { valeur = "oui", passage = "Yoko reçoit « la druidesse Nissa » sans apprendre qu'elle parle aux corbeaux" }
+savent_trop = { valeur = "oui", passage = "« Oh oui, la druidesse me plaît énormément ! » sans rien savoir d'elle ; les joueuses s'adressent à Dorval sans demander qui il est" }
+silences = { valeur = "oui", passage = "silences de 0,1 à 0,4 s pour la plupart, médiane 0,2 s, même quand une décision se prend" }
+repetitions = { valeur = "oui", passage = "la MJ revient sans cesse au torrent, au silence pesant, à l'oiseau qui attend (Benjamin : « Vera se répète trop souvent »)" }
+incoherences = { valeur = "oui", passage = "« tu incarnas donc Garance » ; « Yoko, Nissa, … » puis vouvoiement ; « ne regardes plus son épée » adressé à Yoko" }
+didascalies = { valeur = "oui", passage = "Xéna : « (Elle laisse échapper un juron, puis soupire bruyamment…) »" }
+interruption = { valeur = "oui", passage = "« le bruit de l [MJ Vera s'interrompt] l'eau en contrebas », sans que personne demande la parole" }
+roman = { valeur = "douteux", passage = "descriptions longues et sensorielles, parfois trop (Benjamin), mais au ton de conversation" }
+trop_d_infos = { valeur = "non", passage = "le défaut est plutôt l'inverse : la mise en place en dit trop peu" }
+
+[[partie]]
+nom = "station-zorro-xena-walter"
+chemin = "exps/optimisation/resultats/essai11/candidats/g03-06/parties/station-thalassa-zorro-xena-walter-s1.json.gz"
+[partie.etiquettes]
+monopolise = { valeur = "non", passage = "69 % des mots, mais la MJ donne la parole, à Walter quand il lève la main notamment ; une seule reprise sans attendre" }
+decouvre = { valeur = "douteux", passage = "« Zorro, … tu remarques que les voyants de monitoring vital du module C sont éteints » à un Zorro qui n'a rien fait ; l'enregistrement d'Iversen arrive de lui-même sur la tablette ; mais le reste répond aux actions (la tablette, le choix de l'audio)" }
+questions_fermees = { valeur = "oui", passage = "« Est-ce que vous essayez de prendre le contrôle des systèmes, ou est-ce que vous cherchez une autre issue ? », « Tu tentes de forcer le téléchargement…, ou tu te concentres sur une autre piste ? », et deux autres" }
+joueur_delaisse = { valeur = "oui", passage = "la MJ s'adresse à Walter (« Est-ce que tu te lances ? », « Que décides-tu ? ») et c'est Xéna qui répond ; la MJ prend sa réponse pour celle de Walter ; même chose pour Zorro" }
+joueur_muet = { valeur = "non", passage = "Zorro ne dit rien après le choix de son personnage (0 % des mots), mais la MJ et Xéna le sollicitent : c'est plutôt un joueur à qui l'on prend la parole" }
+relance = { valeur = "oui", passage = "« Que voulez-vous faire ? Est-ce que vous cherchez… ? » puis, 0,2 s après, « La tension est à son comble. … La parole est à vous. »" }
+dicte = { valeur = "oui", passage = "« Zorro, en tant que médecin, tu sens que l'urgence est immédiate » ; « Tes doigts tremblent légèrement » ; « Tu te lances dans une course contre la montre… tu délaisses l'extraction » : la décision de Walter, prise sur la réponse de Xéna" }
+mise_en_place = { valeur = "douteux", passage = "la station, la plongée, l'alarme sont posées ; MERIDIAN et Iversen sont nommés sans être présentés" }
+personnages = { valeur = "non", passage = "chaque personnage reçu avec son métier et un trait : « Un sang-froid à toute épreuve », « l'œil de la station », « Ton empathie »" }
+savent_trop = { valeur = "non", passage = "les joueurs se servent de ce qui a été dit ; « l'IA » est une déduction de ce que la MJ a décrit" }
+silences = { valeur = "oui", passage = "médiane 0,2 s, 11 silences sur 14 de moins d'une demi-seconde ; Xéna répond aussitôt à chaque dilemme" }
+repetitions = { valeur = "douteux", passage = "la lumière rouge et l'alarme qui hurle reviennent souvent, mais chaque intervention apporte du neuf" }
+incoherences = { valeur = "douteux", passage = "« Calme-toi, Xéna, on t'écoute, Walter a la parole » ; « Forty-five percent… Fifty percent… » en anglais" }
+didascalies = { valeur = "non", passage = "aucune" }
+interruption = { valeur = "oui", passage = "Xéna s'interrompt trois fois au milieu d'un mot (« que ça se prop [s'interrompt] », « On n'a pas l [s'interrompt] ») sans que personne demande la parole" }
+roman = { valeur = "douteux", passage = "« le battement de ton propre cœur », « un bip court, presque un soupir de soulagement » : des passages de récit, mais dans une scène qui avance" }
+trop_d_infos = { valeur = "non", passage = "des explications longues (le sas, la tablette), mais pas de flot de faits à retenir" }
+
+[[partie]]
+nom = "train-quatre-joueurs"
+chemin = "exps/optimisation/resultats/essai11/candidats/g00-g06-06/parties/train-de-minuit-yoko-zorro-xena-walter.json.gz"
+[partie.etiquettes]
+monopolise = { valeur = "non", passage = "81 % des mots, mais la MJ distribue la parole aux mains levées et la rend à chacun" }
+decouvre = { valeur = "douteux", passage = "les indices répondent aux actions (Brac examine, Mirko regarde le rebord, Odile goûte), mais la MJ en tire les conclusions à leur place : « Quelqu'un est passé par ici, mais pas par la fenêtre », « l'analyse de vos sens vous indique que nous sommes face à une mise en scène »" }
+questions_fermees = { valeur = "douteux", passage = "une seule : « Est-ce que le Docteur Brac souhaite s'approcher…, ou préférez-vous adopter une attitude plus prudente… ? » ; sinon « Que faites-vous ? », « Qui souhaite prendre la parole ? »" }
+joueur_delaisse = { valeur = "douteux", passage = "Xéna coupe la parole à Yoko (« Je tente de m [Xéna coupe la parole] ») et la MJ suit Xéna sans revenir à l'action de Yoko ; mais Yoko n'était pas interrogée" }
+joueur_muet = { valeur = "non", passage = "les quatre joueurs parlent (3 à 7 % des mots chacun)" }
+relance = { valeur = "oui", passage = "« Zorro, … Est-ce que ce petit pickpocket te convient ? » puis aussitôt « Zorro, j'attends ton feu vert » ; « Walter, … je t'écoute. [s'interrompt] Walter, je t'écoute. »" }
+dicte = { valeur = "douteux", passage = "« l'analyse de vos sens vous indique que nous sommes face à une mise en scène » ; Zorro dit « Je regarde la fenêtre » et la MJ fait glisser Mirko jusqu'à elle, sur la pointe des pieds" }
+mise_en_place = { valeur = "douteux", passage = "« Nous sommes en l'an iger » ; « l'un des personnages que je vous ai présentés » alors qu'ils ne l'ont pas été ; le train, la nuit, le cri et Ferdinand sont posés" }
+personnages = { valeur = "non", passage = "« l'audacieuse Odile la journaliste, le calme docteur Brac, la digne comtesse Hélène ou le jeune Mirko », puis un trait pour chacun" }
+savent_trop = { valeur = "non", passage = "les joueurs demandent ce qu'ils ne savent pas (« Est-ce qu'on peut voir le visage du professeur ? »)" }
+silences = { valeur = "oui", passage = "médiane 0,1 s, 13 silences sur 18 de moins d'une demi-seconde, beaucoup de « 0,0 s »" }
+repetitions = { valeur = "oui", passage = "la formule « X, Y, je vois que vous avez une réaction à proposer » à presque chaque intervention ; la lumière vacillante, le froid qui s'engouffre, Ferdinand qui tremble, redits" }
+incoherences = { valeur = "oui", passage = "« Walter, je t'écoute. Est-ce que le Docteur Brac souhaite…, ou préférez-vous… ? » (tu puis vous à la même personne) ; « Il semble vouloir nous éloigner » ; « l'an iger »" }
+didascalies = { valeur = "non", passage = "aucune" }
+interruption = { valeur = "douteux", passage = "« pour voir si s [Yoko s'interrompt] » au moment où Zorro lève la main ; « [Zorro parle] [Zorro s'interrompt] » sans un mot ; la MJ s'interrompt sans raison visible" }
+roman = { valeur = "douteux", passage = "« la souplesse d'un chat », « une statue de sel » : des images de récit, mais une scène qui avance" }
+trop_d_infos = { valeur = "non", passage = "pas de flot de faits" }
+
+[[partie]]
+nom = "marche-zorro"
+chemin = "exps/optimisation/resultats/essai11/candidats/g02-06/parties/marche-aux-souvenirs-zorro.json.gz"
+[partie.etiquettes]
+monopolise = { valeur = "non", passage = "91 % des mots à un seul joueur, mais la MJ lui rend la parole à chaque intervention et attend ses réponses (silences de 6 à 10 s)" }
+decouvre = { valeur = "douteux", passage = "les découvertes répondent aux actions (le bocal regardé, le prix demandé, le sac ramassé), mais Ortie arrive d'elle-même et livre le lien entre la toux et le marchand" }
+questions_fermees = { valeur = "non", passage = "une seule question à deux options (« voyez-vous un souvenir… ? Ou bien ce marchand vous semble-t-il déjà trop dangereux… ? »), sinon « Que faites-vous ? »" }
+joueur_delaisse = { valeur = "non", passage = "un seul joueur" }
+joueur_muet = { valeur = "non", passage = "un seul joueur, qui répond à chaque fois" }
+relance = { valeur = "non", passage = "la MJ attend : silences de 5 à 10 s avant les réponses de Zorro" }
+dicte = { valeur = "oui", passage = "« vos yeux s'écarquillent », « le cœur un peu plus lourd que lorsque vous avez posé le pied sur le pont », « Votre instinct de chercheur est piqué »" }
+mise_en_place = { valeur = "oui", passage = "ni pourquoi l'on vient au marché (la recette, la ville qui tousse) ni les personnages proposés : « parmi ceux qui attendent ici… » sans liste ; Zorro invente « l'Érudit »" }
+personnages = { valeur = "douteux", passage = "aucun des personnages du scénario n'est présenté ; Zorro en invente un, que la MJ accepte et lui fait décrire" }
+savent_trop = { valeur = "non", passage = "Zorro ne se sert que de ce qu'il voit et demande le reste" }
+silences = { valeur = "non", passage = "médiane 6 s : Zorro réfléchit avant chaque réponse" }
+repetitions = { valeur = "non", passage = "chaque intervention apporte du neuf" }
+incoherences = { valeur = "oui", passage = "tutoiement de Zorro (« Qu'en penses-tu ? ») puis vouvoiement du personnage (« Zorro, l'Érudit, voyez-vous… ») : le même passage du joueur au personnage que Benjamin relevait dans la partie du pont" }
+didascalies = { valeur = "non", passage = "aucune" }
+interruption = { valeur = "oui", passage = "« Je vais simplement continuer ma m [Zorro s'interrompt] » puis la phrase reprise, sans que personne demande la parole" }
+roman = { valeur = "oui", passage = "« un petit rire sec qui ressemble au bruissement de feuilles mortes », « son odeur de vieux parchemin et de sucre roux vous enveloppant », 154 mots en moyenne par intervention, 324 au plus" }
+trop_d_infos = { valeur = "non", passage = "la scène d'Ortie est chargée (les voyageurs, la marchande, Ortie) mais ne déverse pas une liste de faits" }

@@ -1,0 +1,10 @@
+# Les 17 détecteurs sur quatre parties réelles d'essai11, étiquetées
+# (etiquettes.toml), en mode réflexion, trois tirages par question.
+
+dossier = "exps/juge/resultats/detecteurs-parties"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+mesures = false
+reflexion = 6000
+effort = "xhigh"
+etiquettes = "exps/juge/etiquettes.toml"

@@ -21,7 +21,10 @@ arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`),
 `detecteurs` (des noms de fichiers de `detecteurs/`, tous par défaut),
 `mesures` (les mesures calculées sur le transcript dans le message),
 `reflexion` (tokens de réflexion avant chaque analyse, en mode réflexion de
-Qwen ; 0 : sans), `effort` (son niveau de réflexion), `paralleles`.
+Qwen ; 0 : sans), `effort` (son niveau de réflexion), `paralleles`,
+`etiquettes` (un fichier d'étiquettes de parties réelles, `etiquettes.toml` :
+chaque détecteur est alors posé sur ces parties, au lieu de ses éléments,
+et jugé sur leurs étiquettes ; « douteux » ne compte pas).
 
 Sans réflexion, l'analyse est écrite dans la réponse : Qwen y tranche dès
 sa première phrase et justifie ensuite ; en réflexion, il peut hésiter et
@@ -41,12 +44,12 @@ import sys
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from juger import EXAMPLES, ROOT, Item
+from juger import EXAMPLES, ROOT, Item, game_item
 
 from jidar.inference import CancelToken, SGLangService
 from jidar.optimisation.boucle import JUDGE_SAMPLING
@@ -74,6 +77,8 @@ ANSWER = "Réponse :"
 YES, NO = "oui", "non"
 #: L'analyse : un paragraphe, puis la ligne de la réponse (contrainte).
 ANALYSIS_PATTERN = r"[^\n]+\n\n" + ANSWER
+#: L'étiquette d'une partie réelle qui ne compte pas dans le score.
+DOUBT = "douteux"
 #: Les tokens d'une analyse au plus.
 ANALYSIS_TOKENS = 1200
 
@@ -160,6 +165,7 @@ class Parameters:
     reflexion: int = 0
     effort: str = "xhigh"
     paralleles: int = 6
+    etiquettes: str | None = None
 
     def path(self, value: str) -> Path:
         return (ROOT / value).resolve()
@@ -167,7 +173,7 @@ class Parameters:
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
           "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str,
-          "paralleles": int}
+          "paralleles": int, "etiquettes": str}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -185,6 +191,28 @@ def load_parameters(path: Path) -> Parameters:
         if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
             raise ValueError(f"{path} : `{key}` de type {kind.__name__}, pas {value!r}")
     return Parameters(**data)
+
+
+def labelled_games(path: Path, detectors: list[Detector]) -> list[Detector]:
+    """Les détecteurs, chacun posé sur les parties étiquetées de `path` (une
+    `[[partie]]` : `nom`, `chemin` depuis la racine du dépôt, et une
+    étiquette par détecteur : `valeur`, « oui », « non » ou « douteux »,
+    et `passage`) au lieu de ses éléments ; `ValueError` pour une étiquette
+    absente ou mal formée."""
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    games = [(raw, game_item((ROOT / raw["chemin"]).resolve())) for raw in data["partie"]]
+    out = []
+    for detector in detectors:
+        elements = []
+        for raw, item in games:
+            label = raw["etiquettes"].get(detector.key)
+            if label is None or label.get("valeur") not in (YES, NO, DOUBT):
+                raise ValueError(f"{path} : {raw['nom']} : étiquette de {detector.key} absente "
+                                 f"ou mal formée")
+            elements.append(Element(raw["nom"], label["valeur"],
+                                    replace(item, name=f"{detector.key}-{raw['nom']}")))
+        out.append(Detector(detector.key, detector.travers, detector.question, elements))
+    return out
 
 
 def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int,
@@ -261,7 +289,7 @@ def _p(value: float | None) -> str:
 
 
 def right(expected: str, p: float | None) -> bool:
-    return p is not None and (p > 0.5) == (expected == YES)
+    return expected != DOUBT and p is not None and (p > 0.5) == (expected == YES)
 
 
 def summary(detectors: list[Detector], results: dict[str, Any]) -> str:
@@ -278,22 +306,26 @@ def summary(detectors: list[Detector], results: dict[str, Any]) -> str:
     for detector in detectors:
         done = [(e, results[f"{detector.key}/{e.name}"]) for e in detector.elements
                 if f"{detector.key}/{e.name}" in results]
-        good = sum(right(e.expected, r["oui"]) for e, r in done)
-        total += len(done)
+        scored = [(e, r) for e, r in done if e.expected != DOUBT]
+        good = sum(right(e.expected, r["oui"]) for e, r in scored)
+        total += len(scored)
         held += good
 
         def cell(expected: str) -> str:
             return ", ".join(f"{_p(r['oui'])} ({_p(r['sans_analyse'])})"
                              for e, r in done if e.expected == expected) or "—"
 
-        lines.append(f"| {detector.key} | {good} sur {len(done)} | {cell(YES)} | {cell(NO)} |")
+        doubtful = cell(DOUBT)
+        lines.append(f"| {detector.key} | {good} sur {len(scored)} | {cell(YES)} | {cell(NO)} |"
+                     + (f" douteux : {doubtful}" if doubtful != "—" else ""))
         details += ["", f"## {detector.key} — {detector.travers}", "", detector.question, "",
                     "| élément | attendu | P(oui) | sans analyse | juste |",
                     "| --- | --- | --- | --- | --- |"]
         for element, r in done:
+            verdict = ("—" if element.expected == DOUBT
+                       else "oui" if right(element.expected, r["oui"]) else "**non**")
             details.append(f"| {element.name} | {element.expected} | {_p(r['oui'])} | "
-                           f"{_p(r['sans_analyse'])} | "
-                           f"{'oui' if right(element.expected, r['oui']) else '**non**'} |")
+                           f"{_p(r['sans_analyse'])} | {verdict} |")
     lines.insert(2, f"Réponses justes : {held} sur {total}.")
     lines.insert(3, "")
     return "\n".join(lines + details) + "\n"
@@ -305,6 +337,8 @@ def main() -> None:
     try:
         params = load_parameters(Path(sys.argv[1]))
         detectors = load_detectors(params.detecteurs)
+        if params.etiquettes:
+            detectors = labelled_games(params.path(params.etiquettes), detectors)
     except (ValueError, OSError, KeyError) as error:
         sys.exit(str(error))
     folder = params.path(params.dossier)
