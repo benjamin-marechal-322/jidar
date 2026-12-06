@@ -536,4 +536,19 @@ première passe, avant elles, faisait 50 sur 56).
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-tous-parties.toml
 ```
 
-**Résultat.** À venir.
+**Résultat.** 54 sur 58 (les « douteux » exclus), en 1613 s pour 72
+questions, soit près de 7 minutes par partie. Quatre ratés :
+- `savent_trop` sur le train, 1 tirage sur 3, contre 3 sur 3 dans l'essai
+  v4 : un tirage croit la liste « immédiatement rappelée ». Avec trois
+  tirages, une même question peut passer d'un côté à l'autre d'un essai à
+  l'autre.
+- `questions_fermees` sur le marché, 1 sur 3 : Qwen voit les deux questions
+  à deux options, mais juge qu'une ou deux ne font pas un enfermement.
+- `joueur_delaisse` sur la station, 1 sur 3 : les deux autres tirages
+  estiment que Vera redonne ensuite la parole à Zorro et Walter.
+- `trop_d_infos` sur le train, oui 2 fois sur 3 contre l'étiquette « non » :
+  Qwen cite des blocs denses (scène, indice et déduction dans la même
+  intervention, suivis de silences très courts).
+
+Sur les « douteux », Qwen penche presque toujours pour « oui » (decouvre,
+roman, incoherences, interruption, dicte, questions_fermees).
