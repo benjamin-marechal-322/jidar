@@ -20,7 +20,12 @@ arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`),
 (analyses tirées par question, dont les probabilités sont moyennées),
 `detecteurs` (des noms de fichiers de `detecteurs/`, tous par défaut),
 `mesures` (les mesures calculées sur le transcript dans le message),
-`paralleles`.
+`reflexion` (tokens de réflexion avant chaque analyse, en mode réflexion de
+Qwen ; 0 : sans), `effort` (son niveau de réflexion), `paralleles`.
+
+Sans réflexion, l'analyse est écrite dans la réponse : Qwen y tranche dès
+sa première phrase et justifie ensuite ; en réflexion, il peut hésiter et
+se contredire avant de répondre (Benjamin, 6 décembre).
 
 Pour chaque question : quelques analyses tirées (un paragraphe, puis
 « Réponse : »), après chacune la probabilité de « oui » (le travers est là)
@@ -45,7 +50,18 @@ from juger import EXAMPLES, ROOT, Item
 
 from jidar.inference import CancelToken, SGLangService
 from jidar.optimisation.boucle import JUDGE_SAMPLING
-from jidar.optimisation.juge import _prefixes, answer_paths, answer_probabilities, user_text
+from jidar.optimisation.juge import (
+    EFFORTS,
+    EMPTY_THINKING,
+    THINKING_CLOSE,
+    THINKING_OPEN,
+    THINKING_PATTERN,
+    THINKING_SAMPLING,
+    _prefixes,
+    answer_paths,
+    answer_probabilities,
+    user_text,
+)
 from jidar.optimisation.mesures import measures_text
 from jidar.optimisation.serveurs import Servers, load_servers
 from jidar.participants.llm import DATA_DIR, ModelSheet
@@ -141,6 +157,8 @@ class Parameters:
     tirages: int = 5
     detecteurs: list[str] = field(default_factory=list)
     mesures: bool = False
+    reflexion: int = 0
+    effort: str = "xhigh"
     paralleles: int = 6
 
     def path(self, value: str) -> Path:
@@ -148,7 +166,8 @@ class Parameters:
 
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
-          "detecteurs": list, "mesures": bool, "paralleles": int}
+          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str,
+          "paralleles": int}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -169,9 +188,13 @@ def load_parameters(path: Path) -> Parameters:
 
 
 def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int,
-        measures: bool, record: Any) -> dict[str, Any]:
+        measures: bool, record: Any, thinking: int = 0,
+        effort: str = "xhigh") -> dict[str, Any]:
     """La question sur l'élément : `samples` analyses, la probabilité de
-    « oui » après chacune (moyennée), et sans analyse."""
+    « oui » après chacune (moyennée), et sans analyse. `thinking` > 0 : une
+    réflexion avant chaque analyse, comme le juge (`juge.judge`) — le bloc
+    de pensée vide du gabarit rouvert, la consigne du niveau `effort` en
+    tête du message système, la réflexion tirée à part."""
     paths = answer_paths(service, ANSWER, (YES, NO))
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
@@ -182,6 +205,15 @@ def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int
             + f"\n\n## La question\n\n{question}")
     prompt = (skeleton.before_system + SYSTEM + skeleton.system_to_user + user
               + skeleton.user_to_assistant)
+    plain = prompt  # sans analyse : sans réflexion
+    if thinking > 0:
+        if effort not in EFFORTS or not EMPTY_THINKING.search(prompt):
+            raise ValueError(f"réflexion impossible (niveau {effort}, ou gabarit sans bloc de "
+                             f"pensée vide)")
+        instruction = EFFORTS[effort] + "\n\n" if EFFORTS[effort] else ""
+        prompt = EMPTY_THINKING.sub(THINKING_OPEN, skeleton.before_system + instruction
+                                    + SYSTEM + skeleton.system_to_user + user
+                                    + skeleton.user_to_assistant)
 
     def yes(context: Any) -> float:
         scored = service.score(context, branches, candidates, None, CancelToken())
@@ -191,20 +223,31 @@ def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int
     def one(index: int) -> float | None:
         context = service.context(service.tokenize(prompt))
         try:
-            generation = service.generate(context, [], ANALYSIS_TOKENS, JUDGE_SAMPLING,
+            thought, reply = "", context
+            if thinking > 0:
+                thinking_generation = service.generate(context, [], thinking, THINKING_SAMPLING,
+                                                       THINKING_PATTERN, None, CancelToken())
+                thought = thinking_generation.text
+                added = list(thinking_generation.tokens)
+                if not thought.endswith(THINKING_CLOSE):  # le plafond : refermé
+                    added += service.tokenize("\n" + THINKING_CLOSE)
+                    thought += "\n" + THINKING_CLOSE
+                thought = THINKING_OPEN + thought
+                reply = context.extend(added)
+            generation = service.generate(reply, [], ANALYSIS_TOKENS, JUDGE_SAMPLING,
                                           ANALYSIS_PATTERN, None, CancelToken())
             if not generation.text.endswith(ANSWER):
-                record(index, generation.text + "\n(analyse inachevée)")
+                record(index, thought + generation.text + "\n(analyse inachevée)")
                 return None
-            p = yes(context.extend(generation.tokens))
+            p = yes(reply.extend(generation.tokens))
         finally:
             service.release(context)
-        record(index, f"{generation.text} — P(oui) = {p:.3f}")
+        record(index, f"{thought}{generation.text} — P(oui) = {p:.3f}")
         return p
 
     with ThreadPoolExecutor(max_workers=samples) as pool:
         found = [p for p in pool.map(one, range(1, samples + 1)) if p is not None]
-    direct = service.context(service.tokenize(prompt + ANSWER))
+    direct = service.context(service.tokenize(plain + ANSWER))
     try:
         straight = yes(direct)
     finally:
@@ -290,7 +333,8 @@ def main() -> None:
              if f"{d.key}/{e.name}" not in results]
     log(f"paramètres : {sys.argv[1]} ; {len(tasks)} questions à poser, "
         f"{len(detectors)} détecteurs, {params.tirages} tirages, mesures "
-        f"{'oui' if params.mesures else 'non'}, modèle {sheet.model}")
+        f"{'oui' if params.mesures else 'non'}, réflexion {params.reflexion} tokens "
+        f"({params.effort}), modèle {sheet.model}")
 
     def one(task: tuple[Detector, Element]) -> None:
         detector, element = task
@@ -301,7 +345,7 @@ def main() -> None:
         begun = time.monotonic()
         try:
             found = ask(service, sheet, detector.question, element.item, params.tirages,
-                        params.mesures, record)
+                        params.mesures, record, params.reflexion, params.effort)
         except ValueError as error:
             found = {"oui": None, "tirages": [], "sans_analyse": None, "erreur": str(error)}
         found["attendu"] = element.expected

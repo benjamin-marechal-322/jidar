@@ -213,3 +213,23 @@ connaît par le scénario.
 Ce que ça change : le juge global ne manque pas de la capacité de voir ces
 travers, mais de l'attention — il ne les cherche pas tous à la fois. Des
 questions ciblées, posées une à une, les voient.
+
+## Détecteurs en mode réflexion — à lancer
+
+**Code.** Les quinze détecteurs, inchangés, mais Qwen réfléchit avant
+chaque analyse (`reflexion`, 6 000 tokens au plus, niveau `xhigh`,
+réflexion tirée à la température 1), comme le juge avec réflexion.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-reflexion.toml
+```
+
+**Objectif.** Sans réflexion, l'analyse est écrite dans la réponse, où Qwen
+tranche dès la première phrase (« L'analyse du transcript révèle que Vera
+maîtrise efficacement… ») et justifie ensuite ; en réflexion, il peut
+hésiter et se contredire avant de répondre (Benjamin, 6 décembre). Les
+détecteurs qui échouent en tirent-ils profit, sans perdre les autres ?
+
+**Résultat.** À venir.

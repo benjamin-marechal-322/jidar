@@ -524,3 +524,39 @@ def test_the_detectors_of_the_judge(monkeypatch):
     text = detecter.summary([muet], results)
     assert "| joueur_muet | 3 sur 6 |" in text and "Réponses justes : 3 sur 6." in text
     assert detecter.right("non", 0.3) and not detecter.right("non", 0.7)
+
+
+def test_a_detector_can_think_before_its_analysis(monkeypatch):
+    """En mode réflexion : le bloc de pensée vide rouvert, la réflexion avant
+    l'analyse, gardée avec elle ; la lecture sans analyse reste sans."""
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    from dataclasses import replace
+
+    import detecter
+
+    from jidar.inference import FakeInferenceService
+    from jidar.inference.fake import FAKE_SKELETON
+    from jidar.participants.llm import DATA_DIR, ModelSheet
+
+    skeleton = replace(FAKE_SKELETON, user_to_assistant="\n</utilisateur><reponse>\n"
+                                                        "<think>\n\n</think>\n\n")
+
+    def generator(text):
+        if text.endswith("<think>\n"):
+            return "Hmm, non, en fait si.</think>\n\n", True
+        return "Le travers est là.\n\nRéponse :", True
+
+    fake = FakeInferenceService(scorer=lambda text, c: {c[0]: 0.9, c[1]: 0.1},
+                                generator=generator, skeleton=skeleton)
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    muet = next(d for d in detecter.load_detectors() if d.key == "joueur_muet")
+    records = {}
+    detecter.ask(fake, sheet, muet.question, muet.elements[0].item, 1, False,
+                 lambda i, text: records.setdefault(i, text), thinking=100)
+    assert records[1].startswith("<think>\nHmm, non, en fait si.</think>\n\nLe travers")
+    think, analysis = [c for c in fake.calls if c.kind == "generate"]
+    assert "Reasoning effort is set to xhigh" in think.texts[0]
+    straight = [c for c in fake.calls if c.kind == "score"][-1]
+    assert straight.texts[0].endswith("<think>\n\n</think>\n\nRéponse :")
+    params = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs-reflexion.toml")
+    assert params.reflexion == 6000 and params.effort == "xhigh"

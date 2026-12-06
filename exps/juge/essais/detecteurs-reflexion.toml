@@ -1,0 +1,10 @@
+# Les quinze détecteurs, inchangés, mais en mode réflexion : Qwen réfléchit
+# avant chaque analyse, où il peut hésiter et se contredire, ce qu'il ne
+# fait pas en écrivant sa réponse (Benjamin, 6 décembre).
+
+dossier = "exps/juge/resultats/detecteurs-reflexion"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+mesures = false
+reflexion = 6000
+effort = "xhigh"
