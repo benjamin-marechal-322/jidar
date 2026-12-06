@@ -509,4 +509,31 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v4-elements.toml
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-v4-parties.toml
 ```
 
+**Résultat.** Sur ses propres éléments : 10 sur 10 (P(oui) 0,80 sur la MJ
+qui parle d'inconnus et sur le chat d'Ortie ; un tirage sur cinq relève « le
+contrôleur » dans l'élément où la MJ présente une inconnue). Sur les
+parties : 4 sur 4.
+- Train, 3 tirages sur 3 : « l'un des personnages que je vous ai
+  présentés », avant que la liste soit donnée.
+- Station, 3 sur 3 : les lueurs bleues.
+- Marché, 2 sur 3 : « la liste des habitants de ce marché ».
+- Pont, 2 sur 3 : Hautemur, et une fois « la charrette de tête, celle que
+  Dorval protège », lien que Qwen dit non établi. Aucun tirage ne relève
+  encore Dorval « resté silencieux derrière vous » ni « la druidesse me
+  plaît ».
+
+## Les 18 détecteurs sur les parties (6 décembre)
+
+**Objectif.** Le bilan d'ensemble sur les quatre parties étiquetées, après
+les reformulations et les corrections d'étiquettes de la journée (la
+première passe, avant elles, faisait 50 sur 56).
+
+**Changements.** Aucun.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-tous-parties.toml
+```
+
 **Résultat.** À venir.

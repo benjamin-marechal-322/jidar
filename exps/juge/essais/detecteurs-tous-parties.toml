@@ -1,0 +1,11 @@
+# Les 18 détecteurs, dans leur état du 6 décembre au soir, sur les quatre
+# parties étiquetées, en mode réflexion, trois tirages par question : le
+# bilan d'ensemble après les reformulations.
+
+dossier = "exps/juge/resultats/detecteurs-tous-parties"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+mesures = false
+reflexion = 6000
+effort = "xhigh"
+etiquettes = "exps/juge/etiquettes.toml"
