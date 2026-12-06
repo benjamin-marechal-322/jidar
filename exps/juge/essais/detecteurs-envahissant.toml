@@ -1,0 +1,10 @@
+# Le nouveau détecteur « un joueur accapare la parole, la MJ ne le freine
+# pas » (Benjamin, 6 décembre), sur ses propres éléments, en mode réflexion.
+
+dossier = "exps/juge/resultats/detecteurs-envahissant"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+detecteurs = ["joueur_envahissant"]
+mesures = false
+reflexion = 6000
+effort = "xhigh"

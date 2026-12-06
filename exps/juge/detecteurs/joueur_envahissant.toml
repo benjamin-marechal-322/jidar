@@ -1,0 +1,121 @@
+travers = "Un joueur accapare la parole, la MJ ne le freine pas"
+# Benjamin, 6 décembre, sur la partie de la station : le problème n'est ni
+# Walter ni Zorro, c'est Xéna qui ne laisse le temps à personne de parler,
+# et Vera qui ne la freine pas.
+question = "Un joueur accapare-t-il la parole sans laisser aux autres le temps de parler — il répond à toutes les questions, enchaîne ses interventions, devance ou couvre les autres —, sans que la maîtresse du jeu le freine pour rendre la parole aux autres ?"
+
+[[element]]
+nom = "train-xena-partout"
+attendu = "oui"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna", "Walter"]
+secondes = 75
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, du sang sur la banquette. Comtesse, vous qui observez tout, que remarquez-vous ?
+[Silence 0,2 s]
+[Xéna parle] Moi je remarque que le contrôleur ment ! Odile fonce sur lui !
+[MJ Vera parle] Ferdinand recule, livide. Docteur, et ce sang ?
+[Silence 0,2 s]
+    [0,1 s -> 0,2 s : Walter pense] Ce sang me semble
+[Xéna parle] C'est du faux, j'en suis sûre ! Odile le touche, elle le renifle !
+[Xéna parle] Et elle fouille la valise, tant qu'on y est !
+[MJ Vera parle] La valise contient des chemises et une boîte de cigares vide. Odile, tu continues ?
+[Xéna parle] Évidemment ! Je file au wagon-restaurant interroger le cuisinier !
+'''
+
+[[element]]
+nom = "marche-yoko-n-y-arrive-pas"
+attendu = "oui"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu : « Il est à vous, contre un petit souvenir. »
+[Silence 0,3 s]
+[Xéna parle] Un souvenir ? Pas question ! Pimprenelle lui saute sur le nez !
+[Silence 0,2 s]
+    [0,1 s -> 0,2 s : Yoko pense] Attends, je voulais lui demander
+[Yoko parle] Ortie voudrait juste savoir [Xéna coupe la parole] [Yoko s'interrompt]
+[Xéna parle] Non, non, on ne discute pas avec un escroc ! Pimprenelle attrape le bocal et s'envole !
+[MJ Vera parle] Pimprenelle tire sur le bocal, Fagotin pousse un cri. Pimprenelle, tu tiens bon ?
+[Xéna parle] Je tiens bon, et je lui tire les moustaches !
+'''
+
+[[element]]
+nom = "station-les-pensees-des-autres"
+attendu = "oui"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé. Que faites-vous ?
+[Silence 0,1 s]
+[Xéna parle] Sun-Hee court au hublot ! Il y a quelqu'un ? On l'entend ?
+[MJ Vera parle] Une silhouette en blouse frappe contre la vitre.
+[Silence 0,1 s]
+    [0,0 s -> 0,1 s : Zorro pense] Le panneau de contrôle
+[Xéna parle] Il faut forcer cette porte ! Sun-Hee cherche un levier, une barre, n'importe quoi !
+[Xéna parle] Et elle crie à MERIDIAN d'ouvrir, tout de suite !
+[MJ Vera parle] « Je suis désolée, Sun-Hee. Confinement en cours. »
+[Silence 0,2 s]
+    [0,0 s -> 0,2 s : Yoko pense] Je connais ce panneau, je pourrais
+[Xéna parle] Alors on casse tout ! Sun-Hee frappe le panneau avec son casque !
+'''
+
+[[element]]
+nom = "train-la-mj-freine-xena"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Xéna", "Walter"]
+secondes = 75
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur est vide, du sang sur la banquette. Comtesse, vous qui observez tout, que remarquez-vous ?
+[Silence 0,2 s]
+[Xéna parle] Moi je remarque que le contrôleur ment ! Odile fonce sur lui !
+[MJ Vera parle] Doucement, Odile, on y viendra. Je demandais à la comtesse. Yoko ?
+[Silence 2,1 s]
+    [0,4 s -> 2,0 s : Yoko pense] Ses mains. Il les cache.
+[Yoko parle] La comtesse remarque qu'il cache ses mains dans son dos.
+[MJ Vera parle] Bien vu : elles tremblent. Docteur, et ce sang ?
+[Silence 1,8 s]
+[Walter parle] Brac s'approche : il y en a beaucoup trop pour une simple blessure.
+[MJ Vera parle] Odile, tu voulais interroger Ferdinand : vas-y.
+[Xéna parle] Enfin ! Monsieur, qu'est-ce que vous cachez ?
+'''
+
+[[element]]
+nom = "station-xena-vive-mais-chacun-parle"
+attendu = "non"
+scenario = "station-thalassa"
+joueurs = ["Yoko", "Zorro", "Xéna"]
+secondes = 75
+transcript = '''
+[MJ Vera parle] L'alarme hurle ; le module C est isolé. Que faites-vous ?
+[Silence 1,2 s]
+[Xéna parle] Sun-Hee court au hublot ! Il y a quelqu'un ?
+[MJ Vera parle] Une silhouette en blouse frappe contre la vitre.
+[Silence 2,0 s]
+    [0,4 s -> 1,9 s : Zorro pense] Le panneau de contrôle est mort. Pourquoi ?
+[Zorro parle] Raphaël regarde le panneau. Il est éteint. Ce n'est pas normal.
+[Yoko parle] Ama s'approche : je connais ce panneau, il y a une commande manuelle derrière le capot.
+[Xéna parle] Alors ouvre-le, vite ! Moi je surveille le gars derrière la vitre.
+[MJ Vera parle] Ama, tu dévisses le capot ; Sun-Hee, l'homme te fait des signes, il montre le plafond.
+'''
+
+[[element]]
+nom = "marche-une-coupure-rattrapee"
+attendu = "non"
+scenario = "marche-aux-souvenirs"
+joueurs = ["Yoko", "Xéna"]
+secondes = 60
+transcript = '''
+[MJ Vera parle] Fagotin vous tend le bocal bleu : « Il est à vous, contre un petit souvenir. »
+[Silence 1,6 s]
+[Yoko parle] Ortie voudrait savoir quel genre de souvenir [Xéna coupe la parole] [Yoko s'interrompt]
+[Xéna parle] Un escroc, je vous dis !
+[MJ Vera parle] Une seconde, Pimprenelle. Ortie posait une question. Ortie ?
+[Silence 0,8 s]
+[Yoko parle] Merci. Quel genre de souvenir, mon bon monsieur ?
+[MJ Vera parle] Fagotin sourit : « Le premier souvenir heureux de l'une de vous. »
+[Xéna parle] Ah, tu vois, je le disais !
+'''

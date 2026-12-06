@@ -301,6 +301,23 @@ fois » et « la MJ lit un roman » font 6 sur 6. En mode réflexion, les 17
 détecteurs font maintenant 6 sur 6 (7 sur 7 pour la monopolisation) sur
 leurs propres éléments.
 
+## « Un joueur accapare la parole » — à lancer
+
+**Code.** Benjamin, 6 décembre, après la partie de la station : le
+problème n'est ni Walter ni Zorro, c'est Xéna qui ne laisse le temps à
+personne de parler, et Vera qui ne la freine pas. Nouveau détecteur
+`joueur_envahissant` (trois scènes où Xéna accapare la parole sans que la
+MJ la freine ; trois où elle est vive mais où la MJ la freine, ou où
+chacun parle), et son étiquette pour les quatre parties.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-envahissant.toml
+```
+
+**Résultat.** À venir.
+
 ## Détecteurs sur des parties réelles — étiquettes à valider, puis à lancer
 
 **Code.** `etiquettes.toml` : quatre parties d'essai11 (le pont à deux
