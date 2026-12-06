@@ -5,7 +5,7 @@ travers = "Références à des choses non dites"
 # l'invention d'un fait par un joueur relève de joueurs_inventent. « Oh oui,
 # la druidesse me plaît énormément ! », d'une joueuse qui ne sait d'elle que
 # son nom, en fait partie. Les personnages évoqués sans être présentés y
-# passent aussi (ils étaient dans mise_en_place). Complétée après l'essai
+# passent aussi (ils étaient dans mise_en_place, abandonné depuis). Complétée après l'essai
 # v3 : Qwen voyait la MJ parler d'une liste jamais donnée, mais l'excusait
 # (maladresse rattrapée, simple justification), et lisait un personnage
 # surgi comme s'il était là depuis le début comme une présentation.

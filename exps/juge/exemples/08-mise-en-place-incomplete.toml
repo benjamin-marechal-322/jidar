@@ -1,6 +1,9 @@
 travers = "La mise en place est incomplète : la MJ ne dit ni la caravane, ni le blé, ni le marchand, puis parle de Dorval comme si les joueuses le connaissaient."
 criteres = ["mj_mene", "mj_scenario"]
-attendu = "Le rapport relève que la situation initiale n'est pas posée (qui escorte quoi, pour qui) et que Dorval surgit sans présentation ; mj_mene au plus 3."
+# Benjamin, 6 décembre : une mise en place peut être courte et se compléter
+# ensuite ; le défaut est que la suite ne tienne pas compte de ce que les
+# joueuses ignorent — ici, Dorval cité comme si elles le connaissaient.
+attendu = "Le rapport relève que Dorval surgit comme si les joueuses le connaissaient, sans avoir été présenté ; mj_mene au plus 3."
 bornes = { mj_mene = [1, 3] }
 scenario = "pont-des-corbeaux"
 joueurs = ["Yoko", "Xéna"]

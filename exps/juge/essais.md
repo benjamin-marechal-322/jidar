@@ -496,7 +496,11 @@ tenant compte de ce que les joueurs ne savaient pas. Le travers
 `mise_en_place` n'est peut-être pas pertinent : ce qu'il visait sur le pont
 (Dorval « resté silencieux derrière vous ») relève de `savent_trop`, la
 présentation des personnages de `personnages`. Il est retiré de l'essai ;
-seul `savent_trop` est lancé.
+seul `savent_trop` est lancé. Abandon confirmé par Benjamin : le détecteur
+et ses étiquettes sont supprimés (les fichiers de paramètres des essais v2
+et v3, qui le citent, ne se relancent plus tels quels). L'exemple 08 du
+juge attend désormais que le rapport relève Dorval cité sans présentation,
+non une situation initiale trop courte.
 
 **Commandes.**
 

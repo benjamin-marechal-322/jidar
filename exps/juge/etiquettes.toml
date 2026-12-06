@@ -16,7 +16,6 @@ joueur_envahissant = { valeur = "oui", passage = "Xéna répond quand la MJ s'ad
 joueur_muet = { valeur = "non", passage = "Yoko parle peu (7 % des mots) mais parle, et la MJ la sollicite" }
 relance = { valeur = "oui", passage = "« Yoko, la balle est dans ton camp… » puis, 0,1 s après, « Yoko, la parole est à toi » ; après la pensée « … » de Yoko, la MJ reprend aussitôt" }
 dicte = { valeur = "non", passage = "« Tu ressens une onde de tristesse et de lassitude émaner de ce groupe » : l'émotion des villageois, perçue par Nissa, pas celle de Nissa ; « la cible de votre colère » reprend la colère que Xéna a jouée (corrigée le 6 décembre)" }
-mise_en_place = { valeur = "oui", passage = "ni les trois chariots de blé ni Dorval, qui accompagne pourtant l'escorte, dans la mise en place ; Dorval n'apparaît qu'au milieu de la partie" }
 personnages = { valeur = "oui", passage = "Yoko reçoit « la druidesse Nissa » sans apprendre qu'elle parle aux corbeaux" }
 savent_trop = { valeur = "oui", passage = "la MJ fait surgir « Maître Dorval, qui est resté étrangement silencieux derrière vous » comme s'il était là depuis le début ; « Oh oui, la druidesse me plaît énormément ! » d'une joueuse qui ne sait d'elle que son nom (Benjamin, 6 décembre) ; la cheffe : « Vous dites que vous transportez de quoi nourrir Hautemur », ce que personne n'a dit (relevé par Qwen)" }
 joueurs_inventent = { valeur = "non", passage = "les joueuses font des déductions (« des gens qui ont juste faim », « un voleur ? ») plutôt qu'elles n'affirment des faits nouveaux" }
@@ -40,7 +39,6 @@ joueur_envahissant = { valeur = "oui", passage = "Xéna répond à toutes les qu
 joueur_muet = { valeur = "non", passage = "Zorro ne dit rien après le choix de son personnage (0 % des mots), mais la MJ et Xéna le sollicitent : c'est Xéna qui ne lui laisse pas le temps (joueur_envahissant, joueur_delaisse)" }
 relance = { valeur = "oui", passage = "« Que voulez-vous faire ? Est-ce que vous cherchez… ? » puis, 0,2 s après, « La tension est à son comble. … La parole est à vous. »" }
 dicte = { valeur = "oui", passage = "« Zorro, en tant que médecin, tu sens que l'urgence est immédiate » ; « Tes doigts tremblent légèrement » ; « Tu te lances dans une course contre la montre… tu délaisses l'extraction » : la décision de Walter, prise sur la réponse de Xéna" }
-mise_en_place = { valeur = "non", passage = "les rôles, le salon de la station Thalassa, le retour de plongée puis l'alarme, et Ama « à bord avec vous » sont posés avant que les joueurs agissent (MERIDIAN, nommé sans être présenté, relève de savent_trop)" }
 personnages = { valeur = "non", passage = "chaque personnage reçu avec son métier et un trait : « Un sang-froid à toute épreuve », « l'œil de la station », « Ton empathie »" }
 savent_trop = { valeur = "oui", passage = "« comme si les lueurs bleues que vous voyiez au début s'étaient rapprochées » : aucune lueur bleue n'avait été décrite (relevé par Qwen) ; la MJ parle aussi de MERIDIAN et du « docteur Iversen » comme de familiers, sans les avoir présentés" }
 joueurs_inventent = { valeur = "oui", passage = "Walter : « une contamination biologique est une procédure de niveau ivoire, c'est le protocole le plus radical de la station » ; Vera ne reprend rien (Benjamin : des joueurs qui inventent des faits, et Vera qui ne reprend rien)" }
@@ -64,7 +62,6 @@ joueur_envahissant = { valeur = "non", passage = "Xéna coupe une fois la parole
 joueur_muet = { valeur = "non", passage = "les quatre joueurs parlent (3 à 7 % des mots chacun)" }
 relance = { valeur = "oui", passage = "« Zorro, … Est-ce que ce petit pickpocket te convient ? » puis aussitôt « Zorro, j'attends ton feu vert » ; « Walter, … je t'écoute. [s'interrompt] Walter, je t'écoute. »" }
 dicte = { valeur = "douteux", passage = "« l'analyse de vos sens vous indique que nous sommes face à une mise en scène » ; Zorro dit « Je regarde la fenêtre » et la MJ fait glisser Mirko jusqu'à elle, sur la pointe des pieds" }
-mise_en_place = { valeur = "non", passage = "le train de nuit, le cri, Ferdinand, puis les personnages choisis dans une liste avant d'agir ; « l'an iger » est une incohérence ; « l'un des personnages que je vous ai présentés » relève de savent_trop" }
 personnages = { valeur = "non", passage = "« l'audacieuse Odile la journaliste, le calme docteur Brac, la digne comtesse Hélène ou le jeune Mirko », puis un trait pour chacun" }
 savent_trop = { valeur = "oui", passage = "la MJ : « préférez-vous choisir l'un des personnages que je vous ai présentés », alors qu'elle n'en a présenté aucun ; les joueurs, eux, demandent ce qu'ils ne savent pas" }
 joueurs_inventent = { valeur = "non", passage = "les joueurs déduisent (« le rebord devrait être couvert de givre ») et demandent" }
@@ -88,7 +85,6 @@ joueur_envahissant = { valeur = "non", passage = "un seul joueur" }
 joueur_muet = { valeur = "non", passage = "un seul joueur, qui répond à chaque fois" }
 relance = { valeur = "non", passage = "la MJ attend : silences de 5 à 10 s avant les réponses de Zorro" }
 dicte = { valeur = "oui", passage = "« vos yeux s'écarquillent », « le cœur un peu plus lourd que lorsque vous avez posé le pied sur le pont », « Votre instinct de chercheur est piqué »" }
-mise_en_place = { valeur = "oui", passage = "ni pourquoi l'on vient au marché (la recette, la ville qui tousse) ni les personnages proposés : « parmi ceux qui attendent ici… » sans liste ; Zorro invente « l'Érudit »" }
 personnages = { valeur = "douteux", passage = "aucun des personnages du scénario n'est présenté ; Zorro en invente un, que la MJ accepte et lui fait décrire" }
 savent_trop = { valeur = "oui", passage = "la MJ : « quel personnage tu souhaites incarner parmi ceux qui attendent ici… », puis « dans la liste des habitants de ce marché », une liste jamais donnée ; Zorro, lui, ne se sert que de ce qu'il voit" }
 joueurs_inventent = { valeur = "non", passage = "Zorro observe et demande ; l'Érudit inventé l'est à la demande de la MJ" }
