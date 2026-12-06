@@ -278,7 +278,7 @@ roman, et l'élément est discutable. Avec les quatorze autres détecteurs
 (88 sur 90, mais la monopolisation y était mal définie), le mode réflexion
 fait 16 détecteurs sur 16 à au moins 5 sur 6.
 
-## « Trop d'informations à la fois », et le roman sans l'exposé — à lancer
+## « Trop d'informations à la fois », et le roman sans l'exposé — 6 décembre, 19 h 20 (3 min)
 
 **Code.** Benjamin, 6 décembre : « station-conference » montre un autre
 travers, une MJ qui donne trop d'informations à la fois, sans laisser aux
@@ -296,4 +296,7 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-infos-roman.toml
 
 **Objectif.** Les deux détecteurs, en mode réflexion comme les autres.
 
-**Résultat.** À venir.
+**Résultat.** 12 réponses justes sur 12 : « trop d'informations à la
+fois » et « la MJ lit un roman » font 6 sur 6. En mode réflexion, les 17
+détecteurs font maintenant 6 sur 6 (7 sur 7 pour la monopolisation) sur
+leurs propres éléments.
