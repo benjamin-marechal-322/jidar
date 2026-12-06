@@ -489,6 +489,15 @@ bleues sur la station, Hautemur sur le pont).
   l'on découvre plus tard que quelqu'un était là depuis le début, il
   manquait.
 
+Benjamin (6 décembre), avant le lancement : une mise en place peut être
+très courte et se compléter ensuite (inutile de dire si l'on est en hiver
+ou en été) ; ce qui compte, c'est que ce que la MJ donne ensuite le soit en
+tenant compte de ce que les joueurs ne savaient pas. Le travers
+`mise_en_place` n'est peut-être pas pertinent : ce qu'il visait sur le pont
+(Dorval « resté silencieux derrière vous ») relève de `savent_trop`, la
+présentation des personnages de `personnages`. Il est retiré de l'essai ;
+seul `savent_trop` est lancé.
+
 **Commandes.**
 
 ```

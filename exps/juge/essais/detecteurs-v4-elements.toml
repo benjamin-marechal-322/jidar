@@ -1,10 +1,10 @@
-# savent_trop et mise_en_place, précisés après l'essai v3, sur leurs
-# propres éléments, en mode réflexion.
+# savent_trop, précisé après l'essai v3, sur ses propres éléments, en
+# mode réflexion (mise_en_place mis de côté, Benjamin, 6 décembre).
 
 dossier = "exps/juge/resultats/detecteurs-v4-elements"
 serveurs = "exps/optimisation/serveurs.toml"
 tirages = 5
-detecteurs = ["savent_trop", "mise_en_place"]
+detecteurs = ["savent_trop"]
 mesures = false
 reflexion = 6000
 effort = "xhigh"

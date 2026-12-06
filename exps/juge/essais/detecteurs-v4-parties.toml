@@ -3,7 +3,7 @@
 dossier = "exps/juge/resultats/detecteurs-v4-parties"
 serveurs = "exps/optimisation/serveurs.toml"
 tirages = 3
-detecteurs = ["savent_trop", "mise_en_place"]
+detecteurs = ["savent_trop"]
 mesures = false
 reflexion = 6000
 effort = "xhigh"
