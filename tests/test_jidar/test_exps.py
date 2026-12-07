@@ -591,7 +591,8 @@ def test_a_third_draw_settles_a_disagreement(monkeypatch):
                              tiebreak=True)
         assert len(found["tirages"]) == draws and found["oui"] > 0.5
     assert detecter.disagree([0.9, 0.1]) and not detecter.disagree([0.9, 0.7])
-    params = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs-departage-parties.toml")
+    path = EXPS / "juge" / "essais" / "detecteurs-departage-parties.toml"
+    params = detecter.load_parameters(path)
     assert params.departage and params.tirages == 2 and params.effort_of("silences") == "xhigh"
 
 

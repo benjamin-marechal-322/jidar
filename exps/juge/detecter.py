@@ -211,7 +211,8 @@ class Parameters:
 
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
-          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str, "efforts": dict, "departage": bool,
+          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str,
+          "efforts": dict, "departage": bool,
           "paralleles": int, "etiquettes": str, "groupes": list}
 
 
