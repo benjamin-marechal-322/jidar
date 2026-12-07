@@ -741,4 +741,25 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-medium-elements.
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-mixte-parties.toml
 ```
 
-**Résultat.** À venir.
+**Résultat.**
+
+Les 18 en « medium » sur leurs éléments : 108 sur 115, en 690 s (toutes en
+« xhigh » étaient justes, essais précédents). Ratés : didascalies 4 sur 6
+(Qwen y voit des actions qu'un joueur annoncerait à voix haute, « une
+convention de transcription »), incoherences 4 sur 6, savent_trop 8 sur 10,
+trop_d_infos 5 sur 6. Relance et silences : 6 sur 6.
+
+Le mélange sur les parties (« xhigh » pour savent_trop, incoherences,
+relance, silences) : 53 sur 57. Ratés : dicte sur le marché,
+joueur_delaisse sur le pont et la station, repetitions sur le pont —
+d'autres que dans les essais précédents : sur quatre parties, d'un essai à
+l'autre, un même détecteur bascule (repetitions sur le pont : 0,67 en
+« xhigh », 0,67 en « medium », 0,00 ici). Réflexion : 321 000 mots en
+tout, contre 451 000 tout en « xhigh » (−29 %) et 285 000 tout en
+« medium ». Mais la durée, 2 003 s, dépasse celle de l'essai tout en
+« xhigh » (1 613 s) : le serveur a généré moins vite, pour une raison à
+chercher dans son journal.
+
+Les détecteurs qui perdent en « medium » à la fois sur les parties et sur
+les éléments : savent_trop et incoherences ; didascalies perd sur les
+éléments seulement, relance et silences sur les parties seulement.
