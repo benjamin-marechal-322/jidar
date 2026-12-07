@@ -800,3 +800,22 @@ l'essai tout « xhigh », serveur plein) :
 Pour mémoire : tout « xhigh » à trois tirages, environ 7 minutes par partie.
 Réserve : les niveaux sont choisis sur ces mêmes parties, et le débit du
 serveur varie d'un essai à l'autre (jusqu'à 30 %).
+
+## La combinaison retenue : deux tirages et un départage, cinq en « xhigh » (7 décembre)
+
+**Objectif.** Vérifier la combinaison choisie (Benjamin) : justesse sur les
+parties et sur les éléments, tirages par question, durée.
+
+**Changements.** `detecter.py` : `departage`, un tirage de plus quand les
+tirages d'une question sont de part et d'autre de 0,5 ; le résumé donne le
+nombre moyen de tirages par question. Niveaux : « medium », sauf
+savent_trop, incoherences, didascalies, relance et silences en « xhigh ».
+
+**Commandes.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-departage-parties.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-departage-elements.toml
+```
+
+**Résultat.** À venir.

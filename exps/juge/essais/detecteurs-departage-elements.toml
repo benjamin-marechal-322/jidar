@@ -1,0 +1,12 @@
+# La combinaison retenue (Benjamin, 7 décembre), sur leurs propres éléments :
+# deux tirages et un troisième en cas de désaccord ; « medium », sauf cinq
+# détecteurs en « xhigh ».
+
+dossier = "exps/juge/resultats/detecteurs-departage-elements"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 2
+departage = true
+mesures = false
+reflexion = 6000
+effort = "medium"
+efforts = { savent_trop = "xhigh", incoherences = "xhigh", didascalies = "xhigh", relance = "xhigh", silences = "xhigh" }

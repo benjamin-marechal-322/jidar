@@ -23,7 +23,9 @@ arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`),
 `reflexion` (tokens de réflexion avant chaque analyse, en mode réflexion de
 Qwen ; 0 : sans), `effort` (son niveau de réflexion), `efforts` (un
 niveau propre à certains détecteurs : `{ savent_trop = "xhigh" }`),
-`paralleles`,
+`departage` (un tirage de plus quand les tirages d'une question sont en
+désaccord : avec deux tirages, la majorité de trois pour le prix d'environ
+2,1 ; Benjamin, 7 décembre), `paralleles`,
 `etiquettes` (un fichier d'étiquettes de parties réelles, `etiquettes.toml` :
 chaque détecteur est alors posé sur ces parties, au lieu de ses éléments,
 et jugé sur leurs étiquettes ; « douteux » ne compte pas), `groupes` (des
@@ -195,6 +197,7 @@ class Parameters:
     reflexion: int = 0
     effort: str = "xhigh"
     efforts: dict[str, str] = field(default_factory=dict)
+    departage: bool = False
     paralleles: int = 6
     etiquettes: str | None = None
     groupes: list[list[str]] = field(default_factory=list)
@@ -208,7 +211,7 @@ class Parameters:
 
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
-          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str, "efforts": dict,
+          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str, "efforts": dict, "departage": bool,
           "paralleles": int, "etiquettes": str, "groupes": list}
 
 
@@ -239,8 +242,8 @@ def load_parameters(path: Path) -> Parameters:
         if len(keys) != len(set(keys)) or data.get("detecteurs"):
             raise ValueError(f"{path} : un détecteur dans deux groupes, ou `groupes` avec "
                              f"`detecteurs`")
-    if data.get("efforts") and groups:
-        raise ValueError(f"{path} : `efforts` ne va pas avec `groupes` (une seule réflexion)")
+    if (data.get("efforts") or data.get("departage")) and groups:
+        raise ValueError(f"{path} : `efforts` et `departage` ne vont pas avec `groupes`")
     return Parameters(**data)
 
 
@@ -320,12 +323,18 @@ def _think(service: Any, context: Any, thinking: int) -> tuple[str, Any]:
     return THINKING_OPEN + thought, context.extend(added)
 
 
+def disagree(found: list[float]) -> bool:
+    """Des tirages de part et d'autre de 0,5."""
+    return any(p > 0.5 for p in found) and any(p <= 0.5 for p in found)
+
+
 def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int,
         measures: bool, record: Any, thinking: int = 0,
-        effort: str = "xhigh") -> dict[str, Any]:
+        effort: str = "xhigh", tiebreak: bool = False) -> dict[str, Any]:
     """La question sur l'élément : `samples` analyses, la probabilité de
     « oui » après chacune (moyennée), et sans analyse. `thinking` > 0 : une
-    réflexion avant chaque analyse (`_prompts`, `_think`)."""
+    réflexion avant chaque analyse (`_prompts`, `_think`). `tiebreak` : une
+    analyse de plus si les premières sont en désaccord (`disagree`)."""
     yes, _ = _reader(service)
     user = _user(item, measures) + f"\n\n## La question\n\n{question}"
     prompt, plain = _prompts(service, sheet, SYSTEM, user, thinking, effort)
@@ -347,6 +356,10 @@ def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int
 
     with ThreadPoolExecutor(max_workers=samples) as pool:
         found = [p for p in pool.map(one, range(1, samples + 1)) if p is not None]
+    if tiebreak and disagree(found):
+        extra = one(samples + 1)
+        if extra is not None:
+            found.append(extra)
     direct = service.context(service.tokenize(plain + ANSWER))
     try:
         straight = yes(direct)
@@ -485,7 +498,10 @@ def summary(detectors: list[Detector], results: dict[str, Any]) -> str:
                        else "oui" if right(element.expected, r["oui"]) else "**non**")
             details.append(f"| {element.name} | {element.expected} | {_p(r['oui'])} | "
                            f"{_p(r['sans_analyse'])} | {verdict} |")
-    lines.insert(2, f"Réponses justes : {held} sur {total}.")
+    draws = [len(r["tirages"]) for r in results.values() if r.get("tirages")]
+    lines.insert(2, f"Réponses justes : {held} sur {total}."
+                 + (f" Tirages par question : {sum(draws) / len(draws):.2f} en moyenne."
+                    if draws else ""))
     lines.insert(3, "")
     return "\n".join(lines + details) + "\n"
 
@@ -545,7 +561,8 @@ def main() -> None:
                  if any(f"{d.key}/{e.name}" not in results for d, e in unit[2])]
     log(f"paramètres : {sys.argv[1]} ; {len(tasks)} "
         f"{'messages (groupes)' if groups else 'questions'} à poser, "
-        f"{len(detectors)} détecteurs, {params.tirages} tirages, mesures "
+        f"{len(detectors)} détecteurs, {params.tirages} tirages"
+        f"{' (un de plus en cas de désaccord)' if params.departage else ''}, mesures "
         f"{'oui' if params.mesures else 'non'}, réflexion {params.reflexion} tokens "
         f"({params.effort}{', sauf ' + str(params.efforts) if params.efforts else ''}), "
         f"modèle {sheet.model}")
@@ -560,7 +577,7 @@ def main() -> None:
         try:
             found = ask(service, sheet, detector.question, element.item, params.tirages,
                         params.mesures, record, params.reflexion,
-                        params.effort_of(detector.key))
+                        params.effort_of(detector.key), params.departage)
         except ValueError as error:
             found = {"oui": None, "tirages": [], "sans_analyse": None, "erreur": str(error)}
         found["attendu"] = element.expected

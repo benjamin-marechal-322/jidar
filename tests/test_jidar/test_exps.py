@@ -563,6 +563,38 @@ def test_a_detector_can_think_before_its_analysis(monkeypatch):
 
 
 
+
+def test_a_third_draw_settles_a_disagreement(monkeypatch):
+    """`departage` : un tirage de plus quand les premiers sont de part et
+    d'autre de 0,5 ; aucun s'ils sont d'accord."""
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    import detecter
+
+    from jidar.inference import FakeInferenceService
+    from jidar.participants.llm import DATA_DIR, ModelSheet
+
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    item = next(d for d in detecter.load_detectors() if d.key == "joueur_muet").elements[0].item
+
+    def scorer(text, candidates):  # « non » après l'analyse B, « oui » sinon
+        p = 0.1 if text.endswith("B.\n\nRéponse :") else 0.9
+        return {candidates[0]: p, candidates[1]: 1 - p}
+
+    for analyses, draws in (("ABC", 3), ("AAA", 2)):
+        texts = iter(analyses)
+
+        def generator(text, texts=texts):
+            return f"{next(texts)}.\n\nRéponse :", True
+
+        fake = FakeInferenceService(scorer=scorer, generator=generator)
+        found = detecter.ask(fake, sheet, "Une question ?", item, 2, False, lambda i, t: None,
+                             tiebreak=True)
+        assert len(found["tirages"]) == draws and found["oui"] > 0.5
+    assert detecter.disagree([0.9, 0.1]) and not detecter.disagree([0.9, 0.7])
+    params = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs-departage-parties.toml")
+    assert params.departage and params.tirages == 2 and params.effort_of("silences") == "xhigh"
+
+
 def test_detectors_can_be_asked_together(monkeypatch, tmp_path):
     """`groupes` : les questions d'un groupe dans un seul message, une seule
     réflexion par tirage, puis question après question son titre, son
