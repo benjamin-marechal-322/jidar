@@ -716,3 +716,29 @@ Hors questions_fermees (question changée depuis l'essai « xhigh ») :
 
 « xhigh » à un tirage fait mieux que « medium » à trois, pour moitié moins
 cher : baisser la réflexion coûte plus de justesse que retirer des tirages.
+
+## « medium » pour la plupart des détecteurs, « xhigh » pour quelques-uns (7 décembre)
+
+**Objectif.** Benjamin : « medium » suffit-il pour la plupart des travers,
+et garder « xhigh » là où c'est nécessaire ? Sur les parties, tirage par
+tirage, « medium » fait aussi bien que « xhigh » sur 14 détecteurs et perd
+sur quatre : savent_trop (4 tirages justes sur 12 contre 10), incoherences
+(6 sur 9 contre 8), relance et silences (10 sur 12 contre 12). La
+réflexion de ces quatre en « xhigh » plus celle des autres en « medium »
+fait environ 27 000 mots, contre 37 500 tout en « xhigh » (−28 %). Mais le
+choix est fait sur quatre parties seulement (3 ou 4 étiquettes par
+détecteur) : on le confirme sur les éléments, puis on mesure la durée.
+
+**Changements.** `detecter.py` : `efforts`, un niveau de réflexion propre
+à certains détecteurs, qui remplace `effort` pour eux (pas avec
+`groupes`).
+
+**Commandes.** Les 18 en « medium » sur leurs éléments, puis le mélange sur
+les parties :
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-medium-elements.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-mixte-parties.toml
+```
+
+**Résultat.** À venir.

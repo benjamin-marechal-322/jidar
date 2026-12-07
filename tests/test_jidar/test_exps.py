@@ -626,8 +626,12 @@ def test_detectors_can_be_asked_together(monkeypatch, tmp_path):
         params = detecter.load_parameters(EXPS / "juge" / "essais" / f"{name}.toml")
         assert len(params.groupes) == 1 and len(params.groupes[0]) == 18
         assert set(params.groupes[0]) == {d.key for d in detecter.load_detectors()}
+    mixed = detecter.load_parameters(EXPS / "juge" / "essais" / "detecteurs-mixte-parties.toml")
+    assert mixed.effort_of("savent_trop") == "xhigh" and mixed.effort_of("roman") == "medium"
     for bad in ('groupes = [["silences"], ["silences"]]',
-                'groupes = [["silences"]]\ndetecteurs = ["relance"]', "groupes = [[]]"):
+                'groupes = [["silences"]]\ndetecteurs = ["relance"]', "groupes = [[]]",
+                'efforts = { silences = "énorme" }',
+                'groupes = [["silences"]]\nefforts = { silences = "xhigh" }'):
         path = tmp_path / "essai.toml"
         path.write_text(f'dossier = "x"\n{bad}\n', encoding="utf-8")
         with pytest.raises(ValueError):

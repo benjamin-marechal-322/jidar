@@ -21,7 +21,9 @@ arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`),
 `detecteurs` (des noms de fichiers de `detecteurs/`, tous par défaut),
 `mesures` (les mesures calculées sur le transcript dans le message),
 `reflexion` (tokens de réflexion avant chaque analyse, en mode réflexion de
-Qwen ; 0 : sans), `effort` (son niveau de réflexion), `paralleles`,
+Qwen ; 0 : sans), `effort` (son niveau de réflexion), `efforts` (un
+niveau propre à certains détecteurs : `{ savent_trop = "xhigh" }`),
+`paralleles`,
 `etiquettes` (un fichier d'étiquettes de parties réelles, `etiquettes.toml` :
 chaque détecteur est alors posé sur ces parties, au lieu de ses éléments,
 et jugé sur leurs étiquettes ; « douteux » ne compte pas), `groupes` (des
@@ -192,6 +194,7 @@ class Parameters:
     mesures: bool = False
     reflexion: int = 0
     effort: str = "xhigh"
+    efforts: dict[str, str] = field(default_factory=dict)
     paralleles: int = 6
     etiquettes: str | None = None
     groupes: list[list[str]] = field(default_factory=list)
@@ -199,9 +202,13 @@ class Parameters:
     def path(self, value: str) -> Path:
         return (ROOT / value).resolve()
 
+    def effort_of(self, key: str) -> str:
+        """Le niveau de réflexion du détecteur `key`."""
+        return self.efforts.get(key, self.effort)
+
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
-          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str,
+          "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str, "efforts": dict,
           "paralleles": int, "etiquettes": str, "groupes": list}
 
 
@@ -219,6 +226,10 @@ def load_parameters(path: Path) -> Parameters:
         kind = _TYPES[key]
         if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
             raise ValueError(f"{path} : `{key}` de type {kind.__name__}, pas {value!r}")
+    levels = {data.get("effort", "xhigh"), *data.get("efforts", {}).values()}
+    if not levels <= set(EFFORTS):
+        raise ValueError(f"{path} : niveaux de réflexion inconnus {sorted(levels - set(EFFORTS))} "
+                         f"(connus : {sorted(EFFORTS)})")
     groups = data.get("groupes", [])
     if groups:
         keys = [key for group in groups if isinstance(group, list) for key in group]
@@ -228,6 +239,8 @@ def load_parameters(path: Path) -> Parameters:
         if len(keys) != len(set(keys)) or data.get("detecteurs"):
             raise ValueError(f"{path} : un détecteur dans deux groupes, ou `groupes` avec "
                              f"`detecteurs`")
+    if data.get("efforts") and groups:
+        raise ValueError(f"{path} : `efforts` ne va pas avec `groupes` (une seule réflexion)")
     return Parameters(**data)
 
 
@@ -484,6 +497,9 @@ def main() -> None:
         params = load_parameters(Path(sys.argv[1]))
         keys = [key for group in params.groupes for key in group] or params.detecteurs
         detectors = load_detectors(keys)
+        unknown = set(params.efforts) - {detector.key for detector in detectors}
+        if unknown:
+            raise ValueError(f"`efforts` : détecteurs absents de l'essai {sorted(unknown)}")
         if params.etiquettes:
             detectors = labelled_games(params.path(params.etiquettes), detectors)
         by_key = {detector.key: detector for detector in detectors}
@@ -531,7 +547,8 @@ def main() -> None:
         f"{'messages (groupes)' if groups else 'questions'} à poser, "
         f"{len(detectors)} détecteurs, {params.tirages} tirages, mesures "
         f"{'oui' if params.mesures else 'non'}, réflexion {params.reflexion} tokens "
-        f"({params.effort}), modèle {sheet.model}")
+        f"({params.effort}{', sauf ' + str(params.efforts) if params.efforts else ''}), "
+        f"modèle {sheet.model}")
 
     def one(task: tuple[Detector, Element]) -> None:
         detector, element = task
@@ -542,7 +559,8 @@ def main() -> None:
         begun = time.monotonic()
         try:
             found = ask(service, sheet, detector.question, element.item, params.tirages,
-                        params.mesures, record, params.reflexion, params.effort)
+                        params.mesures, record, params.reflexion,
+                        params.effort_of(detector.key))
         except ValueError as error:
             found = {"oui": None, "tirages": [], "sans_analyse": None, "erreur": str(error)}
         found["attendu"] = element.expected

@@ -1,0 +1,10 @@
+# Les 18 détecteurs en réflexion « medium », sur leurs propres éléments :
+# de quoi confirmer, détecteur par détecteur et sur d'autres transcripts que
+# les quatre parties, lesquels se contentent de « medium ».
+
+dossier = "exps/juge/resultats/detecteurs-medium-elements"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+mesures = false
+reflexion = 6000
+effort = "medium"
