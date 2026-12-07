@@ -1,0 +1,11 @@
+# Les 18 détecteurs posés séparément, comme detecteurs-tous-parties, mais au
+# niveau de réflexion « medium » au lieu de « xhigh » : moins de réflexion,
+# moins cher ? Ses trois tirages donnent aussi le résultat à un seul tirage.
+
+dossier = "exps/juge/resultats/detecteurs-medium-parties"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+mesures = false
+reflexion = 6000
+effort = "medium"
+etiquettes = "exps/juge/etiquettes.toml"

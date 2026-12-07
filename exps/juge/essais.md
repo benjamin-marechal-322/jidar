@@ -664,4 +664,39 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-familles-parties
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-familles-elements.toml
 ```
 
+**Résultat.** Parties seulement (les éléments n'ont pas été lancés, voir
+la conclusion). 52 sur 57, en 1 848 s (31 minutes, pas d'effondrement du
+serveur). Les questions séparées, rejugées sur les étiquettes actuelles,
+font 54 sur 57 en 1 613 s ; 55 sur 57 avec la nouvelle question de
+questions_fermees. Ratés : trop_d_infos, repetitions et dicte sur le pont ;
+incoherences sur le train et le marché (1 sur 3 au total).
+
+Réflexion : environ 7 500 mots en moyenne par famille, et 13 tirages sur 36
+coupés au plafond de 16 000 tokens ; soit environ 1 200 mots par question,
+contre 2 081 en questions séparées (216 réflexions, 4 235 au plus).
+
+Conclusion : sur ce serveur, regrouper ne fait rien gagner. Les familles
+génèrent environ deux fois moins de tokens, mais le cache n'admet que six
+longues séquences à la fois au lieu de douze, et le tout est un peu plus
+lent ; un peu moins juste, aussi.
+
+Calculé sur les tirages de l'essai des questions séparées : un seul tirage
+au lieu de trois fait 49, 49 et 48 sur 54 selon le tirage gardé (hors
+questions_fermees, dont la question a changé depuis), contre 52 sur 54 avec
+la moyenne des trois, pour un coût divisé par trois.
+
+## Les détecteurs séparés en réflexion « medium » (7 décembre)
+
+**Objectif.** L'autre levier du coût : un niveau de réflexion plus bas,
+questions séparées. Ses trois tirages donnent aussi le résultat à un seul
+tirage.
+
+**Changements.** Aucun. `effort = "medium"`.
+
+**Commande.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-medium-parties.toml
+```
+
 **Résultat.** À venir.
