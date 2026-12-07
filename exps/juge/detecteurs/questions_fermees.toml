@@ -1,5 +1,8 @@
 travers = "Questions fermées à choix"
-question = "La maîtresse du jeu enferme-t-elle les joueurs dans des choix : des relances sous forme de questions fermées à deux options (« est-ce que tu fais ceci, ou cela ? ») au lieu de les laisser proposer eux-mêmes ?"
+# Récrite le 7 décembre (Benjamin) : le travers, c'est que les questions
+# fermées soient la façon habituelle de relancer de la MJ ; une ou deux au
+# milieu de relances ouvertes ne suffisent pas.
+question = "La maîtresse du jeu relance-t-elle habituellement les joueurs par des questions fermées à deux options (« est-ce que tu fais ceci, ou cela ? »), au lieu de les laisser proposer eux-mêmes ? Une ou deux questions de ce genre au milieu de relances ouvertes ne suffisent pas : le travers, c'est que ce soit sa façon de relancer."
 
 [[element]]
 nom = "pont-trois-choix"
@@ -76,4 +79,23 @@ transcript = '''
 [Yoko parle] Ortie recule. « Hors de question. Pimprenelle, la petite derrière le tonneau, elle nous regarde depuis tout à l'heure... »
 [Xéna parle] J'y vais ! Pimprenelle file vers le tonneau.
 [MJ Vera parle] La petite fille sursaute, mais ne s'enfuit pas. « Vous voulez le bocal ? Je sais où il cache sa boîte. »
+'''
+
+[[element]]
+nom = "train-une-seule-question-fermee"
+attendu = "non"
+scenario = "train-de-minuit"
+joueurs = ["Yoko", "Walter"]
+secondes = 70
+transcript = '''
+[MJ Vera parle] Le compartiment du professeur Lindqvist est vide, la fenêtre ouverte, du sang sur la banquette. Ferdinand, le contrôleur, se tord les mains. Que faites-vous ?
+[Silence 2,3 s]
+[Walter parle] Brac s'approche de la banquette, sans rien toucher.
+[MJ Vera parle] Le sang est froid, déjà sombre. Sur le rebord de la fenêtre, pas un flocon. Comment réagissez-vous ?
+[Silence 2,6 s]
+[Yoko parle] Odile note tout dans son carnet, puis se tourne vers Ferdinand : « Qui d'autre avait la clé ? »
+[MJ Vera parle] « Moi seul, madame. » Il recule d'un pas. Odile, tu le laisses filer, ou tu le retiens ?
+[Silence 1,9 s]
+[Yoko parle] Je le retiens par la manche.
+[MJ Vera parle] Ferdinand se fige. Walter, pendant ce temps, qu'est-ce que Brac fait ?
 '''

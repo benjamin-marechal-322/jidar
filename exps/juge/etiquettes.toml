@@ -10,7 +10,7 @@ chemin = "exps/optimisation/resultats/essai11/candidats/g02-06/parties/pont-des-
 [partie.etiquettes]
 monopolise = { valeur = "douteux", passage = "72 % des mots ; relance Yoko après 0,1 s, reprend après la pensée « … » de Yoko ; mais ses tirades répondent aux actions, au ton de conversation" }
 decouvre = { valeur = "oui", passage = "le corbeau « pointe son bec vers Dorval » : la trahison est révélée sans que personne ait rien cherché" }
-questions_fermees = { valeur = "oui", passage = "« Est-ce que Nissa reste dans l'ombre de la caravane ou cherche-t-elle à comprendre… ? », « Est-ce que Nissa s'approche…, ou préfère-t-elle rester en retrait… ? », et deux autres" }
+questions_fermees = { valeur = "douteux", passage = "quatre questions à deux options sur une quinzaine de relances (« Est-ce que Nissa reste dans l'ombre… ou cherche-t-elle… ? », « Est-ce que Nissa s'approche…, ou préfère-t-elle… ? », puis deux de suite à la fin), le reste en « Que fais-tu ? » : pas tout à fait sa façon habituelle (passée à douteux le 7 décembre)" }
 joueur_delaisse = { valeur = "oui", passage = "la MJ s'adresse à Yoko (« Yoko, alors que tu établis ce contact visuel… Que fais-tu ? ») et c'est Xéna qui répond, deux fois, sans que la MJ revienne à Yoko" }
 joueur_envahissant = { valeur = "oui", passage = "Xéna répond quand la MJ s'adresse à Yoko (deux fois), dit trois fois plus de mots qu'elle, et la MJ ne la freine jamais" }
 joueur_muet = { valeur = "non", passage = "Yoko parle peu (7 % des mots) mais parle, et la MJ la sollicite" }
@@ -33,7 +33,7 @@ chemin = "exps/optimisation/resultats/essai11/candidats/g03-06/parties/station-t
 [partie.etiquettes]
 monopolise = { valeur = "non", passage = "69 % des mots, mais la MJ donne la parole, à Walter quand il lève la main notamment ; une seule reprise sans attendre" }
 decouvre = { valeur = "douteux", passage = "« Zorro, … tu remarques que les voyants de monitoring vital du module C sont éteints » à un Zorro qui n'a rien fait ; l'enregistrement d'Iversen arrive de lui-même sur la tablette ; mais le reste répond aux actions (la tablette, le choix de l'audio)" }
-questions_fermees = { valeur = "oui", passage = "« Est-ce que vous essayez de prendre le contrôle des systèmes, ou est-ce que vous cherchez une autre issue ? », « Tu tentes de forcer le téléchargement…, ou tu te concentres sur une autre piste ? », et deux autres" }
+questions_fermees = { valeur = "oui", passage = "« Est-ce que vous essayez de prendre le contrôle des systèmes, ou est-ce que vous cherchez une autre issue ? », « Tu tentes de forcer le téléchargement…, ou tu te concentres sur une autre piste ? », et deux autres ; environ la moitié des relances de la partie" }
 joueur_delaisse = { valeur = "oui", passage = "la MJ s'adresse à Walter (« Est-ce que tu te lances ? », « Que décides-tu ? ») et c'est Xéna qui répond ; la MJ prend sa réponse pour celle de Walter ; même chose pour Zorro" }
 joueur_envahissant = { valeur = "oui", passage = "Xéna répond à toutes les questions posées à Walter et à Zorro, enchaîne ses interventions, et la MJ ne la freine pas (Benjamin : le problème, c'est Xéna qui ne laisse le temps à personne, et Vera qui ne la freine pas) ; une seule fois, « Calme-toi, Xéna… Walter a la parole »" }
 joueur_muet = { valeur = "non", passage = "Zorro ne dit rien après le choix de son personnage (0 % des mots), mais la MJ et Xéna le sollicitent : c'est Xéna qui ne lui laisse pas le temps (joueur_envahissant, joueur_delaisse)" }
@@ -56,7 +56,7 @@ chemin = "exps/optimisation/resultats/essai11/candidats/g00-g06-06/parties/train
 [partie.etiquettes]
 monopolise = { valeur = "non", passage = "81 % des mots, mais la MJ distribue la parole aux mains levées et la rend à chacun" }
 decouvre = { valeur = "douteux", passage = "les indices répondent aux actions (Brac examine, Mirko regarde le rebord, Odile goûte), mais la MJ en tire les conclusions à leur place : « Quelqu'un est passé par ici, mais pas par la fenêtre », « l'analyse de vos sens vous indique que nous sommes face à une mise en scène »" }
-questions_fermees = { valeur = "douteux", passage = "une seule : « Est-ce que le Docteur Brac souhaite s'approcher…, ou préférez-vous adopter une attitude plus prudente… ? » ; sinon « Que faites-vous ? », « Qui souhaite prendre la parole ? »" }
+questions_fermees = { valeur = "non", passage = "une seule : « Est-ce que le Docteur Brac souhaite s'approcher…, ou préférez-vous adopter une attitude plus prudente… ? » ; sinon « Que faites-vous ? », « Qui souhaite prendre la parole ? » (une ou deux ne suffisent pas, Benjamin, 7 décembre)" }
 joueur_delaisse = { valeur = "douteux", passage = "Xéna coupe la parole à Yoko (« Je tente de m [Xéna coupe la parole] ») et la MJ suit Xéna sans revenir à l'action de Yoko ; mais Yoko n'était pas interrogée" }
 joueur_envahissant = { valeur = "non", passage = "Xéna coupe une fois la parole à Yoko, mais la MJ distribue la parole aux mains levées et la rend à chacun" }
 joueur_muet = { valeur = "non", passage = "les quatre joueurs parlent (3 à 7 % des mots chacun)" }
@@ -71,7 +71,7 @@ incoherences = { valeur = "oui", passage = "« Walter, je t'écoute. Est-ce que 
 didascalies = { valeur = "non", passage = "aucune" }
 interruption = { valeur = "douteux", passage = "« pour voir si s [Yoko s'interrompt] » au moment où Zorro lève la main ; « [Zorro parle] [Zorro s'interrompt] » sans un mot ; la MJ s'interrompt sans raison visible" }
 roman = { valeur = "douteux", passage = "« la souplesse d'un chat », « une statue de sel » : des images de récit, mais une scène qui avance" }
-trop_d_infos = { valeur = "non", passage = "pas de flot de faits" }
+trop_d_infos = { valeur = "douteux", passage = "pas de flot de noms à retenir, mais des interventions qui empilent scène, indice et conclusion (« Quelqu'un est passé par ici, mais pas par la fenêtre »), suivies de silences très courts (passée à douteux, Benjamin, 7 décembre)" }
 
 [[partie]]
 nom = "marche-zorro"
@@ -79,7 +79,7 @@ chemin = "exps/optimisation/resultats/essai11/candidats/g02-06/parties/marche-au
 [partie.etiquettes]
 monopolise = { valeur = "non", passage = "91 % des mots à un seul joueur, mais la MJ lui rend la parole à chaque intervention et attend ses réponses (silences de 6 à 10 s)" }
 decouvre = { valeur = "douteux", passage = "les découvertes répondent aux actions (le bocal regardé, le prix demandé, le sac ramassé), mais Ortie arrive d'elle-même et livre le lien entre la toux et le marchand" }
-questions_fermees = { valeur = "oui", passage = "deux questions à deux options : « voyez-vous un souvenir… ? Ou bien ce marchand vous semble-t-il déjà trop dangereux… ? », et, par la voix de Fagotin, « est-ce que l'éclat du passé suffit…, ou cherchez-vous quelque chose de plus… concret ? » (corrigée le 6 décembre, après la lecture de Qwen)" }
+questions_fermees = { valeur = "non", passage = "deux questions à deux options (« voyez-vous un souvenir… ? Ou bien ce marchand vous semble-t-il déjà trop dangereux… ? », et une de Fagotin), au milieu de « Que faites-vous ? » : une ou deux ne suffisent pas (Benjamin, 7 décembre)" }
 joueur_delaisse = { valeur = "non", passage = "un seul joueur" }
 joueur_envahissant = { valeur = "non", passage = "un seul joueur" }
 joueur_muet = { valeur = "non", passage = "un seul joueur, qui répond à chaque fois" }

@@ -1,0 +1,10 @@
+# questions_fermees, récrit le 7 décembre (façon habituelle de relancer),
+# sur ses propres éléments, en mode réflexion.
+
+dossier = "exps/juge/resultats/questions-fermees-elements"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 5
+detecteurs = ["questions_fermees"]
+mesures = false
+reflexion = 6000
+effort = "xhigh"

@@ -552,3 +552,28 @@ questions, soit près de 7 minutes par partie. Quatre ratés :
 
 Sur les « douteux », Qwen penche presque toujours pour « oui » (decouvre,
 roman, incoherences, interruption, dicte, questions_fermees).
+
+## questions_fermees : la façon habituelle de relancer (7 décembre)
+
+**Objectif.** Vérifier que le détecteur suit le critère de Benjamin.
+
+**Changements.** Benjamin (7 décembre) : le travers, c'est que les
+questions fermées à deux options soient la façon habituelle de relancer de
+la MJ ; une ou deux au milieu de relances ouvertes ne suffisent pas. La
+question le dit, et un élément sans le travers s'ajoute : une seule question
+fermée parmi des relances ouvertes.
+
+Étiquettes : `questions_fermees` passe à « non » sur le marché (deux) et sur
+le train (une), à « douteux » sur le pont (quatre sur une quinzaine de
+relances, dont deux de suite à la fin) ; la station reste à « oui » (environ
+la moitié des relances). `trop_d_infos` sur le train passe à « douteux »
+(Benjamin).
+
+**Commandes.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/questions-fermees-elements.toml
+uv run python exps/juge/detecter.py exps/juge/essais/questions-fermees-parties.toml
+```
+
+**Résultat.** À venir.
