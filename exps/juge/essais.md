@@ -699,4 +699,20 @@ tirage.
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-medium-parties.toml
 ```
 
-**Résultat.** À venir.
+**Résultat.** 50 sur 57 en 1 042 s (17 minutes), contre 54 sur 57 en
+1 613 s au niveau « xhigh ». Réflexion de 1 314 mots en moyenne (2 076 en
+« xhigh »). Ratés : savent_trop sur trois parties sur quatre (pont, train,
+marché), joueur_delaisse et relance sur la station, silences sur le pont,
+incoherences sur le marché.
+
+Hors questions_fermees (question changée depuis l'essai « xhigh ») :
+
+| réglage | justes sur 54 | durée (4 parties) |
+| --- | --- | --- |
+| xhigh, 3 tirages | 52 | 27 min |
+| medium, 3 tirages | 47 | 17 min |
+| xhigh, 1 tirage | 48 à 49 | environ 9 min |
+| medium, 1 tirage | 44 à 47 | environ 6 min |
+
+« xhigh » à un tirage fait mieux que « medium » à trois, pour moitié moins
+cher : baisser la réflexion coûte plus de justesse que retirer des tirages.
