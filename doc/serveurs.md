@@ -317,6 +317,15 @@ participants LLM en temps réel (`exps/sglang_lot/`, 27 novembre 2026). Fiche
 `data/modeles/qwen3.8-27b-int4.toml`. Le cache en NVFP4 calcule faux pour ce
 modèle (`exps/cache_ecarts/`, étape P).
 
+Quand les requêtes en cours dépassent ce cache, le serveur s'effondre au
+lieu de ralentir : douze séquences de 20 à 25 000 tokens (le juge, 18
+questions posées ensemble, 7 décembre) l'ont rempli ; après trois retraits,
+il a passé cinquante minutes à recalculer par morceaux de 2 048 tokens,
+sans réutiliser le cache, une centaine de milliers de tokens en attente, et
+à générer 7 tokens/s au lieu de 700 (`exps/juge/essais.md`). Garder la
+somme des longueurs des séquences simultanées sous ce plafond, avec de la
+marge.
+
 ```powershell
 docker run --rm --gpus all --ipc=host -p 30000:30000 -e HF_TOKEN `
   -v hf-cache:/root/.cache/huggingface `

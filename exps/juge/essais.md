@@ -630,3 +630,38 @@ dépasse encore l'heure d'attente.
   questions séparées (plus de 500 tokens/s). Hypothèse : douze longues
   séquences de 20 à 25 000 tokens saturent la mémoire du cache du serveur,
   qui en met en attente ou les recalcule (à vérifier dans son journal).
+
+Le journal du serveur (`docker logs`, enregistré à part, non commité)
+explique la lenteur. Pendant les quatre premières minutes, tout va bien :
+douze séquences, 850 puis 700 tokens/s. Le cache se remplit (165 000
+tokens) ; trois retraits à 14:55-14:56 (UTC) ; puis, pendant cinquante
+minutes, le serveur recalcule sans cesse par morceaux de 2 048 tokens, sans
+réutiliser le cache (3 184 précalculs à « 0 token repris »), sept requêtes
+en cours, quatre en attente, une centaine de milliers de tokens à
+recalculer, et ne génère plus que 7 tokens/s. Le regroupement n'y est pour
+rien en soi : c'est la somme des longueurs des séquences simultanées qui
+dépasse le cache (noté dans doc/serveurs.md). L'hypothèse d'un précalcul
+refait à chaque question est écartée : le cache reprend bien le préfixe.
+
+Conclusion : 36 sur 45 contre 44 sur 45 ; les 18 questions ensemble ne
+suffisent pas (réflexion coupée au plafond). On passe aux familles
+(Benjamin).
+
+## Les détecteurs par familles (7 décembre)
+
+**Objectif.** Les mêmes performances que les questions séparées, pour un
+coût moindre, avec trois familles de 5 à 7 questions.
+
+**Changements.** Aucun dans le code. Trois groupes : la parole et le
+rythme (7), le récit de la MJ (6), la cohérence (5). `paralleles = 2` :
+six séquences à la fois au plus (environ 6 × 20 000 tokens, sous les
+165 000 du cache).
+
+**Commandes.**
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-familles-parties.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-familles-elements.toml
+```
+
+**Résultat.** À venir.

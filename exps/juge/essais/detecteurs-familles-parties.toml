@@ -1,0 +1,21 @@
+# Les 18 détecteurs en trois familles, chacune posée dans un seul message
+# avec une seule réflexion par tirage : la parole et le rythme, le récit de
+# la MJ, la cohérence (Benjamin, 7 décembre : les 18 ensemble ne suffisent
+# pas). Sur les quatre parties étiquetées. `paralleles = 2` : six séquences
+# à la fois au plus, pour que leurs longueurs tiennent dans le cache du
+# serveur (doc/serveurs.md, Qwen3.8-27B W4A16).
+
+dossier = "exps/juge/resultats/detecteurs-familles-parties"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+groupes = [
+  ["monopolise", "relance", "silences", "interruption", "joueur_envahissant", "joueur_muet",
+   "joueur_delaisse"],
+  ["roman", "trop_d_infos", "repetitions", "dicte", "decouvre", "questions_fermees"],
+  ["incoherences", "savent_trop", "joueurs_inventent", "didascalies", "personnages"],
+]
+mesures = false
+reflexion = 16000
+effort = "xhigh"
+paralleles = 2
+etiquettes = "exps/juge/etiquettes.toml"
