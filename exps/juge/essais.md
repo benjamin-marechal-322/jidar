@@ -763,3 +763,16 @@ chercher dans son journal.
 Les détecteurs qui perdent en « medium » à la fois sur les parties et sur
 les éléments : savent_trop et incoherences ; didascalies perd sur les
 éléments seulement, relance et silences sur les parties seulement.
+
+Le journal du serveur (enregistré à part, non commité) : pas de débordement
+du cache cette fois (occupation au plus 0,57, aucun retrait), douze
+requêtes en cours en moyenne comme dans les essais précédents ; mais un
+débit moyen de 424 tokens/s, contre 603 pour l'essai tout en « medium » et
+658 pour celui des éléments, lancés juste avant sur le même serveur. La
+baisse tient surtout entre 22:10 et 22:30 (UTC). Le cache n'y est pour
+rien ; une carte bridée ou un PC occupé par ailleurs l'expliqueraient. Le
+mélange des niveaux recalcule aussi chaque transcript deux fois (la
+consigne du niveau est en tête du message système : 865 000 tokens
+précalculés contre 636 000), ce qui ne coûte qu'une ou deux minutes. La
+durée n'est donc pas une mesure fiable d'un essai à l'autre ; les tokens
+générés le sont davantage : −29 % pour le mélange.
