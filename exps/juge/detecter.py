@@ -24,7 +24,9 @@ arrête tout : `dossier` (obligatoire, dans `exps/juge/resultats/`),
 Qwen ; 0 : sans), `effort` (son niveau de réflexion), `paralleles`,
 `etiquettes` (un fichier d'étiquettes de parties réelles, `etiquettes.toml` :
 chaque détecteur est alors posé sur ces parties, au lieu de ses éléments,
-et jugé sur leurs étiquettes ; « douteux » ne compte pas).
+et jugé sur leurs étiquettes ; « douteux » ne compte pas), `groupes` (des
+listes de détecteurs, à la place de `detecteurs` : les questions d'un groupe
+sont posées ensemble, dans un seul message, voir plus bas).
 
 Sans réflexion, l'analyse est écrite dans la réponse : Qwen y tranche dès
 sa première phrase et justifie ensuite ; en réflexion, il peut hésiter et
@@ -37,10 +39,21 @@ moyenne ; la probabilité de « oui » lue aussi sans analyse, à titre de
 mesure. Une réponse est juste quand la moyenne passe 0,5 du bon côté. Dans
 le dossier : chaque analyse (`<détecteur>-<élément>-N.txt`),
 `resultats.json`, `resume.md` et `journal.txt`. Interrompu, il reprend.
+
+Avec `groupes`, pour réduire le coût (Benjamin, 7 décembre) : les questions
+d'un groupe sont posées dans un seul message, avec une seule réflexion par
+tirage ; le modèle écrit ensuite, question après question, le titre du
+travers, son analyse et « Réponse : », où se lit la probabilité de « oui » ;
+la réponse la plus probable est écrite avant de passer à la suivante. Sur
+les éléments d'un détecteur, le groupe entier est posé, mais seule la réponse
+de ce détecteur est jugée (les autres sont gardées, sous `autres`) ; sur les
+parties étiquetées, chaque partie est posée une fois par groupe. Le résumé
+est le même qu'en questions séparées : on compare les deux.
 """
 
 import json
 import sys
+import threading
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -98,6 +111,16 @@ On te pose une seule question, sur un travers précis : réponds-y pour ce trans
 t'occuper d'autre chose. Ta réponse : une courte analyse, en un seul paragraphe, qui \
 s'appuie sur des passages précis du transcript ; puis une ligne vide, et « Réponse : oui » \
 si le travers est présent, « Réponse : non » sinon."""
+
+#: Le message système quand plusieurs questions sont posées ensemble
+#: (`groupes`) : le même, sauf la consigne de la réponse.
+GROUP_SYSTEM = SYSTEM.split("\n\nOn te pose une seule question")[0] + """
+
+On te pose plusieurs questions, chacune sur un travers précis : réponds à chacune pour ce \
+transcript, indépendamment des autres — un travers présent n'en entraîne pas un autre. Pour \
+chaque question, dans l'ordre : son numéro et son titre (« ### 1. … »), une courte analyse, \
+en un seul paragraphe, qui s'appuie sur des passages précis du transcript ; puis une ligne \
+vide, et « Réponse : oui » si le travers est présent, « Réponse : non » sinon."""
 
 
 @dataclass
@@ -166,6 +189,7 @@ class Parameters:
     effort: str = "xhigh"
     paralleles: int = 6
     etiquettes: str | None = None
+    groupes: list[list[str]] = field(default_factory=list)
 
     def path(self, value: str) -> Path:
         return (ROOT / value).resolve()
@@ -173,7 +197,7 @@ class Parameters:
 
 _TYPES = {"dossier": str, "juge": str, "serveurs": str, "url": str, "tirages": int,
           "detecteurs": list, "mesures": bool, "reflexion": int, "effort": str,
-          "paralleles": int, "etiquettes": str}
+          "paralleles": int, "etiquettes": str, "groupes": list}
 
 
 def load_parameters(path: Path) -> Parameters:
@@ -190,6 +214,15 @@ def load_parameters(path: Path) -> Parameters:
         kind = _TYPES[key]
         if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
             raise ValueError(f"{path} : `{key}` de type {kind.__name__}, pas {value!r}")
+    groups = data.get("groupes", [])
+    if groups:
+        keys = [key for group in groups if isinstance(group, list) for key in group]
+        if (not all(isinstance(group, list) and group for group in groups)
+                or not all(isinstance(key, str) for key in keys)):
+            raise ValueError(f"{path} : `groupes`, des listes non vides de détecteurs")
+        if len(keys) != len(set(keys)) or data.get("detecteurs"):
+            raise ValueError(f"{path} : un détecteur dans deux groupes, ou `groupes` avec "
+                             f"`detecteurs`")
     return Parameters(**data)
 
 
@@ -215,53 +248,74 @@ def labelled_games(path: Path, detectors: list[Detector]) -> list[Detector]:
     return out
 
 
-def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int,
-        measures: bool, record: Any, thinking: int = 0,
-        effort: str = "xhigh") -> dict[str, Any]:
-    """La question sur l'élément : `samples` analyses, la probabilité de
-    « oui » après chacune (moyennée), et sans analyse. `thinking` > 0 : une
-    réflexion avant chaque analyse, comme le juge (`juge.judge`) — le bloc
-    de pensée vide du gabarit rouvert, la consigne du niveau `effort` en
-    tête du message système, la réflexion tirée à part."""
+def _user(item: Item, measures: bool) -> str:
+    """Le message de l'utilisateur, avant la ou les questions."""
+    return user_text(scenario_text(item.scenario), item.overview, item.seconds, item.players,
+                     measures_text(item.overview, item.players) if measures else "")
+
+
+def _prompts(service: Any, sheet: ModelSheet, system: str, user: str, thinking: int,
+             effort: str) -> tuple[str, str]:
+    """Le prompt, et le même sans réflexion (pour la lecture sans analyse).
+    `thinking` > 0 : comme le juge (`juge.judge`), le bloc de pensée vide du
+    gabarit rouvert, la consigne du niveau `effort` en tête du message
+    système ; `ValueError` si c'est impossible."""
+    skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
+    plain = (skeleton.before_system + system + skeleton.system_to_user + user
+             + skeleton.user_to_assistant)
+    if thinking <= 0:
+        return plain, plain
+    if effort not in EFFORTS or not EMPTY_THINKING.search(plain):
+        raise ValueError(f"réflexion impossible (niveau {effort}, ou gabarit sans bloc de "
+                         f"pensée vide)")
+    instruction = EFFORTS[effort] + "\n\n" if EFFORTS[effort] else ""
+    prompt = EMPTY_THINKING.sub(THINKING_OPEN, skeleton.before_system + instruction + system
+                                + skeleton.system_to_user + user + skeleton.user_to_assistant)
+    return prompt, plain
+
+
+def _reader(service: Any) -> tuple[Any, dict[str, list[int]]]:
+    """La lecture de la probabilité de « oui » contre « non » après
+    « Réponse : », et les tokens de chaque réponse."""
     paths = answer_paths(service, ANSWER, (YES, NO))
     prefixes = _prefixes(paths)
     candidates = sorted({token for path in paths for token in path})
     branches = [list(prefix) for prefix in prefixes]
-    skeleton = service.chat_skeleton(sheet.template_options, sheet.end_token, sheet.reply_suffix)
-    user = (user_text(scenario_text(item.scenario), item.overview, item.seconds, item.players,
-                      measures_text(item.overview, item.players) if measures else "")
-            + f"\n\n## La question\n\n{question}")
-    prompt = (skeleton.before_system + SYSTEM + skeleton.system_to_user + user
-              + skeleton.user_to_assistant)
-    plain = prompt  # sans analyse : sans réflexion
-    if thinking > 0:
-        if effort not in EFFORTS or not EMPTY_THINKING.search(prompt):
-            raise ValueError(f"réflexion impossible (niveau {effort}, ou gabarit sans bloc de "
-                             f"pensée vide)")
-        instruction = EFFORTS[effort] + "\n\n" if EFFORTS[effort] else ""
-        prompt = EMPTY_THINKING.sub(THINKING_OPEN, skeleton.before_system + instruction
-                                    + SYSTEM + skeleton.system_to_user + user
-                                    + skeleton.user_to_assistant)
 
     def yes(context: Any) -> float:
         scored = service.score(context, branches, candidates, None, CancelToken())
         p_yes, p_no = answer_probabilities(paths, prefixes, scored)
         return p_yes / (p_yes + p_no) if p_yes + p_no > 0 else 0.5
 
+    return yes, {YES: list(paths[0]), NO: list(paths[1])}
+
+
+def _think(service: Any, context: Any, thinking: int) -> tuple[str, Any]:
+    """La réflexion, tirée à part (refermée si elle atteint le plafond), et
+    le contexte qui la suit."""
+    generation = service.generate(context, [], thinking, THINKING_SAMPLING, THINKING_PATTERN,
+                                  None, CancelToken())
+    thought, added = generation.text, list(generation.tokens)
+    if not thought.endswith(THINKING_CLOSE):
+        added += service.tokenize("\n" + THINKING_CLOSE)
+        thought += "\n" + THINKING_CLOSE
+    return THINKING_OPEN + thought, context.extend(added)
+
+
+def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int,
+        measures: bool, record: Any, thinking: int = 0,
+        effort: str = "xhigh") -> dict[str, Any]:
+    """La question sur l'élément : `samples` analyses, la probabilité de
+    « oui » après chacune (moyennée), et sans analyse. `thinking` > 0 : une
+    réflexion avant chaque analyse (`_prompts`, `_think`)."""
+    yes, _ = _reader(service)
+    user = _user(item, measures) + f"\n\n## La question\n\n{question}"
+    prompt, plain = _prompts(service, sheet, SYSTEM, user, thinking, effort)
+
     def one(index: int) -> float | None:
         context = service.context(service.tokenize(prompt))
         try:
-            thought, reply = "", context
-            if thinking > 0:
-                thinking_generation = service.generate(context, [], thinking, THINKING_SAMPLING,
-                                                       THINKING_PATTERN, None, CancelToken())
-                thought = thinking_generation.text
-                added = list(thinking_generation.tokens)
-                if not thought.endswith(THINKING_CLOSE):  # le plafond : refermé
-                    added += service.tokenize("\n" + THINKING_CLOSE)
-                    thought += "\n" + THINKING_CLOSE
-                thought = THINKING_OPEN + thought
-                reply = context.extend(added)
+            thought, reply = _think(service, context, thinking) if thinking > 0 else ("", context)
             generation = service.generate(reply, [], ANALYSIS_TOKENS, JUDGE_SAMPLING,
                                           ANALYSIS_PATTERN, None, CancelToken())
             if not generation.text.endswith(ANSWER):
@@ -282,6 +336,93 @@ def ask(service: Any, sheet: ModelSheet, question: str, item: Item, samples: int
         service.release(direct)
     return {"oui": sum(found) / len(found) if found else None, "tirages": found,
             "sans_analyse": straight}
+
+
+def header(number: int, detector: Detector) -> str:
+    """Le titre d'une question dans la réponse à plusieurs questions."""
+    return f"### {number}. {detector.travers}\n\n"
+
+
+def ask_group(service: Any, sheet: ModelSheet, group: list[Detector], item: Item,
+              samples: int, measures: bool, record: Any, thinking: int = 0,
+              effort: str = "xhigh") -> dict[str, dict[str, Any]]:
+    """Les questions du groupe, ensemble, sur l'élément : `samples` tirages,
+    chacun une seule réflexion, puis pour chaque question son titre (écrit
+    d'office), son analyse, la probabilité de « oui » à « Réponse : » et la
+    réponse la plus probable, écrite avant la question suivante. Par
+    détecteur, comme `ask` ; la lecture sans analyse se fait sans réflexion,
+    juste après le titre de la question."""
+    yes, answers = _reader(service)
+    questions = "\n\n".join(f"{number}. **{detector.travers}** — {detector.question}"
+                             for number, detector in enumerate(group, 1))
+    user = _user(item, measures) + f"\n\n## Les questions\n\n{questions}"
+    prompt, plain = _prompts(service, sheet, GROUP_SYSTEM, user, thinking, effort)
+
+    def one(index: int) -> list[float | None]:
+        context = service.context(service.tokenize(prompt))
+        found: list[float | None] = []
+        try:
+            text, reply = _think(service, context, thinking) if thinking > 0 else ("", context)
+            for number, detector in enumerate(group, 1):
+                title = ("\n\n" if number > 1 else "") + header(number, detector)
+                reply = reply.extend(service.tokenize(title))
+                generation = service.generate(reply, [], ANALYSIS_TOKENS, JUDGE_SAMPLING,
+                                              ANALYSIS_PATTERN, None, CancelToken())
+                text += title + generation.text
+                if not generation.text.endswith(ANSWER):  # le reste est perdu
+                    text += "\n(analyse inachevée)"
+                    found += [None] * (len(group) - len(found))
+                    break
+                reply = reply.extend(generation.tokens)
+                p = yes(reply)
+                found.append(p)
+                answer = YES if p >= 0.5 else NO
+                reply = reply.extend(answers[answer])
+                text += f" {answer} — P(oui) = {p:.3f}"
+        finally:
+            service.release(context)
+        record(index, text)
+        return found
+
+    with ThreadPoolExecutor(max_workers=samples) as pool:
+        draws = list(pool.map(one, range(1, samples + 1)))
+    out = {}
+    for number, detector in enumerate(group):
+        found = [draw[number] for draw in draws if draw[number] is not None]
+        direct = service.context(service.tokenize(plain + header(number + 1, detector) + ANSWER))
+        try:
+            straight = yes(direct)
+        finally:
+            service.release(direct)
+        out[detector.key] = {"oui": sum(found) / len(found) if found else None,
+                             "tirages": found, "sans_analyse": straight}
+    return out
+
+
+#: Un message à poser en groupe : le groupe, le transcript, et les éléments
+#: jugés sur ses réponses.
+Unit = tuple[list[Detector], Item, list[tuple[Detector, Element]]]
+
+
+def group_units(groups: list[list[Detector]], games: bool) -> list[Unit]:
+    """Ce qu'il faut poser, groupe par groupe (`Unit`). `games` : les détecteurs portent les
+    mêmes parties étiquetées, posées une fois par groupe pour tous ; sinon
+    chaque élément est posé avec tout son groupe, pour son détecteur seul."""
+    units = []
+    for number, group in enumerate(groups, 1):
+        if games:
+            for element in group[0].elements:
+                pairs = [(d, next(e for e in d.elements if e.name == element.name))
+                         for d in group]
+                units.append((group, replace(element.item, name=f"groupe{number}-{element.name}"),
+                              pairs))
+        else:
+            for detector in group:
+                for element in detector.elements:
+                    units.append((group, replace(element.item,
+                                                 name=f"groupe{number}-{element.item.name}"),
+                                  [(detector, element)]))
+    return units
 
 
 def _p(value: float | None) -> str:
@@ -336,9 +477,14 @@ def main() -> None:
         sys.exit("usage : detecter.py <fichier de paramètres> (exps/juge/essais/…)")
     try:
         params = load_parameters(Path(sys.argv[1]))
-        detectors = load_detectors(params.detecteurs)
+        keys = [key for group in params.groupes for key in group] or params.detecteurs
+        detectors = load_detectors(keys)
         if params.etiquettes:
             detectors = labelled_games(params.path(params.etiquettes), detectors)
+        by_key = {detector.key: detector for detector in detectors}
+        groups = [[by_key[key] for key in group] for group in params.groupes]
+        if groups:  # le résumé dans l'ordre des groupes
+            detectors = [detector for group in groups for detector in group]
     except (ValueError, OSError, KeyError) as error:
         sys.exit(str(error))
     folder = params.path(params.dossier)
@@ -363,9 +509,21 @@ def main() -> None:
         service = make_service()
     store = folder / "resultats.json"
     results = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
-    tasks = [(d, e) for d in detectors for e in d.elements
-             if f"{d.key}/{e.name}" not in results]
-    log(f"paramètres : {sys.argv[1]} ; {len(tasks)} questions à poser, "
+    lock = threading.Lock()  # les résultats, écrits depuis plusieurs fils
+
+    def save(found: dict[str, Any]) -> None:
+        with lock:
+            results.update(found)
+            store.write_text(json.dumps(results, ensure_ascii=False, indent=1),
+                             encoding="utf-8")
+
+    tasks: list[Any] = [(d, e) for d in detectors for e in d.elements
+                        if f"{d.key}/{e.name}" not in results]
+    if groups:
+        tasks = [unit for unit in group_units(groups, bool(params.etiquettes))
+                 if any(f"{d.key}/{e.name}" not in results for d, e in unit[2])]
+    log(f"paramètres : {sys.argv[1]} ; {len(tasks)} "
+        f"{'messages (groupes)' if groups else 'questions'} à poser, "
         f"{len(detectors)} détecteurs, {params.tirages} tirages, mesures "
         f"{'oui' if params.mesures else 'non'}, réflexion {params.reflexion} tokens "
         f"({params.effort}), modèle {sheet.model}")
@@ -384,22 +542,47 @@ def main() -> None:
             found = {"oui": None, "tirages": [], "sans_analyse": None, "erreur": str(error)}
         found["attendu"] = element.expected
         found["secondes"] = time.monotonic() - begun
-        results[f"{detector.key}/{element.name}"] = found
-        store.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+        save({f"{detector.key}/{element.name}": found})
         log(f"{detector.key} / {element.name} (attendu {element.expected}) : P(oui) "
             f"{_p(found['oui'])}, sans analyse {_p(found['sans_analyse'])}")
+
+    def one_group(unit: Unit) -> None:
+        group, item, pairs = unit
+
+        def record(index: int, text: str) -> None:
+            (folder / f"{item.name}-{index}.txt").write_text(text, encoding="utf-8")
+
+        begun = time.monotonic()
+        try:
+            answers = ask_group(service, sheet, group, item, params.tirages, params.mesures,
+                                record, params.reflexion, params.effort)
+        except ValueError as error:
+            answers = {d.key: {"oui": None, "tirages": [], "sans_analyse": None,
+                               "erreur": str(error)} for d in group}
+        seconds = time.monotonic() - begun
+        done = {}
+        for detector, element in pairs:
+            found = dict(answers[detector.key], attendu=element.expected, secondes=seconds)
+            if len(pairs) == 1:  # un élément de détecteur : les autres réponses, pour voir
+                found["autres"] = {key: a["oui"] for key, a in answers.items()
+                                   if key != detector.key}
+            done[f"{detector.key}/{element.name}"] = found
+            log(f"{detector.key} / {element.name} (attendu {element.expected}) : P(oui) "
+                f"{_p(found['oui'])}, sans analyse {_p(found['sans_analyse'])}")
+        save(done)
 
     begun = time.monotonic()
     try:
         with ThreadPoolExecutor(max_workers=params.paralleles) as pool:
-            for future in [pool.submit(one, task) for task in tasks]:
+            for future in [pool.submit(one_group if groups else one, task) for task in tasks]:
                 future.result()
     except KeyboardInterrupt:
         log("interrompu : relancer la même commande pour reprendre")
         return
     finally:
         (folder / "resume.md").write_text(summary(detectors, results), encoding="utf-8")
-    log(f"{len(tasks)} questions en {time.monotonic() - begun:.0f} s ; "
+    log(f"{len(tasks)} {'messages' if groups else 'questions'} en "
+        f"{time.monotonic() - begun:.0f} s ; "
         f"résumé dans {folder / 'resume.md'}")
 
 

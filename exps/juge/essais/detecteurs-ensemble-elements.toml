@@ -1,0 +1,13 @@
+# Les 18 détecteurs posés ensemble, sur les éléments de chaque détecteur :
+# chaque élément reçoit tout le groupe, seule la réponse de son détecteur
+# est jugée (les autres sont gardées sous `autres`). Trois tirages.
+
+dossier = "exps/juge/resultats/detecteurs-ensemble-elements"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+groupes = [["monopolise", "relance", "silences", "interruption", "joueur_envahissant", "joueur_muet", "joueur_delaisse",
+  "roman", "trop_d_infos", "repetitions", "dicte", "decouvre", "questions_fermees",
+  "incoherences", "savent_trop", "joueurs_inventent", "didascalies", "personnages"]]
+mesures = false
+reflexion = 16000
+effort = "xhigh"

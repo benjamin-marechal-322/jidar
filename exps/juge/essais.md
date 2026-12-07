@@ -580,3 +580,32 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-questions-fermee
 reconnue comme telle, P(oui) 0 sur les cinq tirages) ; 3 sur 3 sur les
 parties : la station à 1,00, le train et le marché à 0. Le pont, douteux,
 est à 0.
+
+## Les 18 détecteurs posés ensemble (7 décembre)
+
+**Objectif.** Réduire le coût : un seul message par partie, une seule
+réflexion par tirage, au lieu d'une question et d'une réflexion par
+détecteur (près de 7 minutes par partie). Atteint-on les performances des
+questions séparées (54 sur 58 sur les parties, tout juste sur les éléments) ?
+Sinon, on passera à quelques groupes par famille (Benjamin).
+
+**Changements.** `detecter.py` : paramètre `groupes`. Les questions d'un
+groupe sont numérotées dans le message (« ## Les questions »), le message
+système demande, pour chaque question dans l'ordre, son titre, une analyse
+d'un paragraphe et « Réponse : oui/non ». Après une seule réflexion, le
+titre de chaque question est écrit d'office, le modèle écrit l'analyse, la
+probabilité de « oui » se lit à « Réponse : », puis la réponse la plus
+probable est écrite avant la question suivante. Réflexion plafonnée à
+16 000 tokens (6 000 par question séparée). Ordre des questions : la parole
+et le rythme, le récit de la MJ, la cohérence. Sur les éléments, chaque
+élément reçoit tout le groupe ; seule la réponse de son détecteur est jugée.
+
+**Commandes.** Les parties d'abord (4 messages), puis les éléments (115
+messages, bien plus long) :
+
+```
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-ensemble-parties.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-ensemble-elements.toml
+```
+
+**Résultat.** À venir.

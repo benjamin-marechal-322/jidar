@@ -562,6 +562,78 @@ def test_a_detector_can_think_before_its_analysis(monkeypatch):
     assert params.reflexion == 6000 and params.effort == "xhigh"
 
 
+
+def test_detectors_can_be_asked_together(monkeypatch, tmp_path):
+    """`groupes` : les questions d'un groupe dans un seul message, une seule
+    réflexion par tirage, puis question après question son titre, son
+    analyse, la probabilité de « oui » et la réponse la plus probable ; sur
+    les parties, chaque partie posée une fois pour tout le groupe."""
+    monkeypatch.syspath_prepend(str(EXPS / "juge"))
+    from dataclasses import replace
+
+    import detecter
+
+    from jidar.inference import FakeInferenceService
+    from jidar.inference.fake import FAKE_SKELETON
+    from jidar.participants.llm import DATA_DIR, ModelSheet
+
+    skeleton = replace(FAKE_SKELETON, user_to_assistant="\n</utilisateur><reponse>\n"
+                                                        "<think>\n\n</think>\n\n")
+
+    def generator(text):
+        if text.endswith("<think>\n"):
+            return "Je relis tout.</think>\n\n", True
+        return "Voici ce que j'en pense.\n\nRéponse :", True
+
+    def scorer(text, candidates):  # « oui » sur la première question, « non » ensuite
+        first = "### 2." not in text.rpartition("</think>")[2]
+        return {candidates[0]: 0.8, candidates[1]: 0.2} if first else {candidates[0]: 0.1,
+                                                                         candidates[1]: 0.9}
+
+    fake = FakeInferenceService(scorer=scorer, generator=generator, skeleton=skeleton)
+    sheet = ModelSheet.load(DATA_DIR / "modeles" / "gemma-4-26b-a4b.toml")
+    detectors = {d.key: d for d in detecter.load_detectors(["joueur_muet", "silences"])}
+    group = [detectors["joueur_muet"], detectors["silences"]]
+    records = {}
+    found = detecter.ask_group(fake, sheet, group, group[0].elements[0].item, 2, False,
+                               lambda i, text: records.setdefault(i, text), thinking=100)
+    assert set(found) == {"joueur_muet", "silences"}
+    assert len(found["joueur_muet"]["tirages"]) == 2 and found["joueur_muet"]["oui"] > 0.5
+    assert found["silences"]["oui"] < 0.5
+    text = records[1]
+    assert text.startswith("<think>\nJe relis tout.</think>\n\n### 1. ")
+    assert "Réponse : oui — P(oui)" in text and "\n\n### 2. " in text
+    assert text.endswith(" non — P(oui) = 0.100")
+    generations = [c for c in fake.calls if c.kind == "generate"]
+    assert len(generations) == 2 * 3  # par tirage : la réflexion, puis une analyse par question
+    prompt = generations[0].texts[0]
+    assert "## Les questions\n\n1. **" in prompt and "\n\n2. **" in prompt
+    assert "On te pose plusieurs questions" in prompt
+    assert "On te pose une seule question" not in prompt
+
+    games = [detecter.Detector(d.key, d.travers, d.question, [
+        detecter.Element("partie-a", "oui", d.elements[0].item),
+        detecter.Element("partie-b", "non", d.elements[1].item)]) for d in group]
+    units = detecter.group_units([games], games=True)
+    assert [(u[1].name, [d.key for d, _ in u[2]]) for u in units] == [
+        ("groupe1-partie-a", ["joueur_muet", "silences"]),
+        ("groupe1-partie-b", ["joueur_muet", "silences"])]
+    units = detecter.group_units([group], games=False)
+    assert len(units) == sum(len(d.elements) for d in group)
+    assert all(len(u[2]) == 1 and u[0] == group for u in units)
+
+    for name in ("detecteurs-ensemble-parties", "detecteurs-ensemble-elements"):
+        params = detecter.load_parameters(EXPS / "juge" / "essais" / f"{name}.toml")
+        assert len(params.groupes) == 1 and len(params.groupes[0]) == 18
+        assert set(params.groupes[0]) == {d.key for d in detecter.load_detectors()}
+    for bad in ('groupes = [["silences"], ["silences"]]',
+                'groupes = [["silences"]]\ndetecteurs = ["relance"]', "groupes = [[]]"):
+        path = tmp_path / "essai.toml"
+        path.write_text(f'dossier = "x"\n{bad}\n', encoding="utf-8")
+        with pytest.raises(ValueError):
+            detecter.load_parameters(path)
+
+
 def test_the_labels_of_real_games_are_complete(monkeypatch):
     """Les étiquettes des parties réelles (exps/juge/etiquettes.toml) : une
     par détecteur et par partie ; « douteux » ne compte pas dans le score."""

@@ -1,0 +1,16 @@
+# Les 18 détecteurs posés ensemble, dans un seul message par partie, avec une
+# seule réflexion par tirage (Benjamin, 7 décembre : réduire le coût), sur
+# les quatre parties étiquetées. À comparer à detecteurs-tous-parties (les
+# mêmes questions posées séparément : 54 sur 58, près de 7 minutes par
+# partie). Ordre : la parole et le rythme, le récit de la MJ, la cohérence.
+
+dossier = "exps/juge/resultats/detecteurs-ensemble-parties"
+serveurs = "exps/optimisation/serveurs.toml"
+tirages = 3
+groupes = [["monopolise", "relance", "silences", "interruption", "joueur_envahissant", "joueur_muet", "joueur_delaisse",
+  "roman", "trop_d_infos", "repetitions", "dicte", "decouvre", "questions_fermees",
+  "incoherences", "savent_trop", "joueurs_inventent", "didascalies", "personnages"]]
+mesures = false
+reflexion = 16000
+effort = "xhigh"
+etiquettes = "exps/juge/etiquettes.toml"

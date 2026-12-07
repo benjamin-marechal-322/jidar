@@ -102,4 +102,10 @@ ses éléments :
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs.toml
 ```
 
+Pour réduire le coût (Benjamin, 7 décembre), `groupes` pose les questions
+d'un groupe de détecteurs ensemble, dans un seul message, avec une seule
+réflexion par tirage, puis une analyse et une réponse par question ; le
+résumé est le même, pour comparer aux questions posées séparément
+(`essais/detecteurs-ensemble-*.toml`).
+
 Chaque lancement est consigné dans `essais.md` (CLAUDE.md, « Expériences »).
