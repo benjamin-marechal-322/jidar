@@ -818,4 +818,16 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-departage-partie
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-departage-elements.toml
 ```
 
-**Résultat.** À venir.
+Premier lancement sur les parties : `HTTP 500 : Internal Server Error` dès
+la première question ; le serveur, qui enchaînait les essais depuis
+l'après-midi, s'était arrêté (son conteneur, supprimé à l'arrêt, a emporté
+son journal) ; relancé par le script suivant.
+
+**Résultat.** Parties : 52 sur 57, 2,17 tirages par question (12 questions
+sur 72 départagées), en 1 196 s, soit 5 minutes par partie au lieu des 3,4
+calculées : le serveur a généré environ 200 mots de réflexion par seconde,
+contre 280 dans l'essai tout « xhigh ». Ratés : dicte, personnages et
+trop_d_infos sur le pont, trop_d_infos sur le marché, relance sur la
+station — d'autres que dans les essais précédents ; à 52 contre 54, l'écart
+avec tout « xhigh » à trois tirages reste dans ce qui varie d'un essai à
+l'autre. Éléments : pas encore lancés.
