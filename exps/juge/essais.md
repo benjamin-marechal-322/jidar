@@ -776,3 +776,27 @@ consigne du niveau est en tête du message système : 865 000 tokens
 précalculés contre 636 000), ce qui ne coûte qu'une ou deux minutes. La
 durée n'est donc pas une mesure fiable d'un essai à l'autre ; les tokens
 générés le sont davantage : −29 % pour le mélange.
+
+## Deux tirages, et un troisième en cas de désaccord (7 décembre, calcul)
+
+**Objectif.** Benjamin : deux tirages, et un troisième seulement si les deux
+premiers sont en désaccord ; et combien de temps par partie ?
+
+**Calcul, sans lancement**, sur les tirages déjà faits sur les parties
+(essais tout « xhigh » et tout « medium » ; un mélange pris détecteur par
+détecteur dans l'un ou l'autre ; moyenne sur les six ordres possibles des
+trois tirages ; hors questions_fermees). Un tirage tranche presque à 0 ou
+1 : la règle donne exactement le verdict de la majorité des trois, avec en
+moyenne 2,1 tirages. Durée à 280 mots de réflexion par seconde (le débit de
+l'essai tout « xhigh », serveur plein) :
+
+| niveaux | justes sur 54 | tirages | minutes par partie |
+| --- | --- | --- | --- |
+| tout « xhigh » | 52 | 2,17 | 4,8 |
+| « xhigh » pour 5 (savent_trop, incoherences, didascalies, relance, silences) | 52 | 2,09 | 3,4 |
+| « xhigh » pour 3 (savent_trop, incoherences, didascalies) | 50 | 2,11 | 3,3 |
+| tout « medium » | 47 | 2,14 | 3,0 |
+
+Pour mémoire : tout « xhigh » à trois tirages, environ 7 minutes par partie.
+Réserve : les niveaux sont choisis sur ces mêmes parties, et le débit du
+serveur varie d'un essai à l'autre (jusqu'à 30 %).
