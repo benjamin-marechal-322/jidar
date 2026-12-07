@@ -614,4 +614,19 @@ serveur, et une réflexion de 16 000 tokens tirée en même temps que onze
 autres dépasse ce délai. `detecter.py` attend désormais jusqu'à une heure ;
 même commande.
 
-**Résultat.** À venir.
+**Résultat.** Arrêté au bout de 66 minutes : trois parties sur quatre
+faites (près de 3 950 s chacune, en parallèle) ; sur le train, un tirage
+dépasse encore l'heure d'attente.
+- Justesse, sur ces trois parties : 36 sur 45, contre 44 sur 45 pour les
+  mêmes questions posées séparément (essai précédent, étiquettes
+  actuelles). Ratés surtout sur le pont : joueur_envahissant, joueur_delaisse,
+  repetitions, decouvre, silences, incoherences ; ailleurs trop_d_infos et
+  incoherences sur le marché, relance sur la station.
+- Réflexion : presque toutes atteignent le plafond de 16 000 tokens (coupées
+  au milieu d'une phrase, environ 10 000 mots) : Qwen voudrait réfléchir
+  plus longtemps pour 18 questions.
+- Coût : bien pire. Environ 12 × 17 000 tokens générés en 66 minutes
+  (50 tokens/s en tout), contre environ 216 × 4 000 en 27 minutes pour les
+  questions séparées (plus de 500 tokens/s). Hypothèse : douze longues
+  séquences de 20 à 25 000 tokens saturent la mémoire du cache du serveur,
+  qui en met en attente ou les recalcule (à vérifier dans son journal).
