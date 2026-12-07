@@ -830,4 +830,8 @@ contre 280 dans l'essai tout « xhigh ». Ratés : dicte, personnages et
 trop_d_infos sur le pont, trop_d_infos sur le marché, relance sur la
 station — d'autres que dans les essais précédents ; à 52 contre 54, l'écart
 avec tout « xhigh » à trois tirages reste dans ce qui varie d'un essai à
-l'autre. Éléments : pas encore lancés.
+l'autre. Éléments : 112 sur 115, 2,05 tirages par question, en 704 s.
+Ratés : joueur_delaisse (train-xena-repond-pour-walter) et roman, dans les
+deux sens (train-tout-decrire non relevé, pont-ton-de-conversation relevé),
+tous trois en « medium » ; l'essai tout en « medium » les avait justes :
+ici aussi, d'un essai à l'autre.
