@@ -94,6 +94,11 @@ ANALYSIS_PATTERN = r"[^\n]+\n\n" + ANSWER
 DOUBT = "douteux"
 #: Les tokens d'une analyse au plus.
 ANALYSIS_TOKENS = 1200
+#: L'attente d'une réponse du serveur, en secondes : une réflexion de
+#: 16 000 tokens, tirée en même temps qu'une dizaine d'autres, dépasse les
+#: 10 minutes par défaut du service (essai des détecteurs posés ensemble,
+#: 7 décembre).
+TIMEOUT = 3600
 
 SYSTEM = """Tu examines le transcript d'une partie de jeu de rôle sur table, jouée à l'oral \
 et en direct par des IA : une maîtresse du jeu, Vera, et un à quatre joueurs. On te donne le \
@@ -500,7 +505,7 @@ def main() -> None:
     sheet = ModelSheet.load(params.path(params.juge))
 
     def make_service() -> SGLangService:
-        return SGLangService(params.url, priority=True)
+        return SGLangService(params.url, timeout=TIMEOUT, priority=True)
 
     if params.serveurs:
         service = Servers(load_servers(params.path(params.serveurs)), make_service,

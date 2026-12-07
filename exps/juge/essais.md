@@ -608,4 +608,10 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-ensemble-parties
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-ensemble-elements.toml
 ```
 
+Premiers lancements (deux fois) : `ServerUnreachable … TimeoutError` après
+une dizaine de minutes. Le service attend au plus 600 s une réponse du
+serveur, et une réflexion de 16 000 tokens tirée en même temps que onze
+autres dépasse ce délai. `detecter.py` attend désormais jusqu'à une heure ;
+même commande.
+
 **Résultat.** À venir.
