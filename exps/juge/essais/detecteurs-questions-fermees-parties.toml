@@ -1,6 +1,6 @@
 # Le même détecteur sur les quatre parties étiquetées, trois tirages.
 
-dossier = "exps/juge/resultats/questions-fermees-parties"
+dossier = "exps/juge/resultats/detecteurs-questions-fermees-parties"
 serveurs = "exps/optimisation/serveurs.toml"
 tirages = 3
 detecteurs = ["questions_fermees"]

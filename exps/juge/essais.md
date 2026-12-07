@@ -572,8 +572,8 @@ la moitié des relances). `trop_d_infos` sur le train passe à « douteux »
 **Commandes.**
 
 ```
-uv run python exps/juge/detecter.py exps/juge/essais/questions-fermees-elements.toml
-uv run python exps/juge/detecter.py exps/juge/essais/questions-fermees-parties.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-questions-fermees-elements.toml
+uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-questions-fermees-parties.toml
 ```
 
 **Résultat.** À venir.
