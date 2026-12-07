@@ -576,4 +576,7 @@ uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-questions-fermee
 uv run python exps/juge/detecter.py exps/juge/essais/detecteurs-questions-fermees-parties.toml
 ```
 
-**Résultat.** À venir.
+**Résultat.** 7 sur 7 sur ses propres éléments (la question fermée isolée
+reconnue comme telle, P(oui) 0 sur les cinq tirages) ; 3 sur 3 sur les
+parties : la station à 1,00, le train et le marché à 0. Le pont, douteux,
+est à 0.
